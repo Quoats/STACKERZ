@@ -11,11 +11,22 @@ The first run copies maps/*.json into tools/island_sources/ (the small layouts) 
 so it can be run again and again while tuning. Edit a small layout there (or in the Island Editor, then copy it
 back) and rerun to rebuild its island. Hand polish that only makes sense on the big island goes in POLISH below.
 
-A rebuild keeps what the island's map already holds that this tool doesn't make (see keep() below): the flooded
-cave (its mouth re-anchored in the same pond), fill_islands.py's seeds, warps, coins and foes, the coin kinds,
-world trees, medals, the 3D levels' nodes, a crown moved by hand. It reads them from maps/ (or --keep-from DIR;
---no-keep: none). If a rebuild would lose something (a cave whose pond is gone, a node moved by hand...) it says
-what and writes nothing (--force writes anyway, except over a lost cave).
+A rebuild keeps what the island's current map already holds that this tool doesn't make (see keep() below):
+the flooded cave (its pond is found again, so the mouth follows a moved pond; a cave in a small layout is scaled
+up to the big map), what fill_islands.py placed (seeds, warp pads, coins, enemies), green and blue coins and blue
+switches, world trees and big trees, island crowns, and the 3D levels' doors and their paths. Single-cell ponds
+are removed.
+
+Flags (island names may be listed first; none = all eight):
+    --write          write into maps/ (without it, into tools/island_preview/)
+    --out DIR        write into DIR instead
+    --keep-from DIR  read the maps to keep things from in DIR instead of maps/
+    --no-keep        keep nothing: build only from tools/island_sources/ (the old behaviour)
+    --force          write even though the rebuild would lose things (listed first)
+    --help           this text
+If a cave's pond is gone it stops and writes nothing, and --force can't override that. Anything else a rebuild
+would lose is listed, and nothing is written (for any island) unless --force is given.
+Check: python tools/test_islands_keep.py
 """
 import json
 import math
@@ -977,6 +988,9 @@ def fmt(d):
 
 def main():
     args = sys.argv[1:]
+    if "--help" in args or "-h" in args:
+        print(__doc__)
+        return
     write = "--write" in args
     out_dir = MAPS
     if "--out" in args:

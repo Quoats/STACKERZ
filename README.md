@@ -1340,7 +1340,7 @@ its sky. (`tests/sky_shots.tscn` photographs them all.)
   and map file a map points at, which is what a pack of maps + levels needs to
   bundle. Keys a map file has that the editor doesn't know are kept when it saves.
 
-Map files are documented at the top of `tools/build_maps.py`:
+Map files are documented at the top of `tools/build_maps.py` (running it **overwrites** maps, including editor changes and everything the island tools added; to redo an island use `make_open_islands.py`, which keeps them):
 
 ```
 height  rows, one char a cell: 0-9, A = 10, a..j = -1..-10      ground  rows of g p s r n i h c k a f m t l y b, "." = water
@@ -1475,6 +1475,32 @@ places**, **Flatten all**, the **Ground layers** pickers (a ground painted on an
 patch layer by itself, `TerrainTools.blend_in`) and the **grass** switch (`"grass": false`); a path drawn on an
 island with hills lays a winding road (`TerrainTools.road`). **M** on an island opens the full map
 (`MapScreen`): every island, its levels, houses, pipes and places, and everyone on it.
+
+**Rebuilding the open islands** (`python tools/make_open_islands.py`): builds each island 3x bigger from its small
+layout in `tools/island_sources/`. A rebuild reads the island's current map (from `maps/`, or from another folder
+with `--keep-from DIR`) and keeps everything the tool doesn't make itself, so caves and hand-placed content survive:
+
+- the `cave` entry (its pond is found again, so the mouth follows a moved pond; a cave in a small layout is scaled to the big map)
+- what `fill_islands.py` placed: seeds, warp pads, coins, enemies
+- green and blue coins and blue switches (`place_coin_kinds.py`)
+- the world tree and big trees
+- island crowns, and the 3D levels' doors and their paths
+
+Single-cell ponds are removed. Names after the script limit it to those islands (default: all eight).
+
+| Flag | Does |
+|---|---|
+| `--write` | write into `maps/` (without it the result goes to `tools/island_preview/`, so a trial run is safe) |
+| `--out DIR` | write into `DIR` instead |
+| `--keep-from DIR` | keep things from the maps in `DIR` instead of `maps/` |
+| `--no-keep` | keep nothing; build only from `island_sources/` (the old behaviour, which drops caves and added content) |
+| `--force` | write even though the rebuild would lose something |
+| `--help` | the same list |
+
+When it refuses: if a cave's pond is gone it stops and writes nothing, and `--force` can't override that (move the
+cave or restore the pond first). Anything else a rebuild would lose, such as a node moved by hand, is listed, and
+nothing is written for any island unless you pass `--force`. Check a rebuild with `python tools/test_islands_keep.py`
+(it also checks that World 1 and World 2 each have a cave whose mouth sits in a pond; it writes nothing into `maps/`).
 
 **Slopes and hills** (islands and 3D levels alike; `MapData.corners`, `MapBuilder.terrain`): each cell's top
 is four corner heights. With **smooth hills** (every map, unless its Terrain says **Blocky**) a corner where
@@ -2324,6 +2350,7 @@ licensing. Edit a recipe and re-run the script:
 | `python tools/check_levels.py` | reachability check for goal, medals, captives |
 | `python tools/remix_maps.py` | the pass that dressed the world 1-3 maps with the newer ground types and props (never on roads, nodes or other props; skips maps it already did; `--dry` only checks) |
 | `python tools/remix_levels.py` | the pass that added the newer terrain, things and enemies to the 12 campaign levels (keeps in-editor edits, refuses overlaps, skips levels it already did; `--dry` only checks) |
+| `python tools/make_open_islands.py` | rebuilds the open islands from `tools/island_sources/`, keeping caves and added content; see **Rebuilding the open islands**. Check: `python tools/test_islands_keep.py` |
 | `python tools/build_levels.py` | the first versions of the 8 shipped levels. Re-running it **overwrites** editor changes. |
 | `python tools/build_roost.py` | the first versions of World 4 (its 4 levels, its map, and the pipe to it in world 3). Re-running it **overwrites** editor changes to those files; `roost_2` or `map` builds just one. |
 | `python tools/build_worlds.py` | the first versions of Spooky Hollow's graveyard and Worlds 5-8 (levels and maps), laid out with `tools/level_kit.py`. Parts: `graveyard west west_map pirate pirate_map desert desert_map alien alien_map`. Re-running a part **overwrites** its files; nodes it adds to existing maps are only added once |
