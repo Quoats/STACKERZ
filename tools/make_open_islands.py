@@ -10,6 +10,12 @@ its place on the bigger island.
 The first run copies maps/*.json into tools/island_sources/ (the small layouts) and always builds from there,
 so it can be run again and again while tuning. Edit a small layout there (or in the Island Editor, then copy it
 back) and rerun to rebuild its island. Hand polish that only makes sense on the big island goes in POLISH below.
+
+A rebuild keeps what the island's map already holds that this tool doesn't make (see keep() below): the flooded
+cave (its mouth re-anchored in the same pond), fill_islands.py's seeds, warps, coins and foes, the coin kinds,
+world trees, medals, the 3D levels' nodes, a crown moved by hand. It reads them from maps/ (or --keep-from DIR;
+--no-keep: none). If a rebuild would lose something (a cave whose pond is gone, a node moved by hand...) it says
+what and writes nothing (--force writes anyway, except over a lost cave).
 """
 import json
 import math
@@ -694,10 +700,24 @@ def build(name):
             e["range"] = int(e["range"]) * S
         entities.append(e)
 
+    # 8. a lone pool cell (no pool beside it, a speck the warped coast left) is the ground round it: a pond that
+    #    small is no pond (its height stays: only its ground changes, so the relief round it is as it was)
+    for z in range(D):
+        for x in range(W):
+            if ground[z][x] != "w":
+                continue
+            near = [ground[z + dz][x + dx] for dx, dz in ((0, -1), (-1, 0), (1, 0), (0, 1))
+                    if 0 <= x + dx < W and 0 <= z + dz < D]
+            if "w" not in near:
+                land_near = [g for g in near if g != "."] or [base]
+                ground[z][x] = max(land_near, key=land_near.count)
+
     out = {"format": 1, "name": small["name"], "theme": theme, "size": [W, D]}
     for k, v in small.items():
         if k not in ("format", "name", "theme", "size", "height", "ground", "nodes", "paths", "props", "entities", "shape"):
             out[k] = v
+    if isinstance(small.get("cave"), dict) and isinstance(small["cave"].get("mouth"), list):
+        out["cave"] = dict(small["cave"], mouth=list(big(small["cave"]["mouth"])))  # (a small layout's cave: its cell, bigger)
     if any(c != "." for row in shape for c in row):
         out["shape"] = ["".join(r) for r in shape]
     out["height"] = ["".join(height_char(v) for v in row) for row in height]
@@ -711,7 +731,215 @@ def build(name):
     out["paths"] = paths
     out["props"] = props
     out["entities"] = entities
+    out["_src"] = {"props": {p.get("type") for p in small.get("props", [])},
+                   "entities": {e.get("type") for e in small.get("entities", [])}}
     return out
+
+
+# --- what the island already holds ------------------------------------------------
+#
+# The islands are not only this tool's: after it, other passes add to each map in place (fill_islands.py: seeds,
+# warps, coins, foes... all "src": "fill"; place_world_trees.py; place_island_crowns.py: medals;
+# make_3d_courses.py: the 3D level nodes; place_coin_kinds.py: green / blue coins and the blue switch), and some
+# things are placed by hand in the World Editor or in the file (the flooded "cave", the crown up its world tree).
+# A rebuild keeps all of them, from the island's map as it is (maps/ unless --keep-from), each where it was among
+# what this tool makes. What it would lose instead (something by hand the rules below don't know), it names and
+# refuses to write (--force writes anyway). The scenery this tool grows (trees, rocks...) is simply grown again.
+
+SCENERY = GROW | {"decor", "snowman"}   # (grown or strewn here: never carried over, made again)
+TREE_FOOT = {"world_tree": 2, "grove_tree": 1}  # place_world_trees.py: small scenery this near goes
+TREE_CLEARS = SCENERY - {"hedge"}
+BUILT_KEYS = ("format", "name", "theme", "size", "shape", "height", "ground", "relief", "blend", "areas",
+              "nodes", "paths", "props", "entities")
+
+
+class KeepError(Exception):
+    pass
+
+
+def _key(v):
+    return json.dumps(v, sort_keys=True, ensure_ascii=False)
+
+
+def _ponds(ground):
+    """Each pond (4-joined Pool cells) as a set of (x, z), and which pond each Pool cell is in."""
+    D, W = len(ground), len(ground[0]) if ground else 0
+    at, ponds = {}, []
+    for z0 in range(D):
+        for x0 in range(W):
+            if ground[z0][x0] != "w" or (x0, z0) in at:
+                continue
+            cells, stack = set(), [(x0, z0)]
+            at[(x0, z0)] = len(ponds)
+            while stack:
+                x, z = stack.pop()
+                cells.add((x, z))
+                for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    n = (x + dx, z + dz)
+                    if 0 <= n[0] < W and 0 <= n[1] < D and n not in at and ground[n[1]][n[0]] == "w":
+                        at[n] = len(ponds)
+                        stack.append(n)
+            ponds.append(cells)
+    return ponds, at
+
+
+CAVE_SIDES = {"n": (0, -1), "e": (1, 0), "s": (0, 1), "w": (-1, 0)}
+
+
+def anchor_cave(name, cave, old_ground, new_ground):
+    """The cave's mouth in the same pond on the new ground (MapCave.of: a Pool cell whose `side` neighbour isn't
+    Pool). Its pond on the old ground is found again on the new as the pond that covers most of it; the mouth stays
+    put if it still fits, else moves to the cell in that wall nearest where it was (shifted with the pond)."""
+    cave = dict(cave)
+    mx, mz = int(cave["mouth"][0]), int(cave["mouth"][1])
+    side = str(cave.get("side", "n"))
+    sx, sz = CAVE_SIDES.get(side, (0, -1))
+    D, W = len(new_ground), len(new_ground[0])
+
+    def pool(g, x, z):
+        return 0 <= z < len(g) and 0 <= x < len(g[0]) and g[z][x] == "w"
+
+    old_ponds, old_at = _ponds(old_ground)
+    new_ponds, new_at = _ponds(new_ground)
+    if (mx, mz) not in old_at:
+        raise KeepError("%s: its cave's mouth %s is not in a pond on the island as it is (fix the map's \"cave\" first)"
+                        % (name, [mx, mz]))
+    was = old_ponds[old_at[(mx, mz)]]
+    hits = {}
+    for c in was:
+        if c in new_at:
+            hits[new_at[c]] = hits.get(new_at[c], 0) + 1
+    if not hits:
+        raise KeepError("%s: the pond its cave is in (round %s, %d cells) is gone after the rebuild - put a pond back "
+                        "there in tools/island_sources/%s.json, or move the cave's mouth (\"cave\" in maps/%s.json) "
+                        "to another pond, or take the cave out of that file, then rebuild"
+                        % (name, [mx, mz], len(was), name, name))
+    pond = new_ponds[max(hits, key=lambda i: (hits[i], -i))]
+    if (mx, mz) in pond and not pool(new_ground, mx + sx, mz + sz):
+        return cave, None
+    ox = sum(c[0] for c in was) / len(was)
+    oz = sum(c[1] for c in was) / len(was)
+    nx = sum(c[0] for c in pond) / len(pond)
+    nz = sum(c[1] for c in pond) / len(pond)
+    want = (mx + nx - ox, mz + nz - oz)
+    fits = [c for c in pond if not pool(new_ground, c[0] + sx, c[1] + sz) and 0 <= c[0] + sx < W and 0 <= c[1] + sz < D]
+    if not fits:
+        raise KeepError("%s: the pond its cave is in (round %s) has no wall on its %s side after the rebuild - move "
+                        "the cave (\"cave\" in maps/%s.json) and rebuild" % (name, [mx, mz], side, name))
+    best = min(fits, key=lambda c: ((c[0] - want[0]) ** 2 + (c[1] - want[1]) ** 2, c[1], c[0]))
+    cave["mouth"] = [best[0], best[1]]
+    return cave, "%s: cave mouth moved %s -> %s (same pond)" % (name, [mx, mz], cave["mouth"])
+
+
+def _merge(new, old, carried, dropped=()):
+    """`new` (this tool's list) with `carried` (indexes into `old`) put back where they were: each after the last
+    item before it in `old` that `new` has too. `dropped`: indexes into `new` to leave out."""
+    used = set()
+    by_key = {}
+    for i, v in enumerate(new):
+        by_key.setdefault(_key(v), []).append(i)
+    after = {}  # new index (-1: the front) -> carried items, in order
+    anchor = -1
+    for i, v in enumerate(old):
+        if i in carried:
+            after.setdefault(anchor, []).append(v)
+            continue
+        for j in by_key.get(_key(v), []):
+            if j not in used:
+                used.add(j)
+                anchor = j
+                break
+    out = list(after.get(-1, []))
+    for j, v in enumerate(new):
+        if j not in dropped:
+            out.append(v)
+        out.extend(after.get(j, []))
+    return out
+
+
+def keep(name, out, old, src_cave=False):
+    """Carry over into `out` (this tool's island) everything in `old` (the island's map as it is) the tool doesn't
+    make. Returns (notes, lost): what moved, and what would be lost (by hand, unknown to the rules here)."""
+    src = out.pop("_src", {"props": set(), "entities": set()})
+    notes, lost = [], []
+    if old is None:
+        if "cave" in out:  # (a cave from the small layout only: it must still sit in a pond)
+            out["cave"] = anchor_cave(name, out["cave"], out["ground"], out["ground"])[0]
+        return notes, lost
+    if old.get("size") != out["size"]:
+        lost.append("the map is %s, the rebuild %s: nothing carried over" % (old.get("size"), out["size"]))
+        return notes, lost
+    # the file's own keys (the cave, anything new), in the file's order after the tool's
+    for k, v in old.items():
+        if k not in BUILT_KEYS and (k not in out or k == "cave"):
+            out[k] = v
+    if "cave" in out:
+        out["cave"], note = anchor_cave(name, out["cave"], old["ground"] if "cave" in old else out["ground"], out["ground"])
+        if note:
+            notes.append(note)
+    # nodes the tool doesn't make (the 3D levels' doors...), and the paths to them
+    ids = {n["id"] for n in out["nodes"]}
+    old_nodes = old.get("nodes", [])
+    carried = {i for i, n in enumerate(old_nodes) if n.get("id") not in ids}
+    for n in old_nodes:
+        if n.get("id") in ids:
+            mine = next(m for m in out["nodes"] if m["id"] == n["id"])
+            if _key(mine) != _key(n):
+                lost.append("node %s is %s in the map, %s from the source" % (n["id"], _key(n), _key(mine)))
+    out["nodes"] = _merge(out["nodes"], old_nodes, carried)
+    ids = {n["id"] for n in out["nodes"]}
+    pairs = {tuple(p[:2]) for p in out["paths"]}
+    old_paths = old.get("paths", [])
+    carried = {i for i, p in enumerate(old_paths) if tuple(p[:2]) not in pairs and p[0] in ids and p[1] in ids}
+    for p in old_paths:
+        if tuple(p[:2]) not in pairs and not (p[0] in ids and p[1] in ids):
+            lost.append("path %s (a node it joins is gone)" % _key(p[:2]))
+    out["paths"] = _merge(out["paths"], old_paths, carried)
+    # entities: the other passes' and those placed by hand; a crown moved by hand (up its tree) stays moved
+    have = {}
+    for e in out["entities"]:
+        have[_key(e)] = have.get(_key(e), 0) + 1
+    old_ents = old.get("entities", [])
+    old_keys = {_key(e) for e in old_ents}
+    carried, dropped = set(), set()
+    for i, e in enumerate(old_ents):
+        k = _key(e)
+        if have.get(k):
+            have[k] -= 1
+            continue
+        if e.get("type") == "secret_hat":  # (the source's crown, where the map has it elsewhere: the map's wins)
+            j = next((j for j, m in enumerate(out["entities"]) if j not in dropped and m.get("type") == "secret_hat"
+                      and m.get("hat") == e.get("hat") and _key(m) not in old_keys), None)
+            if j is not None:
+                dropped.add(j)
+                carried.add(i)
+                continue
+        if "src" in e or e.get("type") not in src["entities"]:
+            carried.add(i)
+        else:
+            lost.append("entity %s" % k)
+    out["entities"] = _merge(out["entities"], old_ents, carried, dropped)
+    # props: the other passes' (and the world trees, which clear the small scenery round their foot)
+    have = {}
+    for p in out["props"]:
+        have[_key(p)] = have.get(_key(p), 0) + 1
+    old_props = old.get("props", [])
+    carried = set()
+    for i, p in enumerate(old_props):
+        k = _key(p)
+        if have.get(k):
+            have[k] -= 1
+            continue
+        t = p.get("type")
+        if "src" in p or t in TREE_FOOT or (t not in SCENERY and t not in src["props"]):
+            carried.add(i)
+        elif t not in SCENERY:
+            lost.append("prop %s" % k)
+    feet = [(old_props[i]["cell"], TREE_FOOT[old_props[i]["type"]]) for i in carried if old_props[i].get("type") in TREE_FOOT]
+    dropped = {j for j, p in enumerate(out["props"]) if p.get("type") in TREE_CLEARS and
+               any(abs(p["cell"][0] - c[0]) <= r and abs(p["cell"][1] - c[1]) <= r for c, r in feet)}
+    out["props"] = _merge(out["props"], old_props, carried, dropped)
+    return notes, lost
 
 
 def _whole(v):
@@ -755,14 +983,40 @@ def main():
         out_dir = args[args.index("--out") + 1]
     elif not write:
         out_dir = os.path.join(ROOT, "tools", "island_preview")
-    names = [a for a in args if not a.startswith("--") and a != out_dir] or ISLANDS
+    skip = {out_dir, args[args.index("--keep-from") + 1] if "--keep-from" in args else None}
+    names = [a for a in args if not a.startswith("--") and a not in skip] or ISLANDS
     os.makedirs(SRC, exist_ok=True)
     os.makedirs(out_dir, exist_ok=True)
     for n in ISLANDS:
         if not os.path.exists(os.path.join(SRC, n + ".json")):
             shutil.copy(os.path.join(MAPS, n + ".json"), os.path.join(SRC, n + ".json"))
-    for n in names:
+    keep_from = None if "--no-keep" in args else args[args.index("--keep-from") + 1] if "--keep-from" in args else MAPS
+    built, failed = [], False
+    for n in names:  # (all built and checked first: nothing is written if one fails)
         d = build(n)
+        path = os.path.join(keep_from, n + ".json") if keep_from else None
+        old = json.load(open(path, encoding="utf-8")) if path and os.path.exists(path) else None
+        try:
+            notes, lost = keep(n, d, old)
+        except KeepError as e:
+            print("FAILED: " + str(e), file=sys.stderr)
+            failed = True
+            continue
+        for note in notes:
+            print("  " + note)
+        if lost:
+            print("%s: the rebuild would lose %d thing(s) from %s:" % (n, len(lost), path), file=sys.stderr)
+            for x in lost:
+                print("    " + x[:240], file=sys.stderr)
+            if "--force" not in args:
+                failed = True
+                continue
+        built.append((n, d))
+    if failed:
+        print("Nothing written. Fix the above (or --force to lose what's listed; a lost cave can't be forced).",
+              file=sys.stderr)
+        sys.exit(1)
+    for n, d in built:
         with open(os.path.join(out_dir, n + ".json"), "w", encoding="utf-8", newline="\n") as f:
             f.write(fmt(d))
         print("%-18s %dx%d  %d props  %d nodes" % (n, d["size"][0], d["size"][1], len(d["props"]), len(d["nodes"])))
