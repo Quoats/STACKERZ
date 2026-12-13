@@ -220,6 +220,7 @@ func _ready() -> void:
 		await _opening_tests()
 		await _bridge_tests()
 		await _dais_tests()
+		await _island_seed_tests()
 		await _cave_tests()
 		_swap_fade_tests()
 		await _water_tests()
@@ -2643,6 +2644,68 @@ func _swim_tests() -> void:
 	check(not p.in_water, "out of the water, you're out of it")
 
 
+func _load_map(path: String) -> void:
+	Session.map_path = path
+	Session.map_arrive = ""
+	Session.map_return = {}
+	get_tree().change_scene_to_file("res://scenes/map.tscn")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	map_node = get_tree().current_scene
+	map_node.input_provider = _provider
+	cur.clear()
+	map_node._opening_t = 0.0
+	await ticks(10)
+
+
+## A seed found out on a real island: one more of that island's seeds (the HUD's count, its shop's), no coins, and
+## saved (Session.add_island_seed), so it's still gone when the island is loaded again in a new session.
+func _island_seed_tests() -> void:
+	print("== the islands' own seeds")
+	var keep := [Session.map_path, Session.map_arrive, Session.map_return, Session.map_taken.duplicate(true)]
+	await _load_map("res://maps/world_1.json")
+	var seed_th := {}
+	for th: Dictionary in map_node.things.things:
+		if str(th.type) == "seed" and str(th.key) != "" and not th.on and not Session.has_island_crown(str(th.key)):
+			seed_th = th
+			break
+	check(not seed_th.is_empty(), "World 1 has a seed out on the island")
+	if seed_th.is_empty():
+		return
+	var key := str(seed_th.key)
+	var w := Session.island_of_map(map_node.map.path, map_node.map.name)
+	var count_was := Session.island_seeds(w)
+	var total_was := Session.seeds_total()
+	var coins_was: int = map_node.team_coins()
+	var p: MapPlayer = map_node.players[0]
+	p.global_position = (seed_th.at as Vector3) + Vector3(0, MapPlayer.FEET + 0.1, 0)
+	p.velocity = Vector3.ZERO
+	for i in 30:
+		await ticks(1)
+		if seed_th.on:
+			break
+	await ticks(2)
+	var label: Label = map_node._seed_label
+	check(w == 0 and seed_th.on and Session.island_seeds(w) == count_was + 1 and Session.seeds_total() == total_was + 1
+		and label != null and label.text == "%d" % (count_was + 1),
+		"picking up an island's seed adds one to its seed count, and the HUD counter shows it (%d -> %d, HUD %s)"
+		% [count_was, Session.island_seeds(w), label.text if label != null else "-"])
+	check(map_node.team_coins() == coins_was, "...and pays no coins (%d -> %d)" % [coins_was, map_node.team_coins()])
+	Session.map_taken.erase(key)  # (a new session: the island's map_taken is gone, the save's seed is not)
+	await _load_map("res://maps/world_1.json")
+	var back := {}
+	for th: Dictionary in map_node.things.things:
+		if str(th.key) == key:
+			back = th
+	check(back.is_empty() and Session.island_seeds(w) == count_was + 1,
+		"...it stays gone when the island is loaded again, and still counts (%s, %d)" % [str(not back.is_empty()), Session.island_seeds(w)])
+	Session.stats.erase(Session.ISLE + key)
+	Session.map_path = keep[0]
+	Session.map_arrive = keep[1]
+	Session.map_return = keep[2]
+	Session.map_taken = keep[3]
+
+
 ## The ponds on a real island, deep; and World 1's and World 2's hidden flooded caves (MapCave): down at the bottom
 ## of a pond, a glowing mouth that beams you down into a room under the island - water, ores, a caged pet - and a
 ## pad in it that beams you back.
@@ -2977,7 +3040,8 @@ func _thing_tests() -> void:
 		if s is CrownGet.Show3D and bool(s.get("seed")):
 			seed_show = s
 	check(seed_show != null and Session.map_taken.has("test#seed") and not seed_th.node.visible and p.cheer_t > 0.0
-		and Session.coins_of(p.slot) > coins_was, "a seed found: taken once, its finder cheers and holds it up, and the count goes up")
+		and Session.coins_of(p.slot) == coins_was and Session.has_island_crown("test#seed"),
+		"a seed found: taken once and saved (no coins), its finder cheers and holds it up")
 	var held_model: bool = seed_show != null and (seed_show.get("crown") as Node).get_child_count() > 0 \
 		and (seed_show.get("crown") as Node).get_child(0) is BossModel \
 		and ((seed_show.get("crown") as Node).get_child(0) as BossModel).type == "seed_pinecone"
@@ -2988,6 +3052,7 @@ func _thing_tests() -> void:
 	check(popped[0] and not is_instance_valid(s2) and (seed_show == null or not is_instance_valid(seed_show)),
 		"...then it shrinks into them and the show ends (its done called)")
 	Session.map_taken.erase("test#seed")
+	Session.stats.erase(Session.ISLE + "test#seed")
 	clean.call()
 	var cp := _thing("checkpoint", at.call(Vector3.ZERO))
 	await ticks(2)

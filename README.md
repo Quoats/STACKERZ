@@ -902,7 +902,8 @@ seeds ("2/5") and the sprouts ("1/3") of the level you're in.
 - **Seeds:** 5 per level, one kind per world (acorn, pinecone, pumpkin pip, ember seed,
   cactus seed, coconut, date, glow spore: `Session.SEED_KINDS`). Every **10** found hatch a
   rare sprout (one of the shop's own nobody playing has yet) for everyone playing, named on
-  the results screen. The map's tally shows the seeds found.
+  the results screen. The map's tally shows the seeds found. Seeds found out on an island count too
+  (no coins: one more of that island's seeds, saved for good with `Session.add_island_seed`).
 - **Coin kinds** (`scripts/game/coin_kinds.gd`, the same in the levels, the 3D levels and on the islands):
   - Every ordinary coin shows **gold, silver or bronze**. It's only a look: each one is still worth 1. The look
     comes from a hash of the coin's cell, never from a random roll, so every machine online sees the same coins.
@@ -1516,8 +1517,8 @@ on, the knock-out costs a life first, and with none left you sit out (in 3D, and
   drawn small and tinted in 2D, his own model shrunk, recoloured and without the royal things in 3D
   (`EnemyModels.chick`, `MapEnemies.SMALL`). Quick, and they go for the nearest player. Stomp them.
 - **Boss pets:** beating a boss gives everyone playing its own pet (`Session.BOSS_PETS`, `Followers.BOSS_FROM`).
-- **Seeds are each island's currency:** the shop's sprouts cost the island's own seeds (found in its levels),
-  and the counter shows that island's seed (`Session.island_seeds`, `spend_seeds`).
+- **Seeds are each island's currency:** the shop's sprouts cost the island's own seeds (found in its levels
+  and out on the island itself), and the counter shows that island's seed (`Session.island_seeds`, `spend_seeds`).
 - **Mounts are ridden on the islands** (`scripts/map/map_mounts.gd`): GRAB on and off, each kind's own
   moves (flutter, flaps and glide, hover, camel hops, the turtle swimming over water, yak and horse ramming at
   a sprint, the lizard stomping anything), its sprint and pound sounds and effects; a hit knocks you off and
