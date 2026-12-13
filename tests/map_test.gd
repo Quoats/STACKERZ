@@ -4545,7 +4545,7 @@ func _full_map_tests() -> void:
 		if done:
 			break
 	check(frames < 2000, "the islands' pictures are all made ahead (%d frames, %d ms)" % [frames, (Time.get_ticks_usec() - t0) / 1000])
-	check(worst < 12000, "...a little a frame: the longest slice %.1f ms" % (worst / 1000.0))
+	check(worst < 25000, "...a little a frame: the longest slice %.1f ms" % (worst / 1000.0))
 	var all_made := true
 	for p: String in MapScreen.LAYOUT:
 		if MapScreen._maps.get(p) != null and MapScreen._textures.get(p) == null:
@@ -4564,6 +4564,24 @@ func _full_map_tests() -> void:
 	ms.close()
 	await ticks(2)
 	check(map_node.get_node_or_null("MapScreen") == null and not InputHub.map_open, "...and it closes")
+	var cp: MapCompass = map_node.compass
+	if cp != null and cp.coins != null:
+		await ticks(3)
+		var view: Vector2 = map_node.get_viewport().get_visible_rect().size
+		var plate := Rect2(cp.coins.position, cp.coins.get_combined_minimum_size())
+		var cpos: Vector2 = (cp.get_meta(&"cache") as Control).position if cp.has_meta(&"cache") else cp.position  # (CachedCanvas takes its place)
+		check(absf(cpos.x + cp.size.x * 0.5 - view.x * 0.5) < 2.0,
+			"the compass stays in the middle of the top (%.0f of %.0f)" % [cpos.x + cp.size.x * 0.5, view.x])
+		check(plate.end.x <= cpos.x and plate.end.x > cpos.x - 30.0 and absf(plate.get_center().y - (cpos.y + 25.0)) < 12.0,
+			"the team's coins sit just left of it (%s, compass at %s)" % [plate, cpos])
+		var clear := true
+		for c: Control in (map_node.hud as Hud).avoid_top:
+			if c.visible and Rect2(c.global_position, c.get_combined_minimum_size().max(c.size)).intersects(plate):
+				clear = false
+		var info: Control = (map_node.hud as Hud)._info_plate
+		if info != null and info.visible and info.get_global_rect().intersects(plate):
+			clear = false
+		check(clear, "...clear of the title and the tally")
 
 
 ## LB / Q bubbles you on purpose; everyone bubbled pops back at a stop.

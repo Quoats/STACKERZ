@@ -2612,19 +2612,31 @@ func _build_hud() -> void:
 	var tally := HBoxContainer.new()
 	tally.add_theme_constant_override("separation", 8)
 	tally_panel.add_child(tally)
-	# the team's coins (every wallet on the map, added up) and the medals found on this save
+	# the team's coins (every wallet on the map, added up): a plate of their own just left of the compass, so the
+	# compass stays in the middle of the screen (MapCompass.coins); in the tally where there's no compass
+	var bank_row := tally
+	if compass != null:
+		var coins_plate := Hud._plate()
+		coins_plate.name = "TeamCoins"
+		hud.add_cached(coins_plate)
+		bank_row = HBoxContainer.new()
+		bank_row.add_theme_constant_override("separation", 8)
+		coins_plate.add_child(bank_row)
+		compass.coins = coins_plate
 	var team := UiKit.text(22, UiKit.SUB_COLOR)
 	team.text = "Team coins"
-	tally.add_child(team)
+	bank_row.add_child(team)
 	var bank_coin := Hud._icon(Hud.coin_icon(), 32)
 	HudArt.smooth(bank_coin)
-	tally.add_child(bank_coin)
+	bank_row.add_child(bank_coin)
 	_bank_label = UiKit.text(28)
 	_bank_label.text = "%d" % team_coins()
-	tally.add_child(_bank_label)
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(10, 0)
-	tally.add_child(gap)
+	bank_row.add_child(_bank_label)
+	if compass == null:
+		var gap := Control.new()
+		gap.custom_minimum_size = Vector2(10, 0)
+		tally.add_child(gap)
+	# and the medals found on this save
 	var medal_total := Session.crowns_total()  # (the levels', the islands' and the green crowns)
 	var ml_name := UiKit.text(22, UiKit.SUB_COLOR)
 	ml_name.text = "Crowns"

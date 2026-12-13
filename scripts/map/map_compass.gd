@@ -36,6 +36,8 @@ var _show := 0.0         # fades in and out
 var accent := Color(1, 0.86, 0.3)
 var wide := WIDE         # this frame's width
 var span := SPAN         # and how many degrees that shows
+var coins: Control       # the team's coins plate (WorldMap): kept just left of the strip, the strip still centred
+const COINS_GAP := 10.0
 
 
 func _init(world_map: Node) -> void:
@@ -86,9 +88,13 @@ func _fit() -> void:
 	var free := hud.top_free()
 	var left := free.x + PAD
 	var right := free.y - PAD
+	var cw := 0.0  # (room for the coins plate on the strip's left)
+	if coins != null and is_instance_valid(coins):
+		cw = coins.get_combined_minimum_size().x + COINS_GAP
+		left += cw
 	var top := hud.top_edge() + 12.0
 	if right - left < SLIM:  # (no room up there: a row of its own under the plates)
-		left = PAD
+		left = PAD + cw
 		right = view.x - PAD
 		top = free.z + 8.0
 	if hud.top_inset() > 0.0:
@@ -98,6 +104,14 @@ func _fit() -> void:
 	var x := clampf(view.x * 0.5 - wide * 0.5, left, right - wide)
 	position = Vector2(x, top).round()
 	size = Vector2(wide, HIGH + LANE)
+	if cw > 0.0:
+		var cs := coins.get_combined_minimum_size()
+		var at := Vector2(x - cw, top + (HIGH - cs.y) * 0.5).round()
+		if coins.position != at:  # (only on a change: a move makes the HUD's picture again)
+			coins.position = at
+		coins.visible = visible
+		if not is_equal_approx(coins.modulate.a, modulate.a):
+			coins.modulate.a = modulate.a
 	hud.toast_drop = (top + HIGH + LANE + 6.0 - Hud.TOAST_TOP) if visible else 0.0
 
 
