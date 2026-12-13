@@ -5,6 +5,7 @@ extends Node
 ## Run: godot --headless --path . res://tests/map_test.tscn
 
 const J := InputFrame.JUMP
+const WedgeCount := preload("res://tools/wedge_count.gd")
 var failed := 0
 var cur: Dictionary = {}
 var map_node
@@ -3771,11 +3772,56 @@ func _water_tests() -> void:
 	check(edge.safe_spot(Vector3(-50, 3, 7), 2) == edge.safe_spot(Vector3(-50, 3, 7), 2)
 		and edge.cell_of(edge.safe_spot(Vector3(-50, 3, 7), 2)) == edge.nearest_ground(Vector2i(-25, 3)), "a spot off the map comes in to the nearest land")
 
+	# Walking the rounded rise and the L of ramps: the feet stay on the ground drawn - never floating, never sunk.
+	await _load_water_map(WEDGE_MAP, 1)
+	await ticks(20)
+	var wp: MapPlayer = map_node.players[0]
+	var bad: Array = []
+	for leg: Array in [[Vector2i(6, 4), Vector3(1, 0, 0)], [Vector2i(11, 7), Vector3(-1, 0, 0)], [Vector2i(1, 1), Vector3(1, 0, 1)],
+			[Vector2i(4, 4), Vector3(-1, 0, -1)]]:
+		wp.global_position = map_node.map.cell_top(leg[0]) + Vector3(0, MapPlayer.FEET + 0.05, 0)
+		wp.velocity = Vector3.ZERO
+		await ticks(10)
+		cur[wp.slot] = leg[1]
+		for i in 70:
+			await ticks(1)
+			var gap := _ground_gap(wp)
+			if wp.grounded() and absf(gap) > 0.06 and bad.size() < 6:
+				bad.append("%s %.2f" % [map_node.map.cell_of(wp.global_position), gap])
+		cur[wp.slot] = Vector3.ZERO
+	check(bad.is_empty(), "walking a rounded rise and ramps: standing on the ground drawn (%s)" % str(bad))
+
 	Session.map_path = keep[0]
 	Session.map_unlock_all = keep[1]
 	Session.roster.assign(keep[2])
 	Session.world_edit = keep[3]
 	Session.map_test = keep[4]
+
+
+## How far a player's feet are over the ground drawn under them (the highest of it under their footprint).
+func _ground_gap(p: MapPlayer) -> float:
+	var m: MapData = map_node.map
+	var at := p.global_position
+	var top := -INF
+	for o: Vector2 in [Vector2.ZERO, Vector2(MapCollide.R, MapCollide.R), Vector2(-MapCollide.R, MapCollide.R),
+			Vector2(MapCollide.R, -MapCollide.R), Vector2(-MapCollide.R, -MapCollide.R)]:
+		var q := at + Vector3(o.x, 0, o.y)
+		var c := m.cell_of(q)
+		if m.has_ground(c.x, c.y):
+			top = maxf(top, m.surface_y(q))
+	return at.y - MapPlayer.FEET - top
+
+
+## A 2-step rise (x 9+) linked up by one 1-step cell (8, 4), a 2-high block nothing links (5..6, 1..2), a 4-high
+## pillar (5, 6), and an L of ramps: (2, 2) down to the south, (3, 1) and (3, 2) down to the east.
+const WEDGE_MAP := {"format": 1, "name": "Wedge Test", "theme": "meadow", "size": [16, 10],
+	"height": ["0000000000000000", "0111022002222220", "0111022002222220", "0000000002222220", "0000000012222220",
+		"0000000002222220", "0000040002222220", "0000000002222220", "0000000002222220", "0000000000000000"],
+	"ground": ["................", ".gggggggggggggg.", ".gggggggggggggg.", ".gggggggggggggg.", ".gggggggggggggg.",
+		".gggggggggggggg.", ".gggggggggggggg.", ".gggggggggggggg.", ".gggggggggggggg.", "................"],
+	"shape": ["................", "...r............", "..rr............", "................", "................",
+		"................", "................", "................", "................", "................"],
+	"nodes": [{"id": "start", "type": "start", "cell": [12, 4]}], "paths": [], "props": []}
 
 
 ## A long flat field with loose props on it (MapCarry).
@@ -4550,6 +4596,27 @@ func _mount_anim_tests() -> void:
 	sp.queue_free()
 
 
+## Where a fixed cell's (a node's pad, a ramp) smooth neighbours don't meet its corners on the edge they share:
+## ["cell->neighbour corner gap"]. A neighbour more than SMOOTH_SPAN away (a cliff) or one that keeps its own
+## corners (a ledge, another node) is left out.
+func _seam_steps(m: MapData, fc: Vector2i) -> Array:
+	var out: Array = []
+	var k := m.corners(fc.x, fc.y)
+	# the fixed cell's corners on each side, then the neighbour's facing them (NW 0, NE 1, SE 2, SW 3)
+	var sides := {Vector2i(0, -1): [0, 1, 3, 2], Vector2i(1, 0): [1, 2, 0, 3], Vector2i(0, 1): [2, 3, 1, 0], Vector2i(-1, 0): [3, 0, 2, 1]}
+	for dir: Vector2i in sides:
+		var o: Vector2i = fc + dir
+		if not m._rounds(o.x, o.y) or absi(m.height_at(o.x, o.y) - m.height_at(fc.x, fc.y)) > MapData.SMOOTH_SPAN:
+			continue
+		var e: Array = sides[dir]
+		var nk := m.corners(o.x, o.y)
+		var ga := absf(k[e[0]] - nk[e[2]])
+		var gb := absf(k[e[1]] - nk[e[3]])
+		if ga > 0.01 or gb > 0.01:
+			out.append("%s->%s %.2f/%.2f" % [fc, o, ga, gb])
+	return out
+
+
 func _slope_tests() -> void:
 	print("== slopes and hills")
 	var m := MapData.from_dict(MapData.blank(8, 8, "meadow"))
@@ -4591,6 +4658,69 @@ func _slope_tests() -> void:
 	if t.body != null:
 		(t.body as Node).free()
 	check(map_node.map.smooth(), "the islands have smooth hills")
+	# A node's pad and a ramp keep their own corners; the smooth ground round them meets them there (no V wedge).
+	var w := MapData.from_dict(MapData.blank(9, 9, "meadow"))
+	for z in range(1, 8):
+		for x in range(1, 8):
+			w.set_height(x, z, 1 if x >= 5 else 0)
+	w.set_height(4, 4, 1)
+	w.nodes.append({"id": "pad", "type": "level", "cell": [4, 4]})
+	w.set_shape(4, 6, MapData.SHAPE_RAMP)
+	w.set_height(4, 6, 1)
+	w.refresh_shape()
+	check(w.corners(4, 4) == PackedFloat32Array([1, 1, 1, 1]), "a node's pad stays flat beside smooth ground")
+	check(w.corners(4, 6).count(1.0) == 2 and w.corners(4, 6).count(0.0) == 2, "...and a ramp keeps its slope (%s)" % str(w.corners(4, 6)))
+	var steps: Array = []
+	for fixed: Vector2i in [Vector2i(4, 4), Vector2i(4, 6)]:
+		steps.append_array(_seam_steps(w, fixed))
+	check(steps.is_empty(), "...the ground round them meets their corners (no wedge step) %s" % str(steps))
+	steps = []
+	var seen := 0
+	for f: String in ["world_3.json", "wild_west.json", "dragon_roost.json", "world_1.json"]:
+		var im := MapData.load_file("res://maps/" + f)
+		im.refresh_shape()
+		for n in im.nodes:
+			for s: String in _seam_steps(im, im.node_cell(n)):
+				steps.append("%s %s" % [f, s])
+		seen += 1
+	check(seen == 4 and steps.is_empty(), "...on the islands a node's neighbours meet its pad, no step on a shared corner %s" % str(steps.slice(0, 6)))
+	# No V-shaped wedge steps anywhere: two cells sharing an edge meet at both ends of it or at neither.
+	var wm := MapData.from_dict(WEDGE_MAP)
+	wm.refresh_shape()
+	check(int(WedgeCount.count(wm).total) == 0, "no wedge steps: a 2-step rise and an L of ramps (%s)" % str(WedgeCount.count(wm)))
+	var rim := [wm.corners(9, 1), wm.corners(9, 4), wm.corners(9, 8), wm.corners(8, 4)]
+	check(rim[0][0] < 2.0 and rim[0][3] < 2.0 and rim[1][0] < 2.0 and rim[2][3] < 2.0 and rim[1][0] == rim[3][1] and rim[1][3] == rim[3][2],
+		"...a 2-step rise that a 1-step cell links up rounds along its whole length, to the sea at each end (%s)" % str(rim))
+	var block: Array = [wm.corners(5, 1), wm.corners(6, 1), wm.corners(5, 2), wm.corners(6, 2)]
+	check(block.all(func(k: PackedFloat32Array) -> bool: return k == PackedFloat32Array([2, 2, 2, 2])),
+		"...one nothing links up stays a cliff all round (%s)" % str(block))
+	check(wm.corners(5, 6) == PackedFloat32Array([4, 4, 4, 4]), "...and so does a taller rise")
+	var ra := wm.corners(2, 2)
+	var rb := wm.corners(3, 2)
+	check(ra[2] == rb[3] and ra[1] == rb[0] and ra[0] - ra[3] == 1.0 and rb[0] - rb[1] == 1.0,
+		"...two ramps meeting at an L agree on their shared corner, and each still runs a step down (%s %s)" % [ra, rb])
+	var wedges: Array = []
+	for f: String in DirAccess.get_files_at("res://maps"):
+		var sm := MapData.load_file("res://maps/" + f) if f.ends_with(".json") else null
+		if sm != null:
+			sm.refresh_shape()
+			var r: Dictionary = WedgeCount.count(sm)
+			if int(r.total) > 0:
+				wedges.append("%s %d" % [f, r.total])
+	check(wedges.is_empty(), "every shipped island: no wedge steps in the ground (%s)" % str(wedges))
+	var mc: MapCollide = map_node.collide
+	var mm: MapData = map_node.map
+	var off := 0
+	for n in mm.nodes:
+		var nc := mm.node_cell(n)
+		for c: Vector2i in [nc, nc + Vector2i(1, 0), nc + Vector2i(-1, 0), nc + Vector2i(0, 1), nc + Vector2i(0, -1)]:
+			if mc != null and mc._corners.has(c):
+				var ck: PackedFloat32Array = mc._corners[c]
+				var k2 := mm.corners(c.x, c.y)
+				for i in 4:
+					if absf(ck[i] - k2[i] * MapData.STEP) > 0.001:
+						off += 1
+	check(mc != null and off == 0, "...and the ground you stand on round the pads is the ground drawn (%d off)" % off)
 
 
 ## NSMBW bubbles on an island (MapBubbles): knocked out, you float in a bubble a friend pops; a tap of

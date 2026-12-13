@@ -1478,9 +1478,15 @@ island with hills lays a winding road (`TerrainTools.road`). **M** on an island 
 (`MapScreen`): every island, its levels, houses, pipes and places, and everyone on it.
 
 **Slopes and hills** (islands and 3D levels alike; `MapData.corners`, `MapBuilder.terrain`): each cell's top
-is four corner heights. With **smooth hills** (every map, unless its Terrain says **Blocky**) a corner where
-the four cells round it differ by at most 2 steps sits at their average, so gentle rises roll into slopes;
-taller cliffs, coasts, pools and the cells nodes stand on stay sharp. The Island Editor's Height row adds
+is four corner heights. With **smooth hills** (every map, unless its Terrain says **Blocky**) the cells round a
+corner that are a step or less apart share it at their average, so gentle rises roll into slopes; taller cliffs
+(more than 2 steps), coasts, pools and the cells nodes stand on stay sharp. Two cells sharing an edge meet at
+both ends of it or at neither: a 2-step rise that a 1-step cell links up rounds along its whole length (until the
+sea, a pad, a ramp, a ledge or a taller cliff ends it), and one that nothing links stays a cliff - paint **Sharp**
+to keep a rim a ledge. A node's pad and a ramp keep their own corners, and the smooth ground round them meets
+those corners; ramps that meet on a corner (an L, a diagonal stair) share its height. No V-shaped wedge step
+anywhere (`godot --headless --path . res://tools/wedge_count.tscn` counts them per island: 0 on every shipped
+one, and map_test checks it). The Island Editor's Height row adds
 **Ramp** (a slope down to the cell's lowest neighbour, however far), **Sharp** (always a flat-topped block,
 a ledge to jump) and **Auto** (the map's rule) - saved as `"shape"` rows (`.` auto, `r` ramp, `x` sharp)
 and `"smooth": false` for blocky. The 2D map shows them too: sloped cells shaded light on their high corners
