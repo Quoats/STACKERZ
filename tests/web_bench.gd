@@ -348,6 +348,21 @@ func _case(quality: String, label: String, what: String) -> void:
 					p.call("set_costume", x.substr(8))
 	for i in WARM:
 		await get_tree().process_frame
+	if exps.has("glow-ab"):  # (a look: the scene held still, a shot with the glow on, then one with it off)
+		scene.process_mode = Node.PROCESS_MODE_DISABLED
+		for k in 5:
+			await get_tree().process_frame
+		for ab in ["glowA", "glowB"]:
+			if ab == "glowB":
+				for we in get_tree().root.find_children("*", "WorldEnvironment", true, false):
+					if (we as WorldEnvironment).environment != null:
+						(we as WorldEnvironment).environment.glow_enabled = false
+				for k in 5:
+					await get_tree().process_frame
+			_js("window.__shot = '%s';" % ab)
+			while str(JavaScriptBridge.eval("String(window.__next)", true)) != ab:
+				await get_tree().process_frame
+		scene.process_mode = Node.PROCESS_MODE_INHERIT
 	if exps.has("swim") and what == "map":
 		var spots := PerfProbe.water_cells(scene)
 		for k in 6:
@@ -473,6 +488,8 @@ func _case(quality: String, label: String, what: String) -> void:
 	if exps.has("no-players-proc") and what == "map":
 		for q: Node in scene.get("players"):
 			q.process_mode = Node.PROCESS_MODE_DISABLED
+	if exps.has("no-render"):  # (`no-render`: nothing drawn - the scripts' and the sim's share of a frame)
+		RenderingServer.render_loop_enabled = false
 	if exps.has("no-hud"):
 		for c in scene.get_children():
 			if c is CanvasLayer:
@@ -487,6 +504,10 @@ func _case(quality: String, label: String, what: String) -> void:
 	if exps.has("swim") and what == "map":  # (`?x=swim`: everyone kept in the water)
 		swim_spots = PerfProbe.water_cells(scene)
 		print("BENCH swim: %d water cells" % swim_spots.size())
+	if exps.has("laps"):  # (`laps`: each part of the game's tick, ms a tick, in window.__parts)
+		World.laps.clear()
+		World.laps_on = true
+	var ticks0 := Engine.get_physics_frames()
 	var last := Time.get_ticks_usec()
 	for i in FRAMES:
 		if not swim_spots.is_empty() and i % 15 == 0:
@@ -500,6 +521,16 @@ func _case(quality: String, label: String, what: String) -> void:
 		proc += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
 		phys += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
 		draws += int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+	var ticks := Engine.get_physics_frames() - ticks0
+	if World.laps_on:
+		World.laps_on = false
+		var ks := World.laps.keys()
+		ks.sort_custom(func(a: String, b: String) -> bool: return World.laps[a] > World.laps[b])
+		var line := "%s %s ticks/frame %.2f laps:" % [quality, label, float(ticks) / FRAMES]
+		for k: String in ks:
+			line += "  %s %.2f" % [k, World.laps[k] / 1000.0 / maxi(ticks, 1)]
+		print("BENCH " + line)
+		_js("window.__parts = (window.__parts || '') + %s;" % JSON.stringify(line + "\n"))
 	if what == "map":  # (where the island's script time goes: each part run 10 more times on its own)
 		var parts := {}
 		var t0 := Time.get_ticks_usec()
@@ -522,6 +553,7 @@ func _case(quality: String, label: String, what: String) -> void:
 	var sum := 0.0
 	for t: float in frames:
 		sum += t
+	RenderingServer.render_loop_enabled = true
 	rows.append([quality, label, sum / FRAMES, frames[int(FRAMES * 0.95)], 100.0 * slow / FRAMES, proc / FRAMES, phys / FRAMES, draws / FRAMES])
 	print("BENCH done %s %s" % [quality, label])
 	scene.queue_free()

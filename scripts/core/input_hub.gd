@@ -37,6 +37,13 @@ static var _lt_down: Dictionary = {}  # device * 16 + axis -> that trigger curre
 var up_jumps := true
 
 
+## A keyboard watched for a drop-in (no player's) that poll() could only find untouched: nothing held at its last
+## poll and no key, mouse button or pad button down anywhere. The watch skips reading its bindings then - every
+## tick, for both keyboards, that read cost more than the rest of a level's drop-in check.
+func idle_keyboard(device: int) -> bool:
+	return (device == KB_A or device == KB_B) and int(_prev.get(device, 0)) == 0 and not Input.is_anything_pressed()
+
+
 func poll(device: int) -> InputFrame:
 	var raw := read(device, up_jumps)
 	var f := InputFrame.make(_prev.get(device, 0), raw.x, raw.y, int(raw.z))

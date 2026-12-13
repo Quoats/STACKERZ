@@ -589,6 +589,8 @@ func _drop_ins() -> void:
 			_idle_pads[d] = true
 			_hub.prime(d)  # a button already held when it showed up doesn't count
 			continue
+		if _hub.idle_keyboard(d):
+			continue  # (nobody's pressing anything: nothing to read)
 		var f := _hub.poll(d)
 		if f.just(InputFrame.JUMP) or f.just(InputFrame.PAUSE) or (d >= 0 and not Input.is_joy_known(d) and f.pressed != 0):
 			if InputHub.is_echo(d):  # (a gaming keyboard's own "pad", pressed with a key)
@@ -933,6 +935,7 @@ func _process(delta: float) -> void:
 		props.present(delta)
 	if carry != null:
 		carry.present(delta)
+	_spin_coins()
 	_net_controls_step()  # (online: this machine's own Controls page, over the game)
 	if _net_bots == null:
 		_net_bots = NetBots.new(self)
@@ -2074,6 +2077,31 @@ func _pop_power(kind: String, at: Vector3, by: MapPlayer, n: int) -> void:
 		"pop": {"t": 0.0, "from": at, "top": at + Vector3.UP * 0.75, "land": land}})
 
 
+## The coins turning (presentation): once a frame, after a tick that reached _blocks_and_coins (so they hold still
+## while the island waits - a menu, the pause - as when they turned in the tick), not once a tick.
+var _coin_spin_due := false
+
+
+func _spin_coins() -> void:
+	if not _coin_spin_due:
+		return
+	_coin_spin_due = false
+	for i in _coins.size():
+		var c := _coins[i]
+		if c.has("pop") or str(c.get("kind", "")) == "green_crown":
+			continue  # (on its way out of a block; the green crown turns itself)
+		var sp: Sprite3D = c.node
+		if not is_instance_valid(sp):
+			continue
+		if sp.layers == 0:  # a 3D coin turns for real
+			var c3: Node3D = sp.get_node_or_null(^"Coin3D")
+			if c3 != null:
+				sp.scale.x = 1.0
+				c3.rotation.y = _t * 2.6 + i
+				continue
+		sp.scale.x = absf(DetMath.cos(_t * 3.0 + i)) * 0.8 + 0.2
+
+
 func _blocks_and_coins(dt: float) -> void:
 	for blk in _blocks:
 		var node: MeshInstance3D = blk.node
@@ -2105,9 +2133,16 @@ func _blocks_and_coins(dt: float) -> void:
 				_pop_power(kind, node.position, p, _blocks.find(blk))  # (out it comes: go and grab it)
 				Sfx.play(&"item_appear", node.position)
 				break
+	var magnets: Array[MapPlayer] = []  # (who has the Coin Magnet: asked once a tick, not once a coin)
+	for p in players:
+		if p.has_power("magnet"):
+			magnets.append(p)
+	_coin_spin_due = true  # (the coins turn once a frame, in _process: presentation)
 	for i in range(_coins.size() - 1, -1, -1):
 		var c := _coins[i]
 		var sp: Sprite3D = c.node
+		var kind := str(c.get("kind", ""))
+		var kind_c := kind if c.has("kind") else "coin"
 		if c.has("pop"):  # a power-up on its way out of a ? block: up out of it, then a hop down beside it
 			var pop: Dictionary = c.pop
 			pop.t = float(pop.t) + dt
@@ -2120,27 +2155,24 @@ func _blocks_and_coins(dt: float) -> void:
 			sp.position = top.lerp(land, k) + Vector3.UP * DetMath.sin(k * PI) * 0.8
 			if k >= 1.0:
 				c.erase("pop")
-		elif str(c.get("kind", "")) == "green_crown":
-			pass  # (the green crown turns itself)
-		elif sp.layers == 0 and sp.get_node_or_null("Coin3D") != null:  # a 3D coin turns for real
-			sp.scale.x = 1.0
-			(sp.get_node("Coin3D") as Node3D).rotation.y = _t * 2.6 + i
-		else:
-			sp.scale.x = absf(DetMath.cos(_t * 3.0 + i)) * 0.8 + 0.2
-		if str(c.get("kind", "coin")) == "coin":  # the Coin Magnet (as pickups.gd): coins this close fly to you
+		if kind_c == "coin" and not magnets.is_empty():  # the Coin Magnet (as pickups.gd): coins this close fly to you
 			var to_p: MapPlayer = null
 			var best := Tuning.MAGNET_REACH * MapPlayer.MAP_SCALE
-			for p in players:
-				if p.has_power("magnet") and p.global_position.distance_to(sp.position) < best:
+			for p in magnets:
+				if p.global_position.distance_to(sp.position) < best:
 					to_p = p
 					best = p.global_position.distance_to(sp.position)
 			if to_p != null:
 				sp.position = sp.position.move_toward(to_p.global_position, Tuning.MAGNET_SPEED * MapPlayer.MAP_SCALE * dt)
-		if str(c.get("kind", "")) == "blue" and not bool(c.get("on", false)):
+		if kind == "blue" and not bool(c.get("on", false)):
 			continue  # (an outline: nobody can take it until its switch)
+		var at := sp.position
 		for p in players:
-			if p.global_position.distance_to(sp.position) < 0.85:
-				if str(c.get("kind", "")) in ["green", "green_crown", "blue"]:
+			var pp := p.global_position
+			if absf(pp.x - at.x) >= 0.85 or absf(pp.z - at.z) >= 0.85 or absf(pp.y - at.y) >= 0.85:
+				continue  # (too far on one axis: too far, without the square root)
+			if pp.distance_to(at) < 0.85:
+				if kind in ["green", "green_crown", "blue"]:
 					sp.queue_free()
 					_coins.remove_at(i)
 					_take_special_coin(c, p)
@@ -2148,16 +2180,16 @@ func _blocks_and_coins(dt: float) -> void:
 					break
 				if str(c.key) != "":
 					Session.map_taken[c.key] = true
-				if str(c.get("kind", "coin")) == "powerup":
-					var kind := str(c.get("power", "speed"))
-					if kind in Pickups.POWER_KINDS:
-						Session.queue_power(p.slot, kind)
+				if kind_c == "powerup":
+					var pkind := str(c.get("power", "speed"))
+					if pkind in Pickups.POWER_KINDS:
+						Session.queue_power(p.slot, pkind)
 						p.set_powers(Session.map_powers_for(p.slot))
-						if kind == "star":
+						if pkind == "star":
 							p.give_star()  # (another star: its time starts over)
-						_show_card_text("%s got %s!" % [Session.tag_of(p.slot), World.POWER_NAMES.get(kind, kind)])
+						_show_card_text("%s got %s!" % [Session.tag_of(p.slot), World.POWER_NAMES.get(pkind, pkind)])
 					else:
-						push_warning("World map: unknown power-up kind '%s'" % kind)
+						push_warning("World map: unknown power-up kind '%s'" % pkind)
 						Session.map_taken.erase(c.key)
 						continue
 					Sfx.play(&"powerup", sp.position)
@@ -2558,6 +2590,7 @@ func _bridge_deck(a: Vector3, b: Vector3, n: Dictionary) -> void:
 		box.size = Vector3(1.6 if absf(dir.x) > 0.5 or diag else across, 0.3, 1.6 if absf(dir.z) > 0.5 or diag else across)
 		cs.shape = box
 		cs.position = Vector3(mid.x, y + 0.12 - 0.15, mid.z)
+		cs.set_meta(&"still", true)  # (it never moves: MapCollide works out its bounds once)
 		body.add_child(cs)
 	_spans.append([n, a, dir, length])
 

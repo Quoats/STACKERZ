@@ -1319,56 +1319,82 @@ func play(anim_name: String, dt: float, u := -1.0, period := 0.0) -> void:
 	_pose()
 
 
+const TK_WAVE := 0
+const TK_RISE := 1
+const TK_SPIN := 2
+const _CHANNELS := {"rx": 0, "ry": 1, "rz": 2, "px": 3, "py": 4, "pz": 5, "s": 6, "sx": 7, "sy": 8, "sz": 9}
+static var _compiled := {}  # model key -> {anim -> its tracks as [part, channel, base, amp, rate, phase, flip phase, kind, side]}
+
+
+## A model's animation's tracks, read once into plain numbers (the defs' strings and optional fields looked at once,
+## not every frame by every model on screen).
+static func _tracks_of(key: String, anim_name: String) -> Array:
+	var per: Dictionary = _compiled.get(key, {})
+	if per.has(anim_name):
+		return per[anim_name]
+	var anims: Dictionary = def_of(key).get("anims", {})
+	var raw: Array = anims.get(anim_name, anims.values()[0] if not anims.is_empty() else [])
+	var out: Array = []
+	for tr: Array in raw:
+		var kind := str(tr[7]) if tr.size() > 7 else "s"
+		out.append([str(tr[0]), int(_CHANNELS.get(str(tr[1]), -1)), float(tr[2]), float(tr[3]), float(tr[4]), float(tr[5]),
+			float(tr[6]) if tr.size() > 6 else 0.0, TK_RISE if kind == "r" else (TK_SPIN if kind == "spin" else TK_WAVE),
+			int(tr[8]) if tr.size() > 8 else 0])
+	per[anim_name] = out
+	_compiled[key] = per
+	return out
+
+
 func _pose() -> void:
 	for p: Node3D in _rest:
 		p.transform = _rest[p]
 		p.scale = Vector3.ONE
-	var def: Dictionary = def_of(type)
-	var anims: Dictionary = def.get("anims", {})
-	var tracks: Array = anims.get(anim, anims.values()[0] if not anims.is_empty() else [])
+	var tracks := _tracks_of(type, anim)
 	var turn := {}   # Node3D -> Vector3 (degrees)
 	var move := {}   # Node3D -> Vector3
 	var grow := {}   # Node3D -> Vector3
 	var synced := sync_u >= 0.0 and sync_period > 0.0
 	for tr: Array in tracks:
-		for p: Node3D in _pivots.get(str(tr[0]), []):
+		var side: int = tr[8]
+		for p: Node3D in _pivots.get(tr[0], []):
 			var flip: bool = _mirrored.has(p)
-			if tr.size() > 8 and int(tr[8]) != 0 and (int(tr[8]) == 1) == flip:
+			if side != 0 and (side == 1) == flip:
 				continue  # (one side only)
-			var phase := float(tr[5]) + (float(tr[6]) if flip and tr.size() > 6 else 0.0)
-			var kind := str(tr[7]) if tr.size() > 7 else "s"
+			var phase: float = tr[5] + (tr[6] if flip else 0.0)
+			var base: float = tr[2]
+			var amp: float = tr[3]
+			var rate: float = tr[4]
 			var v: float
-			match kind:
-				"r":
-					var k := clampf(anim_t * float(tr[4]), 0.0, 1.0)
-					v = float(tr[2]) + float(tr[3]) * k * k * (3.0 - 2.0 * k)
-				"spin":
-					v = float(tr[2]) + anim_t * float(tr[4]) * 360.0
+			match tr[7]:
+				TK_RISE:
+					var k := clampf(anim_t * rate, 0.0, 1.0)
+					v = base + amp * k * k * (3.0 - 2.0 * k)
+				TK_SPIN:
+					v = base + anim_t * rate * 360.0
 				_:
 					if synced:  # (whole cycles to the sprite's loop: on its beat)
-						var cycles := maxf(1.0, roundf(float(tr[4]) * sync_period))
-						v = float(tr[2]) + float(tr[3]) * sin(TAU * (sync_u * cycles + phase))
+						var cycles := maxf(1.0, roundf(rate * sync_period))
+						v = base + amp * sin(TAU * (sync_u * cycles + phase))
 					else:
-						v = float(tr[2]) + float(tr[3]) * sin(TAU * (anim_t * float(tr[4]) + phase))
-			var ch := str(tr[1])
-			match ch:
-				"rx", "ry", "rz":
-					var r: Vector3 = turn.get(p, Vector3.ZERO)
-					var axis := {"rx": 0, "ry": 1, "rz": 2}[ch] as int
-					r[axis] += -v if flip and axis < 2 else v
-					turn[p] = r
-				"px", "py", "pz":
-					var m: Vector3 = move.get(p, Vector3.ZERO)
-					var axis2 := {"px": 0, "py": 1, "pz": 2}[ch] as int
-					m[axis2] += -v if flip and axis2 == 2 else v
-					move[p] = m
-				"s", "sx", "sy", "sz":
-					var g: Vector3 = grow.get(p, Vector3.ZERO)
-					if ch == "s":
-						g += Vector3.ONE * v
-					else:
-						g[{"sx": 0, "sy": 1, "sz": 2}[ch] as int] += v
-					grow[p] = g
+						v = base + amp * sin(TAU * (anim_t * rate + phase))
+			var ch: int = tr[1]
+			if ch < 3:  # rx, ry, rz
+				if ch < 0:
+					continue
+				var r: Vector3 = turn.get(p, Vector3.ZERO)
+				r[ch] += -v if flip and ch < 2 else v
+				turn[p] = r
+			elif ch < 6:  # px, py, pz
+				var m: Vector3 = move.get(p, Vector3.ZERO)
+				m[ch - 3] += -v if flip and ch == 5 else v
+				move[p] = m
+			else:  # s, sx, sy, sz
+				var g: Vector3 = grow.get(p, Vector3.ZERO)
+				if ch == 6:
+					g += Vector3.ONE * v
+				else:
+					g[ch - 7] += v
+				grow[p] = g
 	for p: Node3D in turn:
 		var r: Vector3 = turn[p]
 		p.basis = (_rest[p] as Transform3D).basis * Basis.from_euler(Vector3(deg_to_rad(r.x), deg_to_rad(r.y), deg_to_rad(r.z)))

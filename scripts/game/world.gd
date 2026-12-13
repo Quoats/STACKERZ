@@ -455,6 +455,8 @@ func _drop_ins() -> void:
 			_idle_pads[d] = true
 			_hub.prime(d)  # a button already held when it showed up doesn't count
 			continue
+		if _hub.idle_keyboard(d):
+			continue  # (nobody's pressing anything: nothing to read)
 		var f := _hub.poll(d)
 		if f.just(InputFrame.JUMP) or f.just(InputFrame.PAUSE) \
 				or (d >= 0 and not Input.is_joy_known(d) and f.pressed != 0):

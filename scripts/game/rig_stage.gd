@@ -16,6 +16,8 @@ const ROWS := 4
 var world: World
 var _rigs: Dictionary = {}  # Player -> {rig, view, cell}
 var _free: Array[int] = []
+var _cam: Camera3D
+var _rows := ROWS  # the rows of cells drawn: only as many as the players use (a phone's GPU draws a quarter for 1-4)
 
 
 func _init(p_world: World) -> void:
@@ -39,6 +41,7 @@ func _init(p_world: World) -> void:
 	cam.position = Vector3(0, 0, 500)
 	cam.far = 1000.0
 	add_child(cam)
+	_cam = cam
 	for i in COLS * ROWS:
 		_free.append(i)
 	RigModel.watch_start()
@@ -66,11 +69,28 @@ func _process(delta: float) -> void:
 		view.flip_h = sp.flip_h
 		view.flip_v = sp.flip_v
 		sp.self_modulate.a = 0.0
+	_fit_rows()
 	if RigModel.watch(delta):
 		fall_back()
 
 
+## The view cut to the rows of cells in use (the top ones: cells are handed out lowest first), its camera moved so
+## each cell stays where it was - the same figures, fewer pixels drawn (and multisampled) every frame.
+func _fit_rows() -> void:
+	var top := 0
+	for r: Dictionary in _rigs.values():
+		top = maxi(top, int(r.cell) / COLS)
+	var rows := top + 1
+	if rows == _rows:
+		return
+	_rows = rows
+	size = Vector2i(COLS * CELL, rows * CELL)
+	_cam.size = rows * SpriteLibrary.FRAME
+	_cam.position.y = (ROWS - rows) * SpriteLibrary.FRAME * 0.5
+
+
 func _attach(p: Player) -> void:
+	_free.sort()  # (the lowest cell free: the fewest rows drawn)
 	var cell: int = _free.pop_front()
 	var c := cell % COLS
 	var r := cell / COLS
