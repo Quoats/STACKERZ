@@ -270,6 +270,8 @@ func _collide(_delta: float) -> void:
 				continue
 			var s := all[i]
 			var to := s.global_position + push[i]
+			if _in_solid(s.near, to) and not _in_solid(s.near, s.global_position):
+				continue  # (a rock that way: not shoved into it)
 			var g := _ground_y(to)
 			if g > -INF and g > s.global_position.y + PET_STEP_UP:
 				continue  # (a wall that way: it stays put)
@@ -288,6 +290,124 @@ func _keep_above(s: Node3D) -> void:
 		var y := map.surface_y(at)
 		if at.y < y and y - at.y < STEP_MAX * 2.0:
 			s.global_position = Vector3(at.x, y, at.z)
+
+
+## Solid things in a pet's way - boulders, rocks, stumps, a box at rest: anything too tall to step up onto (a pad or a
+## low rock it hops up on is fine). Each pet keeps the boxes round it (MapCollide.solids_near), looked at again every
+## few frames (each pet on a frame of its own) or once it's walked off from where it looked, so a frame's checks are
+## a few sums against a short list, mostly empty, and not a look round the world.
+const BODY_R := 0.3       # a pet's body against a solid box (flat, each way)
+const BODY_H := 0.8       # ...and its height: a box over its head (a bridge, a branch) is no wall
+const NEAR_R := 3.0       # how far round it a pet keeps the boxes
+const NEAR_EVERY := 8     # frames between two looks
+const NEAR_MOVE := 1.0    # ...or sooner, once it's this far from where it looked
+const GOAL_MOVE := 0.2    # its goal moved this far: checked again (a goal off its own list is looked at alone)
+const DETOUR_KEEP := 0.6  # seconds a pet keeps going round the same side of a thing it walked into
+const GOAL_RINGS: Array[float] = [0.45, 0.8, 1.2, 1.7, 2.3]  # where it looks for a clear spot by a goal in a rock
+
+
+func _collider() -> MapCollide:
+	var c = get_parent().get("collide") if get_parent() != null else null
+	return c as MapCollide if c is MapCollide else null
+
+
+## A body at `at` (its feet) is inside one of `near`'s boxes: one taller than a step up from its feet, not over its head.
+static func _in_solid(near: Array, at: Vector3) -> bool:
+	for b: Array in near:
+		if at.x + BODY_R > float(b[0]) and at.x - BODY_R < float(b[3]) and at.z + BODY_R > float(b[2]) \
+				and at.z - BODY_R < float(b[5]) and float(b[4]) > at.y + PET_STEP_UP and float(b[1]) < at.y + BODY_H:
+			return true
+	return false
+
+
+## Its boxes, looked at again when it's due (NEAR_EVERY, NEAR_MOVE).
+func _look_round(s: Sprout, col: MapCollide, frame: int) -> void:
+	var at := s.global_position
+	if s.near_at != Vector3.INF and (frame + s.get_instance_id()) % NEAR_EVERY != 0 \
+			and Vector2(at.x - s.near_at.x, at.z - s.near_at.z).length() < NEAR_MOVE and absf(at.y - s.near_at.y) < 1.0:
+		return
+	s.near = col.solids_near(at.x, at.z, NEAR_R, at.y - 2.0, at.y + 4.0)
+	s.near_at = at
+
+
+## Its goal, or (in something solid) the nearest clear spot round it - of the nearest ring, the one nearest the pet,
+## so it waits on its own side; with none, where it is. Worked out again only when the goal moves (GOAL_MOVE) or
+## its boxes are looked at again.
+func _clear_goal(s: Sprout, col: MapCollide, frame: int) -> Vector3:
+	var goal := s.goal
+	if s.goal_raw != Vector3.INF and goal.distance_to(s.goal_raw) < GOAL_MOVE and (frame + s.get_instance_id()) % NEAR_EVERY != 0:
+		return s.goal_ok if s.goal_ok != Vector3.INF else goal
+	s.goal_raw = goal
+	s.goal_ok = goal
+	var near := s.near  # (its own list covers a goal near it; one further off is looked at alone)
+	var off := Vector2(goal.x - s.near_at.x, goal.z - s.near_at.z).length() if s.near_at != Vector3.INF else INF
+	if off > NEAR_R - BODY_R - 0.1 or absf(goal.y - s.near_at.y) > 1.5:
+		near = col.solids_near(goal.x, goal.z, BODY_R + 0.1, goal.y - 1.0, goal.y + 3.0)
+	if not _in_solid(near, goal):
+		return goal
+	near = col.solids_near(goal.x, goal.z, GOAL_RINGS[GOAL_RINGS.size() - 1] + BODY_R + 0.1, goal.y - 1.0, goal.y + 3.0)
+	var me := s.global_position
+	var land := map != null and map.has_land(map.cell_of(goal).x, map.cell_of(goal).y)
+	for r: float in GOAL_RINGS:
+		var best := Vector3.INF
+		var best_d := INF
+		for k in 12:
+			var a := float(k) * TAU / 12.0
+			var at := goal + Vector3(cos(a), 0.0, sin(a)) * r
+			if _in_solid(near, at):
+				continue
+			if land:
+				var c := map.cell_of(at)
+				if not map.has_land(c.x, c.y) or absf(map.surface_y(at) - goal.y) > PET_STEP_UP:
+					continue
+			var d := Vector2(at.x - me.x, at.z - me.z).length_squared()
+			if d < best_d:
+				best = at
+				best_d = d
+		if best != Vector3.INF:
+			var g := _ground_y(best)
+			if g > -INF and absf(g - goal.y) <= PET_STEP_UP:
+				best.y = g
+			s.goal_ok = best
+			return best
+	s.goal_ok = Vector3(me.x, goal.y, me.z)
+	return s.goal_ok
+
+
+## This frame's step (from `was`) ran into something solid: it slides along its side the way it was going, or
+## (walking straight at it) round it, keeping to one side a while; with no way, it waits. One already inside
+## something (put down there) walks out as it likes.
+func _steer(s: Sprout, was: Vector3, delta: float) -> void:
+	s.detour_t = maxf(s.detour_t - delta, 0.0)
+	var to := s.global_position
+	if s.near.is_empty() or not _in_solid(s.near, to) or _in_solid(s.near, was):
+		return
+	var d := Vector2(to.x - was.x, to.z - was.z)
+	var len := d.length()
+	if len < 0.0001:
+		s.global_position = was
+		return
+	var tries: Array[Vector3] = []  # (along its side, at the same pace: the way it was mostly going first)
+	var slide_x := Vector3(was.x + signf(d.x) * len, to.y, was.z)
+	var slide_z := Vector3(was.x, to.y, was.z + signf(d.y) * len)
+	for t: Array in ([[d.x, slide_x], [d.y, slide_z]] if absf(d.x) >= absf(d.y) else [[d.y, slide_z], [d.x, slide_x]]):
+		if absf(float(t[0])) >= len * 0.3:
+			tries.append(t[1])
+	var n := Vector2(-d.y, d.x)  # (square to the way it was going, the same length; the side its spot's on first)
+	var side := s.detour
+	if s.detour_t <= 0.0 or side == 0.0:
+		var lean := n.dot(Vector2(s.goal.x - was.x, s.goal.z - was.z))
+		side = (1.0 if s.get_instance_id() % 2 == 0 else -1.0) if absf(lean) < 0.0001 else signf(lean)
+	for sd: float in [side, -side]:  # (straight at it: round it, one side or the other)
+		tries.append(Vector3(was.x + n.x * sd, to.y, was.z + n.y * sd))
+	for i in tries.size():
+		if not _in_solid(s.near, tries[i]):
+			s.global_position = tries[i]
+			if i >= tries.size() - 2:
+				s.detour = side if i == tries.size() - 2 else -side
+				s.detour_t = DETOUR_KEEP
+			return
+	s.global_position = was
 
 
 ## Never inside their leader: a goal closer than CLEAR (flat) is pushed out to it, on its own side.
@@ -449,7 +569,12 @@ func _process(delta: float) -> void:
 			s.pace = speed
 			walking.append(s)
 	_spread(walking)
+	var col := _collider()
+	var frame := Engine.get_process_frames()
 	for s in walking:
+		if col != null:  # (a goal in a boulder, a rock, a stump: it waits at the nearest clear spot by it instead)
+			_look_round(s, col, frame)
+			s.goal = _clear_goal(s, col, frame)
 		if s.aim == Vector3.INF:
 			s.aim = s.global_position
 		# (a spot that jumps eases over, not snaps; one going along the trail is kept up with at the leader's pace)
@@ -462,6 +587,8 @@ func _process(delta: float) -> void:
 			s.aim = s.aim.lerp(s.goal, 1.0 - exp(-AIM_EASE * delta))
 		var was := s.global_position
 		s.follow(s.aim, delta)
+		if col != null:  # (never into something solid: along its side, or round it)
+			_steer(s, was, delta)
 		var g := _ground_y(s.global_position)
 		if g > -INF and g > was.y + PET_STEP_UP:  # (a wall that way: it waits at its foot)
 			s.global_position = was
@@ -1003,6 +1130,12 @@ class Sprout extends Node3D:
 	var flying := false   # thrown (its prop's arc), or hopping down out of arms (MapFollowers._fly)
 	var fly_t := 0.0
 	var fly_v := Vector3.ZERO
+	var near: Array = []          # the solid boxes round it (MapFollowers._look_round)...
+	var near_at := Vector3.INF    # ...looked at from here
+	var goal_raw := Vector3.INF   # its goal when last checked for rocks (MapFollowers._clear_goal)...
+	var goal_ok := Vector3.INF    # ...and where it waits for it (the goal, or the nearest clear spot by it)
+	var detour := 0.0             # going round a thing it walked into: which side (MapFollowers._steer)...
+	var detour_t := 0.0           # ...for this much longer
 
 	## In its leader's arms: facing the way they face, legs tucked (its idle), kept with them.
 	func carried_pose(p: MapPlayer, delta: float) -> void:

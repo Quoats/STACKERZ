@@ -2576,6 +2576,7 @@ are saved in the progress file's "achievements" section.
 ## v96 notes
 
 - **Pet bodies** (`MapFollowers._collide`): every pet is a round body (PET_R) that pushes the others apart and steps round the players, over every line on the island (a grid of buckets, two passes a frame); a walking pet isn't pushed up a wall.
+- **Pets walk round rocks** (`MapFollowers._look_round / _clear_goal / _steer`, `MapCollide.solids_near`): a pet never walks into a boulder, rock, stump or box at rest taller than `PET_STEP_UP` (pads and low rocks it still steps onto). A spot inside one becomes the nearest clear spot by it, on the pet's side; a step into one slides along its side, or (straight at it) goes round it, keeping to one side a moment. Each pet keeps the solid boxes within `NEAR_R` round it, looked at again every `NEAR_EVERY` frames (staggered) or after `NEAR_MOVE`, so the frame's checks are sums on a short list. Presentation only.
 - **Pet gravity** (`MapFollowers._fall`, `PET_GRAVITY`): walking pets sink slowly back to the ground and step up small rises (PET_STEP_UP); their spots are measured from the ground under the leader (`_ground_ref`), so a jump no longer pulls them all into one spot in the air.
 - **Flyers** (`MapFollowers.flies`): only winged pets, birds, ghosts and sea creatures float along at their leader's height (FLY_HOVER).
 - **HUD card** (`Hud.Chip`): even padding inside its border; portrait, power-ups and counts centred on its middle line, the name and lives pair centred between top and bottom.
