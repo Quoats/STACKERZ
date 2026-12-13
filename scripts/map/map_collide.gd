@@ -447,3 +447,14 @@ func _scan(node: Node, deep: bool) -> void:
 						_extras.append(s)
 		if deep:
 			_scan(c, true)
+
+
+## The solid boxes (props, rocks, stumps, walls, a box at rest: not the ground's columns, not one-way ledges)
+## touching the square `r` round x, z between heights y0 and y1, as [x0, y0, z0, x1, y1, z1, 0]. For pets steering
+## round things (MapFollowers._look_round), which keep the list a few frames.
+func solids_near(x: float, z: float, r: float, y0: float, y1: float) -> Array:
+	var out: Array = []
+	for b: Array in _boxes_in(x - r, y0, z - r, x + r, y1, z + r, 1):
+		if b[6] == 0:
+			out.append(b)
+	return out

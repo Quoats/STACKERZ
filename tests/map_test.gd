@@ -2417,6 +2417,212 @@ func _water_fx_tests() -> void:
 ## Picking up your own pet: only from a crouch, stood still on the ground - a GRAB standing or on the move takes
 ## nothing. In the game it's a light prop (MapCarry.pet_pickup): its sprout hops up into your arms, GRAB throws it
 ## as any prop, it lands and trots back into the line. And the hands-up bubble: holding GRAB with nothing to pick up.
+## Pets walk round boulders, rocks and stumps, never through them: a big rock beside their leader's way, the leader
+## walking past it and round it (the rock between them and their line), and no pet ever inside it; and they keep up.
+func _pet_rock_tests(q: MapPlayer) -> void:
+	print("== pets and rocks")
+	var fol: MapFollowers = map_node.followers
+	var col: MapCollide = map_node.collide
+	var md: MapData = map_node.map
+	if col == null:
+		check(false, "the island's collision, for the pets to walk round")
+		return
+	# The flattest, most open patch of land, 5 each way (fewest spots off the land, steep, or with something on them).
+	var pr_at := Vector3.INF
+	var pr_bad := 1 << 30
+	var pr_why := {}
+	for cz in range(2, md.depth - 2):
+		for cx in range(2, md.width - 2):
+			if not md.has_land(cx, cz) or md.ground_at(cx, cz) == "w":
+				continue
+			var mid := md.cell_top(Vector2i(cx, cz))
+			var bad := 0
+			var why := {}
+			for oz in range(-5, 6):
+				for ox in range(-5, 6):
+					var at := mid + Vector3(ox, 0, oz)
+					var c := md.cell_of(at)
+					var no := ""
+					if not md.has_land(c.x, c.y) or md.ground_at(c.x, c.y) == "w":
+						no = "sea"
+					elif absf(md.surface_y(at) - mid.y) > 0.6:
+						no = "steep"
+					elif not col.clear_at(at.x, md.surface_y(at) + 0.3, at.z, 1.0):
+						no = "solid"
+					if no != "":
+						bad += 1
+						why[no] = int(why.get(no, 0)) + 1
+					if bad >= pr_bad:
+						break
+				if bad >= pr_bad:
+					break
+			if bad < pr_bad:
+				pr_bad = bad
+				pr_at = mid
+				pr_why = why
+			if pr_bad == 0:
+				break
+		if pr_bad == 0:
+			break
+	print("  (pets-and-rocks patch %s: %d spots off %s)" % [pr_at, pr_bad, pr_why])
+	if pr_at == Vector3.INF or pr_bad > 6:
+		check(false, "a flat open patch of the island for the pets-and-rocks test (%d spots off: %s)" % [pr_bad, pr_why])
+		return
+	var keep_parade: Array = Session.parade.get(q.slot, [])
+	var keep_got := [Session.map_powers.duplicate(true), Session.map_taken.duplicate(true), Session.next_powers.duplicate(true)]  # (walking about, the leader may pick something up)
+	Session.parade[q.slot] = [0, 1, 2, 3, 4, 5]
+	fol.rebuild(q)
+	var line: Array = fol._lines.get(q, [])
+	var y0 := pr_at.y
+	var put := func(x: float, z: float) -> void:  # (the leader put there, still - nothing left over to carry them off,
+		q.global_position = Vector3(pr_at.x + x, y0 + MapPlayer.FEET + 0.02, pr_at.z + z)  # and no enemy wandering
+		q.velocity = Vector3.ZERO                                                         # by knocks them into a bubble)
+		q.invuln = maxf(q.invuln, 1.0)
+	# Their leader stands west of where the rock will go, their line behind them.
+	q.face_dir = Vector3(1, 0, 0)
+	put.call(-4.5, -1.25)
+	fol.teleport()
+	for t in 90:
+		put.call(-4.5, -1.25)
+		await ticks(1)
+	# The rock: 1.4 wide, 2.5 tall (far over a pet's step up).
+	var rock := StaticBody3D.new()
+	rock.name = "PetTestRock"
+	var rock_shape := CollisionShape3D.new()
+	var rock_box := BoxShape3D.new()
+	rock_box.size = Vector3(1.4, 2.5, 1.4)
+	rock_shape.shape = rock_box
+	rock.add_child(rock_shape)
+	map_node.add_child(rock)
+	rock.global_position = pr_at + Vector3(0, 1.25 - 0.1, 0)
+	var lo := pr_at + Vector3(-0.7, -0.1, -0.7)
+	var hi := pr_at + Vector3(0.7, 2.4, 0.7)
+	await ticks(2)
+	check(not col.clear_at(pr_at.x, y0 + 0.05, pr_at.z, 0.6), "the test rock is solid to the island's collision")
+	# Their goal in the rock: they wait by it instead.
+	var probe: MapFollowers.Sprout = line[0]
+	var keep_pos := probe.global_position
+	probe.global_position = pr_at + Vector3(-2.0, 0, 0)
+	probe.near_at = Vector3.INF
+	probe.goal_raw = Vector3.INF
+	fol._look_round(probe, col, 0)
+	probe.goal = pr_at + Vector3(-0.3, 0, 0.1)
+	var fixed: Vector3 = fol._clear_goal(probe, col, 1)
+	check(not MapFollowers._in_solid(probe.near, fixed) and fixed.x < pr_at.x - 0.7,
+		"a pet's spot inside a rock moves to the nearest clear spot by it, on its own side (%s)" % [fixed - pr_at])
+	# ...and its step into the rock slides along it, or stops: never in.
+	probe.global_position = pr_at + Vector3(-1.05, 0, 0.0)
+	var into := probe.global_position
+	probe.global_position = into + Vector3(0.2, 0, 0.05)
+	fol._steer(probe, into, 1.0 / 60.0)
+	check(probe.global_position.x <= pr_at.x - 0.7 - MapFollowers.BODY_R + 0.001,
+		"a pet stepping into a rock goes along it instead (%s)" % [probe.global_position - pr_at])
+	probe.global_position = keep_pos
+	probe.near_at = Vector3.INF
+	probe.goal_raw = Vector3.INF
+	probe.aim = Vector3.INF
+	# The walk: east past the rock's south side, a tight turn round its east end, back west along its north side (the
+	# rock between them and their line), round its west end and off east again past its south side.
+	var path: Array[Vector3] = [Vector3(-4.5, 0, -1.25), Vector3(1.25, 0, -1.25), Vector3(1.25, 0, 1.25),
+		Vector3(-1.25, 0, 1.25), Vector3(-1.25, 0, -1.25), Vector3(4.0, 0, -1.25)]
+	var inside := []
+	var worst_far := 0.0
+	var speed := 4.0 / 60.0
+	for seg in range(1, path.size()):
+		var a: Vector3 = path[seg - 1]
+		var b: Vector3 = path[seg]
+		var steps := maxi(ceili(a.distance_to(b) / speed), 1)
+		q.face_dir = (b - a).normalized()
+		for st in steps:
+			var u := float(st + 1) / float(steps)
+			var p := a.lerp(b, u)
+			put.call(p.x, p.z)
+			await ticks(1)
+			for i in line.size():
+				var s: Node3D = line[i]
+				var sp := s.global_position
+				if sp.x > lo.x and sp.x < hi.x and sp.z > lo.z and sp.z < hi.z and sp.y < hi.y and sp.y > lo.y - 0.5:
+					inside.append("%d@%d:%s" % [i, seg, (sp - pr_at).snapped(Vector3.ONE * 0.01)])
+	check(inside.is_empty(), "walking past and round a big rock, no pet is ever inside it (%d times: %s)" % [inside.size(), inside.slice(0, 6)])
+	for t in 150:
+		put.call(path[path.size() - 1].x, path[path.size() - 1].z)
+		await ticks(1)
+	var lead := MapFollowers._feet(q)
+	for i in line.size():
+		var sp: Vector3 = (line[i] as Node3D).global_position
+		worst_far = maxf(worst_far, Vector2(sp.x - lead.x, sp.z - lead.z).length() - float(i + 1) * MapFollowers.STEP * MapFollowers.GAP)
+	check(worst_far < 2.0, "...and they keep up with their leader all the same (the furthest %.2f past its place in line)" % worst_far)
+	rock.queue_free()
+	await ticks(2)
+	# A tree trunk on their trail, between two pets of the line (their leader stood ahead): their leader walks on,
+	# and the pets behind it go round it, not through it.
+	Session.parade[q.slot] = [0, 0, 0, 0, 0]  # (walkers all: one lane, one file)
+	fol.rebuild(q)
+	line = fol._lines.get(q, [])
+	q.face_dir = Vector3(1, 0, 0)
+	var lead_x := -4.0
+	put.call(lead_x, 0.0)
+	fol.teleport()
+	for t in 30:
+		put.call(lead_x, 0.0)
+		await ticks(1)
+	while lead_x < 0.0:
+		lead_x = minf(lead_x + speed, 0.0)
+		put.call(lead_x, 0.0)
+		await ticks(1)
+	for t in 90:
+		put.call(lead_x, 0.0)
+		await ticks(1)
+	var mid: Vector3 = ((line[1] as Node3D).global_position + (line[2] as Node3D).global_position) * 0.5
+	var trunk := StaticBody3D.new()
+	trunk.name = "PetTestTrunk"
+	var trunk_shape := CollisionShape3D.new()
+	var trunk_box := BoxShape3D.new()
+	trunk_box.size = Vector3(0.5, 2.5, 0.5)
+	trunk_shape.shape = trunk_box
+	trunk.add_child(trunk_shape)
+	map_node.add_child(trunk)
+	trunk.global_position = Vector3(mid.x, y0 + 1.25 - 0.1, mid.z)
+	var t_lo := Vector3(mid.x - 0.25, y0 - 0.1, mid.z - 0.25)
+	var t_hi := Vector3(mid.x + 0.25, y0 + 2.4, mid.z + 0.25)
+	var in_trunk := func(sp: Vector3) -> bool:
+		return sp.x > t_lo.x and sp.x < t_hi.x and sp.z > t_lo.z and sp.z < t_hi.z and sp.y < t_hi.y and sp.y > t_lo.y - 0.5
+	var t_start: Array = line.filter(func(s: Node3D) -> bool: return in_trunk.call(s.global_position))
+	var t_on_trail := false
+	for tp: Vector3 in fol._trails.get(q, PackedVector3Array()):
+		t_on_trail = t_on_trail or in_trunk.call(tp)
+	var t_lead := MapFollowers._feet(q) - pr_at
+	check(t_start.is_empty() and t_on_trail and Vector2(t_lead.x, t_lead.z).length() < 0.5,
+		"a tree trunk stands on the pets' trail, between two of them, their leader ahead (%s; leader %s)" % [mid - pr_at, t_lead])
+	var t_in := []
+	while lead_x < 4.0:
+		lead_x = minf(lead_x + speed, 4.0)
+		put.call(lead_x, 0.0)
+		await ticks(1)
+		for i in line.size():
+			var sp: Vector3 = (line[i] as Node3D).global_position
+			if in_trunk.call(sp):
+				t_in.append("%d:%s" % [i, (sp - mid).snapped(Vector3.ONE * 0.01)])
+	for t in 150:
+		put.call(lead_x, 0.0)
+		await ticks(1)
+	check(t_in.is_empty(), "their leader walks on: the pets behind the trunk go round it, never in it (%d times: %s)" % [t_in.size(), t_in.slice(0, 6)])
+	var t_far := 0.0
+	lead = MapFollowers._feet(q)
+	for i in line.size():
+		var sp: Vector3 = (line[i] as Node3D).global_position
+		t_far = maxf(t_far, Vector2(sp.x - lead.x, sp.z - lead.z).length() - float(i + 1) * MapFollowers.STEP * MapFollowers.GAP)
+	check(t_far < 2.0, "...and catch up with their leader past it (the furthest %.2f past its place in line)" % t_far)
+	trunk.queue_free()
+	await ticks(2)
+	Session.map_powers = keep_got[0]
+	Session.map_taken = keep_got[1]
+	Session.next_powers = keep_got[2]
+	q.set_powers(Session.map_powers_for(q.slot))
+	Session.parade[q.slot] = keep_parade
+	fol.rebuild(q)
+
+
 func _pet_grab_tests(q: MapPlayer) -> void:
 	print("== picking up pets")
 	var fol: MapFollowers = map_node.followers
@@ -3406,6 +3612,7 @@ func _bridge_tests() -> void:
 			pc_moved = maxf(pc_moved, Vector2(pc_now.x - pc_was[pc_i].x, pc_now.z - pc_was[pc_i].z).length())  # (flat: one afloat bobs)
 		check(pc_moved < 0.05, "turning round on the spot leaves the pets where they are (moved %.2f)" % pc_moved)
 		await _pet_grab_tests(q0)
+		await _pet_rock_tests(q0)
 		# The shop stall, the crystal heart and the rainbow clock.
 		var rb_stall := Node3D.new()
 		MapBuilder.shop_stall(rb_stall, "meadow")
