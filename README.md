@@ -2619,3 +2619,12 @@ are saved in the progress file's "achievements" section.
 - **Seeds are 3D**: every island's seed (acorns, pinecones and the rest) has its own model and the crown-style "you got it" show.
 - **Warp pads** are little spacey START pads with the fast-travel beam. **Bridges** between islands are solid to walk out on. **Lock-on** picks the nearest foe even behind you when only one or two are around, and you turn to face it; a thrown prop can't bounce back into you.
 - **Fixes**: no more zooming up hills (uphill slows you), crowns held up in your hands in the find show, the notice card fades after 10 s, smoother coastlines and ground borders (no blocky staircase edges or V notches), PC colours as rich as the browser's, a single-row HUD card, and zoomed costume previews in the inventory.
+
+## v101 notes
+
+- **No more stutters opening the map (M)**: the islands' pictures are made ahead, a little each frame; opening the full map is instant (it froze for seconds).
+- **No hitch when someone's bubbled**: the bubble's shader is ready from the start, and in splitscreen a bubbled player keeps their view till they drift back and the views merge (no snapping to one screen and back).
+- **Team coins** sit in their own plate just left of the compass, so the compass stays in the middle of the top.
+- **Island seeds** count in the seed counter (each island its own, no coins); online, a guest's seeds and crowns show on their HUD at once and save to their own game too.
+- **Smooth ground everywhere**: no wedge steps left where slopes meet pads, ramps or each other.
+- **Pets walk round** boulders, rocks, stumps and boxes instead of through them.
