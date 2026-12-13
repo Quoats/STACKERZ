@@ -36,6 +36,11 @@ const AIM_FLIGHT := Vector2(0.3, 1.3)  # ...and flies an arc that lands on it in
 const CATCH_TIME := 0.3     # Grab pressed this long before a prop reaches you: you catch it instead
 const CATCH_REACH := 0.6    # ...a little further out than it would hit you
 const PUSH := 1.5           # a prop that hits you knocks you back this much harder than a bonk (heavier: more)
+## One of your own pets (Session.parade), picked up from a crouch: a light prop that's only an item while it's in
+## your arms or in the air (MapFollowers draws the sprout itself). Landed, it's "spent" - no box, no pickup - and the
+## next pet anyone picks up reuses it, so no other prop's index (MapPlayer.held_item) ever moves.
+const PET_WEIGHT := 0.5
+const PET_SIZE := Vector3(0.6, 0.6, 0.6)
 
 var world: Node
 var items: Array[Dictionary] = []  # {type, weight, size, home, at (bottom middle), vel, state, holder, by, t, node, spin}
@@ -96,6 +101,49 @@ func on_grab(p: MapPlayer) -> bool:
 	return false
 
 
+## Crouched, stood still on the ground, hands free: Grab picks up one of your pets (MapFollowers hops the nearest
+## sprout of your line into your arms). True if it did. Then it throws as any prop (on_grab, throw).
+func pet_pickup(p: MapPlayer) -> bool:
+	if p.mode != MapPlayer.Mode.CROUCH or not p.grounded() \
+			or Vector2(p.velocity.x, p.velocity.z).length() >= MapFollowers.PET_STILL:
+		return false
+	if p.held_item >= 0 or p.lift_t > 0.0 or p.grab_cd > 0.0 or p.carried != null or p.carrier != null \
+			or p.mount != "" or p.in_water or p.out or p.bubble or p.bonk_t > 0.0 or p.spin_t > 0.0 \
+			or p.pound != MapPlayer.Pound.NONE or p.diving or p.popping:
+		return false
+	if (Session.parade.get(p.slot, []) as Array).is_empty():
+		return false
+	var idx := -1
+	for i in items.size():  # (a spent one first: the list never grows past the pets in use at once)
+		if bool(items[i].get("pet", false)) and items[i].state == State.REST:
+			idx = i
+			break
+	var fwd := Vector3(p.face_dir.x, 0.0, p.face_dir.z)
+	fwd = fwd.normalized() if fwd.length_squared() > 0.0001 else Vector3.RIGHT
+	var feet := p.global_position + Vector3(0.0, -MapPlayer.FEET, 0.0) + fwd * 0.5
+	feet = (feet * SNAP).round() / SNAP
+	if idx < 0:
+		items.append({type = "pet", pet = true, weight = PET_WEIGHT, size = PET_SIZE, home = feet, at = feet,
+			vel = Vector3.ZERO, state = State.REST, holder = null, by = null, t = 0.0, node = null, spin = 0.0,
+			from = feet, yaw = 0.0, yaw0 = 0.0})
+		idx = items.size() - 1
+	var it := items[idx]
+	it.home = feet
+	it.at = feet
+	it.from = feet
+	it.state = State.LIFT
+	it.holder = p
+	it.by = null
+	it.t = 0.0
+	it.vel = Vector3.ZERO
+	it.rebound = false
+	p.held_item = idx
+	p.held_weight = PET_WEIGHT
+	p.lift_t = LIFT_TIME
+	p.grab_cd = MapStacking.PICKUP_COOLDOWN
+	return true
+
+
 func try_pickup(p: MapPlayer) -> bool:
 	if p.grab_cd > 0.0 or p.carried != null or p.carrier != null or p.mount != "" or not p.grounded() \
 			or p.mode != MapPlayer.Mode.NORMAL or p.bubble or p.out:
@@ -104,7 +152,7 @@ func try_pickup(p: MapPlayer) -> bool:
 	var best_d := REACH
 	for i in items.size():
 		var it := items[i]
-		if it.state != State.REST:
+		if it.state != State.REST or bool(it.get("pet", false)):
 			continue
 		var s: Vector3 = it.size
 		var a: Vector3 = it.at
@@ -169,7 +217,7 @@ static func face_target(p: MapPlayer, target: Dictionary) -> void:
 ## The crosshair (presentation): {at, locked}, or {} when `p` holds nothing ready to throw.
 func aim_point(p: MapPlayer) -> Dictionary:
 	var it := held_by(p)
-	if (it.is_empty() or it.state != State.HELD) and p.pet_held == null:  # (a pet in your arms aims the same way)
+	if it.is_empty() or it.state != State.HELD:  # (a pet in your arms is a held item too)
 		return {}
 	var locked := aim_target(p)
 	if not locked.is_empty():
@@ -314,7 +362,8 @@ func _fly(it: Dictionary, dt: float, players: Array[MapPlayer], collide: MapColl
 	var sea := float(world.get("_sea_y")) if world.get("_sea_y") != null else -30.0
 	if next.y < sea - 2.0 or next.y < -40.0:  # (into the sea or a pit: back where it grew)
 		Vfx.spawn("splash", Vector3(next.x, sea, next.z), -1, {"scale": 0.8})
-		it.at = it.home
+		if not bool(it.get("pet", false)):  # (a pet's spent where it went in: MapFollowers brings it back)
+			it.at = it.home
 		it.vel = Vector3.ZERO
 		it.state = State.REST
 		_grid_dirty = true
@@ -405,6 +454,8 @@ func _push(q: MapPlayer, it: Dictionary, d: Vector3) -> void:
 
 ## Grab pressed just before it reaches you (MapPlayer.catch_t): it's yours, over your head, ready to throw back.
 func _catch(it: Dictionary, players: Array[MapPlayer], mid: Vector3, reach: float) -> bool:
+	if bool(it.get("pet", false)):
+		return false  # (a pet comes down and trots back to its own leader: nobody else catches it)
 	for q in players:
 		if q.catch_t <= 0.0 or q.out or q.bubble or q.held_item >= 0 or q.carried != null or q.carrier != null \
 				or q.mount != "" or q.bonk_t > 0.0 or q.mode != MapPlayer.Mode.NORMAL:
@@ -458,7 +509,7 @@ func _regrid() -> void:
 	_grid.clear()
 	for i in items.size():
 		var it := items[i]
-		if it.state != State.REST or it.type in SOFT:
+		if it.state != State.REST or it.type in SOFT or bool(it.get("pet", false)):
 			continue
 		var a: Vector3 = it.at
 		var s: Vector3 = it.size
@@ -491,7 +542,7 @@ func boxes_in(out: Array, lx: float, ly: float, lz: float, hx: float, hy: float,
 			continue
 		last = i
 		var it := items[i]
-		if it.state != State.REST or it.type in SOFT:
+		if it.state != State.REST or it.type in SOFT or bool(it.get("pet", false)):
 			continue
 		var a: Vector3 = it.at
 		var s: Vector3 = it.size

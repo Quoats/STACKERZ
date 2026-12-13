@@ -1550,6 +1550,9 @@ func _tick(dt: float) -> void:
 		if carry != null and carry.on_grab(p):
 			grab_used[p.slot] = true  # (threw the prop over your head)
 			continue
+		if carry != null and p.mode == MapPlayer.Mode.CROUCH and carry.pet_pickup(p):
+			grab_used[p.slot] = true  # (crouched by your pets: one hops up into your arms)
+			continue
 		if mounts != null and (p.mount != "" or p.carried == null) and mounts.on_grab(p):
 			grab_used[p.slot] = true  # (climbed on or hopped off a mount)
 			continue

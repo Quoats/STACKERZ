@@ -107,9 +107,8 @@ var held_weight := 0.0     # ...how heavy it is (heavier: slower to carry)
 var lift_t := 0.0          # bending down to pick one up and lifting it: you stand still
 var catch_t := 0.0         # Grab just pressed: a prop thrown at you is caught this long (MapCarry._catch)
 static var carry: MapCarry = null  # (presentation) the world's loose props, for the hands on the one you hold
-var pet_held: Node3D = null  # (presentation) one of your own pets in your arms (MapFollowers: crouch, then GRAB)
+var pet_held: Node3D = null  # (presentation) the sprout in your arms while you hold a pet (MapCarry.pet_pickup; MapFollowers)
 var pet_hop := 0.0           # ...how far through its hop up into them (0..1)
-var pet_throw_t := 0.0       # (presentation) just threw it: the throw pose this long
 var _hold_t := 0.0         # presentation: the carry pose's sway
 var throw_t := 0.0
 var thrown := false
@@ -415,7 +414,7 @@ var _hands_t := 0.0
 
 func hands_up() -> bool:
 	return input != null and input.is_held(InputFrame.GRAB) and carried == null and carrier == null and mount == "" \
-		and pound == Pound.NONE and held_item < 0 and lift_t <= 0.0 and pet_held == null and signal_t <= 0.0 \
+		and pound == Pound.NONE and held_item < 0 and lift_t <= 0.0 and signal_t <= 0.0 \
 		and dive_pose == "" and not out
 
 
@@ -1493,7 +1492,6 @@ func _process(_delta: float) -> void:
 	_update_stack_nameplate_layout()
 	_show_signal()
 	_show_hands(_delta)
-	pet_throw_t = maxf(pet_throw_t - _delta, 0.0)
 	var turned := get_viewport().get_camera_3d().global_rotation.y if get_viewport().get_camera_3d() != null else 0.0
 	var sector := wrapi(roundi((DetMath.atan2(face_dir.x, face_dir.z) - turned) / (TAU / DIR_NAMES.size())), 0, DIR_NAMES.size())
 	var dir_name: String = DIR_NAMES[sector]
@@ -1508,7 +1506,7 @@ func _process(_delta: float) -> void:
 		state = dive_pose if dive_pose in ["run", "crouch", "jump", "land", "fall"] else "idle"
 	elif not ladder.is_empty():
 		state = "wall_slide"  # (the sprite's nearest pose; the figure climbs: its own "climb", below)
-	elif throw_t > 0.0 or pet_throw_t > 0.0:
+	elif throw_t > 0.0:
 		state = "throw"
 	elif grab_t > 0.0:
 		state = "pickup"
@@ -1709,7 +1707,7 @@ func _hold_pose(delta: float, hs: float) -> bool:
 	if carry == null or throw_t > 0.0:
 		return false
 	var it := carry.held_by(self)
-	if it.is_empty():
+	if it.is_empty() or bool(it.get("pet", false)):  # (a pet's hugged in your arms instead: _pet_pose)
 		return false
 	var size: Vector3 = it.size
 	var at: Vector3 = it.at

@@ -295,7 +295,9 @@ static func _clear_of(goal: Vector3, feet: Vector3, i: int) -> Vector3:
 ## `p` dropped out: their line goes with them.
 func remove(p: MapPlayer) -> void:
 	_holding.erase(p)
-	_grab_was.erase(p)
+	for idx: int in _bound.keys():
+		if _bound[idx][0] == p:
+			_bound.erase(idx)
 	for s in _lines.get(p, []):
 		s.queue_free()
 	_lines.erase(p)
@@ -335,6 +337,8 @@ func rebuild(p: MapPlayer) -> void:
 			if s == held:
 				_holding.erase(p)
 				p.pet_held = null
+			if s.item >= 0:
+				_bound.erase(s.item)  # (its prop flies on unseen, and is spent as ever)
 			s.queue_free()
 	if not line.is_empty():
 		_lines[p] = line
@@ -442,21 +446,18 @@ func _process(delta: float) -> void:
 	_collide(delta)
 
 
-## Picking up your own pets, and throwing them (presentation, like the pets themselves: it reads the players'
-## buttons and state, and the game never knows). On the ground and near still, CROUCH down by one of your pets
-## and press GRAB: it hops up into your arms. GRAB again throws it (it flies off in an arc, splashes down in the
-## water or lands, and trots back). Only from a crouch, stood still on the ground, with nothing else in hand: a
-## GRAB on the move, in the air, or to pick up or throw something else never takes a pet by mistake.
-const PET_REACH := 1.35        # (flat, from your feet to its)
-const PET_REACH_Y := 0.6
-const PET_STILL := 1.2         # slower than this (world units/s) counts as still
+## Your own pets in your arms and thrown. The game (MapCarry.pet_pickup) makes a pet a light prop while it's held or
+## in the air: crouched, stood still on the ground, hands free, GRAB, and it's yours to throw as any prop - the arc
+## preview, the lock-on, knocking enemies down. This only draws it: the nearest sprout of your line is bound to that
+## prop, hops up into your arms while you lift it, flies where it flies (spinning), and where it lands goes back
+## into your line.
+const PET_STILL := 1.2         # slower than this (world units/s) counts as still (MapCarry.pet_pickup)
 const PET_HOP := 0.36          # its hop up into your arms (s)
-const PET_THROW := 6.5         # a throw's speed out, and up
-const PET_THROW_UP := 5.0
-const PET_FLY_GRAVITY := 15.0
-const PET_FLY_MAX := 4.0       # a throw that never comes down (off the island) - back by its leader after this
-var _grab_was := {}            # MapPlayer -> GRAB held last frame
+const PET_FLY_GRAVITY := 15.0  # (hopping down out of your arms: _let_go)
+const PET_FLY_MAX := 4.0       # a hop down that never comes down (off the island) - back by its leader after this
+const PET_CATCH_UP := 0.12     # thrown from your arms: it eases up onto the prop's arc this long, no jump
 var _holding := {}             # MapPlayer -> the Sprout in their arms
+var _bound := {}               # MapCarry item index -> [MapPlayer, Sprout]: a pet prop and the sprout drawn for it
 
 
 func holding(p: MapPlayer) -> Sprout:
@@ -464,108 +465,168 @@ func holding(p: MapPlayer) -> Sprout:
 	return s if s != null and is_instance_valid(s) and s.held else null
 
 
-static func _can_pick(p: MapPlayer) -> bool:
-	return p.mode == MapPlayer.Mode.CROUCH and p.grounded() and Vector2(p.velocity.x, p.velocity.z).length() < PET_STILL \
-		and _free_hands(p) and not p.in_water and p.spin_t <= 0.0
+func _carry() -> MapCarry:
+	var c = get_parent().get("carry") if get_parent() != null else null
+	return c as MapCarry if c is MapCarry else null
 
 
-static func _free_hands(p: MapPlayer) -> bool:
-	return p.held_item < 0 and p.lift_t <= 0.0 and p.carried == null and p.carrier == null and p.mount == "" \
-		and p.pound == MapPlayer.Pound.NONE and p.bonk_t <= 0.0 and not p.out and p.beam_k < 0.5 \
-		and p.dive_pose == "" and not p.diving and not p.popping
-
-
+## Each frame for `p`: their pet prop (MapCarry) gets a sprout if it hasn't one, and every sprout bound to one of
+## theirs is drawn where its prop is - in their arms, in the air, or (landed) back into the line.
 func _pet_grab(p: MapPlayer, delta: float) -> void:
-	var down := p.input != null and p.input.is_held(InputFrame.GRAB)
-	var press := down and not bool(_grab_was.get(p, false))
-	_grab_was[p] = down
+	var carry := _carry()
 	var line: Array = _lines.get(p, [])
-	var held := holding(p)
-	if held != null and not _free_hands(p):
-		_let_go(p)  # (knocked, mounted, picked something else up after all: it hops down)
-		held = null
-	if press:
-		if held != null and held.hop >= 1.0:
-			_throw_pet(p, held)
-			held = null
-		elif held == null and _can_pick(p):
-			var feet := _feet(p)
-			var best: Sprout = null
-			var best_d := PET_REACH
-			for s: Sprout in line:
-				if s.flying or not s.visible:
+	if carry != null:
+		var it := carry.held_by(p)
+		if not it.is_empty() and bool(it.get("pet", false)):
+			var idx := p.held_item
+			var b: Array = _bound.get(idx, [])
+			if not b.is_empty() and (b[0] != p or not is_instance_valid(b[1])):
+				_unbind(idx)
+				b = []
+			if b.is_empty():
+				var s := _nearest_free(p, line)
+				if s != null:
+					s.held = true
+					s.flying = false
+					s.hop = 0.0
+					s.hop_from = s.global_position
+					s.item = idx
+					_bound[idx] = [p, s]
+					_holding[p] = s
+					p.pet_held = s
+					p.pet_hop = 0.0
+					Sfx.play(&"jump", s.global_position, 1.6)
+	for idx: int in _bound.keys():
+		var b: Array = _bound[idx]
+		if b[0] != p:
+			continue
+		var s: Sprout = b[1]
+		if not is_instance_valid(s) or carry == null or idx >= carry.items.size():
+			_bound.erase(idx)
+			continue
+		var it: Dictionary = carry.items[idx]
+		match it.state:
+			MapCarry.State.LIFT, MapCarry.State.HELD:
+				if it.holder != p:  # (someone else's now: it was put down and picked up again in between)
+					_unbind(idx)
 					continue
-				var at := s.global_position
-				var d := Vector2(at.x - feet.x, at.z - feet.z).length()
-				if d < best_d and absf(at.y - feet.y) < PET_REACH_Y:
-					best = s
-					best_d = d
-			if best != null:
-				best.held = true
-				best.hop = 0.0
-				best.hop_from = best.global_position
-				_holding[p] = best
-				p.pet_held = best
-				p.pet_hop = 0.0
-				held = best
-				Sfx.play(&"jump", best.global_position, 1.6)
-	if held != null:
-		held.hop = minf(held.hop + delta / PET_HOP, 1.0)
-		p.pet_hop = held.hop
-		var arms := _arms(p)
-		var u := held.hop
-		var e := u * u * (3.0 - 2.0 * u)
-		held.global_position = held.hop_from.lerp(arms, e) + Vector3.UP * 0.9 * 4.0 * u * (1.0 - u)
-		held.carried_pose(p, delta)
-		if u >= 1.0 and not held.has_meta(&"landed_in_arms"):
-			held.set_meta(&"landed_in_arms", true)
-			Sfx.play(&"pop", arms, 1.5)
+				_in_arms(p, s, delta)
+			MapCarry.State.FLY:
+				if s.held:  # (thrown, or knocked out of your arms)
+					s.held = false
+					if s.has_meta(&"landed_in_arms"):
+						s.remove_meta(&"landed_in_arms")
+					s.flying = true
+					s.fly_t = 0.0
+					s.hop_from = s.global_position
+					if _holding.get(p) == s:
+						_holding.erase(p)
+					if p.pet_held == s:
+						p.pet_held = null
+				s.fly_t += delta
+				var at: Vector3 = it.at
+				var k := clampf(s.fly_t / PET_CATCH_UP, 0.0, 1.0)
+				s.global_position = s.hop_from.lerp(at, k) if k < 1.0 else at
+				var spin := s.fly_t * TAU * 1.6
+				s.sprite.rotation.z = spin
+				if s.model != null:
+					s.model.rotation.x = spin
+			_:  # (landed: spent, back into the line from there)
+				_unbind(idx, it.at)
+	if holding(p) == null and p.pet_held != null:
+		p.pet_held = null
 	for s: Sprout in line:
-		if s.flying:
+		if s.flying and s.item < 0:
 			_fly(p, s, delta)
 
 
-## Where a pet sits in your arms: hugged in front of your chest.
+## The sprout of `p`'s line nearest them that's free to hop up (not in arms, not in the air, not beamed off).
+func _nearest_free(p: MapPlayer, line: Array) -> Sprout:
+	var feet := _feet(p)
+	var best: Sprout = null
+	var best_d := INF
+	for s: Sprout in line:
+		if not is_instance_valid(s) or s.held or s.flying or s.item >= 0:
+			continue
+		var at := s.global_position
+		var d := Vector2(at.x - feet.x, at.z - feet.z).length() + absf(at.y - feet.y) * 2.0
+		if d < best_d:
+			best = s
+			best_d = d
+	return best
+
+
+## Lifting it, then holding it: it hops up from where it stood into your arms, and stays there.
+func _in_arms(p: MapPlayer, s: Sprout, delta: float) -> void:
+	s.held = true
+	s.flying = false
+	_holding[p] = s
+	p.pet_held = s
+	s.hop = minf(s.hop + delta / PET_HOP, 1.0)
+	p.pet_hop = s.hop
+	var arms := _arms(p)
+	var u := s.hop
+	var e := u * u * (3.0 - 2.0 * u)
+	s.global_position = s.hop_from.lerp(arms, e) + Vector3.UP * 0.9 * 4.0 * u * (1.0 - u)
+	s.carried_pose(p, delta)
+	if u >= 1.0 and not s.has_meta(&"landed_in_arms"):
+		s.set_meta(&"landed_in_arms", true)
+		Sfx.play(&"pop", arms, 1.5)
+
+
+## The sprout drawn for prop `idx` goes free: where it landed (`at`), afloat on water there, or (lost in the sea or
+## a pit) back by its leader. With no `at`, from wherever it is.
+func _unbind(idx: int, at := Vector3.INF) -> void:
+	var b: Array = _bound.get(idx, [])
+	_bound.erase(idx)
+	if b.is_empty():
+		return
+	var p: MapPlayer = b[0]
+	var s: Sprout = b[1]
+	if is_instance_valid(p):
+		if _holding.get(p) == s:
+			_holding.erase(p)
+		if p.pet_held == s:
+			p.pet_held = null
+	if not is_instance_valid(s):
+		return
+	s.item = -1
+	s.held = false
+	if s.has_meta(&"landed_in_arms"):
+		s.remove_meta(&"landed_in_arms")
+	if at == Vector3.INF:
+		at = s.global_position
+	var wet := float(MapPlayer.water_hook.call(at)) if MapPlayer.water_hook.is_valid() else -INF
+	var g := _ground_y(at)
+	if wet > -INF and (g == -INF or wet > g) and at.y <= wet + 0.05:
+		at.y = wet
+		s.rest_y = wet
+		var fx = get_parent().get("water_fx") if get_parent() != null else null
+		if fx is MapWaterFx:
+			(fx as MapWaterFx).splash(at, 0.6)
+	elif g == -INF and is_instance_valid(p):  # (gone off the edge of everything: back by its leader)
+		at = _feet(p) + _behind(p, 0)
+	else:
+		Sfx.play(&"land", at, 1.4)
+	_landed(s, at)
+
+
 func _arms(p: MapPlayer) -> Vector3:
 	var f := Vector3(p.face_dir.x, 0.0, p.face_dir.z)
 	f = f.normalized() if f.length_squared() > 0.01 else Vector3(0, 0, 1)
 	return _feet(p) + f * 0.42 + Vector3.UP * 0.5
 
 
-func _throw_pet(p: MapPlayer, s: Sprout) -> void:
-	var f := Vector3(p.face_dir.x, 0.0, p.face_dir.z)
-	f = f.normalized() if f.length_squared() > 0.01 else Vector3(0, 0, 1)
-	s.held = false
-	s.remove_meta(&"landed_in_arms")
-	s.flying = true
-	s.fly_t = 0.0
-	s.fly_v = f * PET_THROW + Vector3(p.velocity.x, 0.0, p.velocity.z) * 0.5 + Vector3.UP * PET_THROW_UP
-	s.aim_at = Vector3.INF
-	var carry = get_parent().get("carry") if get_parent() != null else null
-	var locked: Dictionary = (carry as MapCarry).aim_target(p) if carry is MapCarry else {}
-	MapCarry.face_target(p, locked)
-	if not locked.is_empty():  # (locked on, like a thrown prop or power-up: an arc onto them, leading a moving one)
-		var from := s.global_position
-		var to: Vector3 = locked.mid
-		var tv: Vector3 = locked.vel
-		var flight := clampf(Vector2(to.x - from.x, to.z - from.z).length() / PET_THROW, 0.3, 0.9)
-		to += Vector3(tv.x, 0.0, tv.z) * flight
-		s.fly_v = Vector3((to.x - from.x) / flight, (to.y - from.y) / flight + 0.5 * PET_FLY_GRAVITY * flight,
-			(to.z - from.z) / flight)
-		s.aim_at = to
-	_holding.erase(p)
-	p.pet_held = null
-	p.pet_throw_t = 0.3
-	Sfx.play(&"jump", s.global_position, 1.3)
-
-
-## Out of your arms without a throw: it hops down beside you.
+## Out of your arms without the game's say (diving into a stump): it hops down beside you.
 func _let_go(p: MapPlayer) -> void:
 	var s := holding(p)
 	_holding.erase(p)
 	p.pet_held = null
 	if s == null:
 		return
+	if s.item >= 0:
+		_bound.erase(s.item)
+		s.item = -1
 	s.held = false
 	if s.has_meta(&"landed_in_arms"):
 		s.remove_meta(&"landed_in_arms")
@@ -574,15 +635,11 @@ func _let_go(p: MapPlayer) -> void:
 	s.fly_v = Vector3(0.0, 2.5, 0.0)
 
 
-## A thrown pet in the air: an arc, spinning, until it lands on the ground or splashes into the water.
+## Hopping down out of your arms (_let_go): an arc, spinning, until it lands on the ground or splashes into the water.
 func _fly(p: MapPlayer, s: Sprout, delta: float) -> void:
 	s.fly_t += delta
 	s.fly_v.y -= PET_FLY_GRAVITY * delta
 	var to := s.global_position + s.fly_v * delta
-	if s.aim_at != Vector3.INF and to.distance_to(s.aim_at) < 0.6:  # (on target: a bonk, and it bounces off)
-		s.aim_at = Vector3.INF
-		s.fly_v = Vector3(-s.fly_v.x * 0.25, 4.0, -s.fly_v.z * 0.25)
-		Sfx.play(&"bonk", to, 1.3)
 	var g := _ground_y(to)
 	if g > -INF and g > s.global_position.y + PET_STEP_UP and s.fly_v.y <= 0.0:  # (into a cliff's side: drops down it)
 		to.x = s.global_position.x
@@ -917,10 +974,10 @@ class Sprout extends Node3D:
 	var lead_y := 0.0     # its leader's feet (for a sea pet's dive)
 	var swimming := false # afloat on the water (MapFollowers._fall): bobbing, rocking, leaving a wake (MapWaterFx)
 	var held := false     # in its leader's arms (MapFollowers._pet_grab)
-	var aim_at := Vector3.INF  # a thrown pet's locked-on target (bounces off it)
+	var item := -1        # the MapCarry prop it's drawn for while held or thrown (MapFollowers._bound), else -1
 	var hop := 0.0        # ...how far through its hop up into them
 	var hop_from := Vector3.ZERO
-	var flying := false   # thrown (or hopping down), in the air (MapFollowers._fly)
+	var flying := false   # thrown (its prop's arc), or hopping down out of arms (MapFollowers._fly)
 	var fly_t := 0.0
 	var fly_v := Vector3.ZERO
 

@@ -48,7 +48,7 @@ func _process(delta: float) -> void:
 			if p._is_bot():
 				continue
 			var carry: MapCarry = world.get("carry")
-			var aim := carry.aim_point(p) if carry != null and (p.held_item >= 0 or p.pet_held != null) else weapons.aim_point(p)
+			var aim := carry.aim_point(p) if carry != null and p.held_item >= 0 else weapons.aim_point(p)
 			if aim.is_empty():
 				continue
 			var m := _marks[p.slot]
