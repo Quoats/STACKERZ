@@ -751,6 +751,14 @@ func _seed_get(p: MapPlayer, th: Dictionary, kind: String) -> void:
 	CrownGet.start_seed_3d(world, p, kind, (th.at as Vector3) + Vector3(0, 0.45, 0), MapPlayer.CHEER_TIME)
 
 
+## Which island (Session.WORLDS) this map is: -1 for one of your own.
+func _island() -> int:
+	var m: Variant = world.get(&"map")
+	if m == null:
+		return -1
+	return Session.island_of_map(str(m.get(&"path")), str(m.get(&"name")))
+
+
 ## Which seed a seed thing is (MapBuilder's pick: its island's kind).
 static func seed_kind(th: Dictionary) -> String:
 	var node: Variant = th.get("node")
@@ -779,12 +787,15 @@ func _take(th: Dictionary, p: MapPlayer) -> void:
 				_tell(lw.section_got("golden", w, p.slot), Hud.pet_icon(Followers.golden_of_world(w)))
 		return
 	match str(th.type):
-		"seed", "golden_sprout":  # (out on an island: a few coins)
+		"seed":  # out on an island: one more of that island's seeds (what its shop takes), for good
+			if th.key != "":
+				Session.add_island_seed(str(th.key), _island())
+			Sfx.play(&"coin", th.at, 1.45)
+			_seed_get(p, th, seed_kind(th))
+		"golden_sprout":  # (out on an island: a few coins)
 			Session.add_coins(p.slot, MEDAL_COINS)
 			Session.save_economy()
 			Sfx.play(&"coin", th.at)
-			if str(th.type) == "seed":
-				_seed_get(p, th, seed_kind(th))
 		"heart":
 			Session.lives[p.slot] = Session.lives_of(p.slot) + HEART_LIVES
 			Sfx.play(&"one_up", th.at)

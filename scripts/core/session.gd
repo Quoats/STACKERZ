@@ -1660,6 +1660,10 @@ func island_seeds(w: int) -> int:
 		while bits != 0:
 			found += bits & 1
 			bits >>= 1
+	for key: Variant in st:  # ...and out on the island itself (add_island_seed)
+		var e: Variant = st[key]
+		if str(key).begins_with(ISLE) and e is Dictionary and int((e as Dictionary).get("island", -2)) == w:
+			found += mini(int((e as Dictionary).get("seeds", 0)), 1)
 	return maxi(found - int(seeds_spent.get(str(w), 0)), 0)
 
 
@@ -1752,6 +1756,21 @@ func add_island_crown(key: String, n: int) -> void:
 		write_save(cfg)
 
 
+## A seed found out on an island (`w`: Session.WORLDS' index, -1 one of your own maps), kept like an island's
+## crown in `stats` under "isle:<its thing key>" with "island": w, so the save's seed total (and so the hatching)
+## and that island's seeds to spend (its shop, the map's seed count) take it in, and it stays taken.
+func add_island_seed(key: String, w: int) -> void:
+	stats[ISLE + key] = {"medals": 0, "seeds": 1, "island": w, "rescued": 0, "best": 0.0}
+	if not persist:
+		return
+	var cfg := ConfigFile.new()
+	var save_ok := open_save(cfg)
+	cfg.set_value("progress", "stats", stats)
+	if save_ok:
+		write_save(cfg)
+
+
+## An island's crown, or seed (add_island_seed), found: taken for good.
 func has_island_crown(key: String) -> bool:
 	return progress().has(ISLE + key) or stats.has(ISLE + key)
 
