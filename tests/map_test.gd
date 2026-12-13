@@ -1191,7 +1191,7 @@ func _qol_tests() -> void:
 		"RB hops everyone to the next open node (%s -> %s)" % [at_1, to_id])
 	var pals: Array = map_node.find_child("MapFollowers", false, false).get_children()
 	check(pals.size() == 2 and pals.all(func(s: Node3D) -> bool:
-		return s.global_position.distance_to(map_node.players[0].global_position) < 2.0),
+		return Vector2(s.global_position.x - map_node.players[0].global_position.x, s.global_position.z - map_node.players[0].global_position.z).length() < 2.0),  # (flat: the pad they hop to is raised, its huddle may be round its foot)
 		"rescued sprouts travel with their leader")
 	await _hold(0, InputFrame.PREV, 62)
 	await ticks(100)

@@ -307,10 +307,11 @@ func clear_at(x: float, y: float, z: float, h: float) -> bool:
 	return not _blocked(near, x, y, z, h)
 
 
-## The highest solid top (ground, a pad, a step, a prop at rest) at x, z that's no higher than `y` and no more
+## The highest solid top that isn't the ground (a pad, a step, a prop at rest) at x, z that's no higher than `y` and no more
 ## than `drop` under it; -INF if none. For things placed by hand rather than moved (pets: MapFollowers._ground_y).
 func floor_at(x: float, y: float, z: float, drop: float) -> float:
 	var near := _boxes_in(x - R - 0.1, y - drop - 0.1, z - R - 0.1, x + R + 0.1, y + 0.1, z + R + 0.1, 1)
+	near = near.filter(func(b: Array) -> bool: return b[6] != TERRAIN)  # (the ground itself: MapData.surface_y, exact)
 	return _floor_under(near, x, y, z, drop)
 
 

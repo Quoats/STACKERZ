@@ -2527,14 +2527,18 @@ func _coin_kinds_tests() -> void:
 	world._show_totals()
 	check(world.greens_total == 10 and world.hud.greens_text() == "0/10",
 		"a level counts its green coins, on the HUD (%d, %s)" % [world.greens_total, world.hud.greens_text()])
-	for g in greens:
-		g.position = p(0).position + Vector2(0, -10)
+	for gi in greens.size():  # (by index: a taken coin is freed, and freed ones all compare equal)
+		greens[gi].position = p(0).position + Vector2(0, -10)
 		await ticks(2)
-		if g == greens[8]:
+		if gi == 8:
 			check(Session.green_count(place) == 9 and of_type("medal").filter(func(m: Variant) -> bool: return m.n == 4).is_empty(),
 				"nine green coins: counted and saved, no crown yet (%d)" % Session.green_count(place))
 	check(Session.green_count(place) == 10 and world.green_found() == 10, "all ten green coins found and saved")
 	await ticks(10)
+	for m: Variant in of_type("medal"):  # (it pops out just over their head: they reach up, as for a coin)
+		if m.n == CoinKinds.GREEN_CROWN:
+			m.position = p(0).position + Vector2(0, -10)
+	await ticks(4)
 	check(Session.has_green_crown(place) and Session.crowns_total() == crowns0 + 1,
 		"the tenth brings out the green crown right there, and taking it adds to the crowns (%d -> %d)" % [crowns0, Session.crowns_total()])
 	check(Art.crown_sheet(CoinKinds.GREEN_CROWN) == "medal_4", "the green crown has its own look")
