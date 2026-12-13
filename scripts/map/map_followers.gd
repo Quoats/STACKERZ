@@ -1,0 +1,992 @@
+class_name MapFollowers extends Node3D
+
+## The rescued sprouts (Session.parade) trailing their rescuers across the 2.5D
+## world map: little billboards that retrace each leader's steps and hop along,
+## like Followers does in the levels. Presentation only, so it never touches
+## the map's online sync.
+
+const PX := 0.012            # world units per sprout sprite pixel (at SIZE 1)
+const SIZE := 2.0            # how big they're drawn: the same size next to a player as in the levels (about 40% of them)
+const STRETCH := MapPlayer.STRETCH
+const STEP := 0.22           # a trail point every this far the leader walks
+const GAP := 5               # trail points between two sprouts in a line
+const TRAIL := 200
+
+var _lines: Dictionary = {}   # MapPlayer -> Array[Sprout]
+var map: MapData              # the island under them (their spots go on its ground), or null
+
+var models_on := false        # each sprout as its 3D model (PropModels), with the "models" setting
+const MODEL_FAR := 34.0       # past this far from the camera, its billboard (MapEnemies.MODEL_FAR)
+var _trails: Dictionary = {}  # MapPlayer -> PackedVector3Array (feet positions, newest last)
+var _air: Dictionary = {}     # MapPlayer -> Array of Vector2(time, height of their feet over the ground), newest last
+var _pace: Dictionary = {}    # MapPlayer -> [last feet, flat speed]: how fast they're going (the pets keep up)
+var _clock := 0.0
+
+
+func _init() -> void:
+	name = "MapFollowers"
+
+
+func setup(players: Array) -> void:
+	models_on = Styles.models("pets")
+	for p: MapPlayer in players:
+		var line: Array = []
+		var variants: Array = Session.parade.get(p.slot, [])
+		for i in variants.size():
+			var s := Sprout.new(int(variants[i]))
+			add_child(s)
+			s.global_position = _feet(p) + _huddle(i)
+			s.use_model(models_on)
+			line.append(s)
+		if not line.is_empty():
+			_lines[p] = line
+
+
+## The sprouts as models, or back to their billboards (Settings, or this machine running slow).
+func set_models(on: bool) -> void:
+	models_on = on
+	for p in _lines:
+		for s in _lines[p]:
+			s.use_model(on)
+
+
+static func _feet(p: MapPlayer) -> Vector3:
+	return p.global_position - Vector3(0, MapPlayer.FEET, 0)
+
+
+## Where sprout i waits before its leader has walked anywhere: a little huddle
+## either side of them, a touch toward the camera so the leader doesn't hide it.
+static func _huddle(i: int) -> Vector3:
+	var side := -1.0 if i % 2 == 0 else 1.0
+	var row := floori(i / 2.0)
+	return Vector3(side * (0.66 + 0.36 * row), 0, 0.22 + 0.16 * row) * SIZE
+
+
+## Where sprout i waits while its leader stands still: in a little huddle behind them (the way they face),
+## two by two, clear of them.
+static func _behind(p: MapPlayer, i: int) -> Vector3:
+	var f := Vector3(p.face_dir.x, 0.0, p.face_dir.z)
+	f = f.normalized() if f.length_squared() > 0.01 else Vector3(0, 0, 1)
+	var side := Vector3(-f.z, 0.0, f.x)
+	var row := floori(i / 2.0)
+	return (-f * (0.7 + 0.42 * row) + side * (0.34 if i % 2 == 0 else -0.34)) * SIZE
+
+
+## A spot near their leader put on the island's ground (a slope: up or down it, never inside the hill or hanging
+## off it). Where the ground there is far off the leader's (a cliff edge, the sea, under a bridge, a wall), the spot
+## comes in toward the leader, as far as it must; with nowhere good, it's right by their feet.
+const STEP_MAX := 1.1  # (world units: how far up or down from the leader's feet a pet's spot may be)
+
+
+func on_ground(goal: Vector3, feet: Vector3) -> Vector3:
+	if map == null:
+		return goal
+	var gc := map.cell_of(goal)
+	if not map.has_land(gc.x, gc.y) and MapPlayer.water_hook.is_valid() and float(MapPlayer.water_hook.call(goal)) > -INF:
+		return Vector3(goal.x, feet.y, goal.z)  # (the water: its spot is right there on the trail, swum to, not pulled in)
+	for k: float in [1.0, 0.6, 0.3]:
+		var at := feet.lerp(goal, k)
+		var c := map.cell_of(at)
+		if not map.has_land(c.x, c.y):
+			continue
+		var y := map.surface_y(at)
+		if absf(y - feet.y) <= STEP_MAX:
+			at.y = y
+			return at
+	return Vector3(goal.x, feet.y, goal.z).lerp(feet, 0.7)
+
+
+## The ground under the leader's feet (their feet while over no land): where their pets' spots are measured from.
+func _ground_ref(feet: Vector3) -> Vector3:
+	if map == null:
+		return feet
+	var c := map.cell_of(feet)
+	if not map.has_land(c.x, c.y):
+		return feet
+	return Vector3(feet.x, minf(feet.y, map.surface_y(feet)), feet.z)
+
+
+## The ground under a pet (-INF over no land: it keeps its height there).
+func _ground_y(at: Vector3) -> float:
+	if map == null:
+		return -INF
+	var c := map.cell_of(at)
+	return map.surface_y(at) if map.has_land(c.x, c.y) else -INF
+
+
+## Gravity: a pet in the air sinks back to the ground (falling faster the longer it falls) and lands; it never
+## goes under the ground, and steps up a small rise.
+const PET_GRAVITY := 9.0    # world units/s^2: slower than a player's, a soft drop
+const PET_STEP_UP := 0.6    # a rise a walking pet climbs; higher than this is a wall it stops at
+const PET_R := 0.24 * SIZE  # a pet's body: round, this wide a radius (under half a trail gap: STEP * GAP)
+const LEADER_R := 0.34      # a player's body, for the pets to bump
+const AIR_DELAY := 0.08     # each pet copies its leader's height this much later than the one ahead (a ripple)
+const AIR_KEEP := 3.0       # seconds of their heights kept
+const LIFT_EASE := 16.0     # how closely a pet's height keeps to the one it copies
+
+
+## Sea pets swim down after their leader under the water; winged pets fly up after them as high as they go (a
+## power-up's big jump, dragon wings) and hover over the water. The rest hop up a jump's height and float.
+const SEA_KINDS := ["squid", "jelly", "penguin", "turtle", "seal", "otter", "crab", "narwhal", "axolotl", "whale",
+	"octopus", "shark", "duckling", "frog"]
+const FLY_KINDS := ["dragon", "ghost", "bee", "owl", "bat", "phoenix", "parrot", "griffin", "goldragon", "drakeling",
+	"cockatiel", "phantling", "flamingo"]
+enum Lane { GROUND, SKY, UNDER }  # a line's three lanes: on the ground (afloat on the water); winged pets above it
+                                   # always; sea pets under the water, while their leader is in it
+const SKY_H := 1.7           # the sky lane: this high over the ground, or the water
+const UNDER_D := 1.0         # the underwater lane: this deep (or with its leader, deeper)
+const HOP_CAP := 2.2         # a walking pet's highest hop after its leader
+
+const FLOAT_SINK := 0.16     # a swimming pet's feet this far under the surface: it sits in the water, head and back out
+const BOB := 0.045           # ...bobbing up and down this much
+
+
+func _fall(s: Sprout, delta: float) -> void:
+	var at := s.global_position
+	var g := _ground_y(at)
+	var wet := float(MapPlayer.water_hook.call(at)) if MapPlayer.water_hook.is_valid() else -INF
+	var afloat := wet > -INF and (g == -INF or g < wet - FLOAT_SINK)
+	s.diving = false
+	if s.lane == Lane.SKY:  # (a winged pet: flying along over the others, the ground's or the water's height under
+		s.swimming = false    # it, and up after its leader's big jumps and flights)
+		var floor_y := maxf(g, wet) if maxf(g, wet) > -INF else s.lead_y
+		s.rest_y = -INF
+		var high := floor_y + maxf(SKY_H, s.lift + 0.8) + sin(s._t * 3.2 + float(s.variant)) * 0.08
+		s.global_position.y = lerpf(at.y, high, 1.0 - exp(-6.0 * delta))
+		s.vy = 0.0
+		return
+	if afloat and s.lane == Lane.UNDER:  # (a sea pet: swimming along under the others, down with its leader)
+		var deep := minf(wet - UNDER_D, s.lead_y + 0.2)
+		if g > -INF:
+			deep = maxf(deep, g + 0.05)
+		deep = minf(deep, wet - FLOAT_SINK)
+		s.global_position.y = lerpf(at.y, deep + sin(s._t * 1.8 + float(s.variant)) * 0.06, 1.0 - exp(-4.0 * delta))
+		s.swimming = false
+		s.diving = true
+		s.rest_y = wet - FLOAT_SINK  # (back up to float there when its leader comes out)
+		s.vy = 0.0
+		return
+	s.swimming = afloat and s.lift <= 0.01
+	if s.swimming:  # (the sea or a pool under it: it floats at the top, bobbing, and paddles after its leader)
+		s.rest_y = wet - FLOAT_SINK
+		var bob := sin(s._t * 2.6 + float(s.variant) * 1.3) * BOB
+		s.global_position.y = lerpf(at.y, s.rest_y + bob, 1.0 - exp(-6.0 * delta))
+		s.vy = 0.0
+		return
+	if g == -INF and s.rest_y == -INF:
+		s.rest_y = at.y
+	var under := g if g > -INF else s.rest_y  # (over water: from where it floats)
+	if s.lift > 0.01:  # (its leader's jump, a moment after them: up and down with it, hovering as in the levels)
+		s.global_position.y = lerpf(maxf(at.y, under), under + s.lift, 1.0 - exp(-LIFT_EASE * delta))
+		s.vy = 0.0
+		return
+	if g == -INF:
+		if absf(at.y - s.rest_y) < 0.01:
+			s.rest_y = at.y
+		else:  # (back down to where it floats)
+			s.global_position.y = lerpf(at.y, s.rest_y, 1.0 - exp(-LIFT_EASE * delta))
+		s.vy = 0.0
+		return
+	s.rest_y = -INF
+	if at.y > g + 0.005:
+		s.vy -= PET_GRAVITY * delta
+		at.y = maxf(at.y + s.vy * delta, g)
+		if at.y <= g:
+			s.vy = 0.0
+		s.global_position = at
+	else:
+		s.vy = 0.0
+		s.global_position.y = g
+
+
+## Bodies: pets push each other apart (and step round the players), each line and every line on the map; a pet
+## won't be pushed up a wall. Two passes a frame over a grid of buckets (a pet only checks its neighbours).
+func _collide(_delta: float) -> void:
+	var all: Array[Sprout] = []
+	for p: MapPlayer in _lines:
+		if not is_instance_valid(p) or p.diving or p.popping:
+			continue
+		for s: Sprout in _lines[p]:
+			if s.visible and not s.held and not s.flying:
+				all.append(s)
+	if all.is_empty():
+		return
+	var players: Array[Vector3] = []
+	for p: MapPlayer in _lines:
+		if is_instance_valid(p) and p.visible:
+			players.append(_feet(p))
+	var cell := PET_R * 2.0
+	for pass_i in 2:
+		var grid := {}
+		for i in all.size():
+			var at := all[i].global_position
+			var key := Vector2i(floori(at.x / cell), floori(at.z / cell))
+			if not grid.has(key):
+				grid[key] = []
+			(grid[key] as Array).append(i)
+		var push := PackedVector3Array()
+		push.resize(all.size())
+		for i in all.size():
+			var a := all[i].global_position
+			var key := Vector2i(floori(a.x / cell), floori(a.z / cell))
+			for oz in range(-1, 2):
+				for ox in range(-1, 2):
+					for j: int in grid.get(key + Vector2i(ox, oz), []):
+						if j <= i:
+							continue
+						var b := all[j].global_position
+						if absf(a.y - b.y) > PET_R * 1.6 or all[i].lane != all[j].lane:
+							continue  # (one over the other: a ledge above, or another lane)
+						var d := Vector2(b.x - a.x, b.z - a.z)
+						var len := d.length()
+						if len >= PET_R * 2.0:
+							continue
+						var n := d / len if len > 0.001 else Vector2(cos(float(i) * 2.4), sin(float(i) * 2.4))
+						var over := (PET_R * 2.0 - len) * 0.5
+						push[i] -= Vector3(n.x, 0.0, n.y) * over
+						push[j] += Vector3(n.x, 0.0, n.y) * over
+			for f in players:
+				if absf(a.y - f.y) > 1.2 or all[i].lane != Lane.GROUND:
+					continue
+				var d2 := Vector2(a.x - f.x, a.z - f.z)
+				var len2 := d2.length()
+				var reach := PET_R + LEADER_R
+				if len2 < reach:
+					var n2 := d2 / len2 if len2 > 0.001 else Vector2(1, 0)
+					push[i] += Vector3(n2.x, 0.0, n2.y) * (reach - len2)
+		for i in all.size():
+			if push[i].length_squared() < 1e-8:
+				continue
+			var s := all[i]
+			var to := s.global_position + push[i]
+			var g := _ground_y(to)
+			if g > -INF and g > s.global_position.y + PET_STEP_UP:
+				continue  # (a wall that way: it stays put)
+			if g > -INF and to.y < g:
+				to.y = g
+			s.global_position = to
+
+
+## Never under the ground while on its way (gliding between spots it could cut through a bump).
+func _keep_above(s: Node3D) -> void:
+	if map == null:
+		return
+	var at := s.global_position
+	var c := map.cell_of(at)
+	if map.has_land(c.x, c.y):
+		var y := map.surface_y(at)
+		if at.y < y and y - at.y < STEP_MAX * 2.0:
+			s.global_position = Vector3(at.x, y, at.z)
+
+
+## Never inside their leader: a goal closer than CLEAR (flat) is pushed out to it, on its own side.
+const CLEAR := 0.62 * SIZE
+
+
+static func _clear_of(goal: Vector3, feet: Vector3, i: int) -> Vector3:
+	var off := Vector2(goal.x - feet.x, goal.z - feet.z)
+	if off.length() >= CLEAR:
+		return goal
+	var dir := off.normalized() if off.length() > 0.01 else Vector2(_huddle(i).x, _huddle(i).z).normalized()
+	off = dir * CLEAR
+	return Vector3(feet.x + off.x, goal.y, feet.z + off.y)
+
+
+## `p` dropped out: their line goes with them.
+func remove(p: MapPlayer) -> void:
+	_holding.erase(p)
+	_grab_was.erase(p)
+	for s in _lines.get(p, []):
+		s.queue_free()
+	_lines.erase(p)
+	_trails.erase(p)
+	_air.erase(p)
+	_pace.erase(p)
+
+
+## `p`'s line changed (the inventory's Pets tab): build it again from Session.parade.
+func rebuild(p: MapPlayer) -> void:
+	# (the pets still in it stay just where they are, as they are - a hat or a costume changed rebuilds it too,
+	# and nobody should jump about; only ones new to the line pop in by their leader, and ones sent home go)
+	var keep := {}  # variant -> [Sprouts]
+	for s: Sprout in _lines.get(p, []):
+		if not is_instance_valid(s):
+			continue
+		if not keep.has(s.variant):
+			keep[s.variant] = []
+		(keep[s.variant] as Array).append(s)
+	_lines.erase(p)
+	var line: Array = []
+	var variants: Array = Session.parade.get(p.slot, [])
+	for i in variants.size():
+		var v := posmod(int(variants[i]), Followers.VARIANTS)
+		var old: Array = keep.get(v, [])
+		if not old.is_empty():
+			line.append(old.pop_front())
+			continue
+		var s := Sprout.new(int(variants[i]))
+		add_child(s)
+		s.global_position = _feet(p) + _huddle(i)
+		s.use_model(models_on)
+		line.append(s)
+	var held := holding(p)
+	for left: Array in keep.values():
+		for s: Sprout in left:
+			if s == held:
+				_holding.erase(p)
+				p.pet_held = null
+			s.queue_free()
+	if not line.is_empty():
+		_lines[p] = line
+
+
+## Fast travel moved everyone: the sprouts hop straight into a huddle around
+## their leader at the new spot (no walking back across the map).
+func teleport() -> void:
+	_trails.clear()
+	for p: MapPlayer in _lines:
+		if not is_instance_valid(p):
+			continue
+		var line: Array = _lines[p]
+		for i in line.size():
+			line[i].global_position = _feet(p) + _huddle(i)
+			line[i].aim = Vector3.INF
+
+
+func _process(delta: float) -> void:
+	var vp := get_viewport()
+	var cam: Camera3D = vp.get_camera_3d() if vp != null else null
+	var walking: Array[Sprout] = []  # (the pets following on foot this frame: their spots spread, then they go)
+	_clock += delta
+	for p: MapPlayer in _lines:
+		if not is_instance_valid(p):
+			continue
+		if p.diving:
+			_let_go(p)
+			_dive(p, delta)
+			continue
+		if p.popping:
+			_pop_out(p, delta)
+			continue
+		for s in _lines[p]:
+			s.visible = p.beam_k < 0.5  # beamed along with their leader
+		_pet_grab(p, delta)
+		var feet := _feet(p)
+		var line: Array = _lines[p]
+		var base := _ground_ref(feet)  # (the ground under the leader: the pets' spots are on the ground...)
+		var air: Array = _air.get(p, [])  # (...and their height over it, a pet's a moment after the one ahead's)
+		air.append(Vector2(_clock, maxf(feet.y - base.y, 0.0)))
+		while air.size() > 2 and (air[1] as Vector2).x < _clock - AIR_KEEP:
+			air.pop_front()
+		_air[p] = air
+		var pace: Array = _pace.get(p, [feet, 0.0])
+		var went := Vector2(feet.x - (pace[0] as Vector3).x, feet.z - (pace[0] as Vector3).z).length() / maxf(delta, 0.001)
+		var speed := 0.0 if went > 60.0 else lerpf(float(pace[1]), went, 1.0 - exp(-8.0 * delta))  # (a teleport isn't a pace)
+		_pace[p] = [feet, speed]
+		var trail: PackedVector3Array = _trails.get(p, PackedVector3Array())
+		if trail.is_empty():  # (a new line, or just teleported: a trail laid out behind them to start on)
+			trail = _seed_trail(p, base, line.size())
+		# Like the levels' trail: it only grows as the leader walks (flat distance), so jumping, turning round or
+		# standing still leaves every pet where it is, and walking off they follow in your footsteps.
+		var last := trail[trail.size() - 1]
+		if Vector2(last.x - base.x, last.z - base.z).length() > JUMP_FAR:  # (beamed, respawned: they pop along)
+			trail = _seed_trail(p, base, line.size())
+			for i in line.size():
+				line[i].global_position = _feet(p) + _huddle(i)
+				line[i].aim = Vector3.INF
+			last = trail[trail.size() - 1]
+		if Vector2(last.x - base.x, last.z - base.z).length() > STEP:
+			trail.append(base)
+			if trail.size() > maxi(TRAIL, _need(line.size())):
+				trail = trail.slice(trail.size() - maxi(TRAIL, _need(line.size())))
+		if trail.size() < _need(line.size()):  # (too short for the whole line: it runs on back the way it came)
+			trail = _extend_back(p, trail, base, line.size())
+		_trails[p] = trail
+		var in_lane := [0, 0, 0]  # (how many pets in each lane so far: each lane a single file of its own)
+		for i in line.size():
+			var s: Sprout = line[i]
+			if s.held or s.flying:  # (in its leader's arms, or thrown: _pet_grab moves it, and the rest close up)
+				continue
+			s.lane = Lane.SKY if s.flier else (Lane.UNDER if s.sea and p.in_water else Lane.GROUND)
+			var n: int = in_lane[s.lane]
+			in_lane[s.lane] = n + 1
+			var k := maxi(trail.size() - 1 - (n + 1) * GAP, 0)
+			var goal := on_ground(_clear_of(trail[k], feet, n), base)
+			s.blend = Styles.model_blend(Styles.swap_distance(cam, s.global_position)) if cam != null else 0.0
+			s.far = s.blend >= 1.0
+			s.goal = goal
+			s.lift = _air_at(air, _clock - AIR_DELAY * (i + 1))
+			if not s.flier:  # (a walker hops up after a jump; only a winged pet flies up after a high one, or flight)
+				s.lift = minf(s.lift, HOP_CAP)
+			s.lead_y = feet.y
+			s.pace = speed
+			walking.append(s)
+	_spread(walking)
+	for s in walking:
+		if s.aim == Vector3.INF:
+			s.aim = s.global_position
+		# (a spot that jumps eases over, not snaps; one going along the trail is kept up with at the leader's pace)
+		var to_goal := s.goal - s.aim
+		var along := (s.pace * 1.15 + 0.5) * delta
+		if to_goal.length() <= along:
+			s.aim = s.goal
+		else:
+			s.aim += to_goal.normalized() * along
+			s.aim = s.aim.lerp(s.goal, 1.0 - exp(-AIM_EASE * delta))
+		var was := s.global_position
+		s.follow(s.aim, delta)
+		var g := _ground_y(s.global_position)
+		if g > -INF and g > was.y + PET_STEP_UP:  # (a wall that way: it waits at its foot)
+			s.global_position = was
+		_fall(s, delta)
+	_collide(delta)
+
+
+## Picking up your own pets, and throwing them (presentation, like the pets themselves: it reads the players'
+## buttons and state, and the game never knows). On the ground and near still, CROUCH down by one of your pets
+## and press GRAB: it hops up into your arms. GRAB again throws it (it flies off in an arc, splashes down in the
+## water or lands, and trots back). Only from a crouch, stood still on the ground, with nothing else in hand: a
+## GRAB on the move, in the air, or to pick up or throw something else never takes a pet by mistake.
+const PET_REACH := 1.35        # (flat, from your feet to its)
+const PET_REACH_Y := 0.6
+const PET_STILL := 1.2         # slower than this (world units/s) counts as still
+const PET_HOP := 0.36          # its hop up into your arms (s)
+const PET_THROW := 6.5         # a throw's speed out, and up
+const PET_THROW_UP := 5.0
+const PET_FLY_GRAVITY := 15.0
+const PET_FLY_MAX := 4.0       # a throw that never comes down (off the island) - back by its leader after this
+var _grab_was := {}            # MapPlayer -> GRAB held last frame
+var _holding := {}             # MapPlayer -> the Sprout in their arms
+
+
+func holding(p: MapPlayer) -> Sprout:
+	var s: Sprout = _holding.get(p)
+	return s if s != null and is_instance_valid(s) and s.held else null
+
+
+static func _can_pick(p: MapPlayer) -> bool:
+	return p.mode == MapPlayer.Mode.CROUCH and p.grounded() and Vector2(p.velocity.x, p.velocity.z).length() < PET_STILL \
+		and _free_hands(p) and not p.in_water and p.spin_t <= 0.0
+
+
+static func _free_hands(p: MapPlayer) -> bool:
+	return p.held_item < 0 and p.lift_t <= 0.0 and p.carried == null and p.carrier == null and p.mount == "" \
+		and p.pound == MapPlayer.Pound.NONE and p.bonk_t <= 0.0 and not p.out and p.beam_k < 0.5 \
+		and p.dive_pose == "" and not p.diving and not p.popping
+
+
+func _pet_grab(p: MapPlayer, delta: float) -> void:
+	var down := p.input != null and p.input.is_held(InputFrame.GRAB)
+	var press := down and not bool(_grab_was.get(p, false))
+	_grab_was[p] = down
+	var line: Array = _lines.get(p, [])
+	var held := holding(p)
+	if held != null and not _free_hands(p):
+		_let_go(p)  # (knocked, mounted, picked something else up after all: it hops down)
+		held = null
+	if press:
+		if held != null and held.hop >= 1.0:
+			_throw_pet(p, held)
+			held = null
+		elif held == null and _can_pick(p):
+			var feet := _feet(p)
+			var best: Sprout = null
+			var best_d := PET_REACH
+			for s: Sprout in line:
+				if s.flying or not s.visible:
+					continue
+				var at := s.global_position
+				var d := Vector2(at.x - feet.x, at.z - feet.z).length()
+				if d < best_d and absf(at.y - feet.y) < PET_REACH_Y:
+					best = s
+					best_d = d
+			if best != null:
+				best.held = true
+				best.hop = 0.0
+				best.hop_from = best.global_position
+				_holding[p] = best
+				p.pet_held = best
+				p.pet_hop = 0.0
+				held = best
+				Sfx.play(&"jump", best.global_position, 1.6)
+	if held != null:
+		held.hop = minf(held.hop + delta / PET_HOP, 1.0)
+		p.pet_hop = held.hop
+		var arms := _arms(p)
+		var u := held.hop
+		var e := u * u * (3.0 - 2.0 * u)
+		held.global_position = held.hop_from.lerp(arms, e) + Vector3.UP * 0.9 * 4.0 * u * (1.0 - u)
+		held.carried_pose(p, delta)
+		if u >= 1.0 and not held.has_meta(&"landed_in_arms"):
+			held.set_meta(&"landed_in_arms", true)
+			Sfx.play(&"pop", arms, 1.5)
+	for s: Sprout in line:
+		if s.flying:
+			_fly(p, s, delta)
+
+
+## Where a pet sits in your arms: hugged in front of your chest.
+func _arms(p: MapPlayer) -> Vector3:
+	var f := Vector3(p.face_dir.x, 0.0, p.face_dir.z)
+	f = f.normalized() if f.length_squared() > 0.01 else Vector3(0, 0, 1)
+	return _feet(p) + f * 0.42 + Vector3.UP * 0.5
+
+
+func _throw_pet(p: MapPlayer, s: Sprout) -> void:
+	var f := Vector3(p.face_dir.x, 0.0, p.face_dir.z)
+	f = f.normalized() if f.length_squared() > 0.01 else Vector3(0, 0, 1)
+	s.held = false
+	s.remove_meta(&"landed_in_arms")
+	s.flying = true
+	s.fly_t = 0.0
+	s.fly_v = f * PET_THROW + Vector3(p.velocity.x, 0.0, p.velocity.z) * 0.5 + Vector3.UP * PET_THROW_UP
+	s.aim_at = Vector3.INF
+	var carry = get_parent().get("carry") if get_parent() != null else null
+	var locked: Dictionary = (carry as MapCarry).aim_target(p) if carry is MapCarry else {}
+	MapCarry.face_target(p, locked)
+	if not locked.is_empty():  # (locked on, like a thrown prop or power-up: an arc onto them, leading a moving one)
+		var from := s.global_position
+		var to: Vector3 = locked.mid
+		var tv: Vector3 = locked.vel
+		var flight := clampf(Vector2(to.x - from.x, to.z - from.z).length() / PET_THROW, 0.3, 0.9)
+		to += Vector3(tv.x, 0.0, tv.z) * flight
+		s.fly_v = Vector3((to.x - from.x) / flight, (to.y - from.y) / flight + 0.5 * PET_FLY_GRAVITY * flight,
+			(to.z - from.z) / flight)
+		s.aim_at = to
+	_holding.erase(p)
+	p.pet_held = null
+	p.pet_throw_t = 0.3
+	Sfx.play(&"jump", s.global_position, 1.3)
+
+
+## Out of your arms without a throw: it hops down beside you.
+func _let_go(p: MapPlayer) -> void:
+	var s := holding(p)
+	_holding.erase(p)
+	p.pet_held = null
+	if s == null:
+		return
+	s.held = false
+	if s.has_meta(&"landed_in_arms"):
+		s.remove_meta(&"landed_in_arms")
+	s.flying = true
+	s.fly_t = 0.0
+	s.fly_v = Vector3(0.0, 2.5, 0.0)
+
+
+## A thrown pet in the air: an arc, spinning, until it lands on the ground or splashes into the water.
+func _fly(p: MapPlayer, s: Sprout, delta: float) -> void:
+	s.fly_t += delta
+	s.fly_v.y -= PET_FLY_GRAVITY * delta
+	var to := s.global_position + s.fly_v * delta
+	if s.aim_at != Vector3.INF and to.distance_to(s.aim_at) < 0.6:  # (on target: a bonk, and it bounces off)
+		s.aim_at = Vector3.INF
+		s.fly_v = Vector3(-s.fly_v.x * 0.25, 4.0, -s.fly_v.z * 0.25)
+		Sfx.play(&"bonk", to, 1.3)
+	var g := _ground_y(to)
+	if g > -INF and g > s.global_position.y + PET_STEP_UP and s.fly_v.y <= 0.0:  # (into a cliff's side: drops down it)
+		to.x = s.global_position.x
+		to.z = s.global_position.z
+		s.fly_v.x = 0.0
+		s.fly_v.z = 0.0
+		g = _ground_y(to)
+	var spin := s.fly_t * TAU * 1.6
+	s.sprite.rotation.z = spin
+	if s.model != null:
+		s.model.rotation.x = spin
+	var wet := float(MapPlayer.water_hook.call(to)) if MapPlayer.water_hook.is_valid() else -INF
+	if wet > -INF and (g == -INF or wet > g) and to.y <= wet and s.fly_v.y < 0.0:
+		to.y = wet
+		s.rest_y = wet
+		_landed(s, to)
+		var fx = get_parent().get("water_fx") if get_parent() != null else null
+		if fx is MapWaterFx:
+			(fx as MapWaterFx).splash(to, 0.6)
+		return
+	if g > -INF and to.y <= g and s.fly_v.y < 0.0:
+		to.y = g
+		_landed(s, to)
+		Sfx.play(&"land", to, 1.4)
+		return
+	s.global_position = to
+	if s.fly_t > PET_FLY_MAX:  # (gone off the edge of everything: back by its leader)
+		_landed(s, _feet(p) + _behind(p, 0))
+
+
+func _landed(s: Sprout, at: Vector3) -> void:
+	s.global_position = at
+	s.flying = false
+	s.vy = 0.0
+	s.aim = at
+	s.sprite.rotation.z = 0.0
+	if s.model != null:
+		s.model.rotation.x = 0.0
+
+
+## The pets' spots kept a body apart (and clear of the players): where a trail loops back on itself, or bunches by a
+## cliff, two pets would want one spot and jostle there for ever; spread first, each has a spot of its own to stand
+## on. The same spots in give the same spots out, so pets that have arrived stay still.
+func _spread(pets: Array[Sprout]) -> void:
+	if pets.size() < 2 and _lines.size() < 2:
+		return
+	var feet: Array[Vector3] = []
+	for p: MapPlayer in _lines:
+		if is_instance_valid(p) and p.visible:
+			feet.append(_feet(p))
+	var gap := PET_R * 2.05
+	var cell := gap
+	for pass_i in 4:
+		var grid := {}
+		for i in pets.size():
+			var at := pets[i].goal
+			var key := Vector2i(floori(at.x / cell), floori(at.z / cell))
+			if not grid.has(key):
+				grid[key] = []
+			(grid[key] as Array).append(i)
+		var moved := false
+		for i in pets.size():
+			var a := pets[i].goal
+			var key := Vector2i(floori(a.x / cell), floori(a.z / cell))
+			for oz in range(-1, 2):
+				for ox in range(-1, 2):
+					for j: int in grid.get(key + Vector2i(ox, oz), []):
+						if j <= i:
+							continue
+						var b := pets[j].goal
+						if absf(a.y - b.y) > PET_R * 1.6 or pets[i].lane != pets[j].lane:
+							continue
+						var d := Vector2(b.x - a.x, b.z - a.z)
+						var len := d.length()
+						if len >= gap:
+							continue
+						var n := d / len if len > 0.001 else Vector2(cos(float(i) * 2.4), sin(float(i) * 2.4))
+						var over := (gap - len) * 0.5
+						pets[i].goal -= Vector3(n.x, 0.0, n.y) * over
+						pets[j].goal += Vector3(n.x, 0.0, n.y) * over
+						a = pets[i].goal
+						moved = true
+			for f in feet:
+				if pets[i].lane != Lane.GROUND:
+					break
+				var d2 := Vector2(a.x - f.x, a.z - f.z)
+				var len2 := d2.length()
+				var reach := (PET_R + LEADER_R) * 1.05
+				if len2 < reach and absf(a.y - f.y) < 1.2:
+					var n2 := d2 / len2 if len2 > 0.001 else Vector2(1, 0)
+					pets[i].goal += Vector3(n2.x, 0.0, n2.y) * (reach - len2)
+					a = pets[i].goal
+					moved = true
+		if not moved:
+			break
+	for s in pets:  # (back on the ground where they've moved to)
+		var g := _ground_y(s.goal)
+		if g > -INF:
+			s.goal.y = g
+
+
+## How high over the ground a leader's feet were at `t` (their record: [Vector2(time, height)], oldest first).
+static func _air_at(air: Array, t: float) -> float:
+	if air.is_empty():
+		return 0.0
+	for i in range(air.size() - 1, -1, -1):
+		var a: Vector2 = air[i]
+		if a.x <= t:
+			if i == air.size() - 1:
+				return a.y
+			var b: Vector2 = air[i + 1]
+			return lerpf(a.y, b.y, clampf((t - a.x) / maxf(b.x - a.x, 0.0001), 0.0, 1.0))
+	return (air[0] as Vector2).y
+
+
+## A line's first trail: straight back from the leader the way they face (the levels' line behind them), on the ground.
+func _seed_trail(p: MapPlayer, base: Vector3, count: int) -> PackedVector3Array:
+	var f := Vector3(p.face_dir.x, 0.0, p.face_dir.z)
+	f = f.normalized() if f.length_squared() > 0.01 else Vector3(0, 0, 1)
+	var out := PackedVector3Array()
+	var n := (count + 1) * GAP + 1
+	for j in n:
+		out.append(on_ground(base - f * STEP * float(n - 1 - j), base))
+	return out
+
+
+## How many trail points a line of `count` needs (every pet a spot of its own on it).
+static func _need(count: int) -> int:
+	return (count + 1) * GAP + 1
+
+
+## A trail made long enough for a line of `count`: more points on its old end, on the way it was heading there
+## (behind the leader the way they face, with only one point).
+func _extend_back(p: MapPlayer, trail: PackedVector3Array, base: Vector3, count: int) -> PackedVector3Array:
+	var tail := trail[0]
+	var back := Vector3.ZERO
+	if trail.size() > 1:
+		back = Vector3(trail[0].x - trail[1].x, 0.0, trail[0].z - trail[1].z)
+	if back.length_squared() < 0.0001:
+		back = -Vector3(p.face_dir.x, 0.0, p.face_dir.z)
+	back = back.normalized() if back.length_squared() > 0.0001 else Vector3(0, 0, -1)
+	var more := PackedVector3Array()
+	var n := _need(count) - trail.size()
+	for j in n:
+		more.append(on_ground(tail + back * STEP * float(n - j), base))
+	more.append_array(trail)
+	return more
+
+
+const JUMP_FAR := 6.0                   # a leader this far from their trail's end in one go moved by magic, not feet
+const AIM_EASE := 5.0                    # how fast a pet's aim eases after its spot (per second)
+const MAX_SPEED := MapPlayer.RUN * 1.4   # a pet's top speed catching up
+
+
+## Their leader's going into a stump (WorldMap._tick_dive): the pets gather at its foot, on the side they came
+## from, then once the leader's gone down it each hops up and in after them, one by one, shrinking into the hole.
+const STUMP_RIM := 1.08   # (world_map.gd STUMP_RIM: the cut log's top)
+const DIVE_GAP := 0.1     # between two pets' hops (closer with a long line)
+const DIVE_HOP := 0.34    # each one's hop, from the ground into the stump
+
+
+func _dive(p: MapPlayer, delta: float) -> void:
+	var line: Array = _lines[p]
+	var c := p.dive_centre
+	var f := Vector3(p.face_dir.x, 0.0, p.face_dir.z)
+	f = f.normalized() if f.length_squared() > 0.01 else Vector3(0, 0, -1)
+	var side := Vector3(-f.z, 0.0, f.x)
+	var gap := minf(DIVE_GAP, 0.5 / maxf(line.size(), 1))
+	var hole := c + Vector3.UP * (STUMP_RIM - 0.15)
+	for i in line.size():
+		var s: Sprout = line[i]
+		var row := floori(i / 2.0)
+		var wait := c - f * (p.dive_r + 0.55 + 0.45 * row) + side * (0.38 if i % 2 == 0 else -0.38) * (1.0 + row * 0.3)
+		var u := (p.dive_pets_t - i * gap) / DIVE_HOP if p.dive_pets_t >= 0.0 else -1.0
+		if u < 0.0:
+			s.visible = true
+			s.scale = Vector3.ONE * SIZE
+			s.rotation.y = 0.0
+			s.sprite.rotation.z = 0.0
+			if s.has_meta(&"dive_from"):
+				s.remove_meta(&"dive_from")
+			s.follow(on_ground(wait, Vector3(c.x, map.surface_y(c) if map != null else c.y, c.z)), delta)
+			continue
+		if u >= 1.0:
+			if s.visible:
+				s.visible = false
+				Sfx.play(&"pop", hole, 1.1 + 0.08 * i)
+			continue
+		if not s.has_meta(&"dive_from"):
+			s.set_meta(&"dive_from", s.global_position)
+			Sfx.play(&"jump", s.global_position, 1.5 + 0.05 * i)
+		var from: Vector3 = s.get_meta(&"dive_from")
+		var e := u * u * (3.0 - 2.0 * u)
+		s.global_position = from.lerp(hole, e) + Vector3.UP * (1.1 + STUMP_RIM * 0.5) * 4.0 * u * (1.0 - u)
+		s.scale = Vector3.ONE * SIZE * (1.0 if u < 0.6 else lerpf(1.0, 0.25, (u - 0.6) / 0.4))
+		var spin := u * u * TAU * 2.0  # (a little spin on the way in: two turns, whipping faster as they drop in)
+		s.rotation.y = spin
+		s.sprite.rotation.z = spin  # (a billboard can't turn round: it twirls instead)
+
+
+## Their leader came out of a stump on arrival (WorldMap._tick_pop): after them each pet is shot out of it in turn,
+## spinning and growing back to size, and lands in the huddle behind where they came down.
+const POP_PET_AT := 0.34  # the first pet out this long after its leader...
+const POP_PET_GAP := 0.1  # ...the rest this far apart
+const POP_PET_FLY := 0.45
+
+
+func _pop_out(p: MapPlayer, delta: float) -> void:
+	var line: Array = _lines[p]
+	var c := p.dive_centre
+	var hole := c + Vector3.UP * (STUMP_RIM - 0.4)
+	var high := c + Vector3.UP * (STUMP_RIM + 4.0)
+	var land := p.pop_land - Vector3(0, MapPlayer.FEET, 0)
+	_trails.erase(p)  # (a new trail starts where they came out)
+	for i in line.size():
+		var s: Sprout = line[i]
+		s.aim = Vector3.INF
+		var goal := on_ground(land + _behind(p, i), land)
+		var v := (p.pop_pets_t - POP_PET_AT - i * POP_PET_GAP) / POP_PET_FLY if p.pop_pets_t >= 0.0 else -1.0
+		if v < 0.0:  # (still inside)
+			s.visible = false
+			s.global_position = hole
+			continue
+		s.visible = true
+		if v >= 1.0:
+			s.scale = Vector3.ONE * SIZE
+			s.rotation.y = 0.0
+			s.sprite.rotation.z = 0.0
+			s.follow(goal, delta)
+			continue
+		if not s.has_meta(&"popped"):
+			s.set_meta(&"popped", true)
+			Sfx.play(&"pop", hole, 1.15 + 0.08 * i)
+		var a := (1.0 - v) * (1.0 - v)
+		var b := 2.0 * v * (1.0 - v)
+		s.global_position = hole * a + high * b + goal * (v * v)
+		s.scale = Vector3.ONE * SIZE * lerpf(0.35, 1.0, minf(v * 2.0, 1.0))
+		var spin := (1.0 - v) * (1.0 - v) * TAU * 2.0
+		s.rotation.y = spin
+		s.sprite.rotation.z = spin
+
+
+class Sprout extends Node3D:
+	## A golden sprout's trail of tiny gold sparkles (left behind in the world as it walks).
+	static func _glitter() -> CPUParticles3D:
+		var g := CPUParticles3D.new()
+		g.amount = 10
+		g.lifetime = 0.8
+		g.local_coords = false
+		g.position = Vector3(0, 0.35, 0)
+		g.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		g.emission_sphere_radius = 0.18
+		g.direction = Vector3(0, 1, 0)
+		g.spread = 50.0
+		g.initial_velocity_min = 0.1
+		g.initial_velocity_max = 0.35
+		g.gravity = Vector3(0, -0.3, 0)
+		var q := QuadMesh.new()
+		q.size = Vector2(0.05, 0.05)
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.vertex_color_use_as_albedo = true
+		q.material = m
+		g.mesh = q
+		var ramp := Gradient.new()
+		ramp.set_color(0, Color(1.0, 0.95, 0.6, 1.0))
+		ramp.set_color(1, Color(1.0, 0.75, 0.2, 0.0))
+		g.color_ramp = ramp
+		return g
+
+	var sprite: AnimatedSprite3D
+	var shadow: MeshInstance3D
+	var _t := 0.0
+	var variant := 0
+	var model: BossModel  # its 3D model (PropModels), when the map shows them
+	var far := false      # too far from the camera for its model: the billboard there
+	var goal := Vector3.ZERO  # its spot this frame (on its leader's trail, spread from the others': MapFollowers._spread)
+	var aim := Vector3.INF  # where it's heading: eases after its spot on the trail, so it never snaps (MapFollowers.AIM_EASE)
+	var vy := 0.0         # falling speed (MapFollowers._fall)
+	var rest_y := -INF    # over water, the height it floats at (MapFollowers._fall)
+	var lift := 0.0       # how high over the ground it hovers: its leader's jump, a moment later (MapFollowers._air_at)
+	var pace := 0.0       # its leader's speed: it keeps up, however fast they go
+	var blend := 0.0      # how far through the swap to its billboard (Styles.model_blend)
+	var sea := false      # a sea pet: dives after its leader (MapFollowers.SEA_KINDS)
+	var flier := false    # a winged pet: flies up after its leader (MapFollowers.FLY_KINDS)
+	var diving := false   # under the water after its leader
+	var lane := 0         # which of its line's lanes it's in (MapFollowers.Lane)
+	var lead_y := 0.0     # its leader's feet (for a sea pet's dive)
+	var swimming := false # afloat on the water (MapFollowers._fall): bobbing, rocking, leaving a wake (MapWaterFx)
+	var held := false     # in its leader's arms (MapFollowers._pet_grab)
+	var aim_at := Vector3.INF  # a thrown pet's locked-on target (bounces off it)
+	var hop := 0.0        # ...how far through its hop up into them
+	var hop_from := Vector3.ZERO
+	var flying := false   # thrown (or hopping down), in the air (MapFollowers._fly)
+	var fly_t := 0.0
+	var fly_v := Vector3.ZERO
+
+	## In its leader's arms: facing the way they face, legs tucked (its idle), kept with them.
+	func carried_pose(p: MapPlayer, delta: float) -> void:
+		_t += delta
+		sprite.position.y = 0.0
+		if sprite.animation != &"idle":
+			sprite.play(&"idle")
+		if absf(p.face_dir.x) > 0.05:
+			sprite.flip_h = p.face_dir.x < 0.0
+		if model != null:
+			Styles.fade_sprite(sprite, blend)
+			model.set_swap(blend)
+			model.visible = not far and sprite.visible
+			model.position.y = 0.0
+			model.face(Vector3(p.face_dir.x, 0.0, p.face_dir.z), delta)
+			model.play("idle", delta, -1.0, 0.0)
+
+	## Its model in place of its billboard (which keeps playing, unseen, for the model to copy), or back.
+	func use_model(on: bool) -> void:
+		if on == (model != null):
+			return
+		if on:
+			model = BossModel.new("pet_%d" % variant)
+			model.fade_with_distance()
+			add_child(model)
+			model.face_now(Vector3(0.4, 0, 1))
+			sprite.layers = 0
+		else:
+			model.queue_free()
+			model = null
+			Styles.fade_sprite(sprite, 1.0)
+
+	func _init(v: int) -> void:
+		variant = posmod(v, Followers.VARIANTS)
+		var kind: String = str(PropModels.PETS[variant][2]) if variant < PropModels.PETS.size() else ""
+		sea = kind in MapFollowers.SEA_KINDS
+		flier = kind in MapFollowers.FLY_KINDS
+		var sheet := "sprout_v%d" % variant
+		sprite = AnimatedSprite3D.new()
+		sprite.sprite_frames = Art.frames(sheet)
+		sprite.set_meta(&"sheet", sheet)  # (Art.refresh_tree: the other art style)
+		sprite.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+		sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		sprite.pixel_size = PX
+		sprite.shaded = false
+		sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+		var big := Followers.GOLDEN_SCALE if Followers.golden(v) else 1.0  # (a golden sprout: bigger, and glittering)
+		sprite.scale = Vector3(1.0, STRETCH, 1.0) * big
+		sprite.offset = Vector2(0, Art.sprite_size(sheet).y * 0.5)  # feet on the node
+		sprite.play(&"idle")
+		add_child(sprite)
+		if Followers.golden(v):
+			add_child(_glitter())
+		shadow = MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(0.4, 0.4)
+		q.orientation = PlaneMesh.FACE_Y
+		shadow.mesh = q
+		shadow.material_override = MapPlayer._shadow_material()
+		shadow.position = Vector3(0, 0.03, 0)
+		add_child(shadow)
+		_t = float(v) * 0.7  # so a line doesn't hop in lockstep
+		scale = Vector3.ONE * SIZE  # (the billboard, the model, its shadow and its hop all together)
+
+	func follow(goal: Vector3, delta: float) -> void:
+		_t += delta
+		var before := global_position
+		var to := before.lerp(goal, 1.0 - exp(-9.0 * delta))
+		var flat := Vector2(to.x - before.x, to.z - before.z)
+		# (a steady trot to catch up, never a zip - but always quicker than its leader, and quicker still the
+		# further behind it's dropped)
+		var behind := maxf(Vector2(goal.x - before.x, goal.z - before.z).length() - 0.6, 0.0)
+		var most := maxf(MapFollowers.MAX_SPEED, pace * 1.25 + behind * 2.5) * delta
+		if flat.length() > most:
+			flat = flat.normalized() * most
+			to.x = before.x + flat.x
+			to.z = before.z + flat.y
+		to.y = before.y  # (its height is the ground's and gravity's alone: MapFollowers._fall)
+		global_position = to
+		var moved := global_position - before
+		var moving := Vector2(moved.x, moved.z).length() > 0.004
+		if absf(moved.x) > 0.002:
+			sprite.flip_h = moved.x < 0.0
+		var wet := swimming or diving
+		var anim := &"hop" if (moving and not wet) or lift > 0.05 else &"idle"  # (in the water: it paddles, no hopping)
+		if sprite.animation != anim:
+			sprite.play(anim)
+		sprite.position.y = absf(sin(_t * 11.0)) * 0.22 if moving and not wet else 0.0
+		shadow.visible = not wet  # (no shadow on the water: its wake instead)
+		var rock := sin(_t * (4.5 if moving else 2.2) + float(variant)) * (0.16 if moving else 0.08) if swimming else 0.0
+		sprite.rotation.z = rock  # (rocking side to side as it paddles)
+		if model != null:  # its model hops and turns with it, in step with the billboard's frames
+			Styles.fade_sprite(sprite, blend)  # (fading in as the model dissolves away)
+			model.set_swap(blend)
+			model.visible = not far and sprite.visible
+			model.position.y = sprite.position.y
+			model.rotation.z = rock
+			if moving:
+				model.face(Vector3(moved.x, 0, moved.z), delta)
+			else:
+				model.face(Vector3(0.4, 0, 1), delta * 0.3)  # (settles to look out at the camera)
+			var sf := sprite.sprite_frames
+			var u := -1.0
+			var period := 0.0
+			if sf.has_animation(anim) and sf.get_animation_loop(anim):
+				var count := sf.get_frame_count(anim)
+				period = float(count) / maxf(sf.get_animation_speed(anim), 0.01)
+				u = (float(sprite.frame) + sprite.frame_progress) / float(maxi(count, 1))
+			model.play(str(anim), delta, u, period)

@@ -1,0 +1,203 @@
+"""Runs only the test suites that cover what changed, fast, with short output.
+
+    python tools/run_tests.py            # suites for files changed since the last green run
+    python tools/run_tests.py --all      # everything
+    python tools/run_tests.py sim net    # just these (prefixes work: sim, move, net, map, editor, world, smoke, levels)
+    python tools/run_tests.py --list     # show what would run, run nothing
+    python tools/run_tests.py net_soak   # the online soak (every stage on two machines, ~4 min):
+                                         # only when named, or with --soak (--all --soak: everything)
+
+Speed: suites run with `--fixed-fps 60`, which drops real-time pacing: the
+simulation is identical (fixed 60 Hz steps), it just doesn't wait for the clock
+(sim_test 140 s -> 6 s, net_test 42 s -> 4 s).
+
+"Changed" means a different modification time from the last run where every
+selected suite passed (tests/.last_green.json). A new script triggers a
+`--import` first, so new class_name types are known. Output is one line per
+suite plus any FAIL / SCRIPT ERROR lines.
+"""
+import fnmatch
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+STAMP = os.path.join(ROOT, "tests", ".last_green.json")
+GODOT = os.environ.get("GODOT", "godot")
+WATCH = ("scripts", "scenes", "tests", "levels", "maps", "tools", "project.godot", "assets/gen/atlas.json")
+
+# Every suite, in the order they run (fastest first).
+SUITES = ["check_levels", "moveset_test", "sim_test", "editor_flow", "map_test", "style_switch_test", "world_editor_flow", "ui_nav_test", "phone_fit", "mode3d_test", "levels3d_test",
+          "net_test", "net_relay", "level_smoke", "net_soak", "net_soak24"]
+# net_relay: net_test again over the online relay (room codes), with a relay of its own on RELAY_PORT
+RELAY_JS = os.path.normpath(os.path.join(ROOT, "..", "..", "QuoatsSite", "relay.js"))
+RELAY_PORT = 47124
+OPT_IN = ["net_soak", "net_soak24"]  # slow: runs only when named or with --soak (net_soak24: only when named)
+# net_soak24: the soak again, with 24 players on two machines, on a few stages (a level, a minigame, a map)
+SOAK24 = ["--", "--players=24", "--ticks=600", "--only=w1_1,minigame coin_rush,minigame dodgeball,map world_1"]
+
+# Which suites cover which files (first match wins; anything else under scripts/ runs sim_test).
+RULES = [
+    (["scripts/game/art.gd", "scripts/game/styles.gd", "scripts/game/vfx.gd", "tests/style_switch_test.gd", "tests/style_audit.gd",
+      "assets/vfx/vfx.json"], ["style_switch_test", "sim_test", "map_test"]),
+    (["scripts/ui/*", "scripts/core/*_bridge.gd", "scripts/core/input_*.gd", "scripts/core/bindings.gd", "tests/ui_nav_test.gd"], ["ui_nav_test", "phone_fit", "net_test", "sim_test"]),
+    (["tests/phone_fit.gd", "scripts/core/display_layout.gd"], ["phone_fit"]),
+    (["tests/levels/moveset.json", "tests/moveset_test.gd", "scripts/game/player.gd", "scripts/game/stacking.gd",
+      "scripts/core/tuning.gd", "scripts/core/input_*.gd", "scripts/core/*_bridge.gd", "scripts/core/bindings.gd"], ["moveset_test", "sim_test"]),
+    (["scripts/net/*", "scripts/core/session.gd", "scripts/core/content.gd", "scripts/ui/lobby.gd",
+      "tests/net_test.gd", "tests/maps/*"], ["net_test", "net_relay"]),
+    (["scripts/game/world.gd"], ["sim_test", "net_test", "moveset_test"]),
+    (["tests/levels3d_test.gd", "levels/*_3d.json"], ["levels3d_test", "check_levels"]),
+    (["scripts/map/map_game.gd", "tests/mode3d_test.gd", "tools/make_3d_modes.py", "levels/minigames/*_3d.json"], ["mode3d_test", "map_test", "levels3d_test"]),
+    (["scripts/map/world_map.gd"], ["map_test", "net_test", "mode3d_test"]),
+    (["scripts/ui/world_editor.gd", "tests/world_editor_flow.gd"], ["world_editor_flow"]),
+    (["scripts/map/*", "maps/*", "tests/map_test.gd", "tools/build_maps.py"], ["map_test", "world_editor_flow"]),
+    (["scripts/ui/editor*.gd", "scripts/ui/creator.gd", "tests/editor_flow.gd"], ["editor_flow", "world_editor_flow"]),
+    (["scripts/game/level.gd", "scripts/game/catalog.gd"], ["sim_test", "editor_flow", "moveset_test", "level_smoke"]),
+    (["levels/*", "tools/build_levels.py", "tools/check_levels.py"], ["check_levels", "level_smoke", "editor_flow"]),
+    (["scripts/entities/*"], ["sim_test", "level_smoke"]),
+    (["tests/level_smoke.gd"], ["level_smoke"]),
+    (["tests/sim_test.gd", "tests/levels/*"], ["sim_test"]),
+    (["tests/net_soak.gd"], ["net_soak"]),
+    (["project.godot", "scenes/*", "assets/gen/atlas.json"], ["sim_test", "editor_flow", "map_test"]),
+    (["scripts/*"], ["sim_test"]),
+]
+
+
+def files_now():
+    out = {}
+    for w in WATCH:
+        top = os.path.join(ROOT, w)
+        if os.path.isfile(top):
+            out[w] = os.path.getmtime(top)
+            continue
+        for d, _, names in os.walk(top):
+            for n in names:
+                if n.endswith((".gd", ".tscn", ".json", ".py", ".godot")) and not n.startswith("."):
+                    rel = os.path.relpath(os.path.join(d, n), ROOT).replace("\\", "/")
+                    out[rel] = os.path.getmtime(os.path.join(d, n))
+    return out
+
+
+def load_stamp():
+    try:
+        with open(STAMP) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def suites_for(changed):
+    want = set()
+    for path in changed:
+        if path.startswith("tools/") and path not in ("tools/build_levels.py", "tools/check_levels.py", "tools/build_maps.py"):
+            continue  # art / sound generators and this runner: nothing to test
+        for pats, suites in RULES:
+            if any(fnmatch.fnmatch(path, p) for p in pats):
+                want.update(suites)
+                break
+    return [s for s in SUITES if s in want]
+
+
+def run_godot(args, timeout=600):
+    cmd = [GODOT, "--headless", "--fixed-fps", "60", "--path", ROOT] + args
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace")
+        return p.returncode, p.stdout + p.stderr
+    except subprocess.TimeoutExpired as e:
+        return -1, (e.stdout or "") + "\nTIMED OUT after %d s" % timeout
+
+
+def run_suite(name):
+    t0 = time.time()
+    if name == "check_levels":
+        p = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "check_levels.py")], capture_output=True, text=True)
+        lines = [l for l in p.stdout.splitlines() if l.strip()]
+        wip = [l for l in lines if "in progress" in l]  # levels still being built (no goal yet)
+        bad = [l for l in lines if not l.rstrip().endswith("OK") and l not in wip]
+        if p.returncode != 0 and not bad:
+            bad = (p.stderr.strip().splitlines() or ["check_levels.py failed"])[-3:]
+        return not bad, "%d levels checked%s" % (len(lines) - len(wip), ", %d in progress skipped" % len(wip) if wip else ""), \
+            bad, time.time() - t0
+    relay = None
+    extra = SOAK24 if name == "net_soak24" else []
+    if name == "net_relay":
+        if not os.path.isfile(RELAY_JS):
+            return False, "no relay", ["net_relay needs " + RELAY_JS], 0.0
+        relay = subprocess.Popen(["node", RELAY_JS, str(RELAY_PORT)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(0.5)
+        extra = ["--", "--relay=ws://127.0.0.1:%d/relay" % RELAY_PORT]
+    scene = {"net_soak24": "net_soak", "net_relay": "net_test"}.get(name, name)
+    try:
+        code, out = run_godot(["res://tests/%s.tscn" % scene] + extra, timeout=1500 if name in ["net_soak", "net_soak24"] else (1100 if name == "map_test" else 600))  # (the soak plays every stage, the 3D levels too)
+    finally:
+        if relay:
+            relay.kill()
+    lines = out.splitlines()
+    problems = [l.strip() for l in lines if re.search(r"\bFAIL\b|SCRIPT ERROR|Parse Error|TIMED OUT|^\s+at: .*res://", l)]
+    summary = next((l.strip() for l in reversed(lines) if re.search(r"\d+ (passed|failed)", l)), "")
+    if name == "level_smoke":
+        rows = [l for l in lines if "furthest x" in l]
+        summary = "%d levels ran" % len(rows)
+        ok = code == 0 and len(rows) > 0 and not problems
+    else:
+        m = re.search(r"(\d+) failed", summary)
+        ok = code == 0 and m is not None and m.group(1) == "0" and not any("SCRIPT ERROR" in l for l in problems)
+    return ok, summary or "exit code %d" % code, problems[:15], time.time() - t0
+
+
+def main():
+    args = sys.argv[1:]
+    now = files_now()
+    stamp = load_stamp()
+    if "--all" in args:
+        chosen = [s for s in SUITES if s not in OPT_IN]
+    elif [a for a in args if not a.startswith("--")]:
+        names = [a for a in args if not a.startswith("--")]
+        chosen = [s for s in SUITES if any(s.startswith(n) or n in s for n in names)]
+        if "net_soak" in names:  # (the plain soak: not its 24 player cousin too)
+            chosen = [s for s in chosen if s != "net_soak24" or "net_soak24" in names]
+        chosen = [s for s in chosen if s not in OPT_IN or any(n in s for n in names if len(n) > 3)]
+    else:
+        changed = sorted(p for p, t in now.items() if stamp.get(p) != t)
+        chosen = suites_for(changed)
+        if not stamp:
+            chosen = [s for s in SUITES if s not in OPT_IN]
+            print("no record of a green run yet: running everything")
+        elif changed:
+            print("changed: %s%s" % (", ".join(changed[:8]), " (+%d more)" % (len(changed) - 8) if len(changed) > 8 else ""))
+    if "--soak" in args and "net_soak" not in chosen:
+        chosen.append("net_soak")
+    if not chosen:
+        print("nothing to run: no tested files changed since the last green run")
+        return 0
+    if "--list" in args:
+        print("would run: " + ", ".join(chosen))
+        return 0
+    new_scripts = [p for p in now if p.endswith(".gd") and p not in stamp]
+    if stamp and new_scripts:
+        run_godot(["--import"], timeout=900)
+    all_ok = True
+    total = time.time()
+    for name in chosen:
+        ok, summary, problems, secs = run_suite(name)
+        all_ok = all_ok and ok
+        print("%s  %-18s %s (%.0f s)" % ("ok  " if ok else "FAIL", name, summary, secs))
+        for l in problems:
+            print("        " + l)
+    print("%s in %.0f s" % ("all green" if all_ok else "FAILURES", time.time() - total))
+    if all_ok:  # mark files green only if every suite covering them just passed
+        ran = set(chosen)
+        for p, t in now.items():
+            if stamp.get(p) != t and set(suites_for([p])) <= ran:
+                stamp[p] = t
+        with open(STAMP, "w") as f:
+            json.dump(stamp, f)
+    return 0 if all_ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

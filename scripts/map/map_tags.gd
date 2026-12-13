@@ -1,0 +1,207 @@
+class_name MapTags extends MeshInstance3D
+## Every player's name tag on an island (or a 3D level, a party game) as one mesh: one draw call, not two each.
+## Their blob shadows too: one MultiMesh, one draw call, not one each.
+##
+## Each MapPlayer keeps its Label3D tag (its text, colour, height and visibility are still set there: stacking,
+## the inventory, a team), only no camera draws it (layers 0). Here each tag's words are drawn once into an
+## atlas (a SubViewport that re-renders only when a new name or colour turns up), and every frame each shown
+## tag becomes a quad at the tag's spot; the shader turns it to face the camera and keeps it the same size on
+## screen, as a fixed-size billboard Label3D does - in every split-screen view at once. Drawing only: nothing
+## here touches the game.
+
+const SCALE := 2                 # the atlas is drawn this many times the tag's size (sharp on a phone's screen)
+const ATLAS_W := 1024
+const PAD := 2
+
+var map: Node
+var _vp: SubViewport
+var _ink: Control
+var _mat: ShaderMaterial
+var _mesh := ArrayMesh.new()
+var _entries: Dictionary = {}    # "text|colour" -> [Rect2 in the atlas, frame it's drawn from on]
+var _order: Array = []           # [[text, colour, Rect2]] as drawn into the atlas
+var _shelf := Vector2i.ZERO      # the next free spot (x, y) and...
+var _row_h := 0                  # ...the current row's height
+var _font: Font
+var _size := 20
+var _outline := 9
+var _shadows: MultiMeshInstance3D
+
+
+func _init(p_map: Node) -> void:
+	map = p_map
+	name = "Tags"
+	top_level = true
+	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	custom_aabb = AABB(Vector3(-1e5, -1e5, -1e5), Vector3(2e5, 2e5, 2e5))  # (the shader moves the corners: never culled)
+	_vp = SubViewport.new()
+	_vp.transparent_bg = true
+	_vp.disable_3d = true
+	_vp.gui_disable_input = true
+	_vp.size = Vector2i(ATLAS_W, 64)
+	_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	_vp.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
+	add_child(_vp)
+	_ink = Control.new()
+	_ink.draw.connect(_draw_atlas)
+	_vp.add_child(_ink)
+	_mat = ShaderMaterial.new()
+	_mat.shader = _shader()
+	_mat.set_shader_parameter(&"atlas", _vp.get_texture())
+	_mat.render_priority = 10
+	mesh = _mesh
+	material_override = _mat
+	_shadows = MultiMeshInstance3D.new()
+	_shadows.name = "Shadows"
+	_shadows.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_shadows.custom_aabb = custom_aabb
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	var q := QuadMesh.new()
+	q.size = Vector2(0.75, 0.75)
+	q.orientation = PlaneMesh.FACE_Y
+	mm.mesh = q
+	_shadows.multimesh = mm
+	_shadows.material_override = MapPlayer._shadow_material()
+	add_child(_shadows)
+
+
+## Each player's blob shadow (MapPlayer still places it, sizes it and says whether it shows): drawn here, all at once.
+func _place_shadows() -> void:
+	var mm := _shadows.multimesh
+	var pl: Array = map.get("players")
+	if mm.instance_count < pl.size():
+		mm.instance_count = pl.size() + 8
+	var n := 0
+	for p: MapPlayer in pl:
+		var sh := p.shadow
+		if sh == null or not is_instance_valid(sh):
+			continue
+		sh.layers = 0  # (drawn here)
+		if not sh.is_visible_in_tree():
+			continue
+		mm.set_instance_transform(n, sh.global_transform)
+		n += 1
+	mm.visible_instance_count = n
+
+
+func _process(_delta: float) -> void:
+	_place_shadows()
+	var f := Engine.get_process_frames()
+	var verts := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var corners := PackedVector2Array()
+	var cols := PackedColorArray()
+	var idx := PackedInt32Array()
+	for p: MapPlayer in map.get("players"):
+		var t := p.tag
+		if t == null or not is_instance_valid(t):
+			continue
+		if t.layers != 0:
+			if _font == null:
+				_font = t.font if t.font != null else ThemeDB.fallback_font
+				_size = t.font_size
+				_outline = t.outline_size
+				_mat.set_shader_parameter(&"pixel_size", t.pixel_size / SCALE)
+			t.layers = 0  # (drawn here from now on)
+		if t.text == "" or not t.is_visible_in_tree():
+			continue
+		var key := t.text + "|" + t.modulate.to_html()
+		var e: Variant = _entries.get(key)
+		if e == null:
+			e = _add(t.text, t.modulate)
+		if f < int(e[1]):
+			continue  # (its words go into the atlas this frame: shown from the next)
+		var r: Rect2 = e[0]
+		var at := t.get_global_transform_interpolated().origin  # (where the figure's drawn: physics interpolation)
+		var half := r.size * 0.5
+		var base := verts.size()
+		for k in 4:
+			var cx := -1.0 if k == 0 or k == 3 else 1.0
+			var cy := 1.0 if k < 2 else -1.0
+			verts.append(at)
+			corners.append(Vector2(cx * half.x, cy * half.y))
+			uvs.append(Vector2(r.position.x + (0.0 if cx < 0.0 else r.size.x), r.position.y + (0.0 if cy > 0.0 else r.size.y))
+				/ Vector2(_vp.size))
+			cols.append(Color(1, 1, 1, t.modulate.a))
+		idx.append_array([base, base + 1, base + 2, base, base + 2, base + 3])
+	_mesh.clear_surfaces()
+	if idx.is_empty():
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_TEX_UV2] = corners
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_INDEX] = idx
+	_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+
+
+## A new name (or colour) into the atlas: on the shelf, or the atlas started again when it's full.
+func _add(text: String, col: Color) -> Array:
+	if _entries.size() >= 96:  # (names come and go - stacks, renames: start again rather than grow for ever)
+		_entries.clear()
+		_order.clear()
+		_shelf = Vector2i.ZERO
+		_row_h = 0
+	var s := _size * SCALE
+	var o := _outline * SCALE
+	var w := ceili(_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, s).x) + o + PAD * 2
+	var h := ceili(_font.get_height(s)) + o + PAD * 2
+	w = mini(w, ATLAS_W)
+	if _shelf.x + w > ATLAS_W:
+		_shelf = Vector2i(0, _shelf.y + _row_h)
+		_row_h = 0
+	var r := Rect2(_shelf.x, _shelf.y, w, h)
+	_shelf.x += w
+	_row_h = maxi(_row_h, h)
+	var need := ceili((_shelf.y + _row_h) / 64.0) * 64
+	if need > _vp.size.y:
+		_vp.size = Vector2i(ATLAS_W, need)
+		for e: Array in _entries.values():  # (a bigger atlas: every tag's UVs change, and it's drawn again)
+			e[1] = Engine.get_process_frames() + 1
+	var e := [r, Engine.get_process_frames() + 1]
+	_entries[text + "|" + col.to_html()] = e
+	_order.append([text, col, r])
+	_ink.queue_redraw()
+	_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	return e
+
+
+func _draw_atlas() -> void:
+	if _font == null:
+		return
+	var s := _size * SCALE
+	var o := _outline * SCALE
+	for d: Array in _order:
+		var r: Rect2 = d[2]
+		var at := Vector2(r.position.x + PAD + o * 0.5, r.position.y + PAD + o * 0.5 + _font.get_ascent(s))
+		_font.draw_string_outline(_ink.get_canvas_item(), at, d[0], HORIZONTAL_ALIGNMENT_LEFT, -1, s, o, Color.BLACK)
+		_font.draw_string(_ink.get_canvas_item(), at, d[0], HORIZONTAL_ALIGNMENT_LEFT, -1, s, d[1])
+
+
+static var _shader_res: Shader
+
+static func _shader() -> Shader:
+	if _shader_res == null:
+		_shader_res = Shader.new()
+		_shader_res.code = """
+shader_type spatial;
+render_mode unshaded, depth_test_disabled, cull_disabled, blend_premul_alpha, skip_vertex_transform, shadows_disabled, fog_disabled;
+uniform sampler2D atlas : source_color, filter_linear;
+uniform float pixel_size = 0.0004;
+void vertex() {
+	vec4 c = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+	// as a fixed-size billboard: by the depth (perspective), or the view's height (orthogonal)
+	float sc = PROJECTION_MATRIX[3][3] != 0.0 ? 1.0 / abs(PROJECTION_MATRIX[1][1]) : -c.z;
+	c.xy += UV2 * pixel_size * sc;
+	VERTEX = c.xyz;
+}
+void fragment() {
+	vec4 t = texture(atlas, UV);
+	ALBEDO = t.rgb * COLOR.a;
+	ALPHA = t.a * COLOR.a;
+}
+"""
+	return _shader_res

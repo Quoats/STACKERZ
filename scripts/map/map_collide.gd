@@ -1,0 +1,432 @@
+class_name MapCollide extends RefCounted
+
+## Where the players can go in 3D (an island, an arena, a level's 3D section), by plain sums instead of physics contacts.
+## The browser build and the download round physics contacts (a landing, sliding along a wall, a corner, a
+## slope's triangles) a hair apart, and online that grows into a desync; sums on the same numbers come out
+## the same everywhere. So these players never touch a physics body: move() carries them by their velocity
+## against
+##   - the arena's blocks and floor (MapBlocks: solid, one-way ledges, crumble, bounce, glass), or
+##   - the island ground itself: each cell a column up to its top, flat or sloped (MapData.corners, the
+##     same corners the terrain mesh is built from), and
+##   - every other box in the world on a layer the player meets: ? boxes, props, gates, boss arena walls,
+##     a boss's back, crumble slabs.
+## Balls, enemies and the like still use the physics bodies.
+
+const R := 0.3            # a player's half width (their capsule's radius)
+const EPS := 0.002        # touching, not inside (past the 1/4096 grid players snap to online)
+const SUB := 0.2          # a move goes in steps no longer than this (nothing thin is skipped)
+const SNAP_DOWN := 0.4    # walking off a step this low keeps you on the floor (floor_snap_length)
+const TERRAIN := 2        # a box's kind: 0 solid, 1 one-way ledge, 2 a ground column (its top sloped)
+## Relief (MapData.relief): ground steeper than this (its normal's up part) is a rock face - walked into, not up,
+## and stood on it you slide down (MapBuilder.CLIFF_NY draws it as rock).
+const STEEP_NY := 0.62
+const STEEP_LIP := 0.12   # (a rise this small still steps up, steep or not: a crease between two cells)
+const SLIDE := 7.0        # how fast a rock face slides you down it (units a second, along the ground)
+
+var map: Node
+var blocks: MapBlocks = null   # an arena's blocks (and its floor), or none
+var carry: MapCarry = null     # the loose props lying about (boxes while they rest)
+var terrain := false           # the island ground as columns (an island, a level's section)
+var _corners: Dictionary = {}  # Vector2i cell -> PackedFloat32Array: its four top corners (world y)
+var _columns: Dictionary = {}  # Vector2i cell -> its ground column's box, made once (_boxes_in hands out the same one)
+var _relief := false           # the island has relief: its steep slopes are rock faces
+var _extras: Array = []        # [CollisionShape3D]: the world's other boxes
+var _seen: Dictionary = {}     # CollisionShape3D -> true (in _extras)
+var _kids := -1                # the world's child count when last looked (new bodies: walls, a back)
+var _fixed: Dictionary = {}    # Vector2i cell -> [[x0, y0, z0, x1, y1, z1, 0, layer, shape]]: props that never move
+
+
+func _init(p_map: Node, p_blocks: MapBlocks, p_terrain: bool) -> void:
+	map = p_map
+	blocks = p_blocks
+	terrain = p_terrain
+	if terrain:
+		var md: MapData = map.map
+		md.refresh_shape()
+		_relief = md.has_relief()
+		for z in md.depth:
+			for x in md.width:
+				var g := md.ground_at(x, z)
+				if g == "." or g == MapData.CRUMBLE:  # (as MapBuilder.terrain: a crumble cell is its own slab)
+					continue
+				var k := md.corners(x, z)
+				_corners[Vector2i(x, z)] = PackedFloat32Array([k[0] * MapData.STEP, k[1] * MapData.STEP,
+					k[2] * MapData.STEP, k[3] * MapData.STEP])
+				var c: PackedFloat32Array = _corners[Vector2i(x, z)]
+				_columns[Vector2i(x, z)] = [x * MapData.CELL, -1000.0, z * MapData.CELL, (x + 1) * MapData.CELL,
+					maxf(maxf(c[0], c[1]), maxf(c[2], c[3])), (z + 1) * MapData.CELL, TERRAIN, c, minf(minf(c[0], c[1]), minf(c[2], c[3]))]
+
+
+## Its players move by these sums from now on (a player who drops in is picked up on their first tick).
+func adopt() -> void:
+	for p: MapPlayer in map.players:
+		if p.box_world != self:
+			p.box_world = self
+			p.box_hits = 0
+
+
+## A flight from feet `a` to feet `b` (one step of a throw's arc): where the body first comes down on
+## something on the way ({at: its feet there, floor: true}), or stops against a wall ({at: the last clear spot,
+## floor: false}); null when the way is clear. The same boxes and sums move() uses, so the arc lands where the
+## throw will.
+func flight_hit(a: Vector3, b: Vector3, h: float, mask: int) -> Variant:
+	var near := _boxes_in(minf(a.x, b.x) - R - 0.5, minf(a.y, b.y) - 0.5, minf(a.z, b.z) - R - 0.5,
+		maxf(a.x, b.x) + R + 0.5, maxf(a.y, b.y) + h + 0.5, maxf(a.z, b.z) + R + 0.5, mask)
+	var n := maxi(1, ceili(a.distance_to(b) / SUB))
+	var prev := a
+	for i in range(1, n + 1):
+		var q := a.lerp(b, float(i) / n)
+		if q.y <= prev.y:
+			var top := _floor_under(near, q.x, prev.y + EPS, q.z, prev.y - q.y + EPS * 2.0)
+			if top > -INF:
+				return {at = Vector3(q.x, top, q.z), floor = true}
+		if _blocked(near, q.x, q.y, q.z, h):
+			return {at = prev, floor = false}
+		prev = q
+	return null
+
+
+## Moves `p` by its velocity over `dt`, the way move_and_slide would: along x, then z, then y, in short
+## steps; a blocked side stops that way's speed (a wall), a landing stops the fall (the floor), a bump stops
+## the rise (a ceiling). Ledges only hold you from above. Steps up to STEP_UP are walked up (slopes too),
+## drops up to SNAP_DOWN stepped down. Sets p.box_hits / p.box_wall for grounded(), walled(), ceiled(), wall_n().
+func move(p: MapPlayer, dt: float) -> void:
+	var h := _height(p)
+	var x := p.global_position.x
+	var y := p.global_position.y - MapPlayer.FEET  # (the feet: the body runs from y to y + h)
+	var z := p.global_position.z
+	var vx := p.velocity.x
+	var vy := p.velocity.y
+	var vz := p.velocity.z
+	var was_floor := p.box_hits & 1 != 0
+	var hits := 0
+	var wall := Vector3.ZERO
+	var mx := vx * dt
+	var my := vy * dt
+	var mz := vz * dt
+	var reach := absf(mx) + absf(my) + absf(mz) + MapPlayer.STEP_UP + SNAP_DOWN + 0.4  # (+ room for a push out of something)
+	var near := _boxes_in(x - R - reach, y - reach, z - R - reach, x + R + reach, y + h + reach, z + R + reach, p.collision_mask)
+	var out := _out_of(near, x, y, z, h)  # (pushed or put inside something: out the shortest way first)
+	x = out.x
+	y = out.y
+	z = out.z
+	var n := maxi(1, ceili(maxf(absf(mx), maxf(absf(my), absf(mz))) / SUB))
+	var can_step := was_floor or vy <= 0.5
+	for s in n:
+		for axis in 2:  # x, then z
+			var m := (mx if axis == 0 else mz) / n
+			if m == 0.0:
+				continue
+			var nx := x + (m if axis == 0 else 0.0)
+			var nz := z + (m if axis == 1 else 0.0)
+			var stop := INF if m > 0.0 else -INF  # the nearest blocking face
+			var rise := 0.0                        # how high the blocking tops are over the feet
+			for b: Array in near:
+				if b[6] == 1 or not _overlaps(b, nx, y, nz, h):
+					continue
+				var face: float = (float(b[0]) - R if m > 0.0 else float(b[3]) + R) if axis == 0 \
+					else (float(b[2]) - R if m > 0.0 else float(b[5]) + R)
+				stop = minf(stop, face) if m > 0.0 else maxf(stop, face)
+				rise = maxf(rise, _top(b, nx, nz) - y)
+			if stop == INF or stop == -INF:
+				x = nx
+				z = nz
+				continue
+			if can_step and rise > 0.0 and rise <= MapPlayer.STEP_UP and not _blocked(near, nx, y + rise, nz, h) 					and not (_relief and rise > STEEP_LIP and _steep(nx, nz, y + rise)):
+				x = nx  # (a low step or a slope: up onto it)
+				z = nz
+				y += rise
+				if vy <= 0.5:  # (walking: on it. Jumping up a slope: lifted, the jump goes on)
+					vy = 0.0
+					my = 0.0
+					hits |= 1
+				continue
+			if axis == 0:
+				x = maxf(stop, x) if m > 0.0 else minf(stop, x)  # (never back past where it was)
+				vx = 0.0
+				mx = 0.0
+				wall = Vector3(-signf(m), 0, 0)
+			else:
+				z = maxf(stop, z) if m > 0.0 else minf(stop, z)
+				vz = 0.0
+				mz = 0.0
+				wall = Vector3(0, 0, -signf(m))
+			hits |= 2
+		if my != 0.0:
+			var m := my / n
+			var ny := y + m
+			if m < 0.0:
+				var top := -INF
+				for b: Array in near:  # (a ledge only if the feet were on or over its top)
+					if (b[6] != 1 or y >= float(b[4]) - EPS) and _overlaps(b, x, ny, z, h):
+						top = maxf(top, _top(b, x, z))
+				if top > -INF:
+					ny = top
+					vy = 0.0
+					my = 0.0
+					hits |= 1
+			else:
+				var under := INF
+				for b: Array in near:
+					if b[6] == 0 and _overlaps(b, x, ny, z, h):
+						under = minf(under, float(b[1]))
+				if under < INF:
+					ny = maxf(under - h, y)
+					vy = minf(vy, 0.0)
+					my = 0.0
+					hits |= 4
+			y = ny
+	if hits & 1 == 0 and vy <= 0.0:
+		var top := _floor_under(near, x, y, z, EPS)  # standing (touching a top), or a low step down
+		if top == -INF and was_floor:
+			top = _floor_under(near, x, y, z, SNAP_DOWN)
+		if top > -INF:
+			y = top
+			vy = 0.0
+			hits |= 1
+	if _relief and hits & 1 != 0:  # (on a rock face: no footing - down it you go)
+		var down := _downhill(x, z, y)
+		if down != Vector3.ZERO:
+			hits &= ~1
+			var sx := x + down.x * SLIDE * dt
+			var sz := z + down.z * SLIDE * dt
+			if not _blocked(near, sx, y + 0.05, sz, h):
+				x = sx
+				z = sz
+	p.global_position = Vector3(x, y + MapPlayer.FEET, z)
+	p.velocity = Vector3(vx, vy, vz)
+	p.box_hits = hits
+	p.box_wall = wall if hits & 2 != 0 else Vector3.ZERO
+
+
+## The ground at x, z is a rock face (its triangle too steep) and it's the ground itself the feet are at `y` on.
+func _steep(x: float, z: float, y: float) -> bool:
+	return _downhill(x, z, y) != Vector3.ZERO
+
+
+## Down a rock face (flat, unit length) when the feet at `y` are on one at x, z; else zero.
+func _downhill(x: float, z: float, y: float) -> Vector3:
+	var c := Vector2i(floori(x / MapData.CELL), floori(z / MapData.CELL))
+	if not _corners.has(c):
+		return Vector3.ZERO
+	var k: PackedFloat32Array = _corners[c]
+	var u := clampf(x / MapData.CELL - c.x, 0.0, 1.0)
+	var v := clampf(z / MapData.CELL - c.y, 0.0, 1.0)
+	if absf(_surface(k, u, v) - y) > 0.08:
+		return Vector3.ZERO  # (standing on something else: a prop, a block)
+	var dx: float
+	var dz: float
+	if u >= v:  # (the triangle's slope: height per unit east, per unit south)
+		dx = (k[1] - k[0]) / MapData.CELL
+		dz = (k[2] - k[1]) / MapData.CELL
+	else:
+		dx = (k[2] - k[3]) / MapData.CELL
+		dz = (k[3] - k[0]) / MapData.CELL
+	var ny := 1.0 / sqrt(1.0 + dx * dx + dz * dz)
+	if ny >= STEEP_NY:
+		return Vector3.ZERO
+	var flat := sqrt(dx * dx + dz * dz)
+	return Vector3(-dx / flat, 0.0, -dz / flat)
+
+
+## Shoves `p` sideways by `motion` (a conveyor, a push), stopped by what's in the way; its hits stay as they were.
+func slide(p: MapPlayer, motion: Vector3) -> void:
+	var h := _height(p)
+	var x := p.global_position.x
+	var y := p.global_position.y - MapPlayer.FEET
+	var z := p.global_position.z
+	var near := _boxes_in(x - R - 1.0, y - 1.0, z - R - 1.0, x + R + 1.0, y + h + 1.0, z + R + 1.0, p.collision_mask)
+	for axis in 2:
+		var m := motion.x if axis == 0 else motion.z
+		var nx := x + (m if axis == 0 else 0.0)
+		var nz := z + (m if axis == 1 else 0.0)
+		if m != 0.0 and not _blocked(near, nx, y, nz, h):
+			x = nx
+			z = nz
+	p.global_position = Vector3(x, y + MapPlayer.FEET, z)
+
+
+## The player's body height now (shorter crouched, sliding, rolling); its feet stay put (_set_collider_height).
+static func _height(p: MapPlayer) -> float:
+	var cap := p.shape.shape as CapsuleShape3D
+	return cap.height if cap != null else MapPlayer.BODY_HEIGHT
+
+
+## Box b's top over the body's footprint at x, z (a ground column's: the highest of its slope under it).
+func _top(b: Array, x: float, z: float) -> float:
+	if b[6] != TERRAIN or float(b[8]) == float(b[4]):  # (a box, or flat ground: its top is its top)
+		return float(b[4])
+	var k: PackedFloat32Array = b[7]
+	var x0 := float(b[0])
+	var z0 := float(b[2])
+	var ua := clampf((x - R - x0) / MapData.CELL, 0.0, 1.0)
+	var ub := clampf((x + R - x0) / MapData.CELL, 0.0, 1.0)
+	var va := clampf((z - R - z0) / MapData.CELL, 0.0, 1.0)
+	var vb := clampf((z + R - z0) / MapData.CELL, 0.0, 1.0)
+	var best := maxf(maxf(_surface(k, ua, va), _surface(k, ub, va)), maxf(_surface(k, ub, vb), _surface(k, ua, vb)))
+	# (where the two triangles' diagonal crosses the footprint's edge)
+	if ua >= va and ua <= vb:
+		best = maxf(best, _surface(k, ua, ua))
+	if ub >= va and ub <= vb:
+		best = maxf(best, _surface(k, ub, ub))
+	if va >= ua and va <= ub:
+		best = maxf(best, _surface(k, va, va))
+	if vb >= ua and vb <= ub:
+		best = maxf(best, _surface(k, vb, vb))
+	return best
+
+
+## A cell's top at (u, v) across it (0..1), on its two triangles (as MapData.surface_y and the mesh).
+static func _surface(k: PackedFloat32Array, u: float, v: float) -> float:
+	if u >= v:
+		return k[0] + u * (k[1] - k[0]) + v * (k[2] - k[1])
+	return k[0] + v * (k[3] - k[0]) + u * (k[2] - k[3])
+
+
+## The body (feet at y, h high) is inside box b, past touching.
+func _overlaps(b: Array, x: float, y: float, z: float, h: float) -> bool:
+	if not (x - R < float(b[3]) - EPS and x + R > float(b[0]) + EPS and z - R < float(b[5]) - EPS and z + R > float(b[2]) + EPS):
+		return false
+	if not y + h > float(b[1]) + EPS:
+		return false
+	if b[6] == TERRAIN:  # (over its highest corner: clear of it; under its lowest: in it - no slope sums either way)
+		if y >= float(b[4]) - EPS:
+			return false
+		if y < float(b[8]) - EPS:
+			return true
+	return y < _top(b, x, z) - EPS
+
+
+## The body would be inside something solid there (ledges never block).
+func _blocked(near: Array, x: float, y: float, z: float, h: float) -> bool:
+	for b: Array in near:
+		if b[6] != 1 and _overlaps(b, x, y, z, h):
+			return true
+	return false
+
+
+## The highest top at the feet or up to `drop` below them, under the body (-INF: none).
+func _floor_under(near: Array, x: float, y: float, z: float, drop: float) -> float:
+	var best := -INF
+	for b: Array in near:
+		if not (x - R < float(b[3]) - EPS and x + R > float(b[0]) + EPS and z - R < float(b[5]) - EPS and z + R > float(b[2]) + EPS):
+			continue
+		var top := _top(b, x, z)
+		if top <= y + EPS and top >= y - drop and top > best:
+			best = top
+	return best
+
+
+## Out of anything solid the body's inside, by the shortest way each time (a few goes, for corners). A ground
+## column has no underside: out of it is up, or off its side.
+func _out_of(near: Array, x: float, y: float, z: float, h: float) -> Vector3:
+	for k in 4:
+		var hit: Array = []
+		for b: Array in near:
+			if b[6] != 1 and _overlaps(b, x, y, z, h):
+				hit = b
+				break
+		if hit.is_empty():
+			break
+		var ways := [float(hit[0]) - R - x, float(hit[3]) + R - x, float(hit[2]) - R - z, float(hit[5]) + R - z,
+			_top(hit, x, z) - y, float(hit[1]) - h - y if hit[6] != TERRAIN else INF]  # -x, +x, -z, +z, up, down
+		var best := 0
+		for i in range(1, 6):
+			if absf(ways[i]) < absf(ways[best]):
+				best = i
+		if best < 2:
+			x += ways[best]
+		elif best < 4:
+			z += ways[best]
+		else:
+			y += ways[best]
+	return Vector3(x, y, z)
+
+
+## Every box touching the given bounds, as [x0, y0, z0, x1, y1, z1, kind (, cell x, cell z: a ground column)].
+func _boxes_in(lx: float, ly: float, lz: float, hx: float, hy: float, hz: float, mask: int) -> Array:
+	var out: Array = []
+	if blocks != null:
+		blocks.boxes_in(out, lx, ly, lz, hx, hy, hz)
+	if carry != null:
+		carry.boxes_in(out, lx, ly, lz, hx, hy, hz)
+	if terrain:
+		var md: MapData = map.map
+		for cz in range(maxi(floori(lz / MapData.CELL), 0), mini(floori(hz / MapData.CELL), md.depth - 1) + 1):
+			for cx in range(maxi(floori(lx / MapData.CELL), 0), mini(floori(hx / MapData.CELL), md.width - 1) + 1):
+				var col: Variant = _columns.get(Vector2i(cx, cz))
+				if col != null and float(col[4]) >= ly:  # (its corners and its lowest one ride along: _top needs no look-up, and a flat one no sums)
+					out.append(col)
+	_find_new()
+	if not _fixed.is_empty():  # (an island's props, by cell; one spanning cells may come twice, which does no harm)
+		for cz in range(floori(lz / MapData.CELL), floori(hz / MapData.CELL) + 1):
+			for cx in range(floori(lx / MapData.CELL), floori(hx / MapData.CELL) + 1):
+				var list: Variant = _fixed.get(Vector2i(cx, cz))
+				if list == null:
+					continue
+				for f: Array in list:
+					if int(f[7]) & mask != 0 and float(f[4]) >= ly and float(f[1]) <= hy and float(f[3]) >= lx and float(f[0]) <= hx 							and float(f[5]) >= lz and float(f[2]) <= hz and not (f[8] as CollisionShape3D).disabled:
+						out.append([f[0], f[1], f[2], f[3], f[4], f[5], 0])
+	for cs: CollisionShape3D in _extras:
+		if not is_instance_valid(cs) or cs.disabled or not cs.is_inside_tree():
+			continue
+		var body := cs.get_parent() as CollisionObject3D
+		if body == null or body.process_mode == Node.PROCESS_MODE_DISABLED or body.collision_layer & mask == 0:
+			continue
+		var bb := _aabb(cs)
+		if bb.end.y >= ly and bb.position.y <= hy and bb.end.x >= lx and bb.position.x <= hx and bb.end.z >= lz and bb.position.z <= hz:
+			out.append([bb.position.x, bb.position.y, bb.position.z, bb.end.x, bb.end.y, bb.end.z, 0])
+	return out
+
+
+## The world's other solid boxes: every box or cylinder of a static or moving body that isn't the arena's own
+## (MapBlocks marks those) or the island's terrain (the ground columns stand in for it; its mesh is a trimesh).
+## The whole world once, then its own children again whenever they change (boss arena walls, a boss's back).
+func _find_new() -> void:
+	var kids := map.get_child_count()
+	if kids == _kids:
+		return
+	var first := _kids < 0
+	_kids = kids
+	_extras = _extras.filter(func(cs: Variant) -> bool: return is_instance_valid(cs))  # (freed ones gone)
+	for cs: Variant in _seen.keys():
+		if not is_instance_valid(cs):
+			_seen.erase(cs)
+	if first:
+		_scan(map, true)
+	else:
+		_scan(map, false)
+
+
+## A box or cylinder shape's bounds in the world.
+static func _aabb(cs: CollisionShape3D) -> AABB:
+	if cs.shape is BoxShape3D:
+		var size := (cs.shape as BoxShape3D).size
+		return cs.global_transform * AABB(-size * 0.5, size)
+	var cyl := cs.shape as CylinderShape3D
+	return cs.global_transform * AABB(Vector3(-cyl.radius, -cyl.height * 0.5, -cyl.radius),
+		Vector3(cyl.radius * 2.0, cyl.height, cyl.radius * 2.0))
+
+
+func _scan(node: Node, deep: bool) -> void:
+	for c in node.get_children():
+		if c is MapPlayer:
+			continue
+		if (c is StaticBody3D or c is AnimatableBody3D) and not c.has_meta(&"blocks") and c.name != "Terrain":
+			for s in c.get_children():
+				if s is CollisionShape3D and not _seen.has(s) \
+						and ((s as CollisionShape3D).shape is BoxShape3D or (s as CollisionShape3D).shape is CylinderShape3D):
+					_seen[s] = true
+					if c.has_meta(&"fixed"):
+						var bb := _aabb(s)
+						var f := [bb.position.x, bb.position.y, bb.position.z, bb.end.x, bb.end.y, bb.end.z, 0,
+							(c as CollisionObject3D).collision_layer, s]
+						for cz in range(floori(bb.position.z / MapData.CELL), floori(bb.end.z / MapData.CELL) + 1):
+							for cx in range(floori(bb.position.x / MapData.CELL), floori(bb.end.x / MapData.CELL) + 1):
+								if not _fixed.has(Vector2i(cx, cz)):
+									_fixed[Vector2i(cx, cz)] = []
+								(_fixed[Vector2i(cx, cz)] as Array).append(f)
+					else:
+						_extras.append(s)
+		if deep:
+			_scan(c, true)

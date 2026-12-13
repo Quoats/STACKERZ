@@ -1,0 +1,24 @@
+{
+ "word": "STACKERZ",
+ "letters": "res://assets/gen/logo_letters.png",
+ "cell": [
+  200,
+  220
+ ],
+ "size": [
+  1040,
+  220
+ ],
+ "x": [
+  0,
+  120,
+  240,
+  360,
+  480,
+  600,
+  720,
+  840
+ ],
+ "top": 50,
+ "face_h": 120
+}

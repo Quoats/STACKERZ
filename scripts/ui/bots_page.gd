@@ -1,0 +1,285 @@
+class_name BotsPage extends Control
+
+## The Bots page as a pause menu shows it, on the world map and in a level:
+## BotsPanel, working through PadNav, with each change going straight to the roster
+## and to the bots already out there. `screen` (a WorldMap or a World) has players,
+## _devices, drop_in, drop_out and on_cosmetics_changed. Online the page is the opener's machine's alone
+## (NetBots) and each change goes to every machine as a roster change (Net.roster_event), made on all of
+## them on the same tick (RosterEvents). A big crew shrinks the page to fit the screen.
+
+var nav := PadNav.new()
+var panel: BotsPanel
+var keys: NameEditor  # typing a bot's name
+var screen: Node
+var me: int           # the slot of whoever opened it
+var _closing := false
+
+
+func _init(p_screen: Node, p_me: int) -> void:
+	screen = p_screen
+	me = p_me
+	name = "BotsPage"
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	theme = UiSkin.lobby_theme()
+	panel = BotsPanel.new(self)
+	add_child(panel)
+	nav.root = panel
+	panel.resized.connect(_fit)
+	resized.connect(_fit)
+
+
+func refresh() -> void:
+	pass  # (the page redraws itself when something changes)
+
+
+func _fit() -> void:
+	if size == Vector2.ZERO or panel.size == Vector2.ZERO:
+		return
+	var area := DisplayLayout.safe_area(self)  # (clear of a phone's notch and home bar)
+	var s := minf(1.0, minf(area.size.x / panel.size.x, area.size.y / panel.size.y))
+	panel.scale = Vector2(s, s)
+	panel.position = area.get_center() - panel.size * s / 2.0
+
+
+## A frame of the opener's input. True when the page closes.
+func step(f: InputFrame, dt: float) -> bool:
+	if keys != null:
+		if keys.nav(f, dt):
+			_close_keys()
+		return false
+	if nav.step(f, dt):
+		Sfx.play(&"ui_back")
+		return true
+	return _closing
+
+
+func _entry_of(s: int) -> Dictionary:
+	return _entry_in(s)
+
+
+static func _entry_in(s: int) -> Dictionary:
+	for e in Session.roster:
+		if int(e.slot) == s:
+			return e
+	return {}
+
+
+func _player_of(s: int):
+	return _player_in(screen, s)
+
+
+static func _player_in(on: Node, s: int):
+	for q in on.players:
+		if q.slot == s:
+			return q
+	return null
+
+
+## Online: changes go to everyone (and land a few ticks later, on every machine at once).
+func _online() -> bool:
+	return screen.get("lockstep") != null
+
+
+func _device_of(s: int) -> int:
+	return int(_entry_of(s).get("device", -1))
+
+
+## Into the lobby's list too, so a change outlasts going back there.
+static func _remember(e: Dictionary) -> void:
+	var i := Net.slot_of(1, int(e.device))
+	if i < 0:
+		return
+	for k in ["name", "hat", "team", "bot_owners", "bot_skill", "bot_traits", "bot_warp"]:
+		if e.has(k):
+			Net.lobby[i][k] = e[k]
+
+
+func bot_list() -> Array:
+	var out: Array = []
+	for e in Session.roster:
+		out.append({slot = int(e.slot), entry = e})
+	return out
+
+
+func bot_me() -> int:
+	return me
+
+
+## A Battle's scores are per player: nobody comes or goes during one.
+func bot_locked() -> bool:
+	return screen.get("minigame") != null
+
+
+func bot_team(s: int, team: int) -> void:
+	if _online():
+		Net.roster_event({op = "bot_team", device = _device_of(s), team = team})
+		return
+	set_team(screen, s, team)
+
+
+static func set_team(on: Node, s: int, team: int) -> void:
+	var e := _entry_in(s)
+	e.team = team
+	_remember(e)
+	var q = _player_in(on, s)
+	if q != null:
+		q.set(&"team", team)  # (a level's players have one; the map's don't need it)
+
+
+func bot_set(s: int, bot_owners: int, skill: int, traits: int, warp: int) -> void:
+	if _online():
+		Net.roster_event({op = "bot_set", device = _device_of(s), owners = bot_owners, skill = skill, traits = traits, warp = warp})
+		return
+	set_fields(screen, s, bot_owners, skill, traits, warp)
+
+
+static func set_fields(on: Node, s: int, bot_owners: int, skill: int, traits: int, warp: int) -> void:
+	var e := _entry_in(s)
+	e.bot_owners = bot_owners
+	e.bot_skill = clampi(skill, 1, 9)
+	e.bot_traits = traits
+	e.bot_warp = clampi(warp, BotBrain.WARP_MIN, BotBrain.WARP_MAX)
+	_remember(e)
+	var q = _player_in(on, s)
+	if q != null:
+		q.bot_owners = bot_owners
+		q.bot_skill = int(e.bot_skill)
+		q.bot_traits = traits
+		q.bot_warp = int(e.bot_warp)
+
+
+func bot_hat(s: int) -> void:
+	Sfx.play(&"ui_move")
+	if _online():
+		Net.roster_event({op = "bot_hat", device = _device_of(s)})
+		return
+	next_hat(screen, s)
+	panel.rebuild()
+
+
+static func next_hat(on: Node, s: int) -> void:
+	var e := _entry_in(s)
+	e.hat = Session.next_hat(s, int(e.get("hat", -1)), 1)
+	_remember(e)
+	on.on_cosmetics_changed(s)
+
+
+func bot_name(s: int) -> void:
+	var e := _entry_of(s)
+	var device := int(screen._devices.get(me, InputHub.KB_A))
+	var bot_device := _device_of(s)
+	keys = NameEditor.new(0, device, {title = "Bot's name", text = str(e.get("name", "")), max = Session.NAME_MAX,
+		done = func(t: String) -> void:
+			Achievements.add("bot_names")
+			if _online():
+				Net.roster_event({op = "bot_name", device = bot_device, name = Session.clean_name(t)})
+				return
+			e.name = Session.clean_name(t)
+			_remember(e)
+			screen.on_cosmetics_changed(s)})
+	keys.theme = theme
+	keys.closed.connect(_close_keys)
+	panel.visible = false
+	add_child(keys)
+	Sfx.play(&"ui_confirm")
+
+
+func _close_keys() -> void:
+	if keys != null:
+		keys.queue_free()
+		keys = null
+	panel.visible = true
+	panel.rebuild()
+
+
+func bot_add() -> void:
+	if Session.roster.size() >= Session.MAX_PLAYERS or bot_locked():
+		Sfx.play(&"ui_back")
+		return
+	if _online():
+		Sfx.play(&"ui_confirm")
+		Net.roster_event({op = "bot_add"})
+		return
+	var device := BotBrain.DEVICE
+	while screen._devices.values().has(device):
+		device += 1
+	make_bot(screen, screen.drop_in(device))
+	panel.rebuild()
+
+
+## A new bot's first settings (the defaults, and a numbered name).
+static func make_bot(on: Node, q) -> void:
+	var e := _entry_in(q.slot)
+	var device := int(e.device)
+	e.name = "Bot %d" % (device - BotBrain.DEVICE + 1)
+	e.bot_owners = 0
+	e.bot_skill = 5
+	e.bot_traits = BotBrain.DEFAULT_TRAITS
+	e.bot_warp = BotBrain.WARP_DEFAULT
+	q.bot_owners = 0
+	q.bot_skill = 5
+	q.bot_traits = BotBrain.DEFAULT_TRAITS
+	q.bot_warp = BotBrain.WARP_DEFAULT
+	on.on_cosmetics_changed(q.slot)
+	Achievements.reach("bots_party", Session.roster.filter(func(r: Dictionary) -> bool: return BotBrain.is_bot(int(r.device))).size())
+
+
+## A copy of bot `s`: its owners, skill, traits, warp, team, hat and a numbered name, in a colour of its own.
+func bot_duplicate(s: int) -> void:
+	var src := _entry_of(s)
+	var before := Session.roster.size()
+	if src.is_empty():
+		return
+	if _online():
+		if Session.roster.size() < Session.MAX_PLAYERS and not bot_locked():
+			Sfx.play(&"ui_confirm")
+			Net.roster_event({op = "bot_dup", src = int(src.device)})
+		return
+	bot_add()
+	if Session.roster.size() == before:
+		return
+	copy_bot(screen, src, Session.roster[-1])
+	panel.rebuild()
+
+
+static func copy_bot(on: Node, src: Dictionary, e: Dictionary) -> void:
+	for k in ["bot_owners", "bot_skill", "bot_traits", "bot_warp", "team", "hat"]:
+		if src.has(k):
+			e[k] = src[k]
+	e.name = Session.copy_name(str(src.get("name", "")), Session.roster.map(func(r: Dictionary) -> String: return str(r.get("name", ""))))
+	var q = _player_in(on, int(e.slot))
+	if q != null:
+		q.bot_owners = int(e.bot_owners)
+		q.bot_skill = int(e.bot_skill)
+		q.bot_traits = int(e.bot_traits)
+		q.bot_warp = int(e.bot_warp)
+		q.set(&"team", int(e.get("team", 0)))
+	_remember(e)
+	on.on_cosmetics_changed(int(e.slot))
+
+
+func bot_remove() -> void:
+	if bot_locked():
+		Sfx.play(&"ui_back")
+		return
+	if _online():
+		if Session.roster.any(func(e: Dictionary) -> bool: return BotBrain.is_bot(int(e.device))):
+			Sfx.play(&"ui_back")
+			Net.roster_event({op = "bot_remove"})
+		else:
+			Sfx.play(&"ui_move")
+		return
+	var opener = _player_of(me)
+	for i in range(Session.roster.size() - 1, -1, -1):
+		if BotBrain.is_bot(int(Session.roster[i].device)):
+			screen.drop_out(int(Session.roster[i].slot))
+			if opener != null:
+				me = opener.slot  # (everyone after it moved up a slot)
+			Sfx.play(&"ui_back")
+			panel.rebuild()
+			return
+	Sfx.play(&"ui_move")
+
+
+func bot_close() -> void:
+	_closing = true

@@ -1,0 +1,390 @@
+extends Node
+
+## Phone layout check (not one of run_tests' suites unless listed there): the main menu, the lobby and
+## the full inventory at a phone's size and UI scale, all on screen.
+##   godot --headless --path . res://tests/phone_fit.tscn
+
+var failed := 0
+var passed := 0
+
+
+func check(ok: bool, what: String) -> void:
+	if ok:
+		passed += 1
+	else:
+		failed += 1
+		print("  FAIL  ", what)
+
+
+func _ready() -> void:
+	if name != "PhoneFit":
+		var runner := Node.new()
+		runner.set_script(get_script())
+		runner.name = "PhoneFit"
+		get_tree().root.add_child.call_deferred(runner)
+		return
+	Session.persist = false
+	for shape: Array in [[Vector2i(1704, 786), 1.36, "phone landscape"], [Vector2i(1480, 684), 1.5, "small phone landscape"],
+			[Vector2i(2340, 1080), 1.0, "desktop wide"]]:
+		await _try(shape[0], shape[1], shape[2])
+	await _phone_menu()
+	await _map_cards()
+	await _panel_rows()
+	_touch_pad()
+	_rich_twice()
+	print("PHONEFIT %d passed, %d failed" % [passed, failed])
+	get_tree().quit(1 if failed > 0 else 0)
+
+
+## A heading coloured twice (a little menu redrawn as its cursor moves): the plain words stay visible,
+## not only the coloured player tag.
+## The on-screen controls are one more pad (TouchPad.DEVICE): its buttons and stick come out as a pad's.
+func _touch_pad() -> void:
+	TouchPad.test_on = true
+	check(InputHub.pads().has(TouchPad.DEVICE), "PHONEFIT touch: the on-screen controls are one of the pads")
+	check(InputHub.device_name(TouchPad.DEVICE) == "Touch" and InputHub.pad_name(TouchPad.DEVICE) == "Touch", "PHONEFIT touch: called Touch")
+	var was := InputHub.in_play
+	InputHub.in_play = true
+	TouchPad._held[JOY_BUTTON_A] = true
+	check(int(InputHub.read(TouchPad.DEVICE).z) & InputFrame.JUMP != 0, "PHONEFIT touch: Jump (A) jumps")
+	TouchPad._held.clear()
+	TouchPad._held[JOY_BUTTON_X] = true
+	TouchPad._held[JOY_BUTTON_Y] = true
+	TouchPad._held[JOY_BUTTON_RIGHT_SHOULDER] = true
+	var b := int(InputHub.read(TouchPad.DEVICE).z)
+	check(b & InputFrame.RUN != 0 and b & InputFrame.SPIN != 0 and b & InputFrame.GRAB != 0, "PHONEFIT touch: Run, Spin, Grab")
+	TouchPad._held.clear()
+	TouchPad._axes[JOY_AXIS_TRIGGER_RIGHT] = 1.0
+	TouchPad._axes[JOY_AXIS_TRIGGER_LEFT] = 1.0
+	b = int(InputHub.read(TouchPad.DEVICE).z)
+	check(b & InputFrame.POUND != 0 and b & InputFrame.CROUCH != 0, "PHONEFIT touch: Pound (RT) and Roll (LT)")
+	TouchPad._axes.clear()
+	TouchPad._axes[JOY_AXIS_LEFT_X] = 1.0
+	var v := InputHub.read(TouchPad.DEVICE)
+	check(v.x > 0.9 and absf(v.y) < 0.1, "PHONEFIT touch: the stick steers (%s)" % v)
+	TouchPad._axes.clear()
+	InputHub.in_play = was
+	# every button says what it does (no bare pad letters), in play and in the menus
+	var pad := TouchPad.new()
+	add_child(pad)
+	for m: int in [TouchPad.Mode.PLAY, TouchPad.Mode.MENU]:
+		pad.mode = m
+		pad._lay_out(Vector2(1920, 1080))
+		for btn: Dictionary in pad._buttons:
+			var words := pad._live_label(str(btn.label))
+			check(not words in ["A", "B", "X", "Y", "LB", "RB", "LT", "RT"] and words.length() >= 2,
+				"PHONEFIT touch: a button names what it does (%s)" % words)
+			check(not words.begins_with("$"), "PHONEFIT touch: a live label resolves (%s)" % words)
+	check(pad._live_label("$GRAB") == "GRAB" and pad._live_label("$READY") in ["JOIN", "READY"], "PHONEFIT touch: live labels")
+	pad.queue_free()
+	# held upright with Allow portrait off: the touch controls hide under the turn-sideways cover
+	Session.upright_covered = true
+	check(not TouchPad.active(), "PHONEFIT portrait: covered")
+	Session.upright_covered = false
+	TouchPad.test_on = false
+	check(SettingsRows.GRAPHICS_KEYS.has("allow_portrait") and Session.DEFAULT_SETTINGS.get("allow_portrait") == false,
+		"PHONEFIT portrait: Graphics has Allow portrait, off by default")
+
+
+func _rich_twice() -> void:
+	var l := Hud.pixel_label(30, Color.WHITE)
+	add_child(l)
+	l.text = "P1 Paused  1/9"
+	Hud.rich(l)
+	l.text = "P1 Paused  2/9"
+	Hud.rich(l)
+	var r := l.get_node_or_null("Rich") as UiText
+	check(r != null and r.color.a > 0.9 and r.text == "P1 Paused  2/9", "a heading coloured twice keeps its plain words visible")
+	l.text = "Paused"
+	Hud.rich(l)
+	check(l.get_theme_color("font_color").a > 0.9, "...and once it has no colours left, it's plain and visible")
+	l.queue_free()
+
+
+func _on_screen(c: Control, what: String) -> void:
+	if c == null or not c.is_visible_in_tree():
+		check(false, what + ": not showing")
+		return
+	var view := get_tree().root.get_visible_rect()
+	var r := c.get_global_rect()
+	var s := c.get_global_transform().get_scale()
+	r = Rect2(c.get_global_transform().origin, c.size * s)
+	check(view.grow(2.0).encloses(r), "%s on screen (%s in %s)" % [what, str(r), str(view.size)])
+
+
+## The main menu and lobby as a phone's browser builds them (Session.phone_web() forced on): two
+## columns of buttons big enough to tap, nothing a phone can't use, and no keyboard talk.
+func _phone_menu() -> void:
+	var root := get_tree().root
+	root.size = Vector2i(1480, 684)
+	root.content_scale_factor = 1.5
+	Session.set("_ui_scale", 1.5)
+	Session._phone = 1
+	Net.leave()
+	Net.lobby.clear()
+	Session.lobby_front = true
+	get_tree().change_scene_to_file("res://scenes/lobby.tscn")
+	for i in 30:
+		await get_tree().process_frame
+	var lb := get_tree().current_scene
+	var front: Control = lb.get("_front_list")
+	_on_screen(front, "phone: main menu")
+	var texts := PackedStringArray()
+	var local: Button = null
+	for b in front.find_children("*", "Button", true, false):
+		texts.append((b as Button).text)
+		if (b as Button).text == "Local Play":
+			local = b
+	check(not texts.has("Exit game") and not texts.has("Connect Wii Remote"), "phone: no Exit game or Connect Wii Remote (%s)" % ", ".join(texts))
+	var grid := front.find_children("*", "GridContainer", false, false)
+	check(grid.size() == 1 and (grid[0] as GridContainer).columns == 2, "phone: the menu is two columns")
+	if local != null:
+		var tall := local.size.y * local.get_global_transform().get_scale().y / root.get_visible_rect().size.y
+		check(tall >= 0.07, "phone: a menu button is at least 7%% of the screen tall (%.3f)" % tall)
+	lb.call("_show_page", "")
+	for i in 5:
+		await get_tree().process_frame
+	var help := str((lb.get("_help") as Label).text)
+	check(help.begins_with("Connect a Bluetooth controller") and not help.contains("keyboard"), "phone: lobby hint asks for a controller (%s)" % help)
+	var banner := str((lb.get("_banner") as Label).text)
+	check(not banner.contains("Space") and not banner.contains("Enter"), "phone: the banner is pad-only (%s)" % banner)
+	# Settings and Graphics: full size, scrolled with a finger - every control tall enough for a thumb
+	for g in ["graphics", "settings"]:
+		SettingsRows.group = g
+		lb.call("_toggle_settings")
+		for i in 8:
+			await get_tree().process_frame
+		var sp := lb.get_node_or_null("SettingsPanel") as Control
+		var shortest := 1.0
+		var n := 0
+		if sp != null:
+			for c in sp.find_children("*", "", true, false):
+				if (c is CheckButton or c is OptionButton or c is HSlider or c is Button) and (c as Control).is_visible_in_tree():
+					n += 1
+					shortest = minf(shortest, (c as Control).size.y * (c as Control).get_global_transform().get_scale().y / root.get_visible_rect().size.y)
+		check(sp != null and sp.get_node_or_null("VBoxContainer/SettingsScroll") != null or (sp != null and sp.find_children("SettingsScroll", "", true, false).size() == 1),
+			"phone: %s scrolls instead of shrinking" % g)
+		check(n > 0 and shortest >= 0.07, "phone: every %s control is at least 7%% of the screen tall (%d, shortest %.3f)" % [g, n, shortest])
+		lb.call("_toggle_settings")
+		for i in 3:
+			await get_tree().process_frame
+	# no button's words cut off (Save slots showed "Playin")
+	for pair: Array in [["_toggle_slots", "SlotsPanel"], ["_toggle_stickers", "StickersPanel"], ["_toggle_bots", "BotsPanel"]]:
+		lb.call(pair[0])
+		for i in 8:
+			await get_tree().process_frame
+		var pn := lb.get_node_or_null(pair[1]) as Control
+		var cut := PackedStringArray()
+		if pn != null:
+			for c in pn.find_children("*", "Button", true, false):
+				var b := c as Button
+				if not b.is_visible_in_tree() or b.text == "" or b.clip_text:
+					continue
+				var font := b.get_theme_font("font")
+				var fs := b.get_theme_font_size("font_size")
+				var need := font.get_string_size(b.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+				var box := b.get_theme_stylebox("normal")
+				var room := b.size.x - (box.get_margin(SIDE_LEFT) + box.get_margin(SIDE_RIGHT) if box != null else 0.0)
+				if need > room + 1.0:
+					cut.append("%s (%d > %d)" % [b.text, need, room])
+		check(pn != null and cut.is_empty(), "phone: %s buttons fit their words %s" % [pair[1], ", ".join(cut)])
+		lb.call(pair[0])
+		for i in 3:
+			await get_tree().process_frame
+	Session._phone = -1
+
+
+## Ten players on the island on a phone: the top cards don't squeeze in between the corner plates (three rows
+## of two down the middle of the screen) - they go under them, one row across, like the bottom ones.
+func _map_cards() -> void:
+	var root := get_tree().root
+	root.size = Vector2i(1480, 684)
+	root.content_scale_factor = 1.5
+	var hud := Hud.new()
+	add_child(hud)
+	await get_tree().process_frame
+	hud.set_title("WORLD 1   Sunny Meadows")
+	var tally := Hud._plate()  # (the island's tally, as world_map builds it)
+	tally.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	tally.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	tally.offset_left = -14
+	tally.offset_right = -14
+	tally.offset_top = 12
+	hud.add_child(tally)
+	hud.avoid_top.append(tally)
+	var words := Hud.pixel_label(22, Color(0.75, 0.85, 1.0))
+	words.text = "Team coins  O 0    Crowns  O 0    Acorns  O 0"
+	tally.add_child(words)
+	var roster: Array = []
+	for i in 10:
+		roster.append({slot = i, color = i})
+	hud.roster_cards(roster)
+	for i in 6:
+		await get_tree().process_frame
+	check(hud._chips.columns == 5 and hud._chips_top.columns == 5,
+		"phone: ten players' island cards go five across, top and bottom (%d, %d)" % [hud._chips.columns, hud._chips_top.columns])
+	var clear := true
+	for c in hud._chips_top.get_children():
+		var r := (c as Control).get_global_rect().grow(-1.0)
+		for p: Control in [hud._info_plate, tally]:
+			clear = clear and not r.intersects(Rect2(p.global_position, p.size))
+	check(clear, "phone: ...and the top ones are clear of the corner plates")
+	hud.queue_free()
+	await get_tree().process_frame
+
+
+## A menu panel redrawn each frame (the Shop): a fresh texture for the same picture isn't laid out again;
+## every row's picture sits at the start of its words as the cursor moves, the list scrolled or not, on a
+## phone's screen too; scrolled, the Shop's own lines on top stay and there's one "more" mark each way.
+func _panel_rows() -> void:
+	var root := get_tree().root
+	root.size = Vector2i(1480, 684)
+	root.content_scale_factor = 2.0
+	var hud := Hud.new()
+	add_child(hud)
+	await get_tree().process_frame
+	var lines := func(sel: int) -> Array:  # (like the Shop: its own window of 11, with its own "more" rows)
+		var out: Array = ["P1 has 5 coins.", "<  Trails  >", "Up / down: browse"]
+		var first := clampi(sel - 3 - 5, 0, 20 - 11)
+		for i in range(first, first + 11):
+			out.append("Trail number %d:  %d coins" % [i, 100 + i * 10])
+		if first > 0:
+			out[3] = "^ more ^"
+		if first + 11 < 20:
+			out[13] = "v more v"
+		return out
+	var icons := func() -> Dictionary:  # (new textures every call, like Trail.icon)
+		var out := {}
+		for i in 11:
+			var at := AtlasTexture.new()
+			at.atlas = Hud.heart()
+			at.region = Rect2(0, 0, 8, 8)
+			out[3 + i] = {texture = at}
+		return out
+	var panel: MenuPanel = hud._panel
+	hud.show_panel("Shop", lines.call(3), 3, 0, icons.call(), Vector2i(3, 0))
+	var laid := panel.layouts
+	hud.show_panel("Shop", lines.call(3), 3, 0, icons.call(), Vector2i(3, 0))
+	check(panel.layouts == laid, "panel: the same menu with fresh textures isn't laid out again")
+	var bad := PackedStringArray()
+	var lost := PackedStringArray()
+	for sel in range(3, 14):
+		hud.show_panel("Shop", lines.call(sel), sel, 0, icons.call(), Vector2i(3, 0))
+		await get_tree().process_frame
+		var mores := 0
+		var tops := 0
+		for r: Dictionary in panel.shown_rows():
+			if str(r.text).contains("more"):
+				mores += 1
+			if int(r.line) >= 0 and int(r.line) < 3:
+				tops += 1
+			if not r.has("icon"):
+				continue
+			var lead := panel.font.get_string_size("> " if str(r.text).begins_with(">") else "", HORIZONTAL_ALIGNMENT_LEFT, -1, int(r.size)).x
+			if absf((r.icon as Rect2).position.x - (float(r.text_x) + lead)) > 1.5 or (r.icon as Rect2).position.x < (r.rect as Rect2).position.x - 1.0:
+				bad.append("%d:%s" % [sel, str(r.text).left(16)])
+		if tops != 3 or mores > 2:
+			lost.append("%d (%d top, %d more)" % [sel, tops, mores])
+	check(bad.is_empty(), "panel: each row's picture at the start of its words as the cursor moves %s" % ", ".join(bad.slice(0, 4)))
+	check(lost.is_empty(), "panel: scrolled, the Shop's coins / tab / controls lines stay, one \"more\" each way %s" % ", ".join(lost.slice(0, 4)))
+	_on_screen(panel, "panel: the scrolled Shop")
+	root.content_scale_factor = 1.0
+	root.size = Vector2i(1920, 1080)
+	await get_tree().process_frame
+	hud.show_panel("Shop", lines.call(3), 3, 0, icons.call())
+	var kept := panel.get_children()
+	hud.show_panel("Shop", lines.call(4), 4, 0, icons.call())
+	check(panel.get_children() == kept and not panel.scrolled, "panel: a cursor move makes no new nodes (its pictures are reused)")
+	hud.queue_free()
+	await get_tree().process_frame
+
+
+func _try(win: Vector2i, ui: float, label: String) -> void:
+	var root := get_tree().root
+	root.size = win
+	root.content_scale_factor = ui
+	Session.set("_ui_scale", ui)
+	Net.leave()
+	Net.lobby.clear()
+	Session.lobby_front = true
+	get_tree().change_scene_to_file("res://scenes/lobby.tscn")
+	for i in 30:
+		await get_tree().process_frame
+	var lb := get_tree().current_scene
+	_on_screen(lb.get("_front_list"), label + ": main menu")
+	lb.call("_show_page", "")
+	Net.lobby_input(InputHub.KB_A, Net.JOIN)
+	for i in 20:
+		await get_tree().process_frame
+	_on_screen(lb.get("_col"), label + ": lobby")
+	lb.call("_open_lobby_inventory", 0)
+	for i in 20:
+		await get_tree().process_frame
+	var menu = lb.get("_inv_menu")
+	for tab in [MapMenus.Inventory.Tab.POWERS, MapMenus.Inventory.Tab.HATS, MapMenus.Inventory.Tab.LOOKS]:
+		menu.tab = tab
+		menu.sel = 60 if tab == MapMenus.Inventory.Tab.HATS else 0
+		lb.get("_inv_view").call("refresh")
+		for i in 6:
+			await get_tree().process_frame
+		_on_screen(lb.get("_inv_view").get("_card"), "%s: full inventory, tab %d" % [label, tab])
+	var sel_box: Control = lb.get("_inv_view").get("_cells")[MapMenus.Inventory.Tab.HATS][60].box
+	menu.tab = MapMenus.Inventory.Tab.HATS
+	menu.sel = 60
+	lb.get("_inv_view").call("refresh")
+	await get_tree().process_frame
+	var first_box: Control = lb.get("_inv_view").get("_cells")[MapMenus.Inventory.Tab.HATS][0].box
+	check(not first_box.visible and lb.get("_inv_view").get("_more_up").visible, label + ": the grid scrolled (the top rows out of view, ^ more ^)")
+	check(sel_box.is_visible_in_tree(), label + ": the hat under the cursor is in view")
+	lb.call("_close_lobby_inventory")
+	for i in 5:
+		await get_tree().process_frame
+	for pair: Array in [["_toggle_bots", "BotsPanel"], ["_toggle_settings", "SettingsPanel"], ["_toggle_slots", "SlotsPanel"],
+			["_toggle_stickers", "StickersPanel"]]:
+		for g in (["settings", "rules"] if pair[1] == "SettingsPanel" else [""]):
+			if g != "":
+				SettingsRows.group = g
+			lb.call(pair[0])
+			for i in 8:
+				await get_tree().process_frame
+			_on_screen(lb.get_node_or_null(pair[1]), "%s: %s %s" % [label, pair[1], g])
+			lb.call(pair[0])  # (closes it)
+			for i in 3:
+				await get_tree().process_frame
+	lb.call("_open_rebind_for_device", InputHub.KB_A)
+	for i in 8:
+		await get_tree().process_frame
+	_on_screen(lb.get_node_or_null("RebindPanel"), label + ": Controls")
+	for n in ["RebindPanel", "RebindPage"]:
+		var node := lb.get_node_or_null(n)
+		if node != null:
+			node.queue_free()
+	for i in 3:
+		await get_tree().process_frame
+	lb.call("_open_look_editor", 0, InputHub.KB_A)
+	for i in 10:
+		await get_tree().process_frame
+	_on_screen(lb.get("_look_editor"), label + ": look editor")
+	lb.call("_close_look_editor")
+	for i in 5:
+		await get_tree().process_frame
+	# the Course Clear panel after a full online game: 24 finishers, every line on screen and readable
+	var hud := Hud.new()
+	add_child(hud)
+	await get_tree().process_frame
+	var lines: Array = ["Time  1:23.4", "Coins  57", "Crowns  2 / 3", "Seeds  3 / 5", "New sticker: Something! (in the lobby)", ""]
+	var ranks: Array[String] = []
+	for i in 24:
+		ranks.append("%d.  P%d  Colour name" % [i + 1, i + 1])
+	lines.append_array(World.ranked_rows(ranks))
+	lines.append_array(["", "Back to the map..."])
+	hud.show_panel("Course Clear!", lines)
+	for i in 4:
+		await get_tree().process_frame
+	_on_screen(hud._panel, label + ": Course Clear with 24 players")
+	var small := 999.0
+	for r: Dictionary in hud._panel.shown_rows():
+		small = minf(small, float(r.size) * hud._panel.get_global_transform().get_scale().y)
+	check(small * ui >= 15.0, "%s: Course Clear text readable (%.1f px)" % [label, small * ui])
+	hud.queue_free()
+	await get_tree().process_frame

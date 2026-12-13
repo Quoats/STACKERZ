@@ -1,0 +1,21 @@
+<svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="128" height="128" viewBox="0 0 128 128">
+  <!-- Simple platformer icon: a character jumping -->
+  <rect width="128" height="128" fill="#2c3e50"/>
+  
+  <!-- Character body (simple square) -->
+  <rect x="48" y="60" width="32" height="40" fill="#e74c3c" rx="2"/>
+  
+  <!-- Character head -->
+  <circle cx="64" cy="50" r="12" fill="#e74c3c"/>
+  
+  <!-- Eyes -->
+  <circle cx="60" cy="48" r="2" fill="#ffffff"/>
+  <circle cx="68" cy="48" r="2" fill="#ffffff"/>
+  
+  <!-- Platform below -->
+  <rect x="20" y="100" width="88" height="8" fill="#27ae60" rx="2"/>
+  
+  <!-- Motion lines to show jumping -->
+  <line x1="10" y1="70" x2="20" y2="70" stroke="#3498db" stroke-width="2" stroke-linecap="round"/>
+  <line x1="108" y1="70" x2="118" y2="70" stroke="#3498db" stroke-width="2" stroke-linecap="round"/>
+</svg>

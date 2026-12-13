@@ -1,0 +1,33 @@
+{
+  "format": 1, "name": "Net Test Map", "theme": "meadow", "size": [12, 7],
+  "height": [
+    "000000000000",
+    "000000000000",
+    "000000000000",
+    "000000000000",
+    "000000000000",
+    "000000000000",
+    "000000000000"
+  ],
+  "ground": [
+    "............",
+    ".gggggggggg.",
+    ".gggggggggg.",
+    ".gggggggggg.",
+    ".gggggggggg.",
+    ".gggggggggg.",
+    "............"
+  ],
+  "nodes": [
+    {"id": "start", "type": "start", "cell": [7, 4]},
+    {"id": "L1", "type": "level", "cell": [3, 4], "level": "res://tests/levels/classic_1.json"},
+    {"id": "L2", "type": "level", "cell": [3, 2], "level": "res://tests/levels/classic_2.json"}
+  ],
+  "paths": [
+    ["start", "L1"],
+    ["L1", "L2"]
+  ],
+  "props": [
+
+  ]
+}

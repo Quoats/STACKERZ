@@ -1,0 +1,72 @@
+class_name TeamGlow extends Sprite2D
+
+## A soft ring in a player's team colour just outside their figure, on its own layer (behind the
+## figure), so the player's own colour and art stay as they are. Only with the teams rule on and a
+## side picked. Each frame it copies what's shown: the sprite's frame, or the live 3D figure
+## (RigStage's view). Presentation only.
+
+const RING_PX := 3.5        # how far out the glow reaches, in screen pixels (at zoom 1)
+const SHADER := """
+shader_type canvas_item;
+render_mode unshaded;
+uniform vec4 col : source_color = vec4(1.0);
+uniform float radius = 6.0;   // in texels
+void fragment() {
+	float m = 0.0;
+	for (int i = 0; i < 12; i++) {
+		float a = float(i) * 0.5235988;
+		vec2 d = vec2(cos(a), sin(a)) * TEXTURE_PIXEL_SIZE;
+		// (any alpha counts: the player sheet keeps its body-part classes in alpha)
+		m = max(m, step(0.1, texture(TEXTURE, UV + d * radius * 0.5).a));
+		m = max(m, step(0.1, texture(TEXTURE, UV + d * radius).a) * 0.55);
+	}
+	COLOR = vec4(col.rgb, m * col.a);  // (not times COLOR: that already holds the texture, empty out here)
+}
+"""
+static var _shader: Shader
+
+var player: Player
+
+
+func _init(p: Player) -> void:
+	player = p
+	name = "TeamGlow"
+	show_behind_parent = true
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	if _shader == null:
+		_shader = Shader.new()
+		_shader.code = SHADER
+	material = ShaderMaterial.new()
+	(material as ShaderMaterial).shader = _shader
+	visible = false
+
+
+func _process(_delta: float) -> void:
+	var sp := player.sprite
+	visible = Session.teams_on() and player.team > 0 and not player.dead and sp != null
+	if not visible:
+		return
+	var view := sp.get_node_or_null("RigView") as Sprite2D
+	var k := 1.0
+	if view != null and view.visible:
+		texture = view.texture
+		centered = view.centered
+		offset = view.offset
+		position = view.position
+		scale = view.scale
+		flip_h = view.flip_h
+		flip_v = view.flip_v
+		k = absf(view.scale.x)
+	else:
+		texture = sp.sprite_frames.get_frame_texture(sp.animation, sp.frame) if sp.sprite_frames != null else null
+		centered = sp.centered
+		offset = sp.offset
+		position = Vector2.ZERO
+		scale = Vector2.ONE
+		flip_h = sp.flip_h
+		flip_v = sp.flip_v
+	k *= absf(sp.global_scale.x) if sp.is_inside_tree() else 1.0
+	var mat := material as ShaderMaterial
+	var c := Session.team_color(player.team)
+	mat.set_shader_parameter(&"col", Color(c.r, c.g, c.b, 0.9))
+	mat.set_shader_parameter(&"radius", RING_PX / maxf(k, 0.01))

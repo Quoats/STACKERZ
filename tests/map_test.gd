@@ -1,0 +1,4150 @@
+extends Node
+
+## World map test: walking, jumping, head bounces, ? blocks, water respawn,
+## and the map -> level -> map round trip.
+## Run: godot --headless --path . res://tests/map_test.tscn
+
+const J := InputFrame.JUMP
+var failed := 0
+var cur: Dictionary = {}
+var map_node
+
+
+func check(ok: bool, what: String) -> void:
+	print("  %s  %s" % ["PASS" if ok else "FAIL", what])
+	if not ok:
+		failed += 1
+
+
+func _provider(slot: int, _t: int) -> Vector3:
+	return cur.get(slot, Vector3.ZERO)
+
+
+func ticks(n: int) -> void:
+	for i in n:
+		await get_tree().physics_frame
+
+
+func _ready() -> void:
+	if name != "MapTestRunner":
+		var runner := Node.new()
+		runner.set_script(get_script())
+		runner.name = "MapTestRunner"
+		get_tree().root.add_child.call_deferred(runner)
+		return
+	Session.persist = false
+	Session.settings = Session.DEFAULT_SETTINGS.duplicate()  # (not whatever this machine's player last chose)
+	Session.settings.mini_pause = false  # (the little menus have their own tests)
+	Session.skip_intros = true
+	Session.stats.clear()
+	Session.map_taken.clear()
+	Session.next_powers.clear()
+	Session.map_powers = {0: ["jump"]}
+	# (World 1's small hand-made layout, flat and fixed: the moves and enemies below are measured on its ground. The
+	# open islands' relief has its own checks - _relief_tests - and the shipped islands are walked further down.)
+	Session.map_path = "res://tools/island_sources/world_1.json"
+	Session.map_return = {}
+	Session.parade = {0: [2, 4]}  # P1 has two rescued sprouts following
+	Session.roster.clear()
+	for i in 2:
+		Session.roster.append({slot = i, device = 100 + i, color = i})
+	get_tree().change_scene_to_file("res://scenes/map.tscn")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	map_node = get_tree().current_scene
+	map_node.input_provider = _provider
+	await ticks(30)
+	var p0: MapPlayer = map_node.players[0]
+	check(p0.grounded(), "players stand on the map")
+	await _hint_tests()
+	await _moveset_tests(p0)
+	await _new_moves_tests(p0)
+	await _wall_tests(p0)
+	await _stacking_tests(p0, map_node.players[1])
+	await _enemy_tests()
+	await _ai_tests()
+	await _boss_model_tests()
+	await _collision_tests()
+	await _prop_model_tests()
+	await _mount_tests()
+	await _slope_tests()
+	await _mount_anim_tests()
+	await _chest_model_tests()
+	await _bubble_tests()
+	await _live_setting_tests()
+	await _thing_tests()
+	await _swim_tests()
+	_underwater_tests()
+	await _course_ground_tests()
+	await _ladder_tests()
+
+	map_node.players[1].global_position += Vector3(0, 0, 3.0)  # out of the way
+	p0.global_position.y += 3.5
+	p0.velocity = Vector3.ZERO
+	await ticks(2)
+	cur[0] = Vector3(0, 0, InputFrame.POUND)
+	await ticks(2)
+	check(p0.pound != MapPlayer.Pound.NONE, "ground pound starts while airborne")
+	cur[0] = Vector3.ZERO
+	await ticks(45)
+	check(p0.pound == MapPlayer.Pound.NONE and p0.grounded(), "ground pound dives and finishes on landing")
+	await ticks(10)
+	var start := p0.global_position
+	cur[0] = Vector3(1, 0, 0)
+	await ticks(40)
+	cur[0] = Vector3.ZERO
+	check(p0.global_position.x > start.x + 2.0, "walking moves the player (%.1f units)" % (p0.global_position.x - start.x))
+	await ticks(30)
+	var pals: Array = map_node.find_child("MapFollowers", false, false).get_children()
+	check(pals.size() == 2 and pals.all(func(s: Node3D) -> bool:
+		return s.global_position.x < p0.global_position.x and s.global_position.distance_to(p0.global_position) < 3.0),
+		"rescued sprouts follow their rescuer on the map")
+
+	var y0 := p0.global_position.y
+	cur[0] = Vector3(0, 0, J)
+	var top := y0
+	for i in 40:
+		await ticks(1)
+		top = maxf(top, p0.global_position.y)
+	cur[0] = Vector3.ZERO
+	await ticks(30)
+	check(top - y0 > 1.0, "jumping goes up (%.2f units)" % (top - y0))
+
+	var p1: MapPlayer = map_node.players[1]
+	p1.global_position = p0.global_position + Vector3(0, 3.0, 0)
+	p1.velocity = Vector3.ZERO
+	var bounced := false
+	for i in 60:
+		await ticks(1)
+		bounced = bounced or (p1.bounce_t > 0.0)
+	check(bounced, "landing on a friend's head bounces you")
+
+	var blk: Dictionary = map_node._blocks[1]
+	var bnode: MeshInstance3D = blk.node
+	p0.global_position = Vector3(bnode.position.x, blk.base_y - 2.0 + 0.6, bnode.position.z)
+	p0.velocity = Vector3.ZERO
+	await ticks(15)
+	cur[0] = Vector3(0, 0, J)
+	for i in 40:
+		await ticks(1)
+		if blk.used:
+			break
+	cur[0] = Vector3.ZERO
+	var popped: bool = map_node._coins.filter(func(c: Dictionary) -> bool: return c.has("pop")).size() == 1
+	check(blk.used and popped and not Session.next_powers.has(0), "hitting a ? block pops a power-up out of it (not straight into your pocket)")
+	await _grab_popped(p0)
+	check(Session.next_powers.has(0), "...and picking it up stores it for the next level")
+	# one the map's maker filled gives exactly that
+	var keep_powers: Dictionary = Session.map_powers.duplicate(true)
+	var keep_next: Dictionary = Session.next_powers.duplicate(true)
+	var blk2: Dictionary = map_node._blocks[0]
+	var bnode2: MeshInstance3D = blk2.node
+	blk2.used = false
+	blk2["power"] = "claws"
+	Session.map_taken.erase(blk2.key)
+	var had: Array = Session.map_powers_for(0).duplicate()
+	p0.global_position = Vector3(bnode2.position.x, blk2.base_y - 2.0 + 0.6, bnode2.position.z)
+	p0.velocity = Vector3.ZERO
+	await ticks(15)
+	cur[0] = Vector3(0, 0, J)
+	for i in 40:
+		await ticks(1)
+		if blk2.used:
+			break
+	cur[0] = Vector3.ZERO
+	await _grab_popped(p0)
+	check(blk2.used and Session.map_powers_for(0).has("claws") and not had.has("claws"), "a map ? block filled with Climbing Claws gives them")
+	Session.map_powers = keep_powers
+	Session.next_powers = keep_next
+	p0.set_powers(Session.map_powers_for(0))
+
+	p0.global_position = Vector3(1.0, 2.0, 1.0)  # over the sea
+	p0.velocity = Vector3.ZERO
+	await ticks(90)
+	check(p0.global_position.y > -1.0 and p0.grounded(), "falling in the water puts you back on land")
+
+	var n: Dictionary = map_node.map.node("1-1")
+	p0.global_position = map_node.map.cell_top(map_node.map.node_cell(n)) + Vector3(0, 1.2, 0)
+	p0.velocity = Vector3.ZERO
+	await ticks(30)
+	check(map_node._card_for.begins_with("1-1#"), "standing on 1-1 shows its card")
+	cur[0] = Vector3(0, 0, InputFrame.GRAB)  # RB: that's fast travel's button here, not "play"
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	await ticks(10)
+	check(get_tree().current_scene == map_node and not map_node._leaving, "RB on a level doesn't enter it (RB is fast travel)")
+	check(map_node.grab_enters(WiimoteBridge.BASE) and map_node.grab_enters(InputHub.KB_A) and not map_node.grab_enters(0),
+		"a Wii Remote's grab (D-pad down) enters a level, like a keyboard's")
+	cur[0] = Vector3(0, 0, InputFrame.POUND)  # RT (a keyboard F sends it too on the map)
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	for i in 120:
+		await get_tree().process_frame
+		if get_tree().current_scene is World:
+			break
+	var world := get_tree().current_scene as World
+	check(world != null and world.level_key == "res://levels/w1_1.json", "JUMP on 1-1 starts Meadow March")
+	if world == null:
+		_done()
+		return
+	await ticks(5)
+	check(world.players[0].power != "", "the ? block's power-up carried into the level")
+	var powers_at_clear: Array[String] = world.players[0].powers.duplicate()
+	if world.players[0].star_t > 0.0:
+		powers_at_clear.append("star")
+	world._show_results()
+	world._results_t = 0.01
+	for i in 120:
+		await get_tree().process_frame
+		if get_tree().current_scene != null and get_tree().current_scene.has_method("_node_under"):
+			break
+	map_node = get_tree().current_scene
+	var back: bool = map_node != null and map_node.has_method("_node_under")
+	check(back, "clearing the level returns to the map")
+	if back:
+		await ticks(10)
+		var pos: Vector3 = map_node.players[0].global_position
+		var c: Vector3 = map_node.map.cell_top(map_node.map.node_cell(map_node.map.node("1-1")))
+		check(Vector2(pos.x - c.x, pos.z - c.z).length() < 4.0, "players come back at 1-1")
+		var card: Hud.Chip = map_node.hud._chips_by_slot[0]
+		check(map_node.players[0].powers == powers_at_clear and card._power.visible,
+			"the cleared level's power-ups persist on the map and in its HUD")
+		check(map_node.map.is_unlocked(map_node.map.node("1-2")), "clearing 1-1 unlocks 1-2")
+	if back:
+		await _qol_tests()
+		await _drop_in_tests()
+		await _economy_tests()
+		await _bot_signal_tests()
+		await _opening_tests()
+		await _bridge_tests()
+		await _dais_tests()
+		_swap_fade_tests()
+		await _water_tests()
+		await _carry_tests()
+	_done()
+
+
+## The map players use the shared bindings for the full platforming movement set.
+func _moveset_tests(p: MapPlayer) -> void:
+	var needed := ["idle", "walk", "run", "jump", "double_jump", "triple_jump", "fall", "land", "land_hard", "crouch",
+		"crawl", "slide", "roll", "recover", "pickup", "carry", "ride", "throw", "spin", "pound_windup", "pound_drop", "skid"]
+	check(MapPlayer.DIR_NAMES.size() == 16 and MapPlayer.DIR_NAMES.all(func(d: String) -> bool:
+		return needed.all(func(a: String) -> bool: return p.sprite.sprite_frames.has_animation(a + "_" + d))),
+		"each move (skid too) has generated animation frames in all 16 directions")
+	check(is_equal_approx(MapPlayer.RUN / MapPlayer.WALK, Tuning.RUN_SPEED / Tuning.WALK_SPEED)
+		and is_equal_approx(2.0 * MapPlayer.JUMP / MapPlayer.GRAVITY, 2.0 * Tuning.JUMP_VELOCITY / -Tuning.GRAVITY)
+		and MapPlayer.BUFFER == Tuning.JUMP_BUFFER and MapPlayer.CHAIN_WINDOW == Tuning.CHAIN_WINDOW
+		and MapPlayer.SPIN_TIME == Tuning.SPIN_TIME,
+		"map movement is the levels' scaled to the map: same walk/run ratio, airtime and timings")
+	var spot: Dictionary = map_node.map.node("start")
+	p.global_position = map_node.map.cell_top(map_node.map.node_cell(spot)) + Vector3(0, MapPlayer.FEET + 0.1, 1.6)
+	p.velocity = Vector3.ZERO
+	await ticks(8)
+	cur[0] = Vector3(1, 0, InputFrame.RUN)
+	await ticks(30)
+	cur[0] = Vector3(-1, 0, InputFrame.RUN)
+	await ticks(1)
+	p._process(0.0)
+	var skidded := String(p.sprite.animation).begins_with("skid_")
+	cur[0] = Vector3.ZERO
+	await ticks(30)
+	check(skidded, "reversing at a run skids, like in the levels")
+
+	var start: Dictionary = map_node.map.node("start")
+	p.global_position = map_node.map.cell_top(map_node.map.node_cell(start)) + Vector3(0, MapPlayer.FEET + 0.1, 1.6)
+	p.velocity = Vector3.ZERO
+	await ticks(8)
+	cur[0] = Vector3(0, 0, InputFrame.CROUCH)
+	await ticks(2)
+	check(p.mode == MapPlayer.Mode.CROUCH and (p.shape.shape as CapsuleShape3D).height < MapPlayer.BODY_HEIGHT,
+		"crouch lowers the player hitbox")
+	cur[0] = Vector3(0.7, 0, InputFrame.CROUCH)
+	await ticks(12)
+	check(p.mode == MapPlayer.Mode.CRAWL and Vector2(p.velocity.x, p.velocity.z).length() <= MapPlayer.CRAWL_SPEED + 0.2,
+		"crouch plus movement crawls")
+
+	cur[0] = Vector3(0, 0, 0)
+	await ticks(5)
+	cur[0] = Vector3(1, 0, InputFrame.RUN)
+	await ticks(35)
+	check(Vector2(p.velocity.x, p.velocity.z).length() > MapPlayer.RUN - 0.5,
+		"run reaches the bound run speed (%.2f, floor=%s, mode=%s, pos=%s, input=%s/%d, paused=%s, menu=%s, leaving=%s)"
+		% [Vector2(p.velocity.x, p.velocity.z).length(), p.grounded(), MapPlayer.Mode.keys()[p.mode],
+			p.global_position, Vector2(p.input.move_x, p.input.move_y), p.input.held,
+			map_node._paused, map_node._menu != null, map_node._leaving])
+	cur[0] = Vector3(1, 0, InputFrame.RUN | InputFrame.CROUCH)
+	await ticks(2)
+	check(p.mode == MapPlayer.Mode.ROLL, "run plus crouch commits to a roll (%s, speed=%.2f)"
+		% [MapPlayer.Mode.keys()[p.mode], Vector2(p.velocity.x, p.velocity.z).length()])
+	cur[0] = Vector3.ZERO
+	await ticks(65)
+	check(p.mode == MapPlayer.Mode.NORMAL, "roll recovers back to normal movement")
+	cur[0] = Vector3(0, 0, InputFrame.CROUCH)
+	await ticks(6)
+	cur[0] = Vector3(0.8, 0, InputFrame.CROUCH | InputFrame.RUN)
+	await ticks(150)
+	check(p.mode == MapPlayer.Mode.ROLL, "sprint + crouch + a direction keeps rolling, not a slow crawl (%s)" % MapPlayer.Mode.keys()[p.mode])
+	cur[0] = Vector3.ZERO
+	await ticks(65)
+	p.global_position = map_node.map.cell_top(map_node.map.node_cell(start)) + Vector3(0, MapPlayer.FEET + 0.1, 1.6)
+	p.velocity = Vector3.ZERO
+	await ticks(8)
+	# A Wii Remote's C + B (RT on a pad): sprint + duck slides, then crawls. It used to stick in the slide's pose, creeping.
+	cur[0] = Vector3(1, 0, InputFrame.RUN)
+	await ticks(40)
+	cur[0] = Vector3(1, 0, InputFrame.RUN | InputFrame.DOWN)
+	await ticks(6)
+	check(p.mode == MapPlayer.Mode.SLIDE, "sprint + duck slides (%s)" % MapPlayer.Mode.keys()[p.mode])
+	await ticks(150)
+	check(p.mode == MapPlayer.Mode.CRAWL and Vector2(p.velocity.x, p.velocity.z).length() <= MapPlayer.CRAWL_SPEED + 0.2,
+		"...and the slide ends in a crawl instead of sticking (%s, speed=%.2f)" % [MapPlayer.Mode.keys()[p.mode], Vector2(p.velocity.x, p.velocity.z).length()])
+	cur[0] = Vector3.ZERO
+	await ticks(65)
+
+	p.global_position = map_node.map.cell_top(map_node.map.node_cell(start)) + Vector3(0, MapPlayer.FEET + 0.1, 1.6)
+	p.velocity = Vector3.ZERO
+	await ticks(8)
+	cur[0] = Vector3(1, 0, InputFrame.RUN)
+	await ticks(30)
+	cur[0] = Vector3(0, 0, InputFrame.RUN | InputFrame.DOWN)
+	await ticks(2)
+	check(p.mode == MapPlayer.Mode.SLIDE, "running into crouch starts a slide (%s, speed=%.2f, floor=%s)"
+		% [MapPlayer.Mode.keys()[p.mode], Vector2(p.velocity.x, p.velocity.z).length(), p.grounded()])
+	cur[0] = Vector3.ZERO
+	await ticks(5)
+	check(p.mode == MapPlayer.Mode.SLIDE and Vector2(p.velocity.x, p.velocity.z).length() > MapPlayer.SLIDE_ENTRY_SPEED,
+		"slide momentum persists after releasing the controls (%s, speed=%.2f, floor=%s)"
+		% [MapPlayer.Mode.keys()[p.mode], Vector2(p.velocity.x, p.velocity.z).length(), p.grounded()])
+	await ticks(60)
+	check(p.mode == MapPlayer.Mode.NORMAL, "a slide naturally recovers")
+
+	p.global_position = map_node.map.cell_top(map_node.map.node_cell(start)) + Vector3(0, MapPlayer.FEET + 0.1, 1.6)
+	p.velocity = Vector3.ZERO
+	await ticks(8)
+	cur[0] = Vector3(1, 0, InputFrame.RUN)
+	await ticks(20)
+	for chain in range(1, 4):
+		cur[0] = Vector3(1, 0, InputFrame.RUN | InputFrame.JUMP)
+		await ticks(1)
+		check(p.jump_chain == chain, "consecutive running jumps build a triple-jump chain (%d)" % chain)
+		if chain == 3:
+			check(p.jumps_used == 2, "the triple jump uses the air jump slot")
+			await get_tree().process_frame
+			check(p.sprite.animation == &"triple_jump_E", "the triple jump gets its own directional animation")
+		cur[0] = Vector3(1, 0, InputFrame.RUN)
+		var landed := false
+		for i in 150:  # (the islands' sprint is faster: the third jump carries further)
+			await ticks(1)
+			if p.grounded():
+				landed = true
+				break
+		check(landed, "triple-jump chain %d lands before the next jump" % chain)
+	cur[0] = Vector3.ZERO
+	await ticks(90)
+
+	p.global_position = map_node.map.cell_top(map_node.map.node_cell(start)) + Vector3(0, MapPlayer.FEET + 0.1, 1.6)
+	p.velocity = Vector3.ZERO
+	await ticks(8)
+	cur[0] = Vector3(0, 0, InputFrame.JUMP)
+	await ticks(1)
+	cur[0] = Vector3.ZERO
+	await ticks(2)
+	check(p.jumps_used == 1 and p.velocity.y > 0.0, "ground jump launches")
+	cur[0] = Vector3(0, 0, InputFrame.JUMP)
+	await ticks(1)
+	check(p.jumps_used == 2 and p.velocity.y > 0.0, "jump again in the air performs a double jump")
+	cur[0] = Vector3.ZERO
+	await ticks(100)
+
+	p.global_position = map_node.map.cell_top(map_node.map.node_cell(start)) + Vector3(0, MapPlayer.FEET + 0.1, 1.6)
+	p.velocity = Vector3.ZERO
+	await ticks(8)
+	cur[0] = Vector3(1, 0, InputFrame.RUN)
+	await ticks(20)
+	cur[0] = Vector3(1, 0, InputFrame.RUN | InputFrame.SPIN)
+	await ticks(1)
+	check(p.spin_t > 0.0 and p.velocity.y > 0.0, "spin triggers its bound move while moving")
+	cur[0] = Vector3.ZERO
+	await ticks(60)
+
+	p.global_position = map_node.map.cell_top(map_node.map.node_cell(start)) + Vector3(0, 1.0, 0)
+	p.velocity = Vector3.ZERO
+	await ticks(8)
+	cur[0] = Vector3(0, 0, InputFrame.JUMP)
+	await ticks(1)
+	cur[0] = Vector3.ZERO
+	await ticks(2)
+	cur[0] = Vector3(0, 0, InputFrame.CROUCH)
+	await ticks(1)
+	check(p.air_roll, "crouch in the air starts the air roll")
+	cur[0] = Vector3(0, 0, InputFrame.JUMP)
+	await ticks(1)
+	check(not p.air_roll and p.jumps_used == 2 and p.velocity.y > 0.0, "jumping out of an air roll performs an air dodge")
+	cur[0] = Vector3.ZERO
+	await ticks(100)
+
+
+func _stacking_tests(base: MapPlayer, rider: MapPlayer) -> void:
+	var start: Dictionary = map_node.map.node("start")
+	var ground: Vector3 = map_node.map.cell_top(map_node.map.node_cell(start))
+	base.global_position = ground + Vector3(0, MapPlayer.FEET + 0.1, 1.6)
+	rider.global_position = base.global_position + Vector3(0.8, 0.0, 0.0)
+	base.velocity = Vector3.ZERO
+	rider.velocity = Vector3.ZERO
+	base.face_dir = Vector3(1, 0, 0)
+	await ticks(8)
+
+	cur[base.slot] = Vector3(1, 0, InputFrame.GRAB | InputFrame.NEXT)
+	await ticks(1)
+	cur[base.slot] = Vector3.ZERO
+	await ticks(1)
+	check(base.carried == rider and rider.carrier == base and rider.shape.disabled
+		and rider.climb_t > 0.0 and rider.global_position.y - base.global_position.y < MapStacking.HEAD_OFFSET,
+		"grab starts a visible climb onto the stack")
+	check(base.tag.text == "P1 + P2" and not base.tag.visible and not rider.tag.visible
+		and base.stack_name_labels.size() == 3
+		and base.stack_name_labels[0].modulate == Session.look_color(base.color)
+		and base.stack_name_labels[1].modulate == Color.BLACK
+		and base.stack_name_labels[1].outline_modulate == Color.WHITE
+		and base.stack_name_labels[1].outline_size == 4
+		and base.stack_name_labels[2].modulate == Session.look_color(rider.color)
+		and base.tag.position.y > 1.8,
+		"a stack shows ordered, player-colored names with a neutral outlined plus")
+	check(is_equal_approx(MapStacking.weight_factor(base), 0.8),
+		"carrying a player weakens jumps like it does in 2D")
+	await get_tree().process_frame
+	check(String(base.sprite.animation).begins_with("pickup_")
+		and String(rider.sprite.animation).begins_with("pickup_"),
+		"both players animate the pickup")
+	await ticks(15)
+	check(is_equal_approx(rider.global_position.y - base.global_position.y, MapStacking.HEAD_OFFSET),
+		"the climber reaches the top of the stack")
+	check(is_equal_approx(MapStacking.HEAD_OFFSET,
+		MapPlayer.PX * MapPlayer.STRETCH * MapPlayer.STACK_HEAD_ROW)
+		and is_equal_approx(MapPlayer.STACK_HEAD_ROW, MapPlayer.FEET_ROW - 28.0)
+		and MapStacking.HEAD_OFFSET < MapPlayer.PX * MapPlayer.STRETCH * MapPlayer.FEET_ROW,
+		"the carried player sits into the carrier's head with legs hanging lower")
+	base.face_dir = Vector3(1, 0, 0)
+	MapStacking.sync(map_node.players)
+	await get_tree().process_frame
+	var rider_turns_with_base := rider.face_dir == base.face_dir \
+		and String(rider.sprite.animation).ends_with("_E")
+	await get_tree().process_frame
+	var faces_away_depth := base.sprite.position.z > rider.sprite.position.z
+	base.face_dir = Vector3(0, 0, 1)
+	MapStacking.sync(map_node.players)
+	await get_tree().process_frame
+	check(faces_away_depth and base.sprite.position.z > rider.sprite.position.z,
+		"the carrier stays in front of the rider regardless of facing direction")
+	check(rider_turns_with_base and rider.face_dir == base.face_dir
+		and String(rider.sprite.animation).ends_with("_S"),
+		"the riding player turns in sync with the bottom player's direction")
+	await get_tree().process_frame
+	check(String(base.sprite.animation).begins_with("idle_")
+		and String(rider.sprite.animation).begins_with("idle_"),
+		"the carrier and rider settle into their directional idle poses")
+	base.velocity = Vector3(MapPlayer.RUN, 0.0, 0.0)
+	MapStacking.sync(map_node.players)
+	await get_tree().process_frame
+	check(String(base.sprite.animation).begins_with("run_")
+		and String(rider.sprite.animation).begins_with("run_"),
+		"the carrier and rider use the same directional run cycle")
+	base.velocity = Vector3.ZERO
+	MapStacking.sync(map_node.players)
+	await get_tree().process_frame
+	check(String(base.sprite.animation).begins_with("idle_")
+		and String(rider.sprite.animation).begins_with("idle_"),
+		"the stack returns to its directional idle poses when it stops")
+	cur[base.slot] = Vector3(1, 0, 0)
+	await ticks(8)
+	cur[base.slot] = Vector3.ZERO
+	check(base.global_position.x > ground.x + 0.05
+		and is_equal_approx(rider.global_position.x, base.global_position.x)
+		and is_equal_approx(rider.global_position.y - base.global_position.y, MapStacking.HEAD_OFFSET),
+		"the carried player follows the stack base as it moves")
+
+	var path: PackedVector3Array = map_node.throw_hints.trajectory_for(base)
+	var has_arch := false
+	for point in path:
+		if point.y > rider.global_position.y + 0.1:
+			has_arch = true
+			break
+	check(path.size() > 2 and has_arch,
+		"throw preview produces a visible ballistic arc")
+	map_node.throw_hints._refresh()
+	var visible_dots := 0
+	for dot: MeshInstance3D in map_node.throw_hints._dot_groups[base.slot]:
+		visible_dots += int(dot.visible)
+	check(visible_dots == MapThrowHints.DOT_COUNT
+		and map_node.throw_hints._rings[base.slot].visible,
+		"the map renders the trajectory dots and landing marker")
+	var normal_throw := MapStacking.throw_velocity(base, rider, map_node.players)
+	check(normal_throw.x > 0.0 and normal_throw.y > 0.0
+		and is_equal_approx(normal_throw.x - MapStacking.momentum(base).x, MapStacking.THROW_SPEED)
+		and is_equal_approx(normal_throw.y - MapStacking.momentum(base).y, MapStacking.THROW_LIFT)
+		and MapStacking.THROW_SPEED <= MapPlayer.RUN * 1.6
+		and MapStacking.THROW_LIFT < MapPlayer.RUN * 1.75 * MapStacking.LIFT_K,
+		"ordinary throws use a shorter forward launch")
+	base.input = InputFrame.make(0, 0.0, -1.0, 0)
+	var keep_v := base.velocity
+	base.velocity = Vector3.ZERO  # (standing: no momentum in it)
+	var high_throw := MapStacking.throw_velocity(base, rider, map_node.players)
+	check(high_throw.y > normal_throw.y
+		and Vector2(high_throw.x, high_throw.z).length() <= MapPlayer.RUN * 0.3 + 0.01,
+		"holding up produces a higher arc with less forward travel")
+	base.velocity = keep_v
+	base.input = InputFrame.empty()
+	var catcher := MapPlayer.new()
+	map_node.add_child(catcher)
+	catcher.setup(99, 0)
+	catcher.slot = 99
+	catcher.global_position = base.global_position + Vector3(4.0, 0.0, 0.0)
+	catcher.input = InputFrame.make(0, 0.0, 0.0, InputFrame.GRAB)
+	var throwers: Array[MapPlayer] = [base, rider, catcher]
+	var pass_velocity := MapStacking.throw_velocity(base, rider, throwers)
+	check(MapStacking.pass_target(base, rider, throwers) == catcher and pass_velocity.x > 0.0,
+		"holding Grab ahead of the carrier creates an aimed catchable pass")
+
+	cur[base.slot] = Vector3(0, 0, InputFrame.GRAB)
+	await ticks(1)
+	cur[base.slot] = Vector3.ZERO
+	await ticks(2)
+	check(base.carried == null and rider.carrier == null and not rider.shape.disabled
+		and base.tag.text == "P1" and base.tag.visible and base.stack_name_labels.is_empty()
+		and rider.tag.text == "P2" and rider.tag.visible
+		and rider.thrown and rider.velocity.x > 0.0 and rider.velocity.y > 0.0,
+		"grabbing again throws the rider forward and upward")
+	cur[rider.slot] = Vector3(-1, 0, 0)
+	await ticks(12)
+	check(rider.thrown and rider.velocity.x > 0.0,
+		"throw momentum stays committed while airborne steering is disabled")
+	cur[rider.slot] = Vector3.ZERO
+	await ticks(1)
+	cur[rider.slot] = Vector3(0, 0, InputFrame.JUMP)
+	await ticks(1)
+	check(not rider.thrown and rider.velocity.y > 0.0,
+		"jumping out of a throw returns control to the player")
+	cur[rider.slot] = Vector3.ZERO
+	await ticks(1)
+
+	base.global_position = ground + Vector3(0, MapPlayer.FEET + 0.1, 1.6)
+	rider.global_position = base.global_position + Vector3(0.4, 0.0, 0.0)
+	base.velocity = Vector3.ZERO
+	rider.velocity = Vector3.ZERO
+	rider.thrown = true
+	base.grab_cd = 0.0
+	base.input = InputFrame.make(0, 0.0, 0.0, InputFrame.GRAB)
+	MapStacking.catches(map_node.players)
+	check(base.carried == rider and rider.carrier == base, "holding Grab catches a thrown player")
+
+	cur[rider.slot] = Vector3(0, 0, InputFrame.JUMP)
+	await ticks(1)
+	cur[rider.slot] = Vector3.ZERO
+	await ticks(1)
+	check(base.carried == null and rider.carrier == null and rider.velocity.y > 0.0,
+		"Jump dismounts a rider with an upward hop")
+	base.global_position = ground + Vector3(0, MapPlayer.FEET + 0.1, 1.6)
+	rider.global_position = base.global_position + Vector3(0, 0.0, 3.0)
+	base.velocity = Vector3.ZERO
+	rider.velocity = Vector3.ZERO
+	await ticks(8)
+
+	MapStacking.attach(rider, base, 0.0)
+	MapStacking.attach(catcher, rider, 0.0)
+	await get_tree().process_frame
+	check(base.sprite.position.z > rider.sprite.position.z
+		and rider.sprite.position.z > catcher.sprite.position.z
+		and base.tag.text == "P1 + P2 + P100"
+		and base.stack_name_labels.size() == 5
+		and base.stack_name_labels[0].modulate == Session.look_color(base.color)
+		and base.stack_name_labels[2].modulate == Session.look_color(rider.color)
+		and base.stack_name_labels[4].modulate == Session.look_color(catcher.color)
+		and base.stack_name_labels[1].modulate == Color.BLACK
+		and base.stack_name_labels[1].outline_modulate == Color.WHITE
+		and base.stack_name_labels[1].outline_size == 4
+		and not base.tag.visible and not rider.tag.visible and not catcher.tag.visible,
+		"tower names preserve player colors and outlined neutral separators")
+	MapStacking.throw(base, throwers)
+	check(base.carried == null and rider.carrier == null and rider.carried == null
+		and catcher.carrier == null and rider.thrown and catcher.thrown
+		and catcher.velocity.y > rider.velocity.y
+		and is_equal_approx(absf(rider.velocity.x), MapStacking.TOWER_THROW_SPEED)
+		and MapStacking.TOWER_THROW_SPEED <= MapPlayer.RUN * 0.9
+		and base.tag.text == "P1" and rider.tag.text == "P2" and catcher.tag.text == "P100"
+		and base.stack_name_labels.is_empty()
+		and base.tag.visible and rider.tag.visible and catcher.tag.visible
+		and MapStacking.TOWER_THROW_LIFT < MapPlayer.RUN * 2.0 * MapStacking.LIFT_K,
+		"a grounded tower throw launches every rider with reduced lift per level")
+	await ticks(8)
+	catcher.queue_free()
+	base.global_position = ground + Vector3(2.0, MapPlayer.FEET + 0.1, 1.6)
+	rider.global_position = ground + Vector3(0.0, MapPlayer.FEET + 0.01, 1.6)
+	rider.velocity = Vector3(0.0, -0.1, 0.0)
+	rider.was_on_floor = false
+	rider.thrown = true
+	await ticks(2)
+	check(rider.grounded() and not rider.thrown,
+		"a soft landing clears the thrown state so later catches are intentional")
+
+
+## Each player's wallet, Storage bind, the shop (pause menu) and the Toad houses.
+func _economy_tests() -> void:
+	map_node.input_provider = _provider
+	var keep := [Session.wallets.duplicate(true), Session.storage.duplicate(true), Session.owned.duplicate(true),
+		Session.next_powers.duplicate(true)]
+	Session.wallets = {0: 100, 1: 5}
+	Session.storage = {0: ["speed", "star"]}
+	Session.next_powers.clear()
+	if not map_node._coins.is_empty():
+		var coin: Dictionary = map_node._coins[0]
+		var coin_sprite: Sprite3D = coin.node
+		map_node.players[0].global_position = coin_sprite.global_position
+		var coins_before := Session.coins_of(0)
+		map_node._blocks_and_coins(0.0)
+		check(Session.coins_of(0) == coins_before + 1 and Session.map_taken.has(coin.key)
+			and not map_node._coins.has(coin), "map coins credit the collecting player's wallet")
+	else:
+		check(false, "the test map has a collectible map coin")
+	check(map_node._chests.size() >= 2 and map_node.find_child("MapEntity_chest", true, false) != null,
+		"world 1's map has its treasure chests (%d: the first two, and the new land's)" % map_node._chests.size())
+	if not map_node._chests.is_empty():
+		var chest: Dictionary = map_node._chests[0]
+		var p0: MapPlayer = map_node.players[0]
+		p0.global_position = chest.at + Vector3(0.9, MapPlayer.FEET, 0)
+		map_node._open_chests()
+		check(not chest.opened, "walking up to a map chest doesn't open it")
+		var before := [Session.coins_of(0), Session.map_powers_for(0).size(), (Session.owned_of(0).hats as Array).size()]
+		p0.spin_t = 0.3
+		map_node._open_chests()
+		p0.spin_t = 0.0
+		var after := [Session.coins_of(0), Session.map_powers_for(0).size(), (Session.owned_of(0).hats as Array).size()]
+		check(chest.opened and Session.map_taken.has(chest.key) and after != before,
+			"a spin beside it opens it, and what's inside goes to the spinner (%s chest)" % chest.tier)
+		var keys := []
+		for c: Dictionary in map_node._chests:
+			keys.append([c.key, c.tier])
+		check(keys.all(func(k: Array) -> bool: return Chest.tier_of("auto", hash(k[0])) == k[1]),
+			"an \"auto\" map chest's tier comes from its place on the map: the same on every machine")
+	await ticks(5)
+	await _press(0, InputFrame.STORAGE)
+	check(map_node._menu is MapMenus.Inventory, "the dedicated Storage bind opens the inventory")
+	var view := map_node._menu_view as InventoryView
+	check(view != null and view._figures.size() == 2 and int(view._figures[0].slot) == 0
+		and not map_node.hud._panel.visible, "...as its own screen: everyone's figure, the opener's first and apart")
+	var store := map_node._menu as MapMenus.Inventory
+	await _press(0, J)
+	check(store.stage == MapMenus.Inventory.Stage.GIVE and store.target == 0 and Session.queued(0).is_empty(),
+		"picking a power-up asks who gets it, starting on yourself")
+	await _press(0, J)
+	check(Session.queued(0) == ["speed"] and Session.stored(0) == ["star"], "...confirming queues it for your next level")
+	await _press(0, J)
+	cur[0] = Vector3(1, 0, 0)
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	await ticks(2)
+	check(store.target == 1 and view._figures[1].aimed, "...moving over picks a friend")
+	await _press(0, J)
+	check(Session.queued(1) == ["star"] and Session.stored(0).is_empty() and Session.queued(0) == ["speed"],
+		"...and gives them your power-up for their next level")
+	Session.storage[0] = ["star"]
+	await _press(0, J)
+	await _press(0, InputFrame.BACK)
+	check(map_node._menu == store and store.stage == MapMenus.Inventory.Stage.PICK and Session.stored(0) == ["star"],
+		"Back while choosing who gets it goes back a step and keeps the power-up")
+	await ticks(2)
+	var card: Hud.Chip = map_node.hud._chips_by_slot[0]
+	check(map_node.players[0].powers == ["jump", "speed"] and card._power.visible
+		and card._power.texture == PowerLooks.icon("speed") and card._more[0].texture == PowerLooks.icon("jump"),
+		"power-ups from the previous level persist on the map HUD alongside next-level selections")
+	await _press(0, InputFrame.BACK)
+	check(map_node._menu == null, "...and Back closes it")
+	await _inventory_tests()
+	await _press(0, InputFrame.SPIN)
+	check(map_node._menu == null and map_node.players[0].spin_t > 0.0,
+		"Spin remains a gameplay action and no longer opens storage")
+	map_node._open_pause(0)
+	map_node._pause_sel = map_node._pause_options().find("Shop")
+	await _press(0, J)
+	check(map_node._menu is MapMenus.Shop, "the map's pause menu has a Shop")
+	cur[0] = Vector3(1, 0, 0)
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	await ticks(2)
+	check((map_node._menu as MapMenus.Shop)._category == 1, "shop menu accepts horizontal category navigation")
+	cur[0] = Vector3(-1, 0, 0)
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	await ticks(2)
+	var shop := map_node._menu as MapMenus.Shop
+	var every_icon := true
+	for cat in shop._category_ids.size():
+		shop._category = cat
+		shop.sel = 0
+		for it in shop._current_items():
+			if (shop.item_icon(it).get("texture") as Texture2D) == null:
+				every_icon = false
+				print("  no icon for ", it)
+	shop._category = 0
+	shop.sel = 0
+	map_node._draw_map_menu()
+	await ticks(2)
+	var drawn := 0
+	for r: Dictionary in map_node.hud._panel.shown_rows():
+		if r.has("icon"):
+			drawn += 1
+	check(every_icon and drawn >= 3, "every shop item has a picture, drawn by its row (%d on screen)" % drawn)
+	# the shop's own pets: a Pets tab, never in a cage; buying one puts it in your collection
+	var pet_tab := shop._category_ids.find("pets")
+	check(pet_tab >= 0 and not shop._category_ids.has("lives") and Followers.shop_pets().size() == 20
+		and Followers.NAMES.size() == Followers.VARIANTS, "the shop has a Pets tab of 20 of its own (and no Lives tab)")
+	var tiel := Followers.STARTERS[0]  # (the bosses' pets come after it)
+	check(Followers.starter(tiel) and Followers.NAMES[tiel] == "Tiel" and Session.pets_of(0).has(tiel) and Session.pets_of(5).has(tiel)
+		and not Followers.shop_only(tiel)
+		and not (shop._category_items["pets"].items as Array).any(func(it: Array) -> bool: return int(it[1]) == tiel),
+		"Tiel the cockatiel is everyone's from the start, free (not in the shop)")
+	var inv_menu := MapMenus.Inventory.new(map_node, 0)
+	var inv_view: Control = inv_menu.make_view()
+	map_node.hud.add_child(inv_view)
+	inv_menu.tab = MapMenus.Inventory.Tab.PETS
+	var shop_list := Followers.shop_pets()
+	var unmet_shop := shop_list.filter(func(v: int) -> bool: return not Session.pets_of(0).has(v))
+	inv_menu.sel = int(unmet_shop.back()) if not unmet_shop.is_empty() else Followers.VARIANTS - 1
+	inv_view.call("refresh")
+	check(inv_menu.pets().size() == Followers.VARIANTS and str(inv_view.get("_info").text).contains("sold in the shop"),
+		"the inventory shows every shop pet, and an unbought one says it's sold in the shop (%s)" % inv_view.get("_info").text)
+	inv_view.queue_free()
+	shop._category = pet_tab
+	shop.sel = 0
+	var first_pet: Array = shop._current_items()[0]
+	var coins_before := Session.coins_of(0)
+	var island: int = shop.island()  # (sprouts cost this island's seeds, not coins)
+	var lvl := str(Session.WORLDS[island].levels[0])
+	var prog := Session.progress()
+	var kept_stats: Dictionary = (prog.get(lvl, {}) as Dictionary).duplicate(true)
+	prog[lvl] = kept_stats.merged({"seeds": 31}, true)
+	var lvl2 := str(Session.WORLDS[island].levels[1])
+	var kept_stats2: Dictionary = (prog.get(lvl2, {}) as Dictionary).duplicate(true)
+	prog[lvl2] = kept_stats2.merged({"seeds": 31}, true)
+	var seeds_before := Session.island_seeds(island)
+	await _press(0, J)
+	check(Session.pets_of(0).has(int(first_pet[1])) and Followers.shop_only(int(first_pet[1]))
+		and Session.coins_of(0) == coins_before and Session.island_seeds(island) == seeds_before - Session.SHOP_PET_SEEDS,
+		"buying one adds it to your pets for its price in the island's seeds (coins untouched) (%s %d->%d coins %d->%d island %d)" % [str(Session.pets_of(0).has(int(first_pet[1]))), seeds_before, Session.island_seeds(island), coins_before, Session.coins_of(0), island])
+	prog[lvl] = kept_stats
+	prog[lvl2] = kept_stats2
+	Session.seeds_spent.clear()
+	shop._category = 0
+	shop.sel = 0
+	var speed_index := -1
+	for i in shop._current_items().size():
+		if str(shop._current_items()[i][1]) == "speed":
+			speed_index = i
+			break
+	check(speed_index >= 0, "the shop lists Speed Boots")
+	if speed_index >= 0:
+		shop.sel = speed_index
+	var wallet_before_buy := Session.coins_of(0)
+	if speed_index >= 0:
+		await _press(0, J)
+	check(Session.coins_of(0) == wallet_before_buy - MapMenus.POWER_PRICES["speed"]
+		and Session.stored(0).count("speed") == 1, "buying a power-up pays from your own wallet into your storage")
+	check(Session.coins_of(1) == 5, "...nobody else's")
+	Session.wallets[0] = 0
+	var had := Session.stored(0).size()
+	await _press(0, J)
+	check(Session.stored(0).size() == had and Session.coins_of(0) == 0, "no coins, no sale")
+	await _press(0, InputFrame.BACK)
+	map_node._open_menu(MapMenus.Chests.new(map_node, [0] as Array[int]))
+	var before := Session.stored(0).size() + Session.queued(0).size()
+	await _press(0, J)
+	check(Session.stored(0).size() + Session.queued(0).size() == before + 1, "an Item House chest holds a power-up for you")
+	await _press(0, J)
+	check(map_node._menu == null, "...and the house closes after everyone's turn")
+	map_node._open_menu(MapMenus.Slots.new(map_node, [0] as Array[int]))
+	for i in 3:
+		await ticks(7)
+		await _press(0, J)
+	check(map_node._menu != null and map_node._menu.message != "", "Lucky Slots: three presses stop the reels and pay out")
+	await _press(0, J)
+	check(map_node._menu == null, "...then it closes")
+	Session.wallets = keep[0]
+	Session.storage = keep[1]
+	Session.owned = keep[2]
+	Session.next_powers = keep[3]
+	Session.storage = {0: []}
+
+
+## The levels' wall slide and wall jump on the map, on a wall put up beside the start.
+func _wall_tests(p: MapPlayer) -> void:
+	var start: Dictionary = map_node.map.node("start")
+	var stand: Vector3 = map_node.map.cell_top(map_node.map.node_cell(start)) + Vector3(0, MapPlayer.FEET + 0.1, 1.6)
+	var wall := StaticBody3D.new()
+	var col := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(0.6, 10.0, 4.0)
+	col.shape = box
+	wall.add_child(col)
+	map_node.add_child(wall)
+	wall.global_position = stand + Vector3(1.0, 4.5, 0.0)
+	p.global_position = stand + Vector3(0.0, 4.0, 0.0)
+	p.velocity = Vector3.ZERO
+	cur[0] = Vector3(1, 0, 0)  # in the air, pushing east into the wall
+	var grabbed := false
+	for i in 90:
+		await ticks(1)
+		if p.wall_normal != Vector3.ZERO:
+			grabbed = true
+			break
+	await ticks(12)
+	p._process(0.0)
+	check(grabbed and p.wall_normal.x < -0.9 and absf(p.velocity.y + MapPlayer.WALL_SLIDE) < 0.01
+		and String(p.sprite.animation).begins_with("wall_slide_") and p.face_dir.x < -0.9
+		and p.sprite.sprite_frames.has_animation(&"wall_slide_W"),
+		"falling against a wall pushing into it slides down it, facing away (as the levels)")
+	cur[0] = Vector3(1, 0, InputFrame.JUMP)
+	await ticks(1)
+	check(p.velocity.x < -0.9 * MapPlayer.WALL_JUMP_X and p.velocity.y > 0.8 * MapPlayer.WALL_JUMP_Y,
+		"Jump kicks off it, up and away")
+	cur[0] = Vector3(1, 0, 0)
+	var back := false
+	for i in 90:
+		await ticks(1)
+		if p.wall_t > 0.0:
+			back = true
+			break
+	check(back and not p.can_wall_jump(), "...and not off the same wall again before landing")
+	cur[0] = Vector3.ZERO
+	wall.queue_free()
+	p.global_position = stand
+	p.velocity = Vector3.ZERO
+	await ticks(20)
+
+
+## The levels' newer moves, 1:1 on the map: continuous rolling, the roll jump,
+## the pound jump, rolling out of a pound, the held spin, bonking a wall.
+func _new_moves_tests(p: MapPlayer) -> void:
+	var start: Dictionary = map_node.map.node("start")
+	var home: Vector3 = map_node.map.cell_top(map_node.map.node_cell(start)) + Vector3(0, MapPlayer.FEET + 0.1, 1.6)
+	p.global_position = home
+	p.velocity = Vector3.ZERO
+	await ticks(8)
+	cur[0] = Vector3(1, 0, InputFrame.RUN)
+	await ticks(30)
+	cur[0] = Vector3(1, 0, InputFrame.RUN | InputFrame.CROUCH)
+	await ticks(2)
+	var sp := Vector2(p.velocity.x, p.velocity.z).length()
+	cur[0] = Vector3(1, 0, 0)
+	await ticks(1)
+	cur[0] = Vector3(1, 0, InputFrame.CROUCH)
+	await ticks(2)
+	check(p.mode == MapPlayer.Mode.ROLL and Vector2(p.velocity.x, p.velocity.z).length() > sp + MapPlayer.ROLL_BOOST * 0.5,
+		"map: the roll button again mid-roll boosts it (%.2f -> %.2f)" % [sp, Vector2(p.velocity.x, p.velocity.z).length()])
+	cur[0] = Vector3(1, 0, InputFrame.CROUCH | InputFrame.JUMP)
+	await ticks(2)
+	var hs := Vector2(p.velocity.x, p.velocity.z).length()
+	check(p.mode == MapPlayer.Mode.NORMAL and p.velocity.y > 0.0 and p.velocity.y < MapPlayer.JUMP * 0.9 and p.roll_jump_t > 0.0,
+		"map: Jump mid-roll is a long, low roll jump")
+	cur[0] = Vector3.ZERO
+	await ticks(15)
+	check(Vector2(p.velocity.x, p.velocity.z).length() > hs * 0.9, "map: ...that keeps the roll's speed in the air")
+	await ticks(60)
+
+	p.global_position = home + Vector3(0, 3.5, 0)
+	p.velocity = Vector3.ZERO
+	await ticks(2)
+	cur[0] = Vector3(0, 0, InputFrame.POUND)
+	await ticks(2)
+	cur[0] = Vector3(0, 0, InputFrame.JUMP)  # pressed during the pound, held to the ground
+	var sprung := false
+	for i in 80:
+		await ticks(1)
+		if p.velocity.y > MapPlayer.JUMP * 1.2:
+			sprung = true
+			break
+	check(sprung, "map: Jump pressed during a pound and held springs you up off the landing")
+	cur[0] = Vector3.ZERO
+	await ticks(90)
+
+	p.global_position = home + Vector3(0, 3.5, 0)
+	p.velocity = Vector3.ZERO
+	await ticks(2)
+	cur[0] = Vector3(1, 0, InputFrame.POUND)
+	await ticks(2)
+	cur[0] = Vector3(1, 0, InputFrame.CROUCH)
+	var rolled := false
+	for i in 80:
+		await ticks(1)
+		if p.mode == MapPlayer.Mode.ROLL and Vector2(p.velocity.x, p.velocity.z).length() >= MapPlayer.ROLL_POUND_SPEED * 0.9:
+			rolled = true
+			break
+	check(rolled, "map: the roll button held through a pound's landing shoots you into a fast roll")
+	cur[0] = Vector3.ZERO
+	await ticks(60)
+
+	p.global_position = home + Vector3(0, 6.0, 0)
+	p.velocity = Vector3.ZERO
+	p.jumps_used = 2
+	await ticks(4)
+	cur[0] = Vector3(0, 0, InputFrame.SPIN)
+	await ticks(60)
+	check(p.spin_t > 0.0 and not p.grounded() and p.velocity.y >= -MapPlayer.SPIN_MAX_FALL - 0.1,
+		"map: holding Spin keeps spinning and floating down")
+	cur[0] = Vector3.ZERO
+	await ticks(120)
+
+	var wall := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(0.4, 3.0, 4.0)
+	cs.shape = box
+	wall.add_child(cs)
+	map_node.add_child(wall)
+	p.global_position = home
+	p.velocity = Vector3.ZERO
+	wall.global_position = home + Vector3(2.6, 1.0, 0)
+	await ticks(4)
+	cur[0] = Vector3(1, 0, InputFrame.RUN)
+	await ticks(8)
+	cur[0] = Vector3(1, 0, InputFrame.RUN | InputFrame.CROUCH)
+	var bonked := false
+	for i in 60:
+		await ticks(1)
+		if p.bonk_t > 0.0:
+			bonked = true
+			break
+	check(bonked and p.mode != MapPlayer.Mode.ROLL, "map: rolling head-on into a wall bonks you")
+	await ticks(4)
+	check(String(p.sprite.animation).begins_with("stunned"), "map: ...sitting there seeing stars")
+	cur[0] = Vector3.ZERO
+	await ticks(70)
+	check(p.bonk_t == 0.0, "map: ...then you get up")
+	var r: MapPlayer = map_node.players[1]
+	var r_home := r.global_position
+	p.global_position = home
+	p.velocity = Vector3.ZERO
+	await ticks(4)
+	MapStacking.attach(r, p, 0.0)
+	await ticks(4)
+	cur[0] = Vector3(1, 0, InputFrame.RUN)
+	await ticks(8)
+	cur[0] = Vector3(1, 0, InputFrame.RUN | InputFrame.CROUCH)
+	for i in 60:
+		await ticks(1)
+		if p.bonk_t > 0.0:
+			break
+	check(p.bonk_t > 0.0 and r.carrier == null and p.carried == null, "map: a stack rolling into a wall falls apart")
+	cur[0] = Vector3.ZERO
+	for i in 120:
+		await ticks(1)
+		if r.grounded() and r.bonk_t > 0.0:
+			break
+	check(r.bonk_t > 0.0, "map: ...and the rider lands stunned too")
+	wall.queue_free()
+	await ticks(80)
+	r.global_position = r_home
+	r.velocity = Vector3.ZERO
+	p.global_position = home
+	p.velocity = Vector3.ZERO
+	await ticks(10)
+
+
+func _hold(slot: int, buttons: int, n: int) -> void:
+	cur[slot] = Vector3(0, 0, buttons)
+	await ticks(n)
+	cur[slot] = Vector3.ZERO
+	await ticks(2)
+
+
+func _press(slot: int, buttons: int, y := 0.0) -> void:
+	cur[slot] = Vector3(0, y, buttons)
+	await ticks(2)
+	cur[slot] = Vector3.ZERO
+	await ticks(2)
+
+
+## The inventory's other tabs: looks, hats and trails.
+func _inventory_tests() -> void:
+	var keep := [Session.roster[0].duplicate(true), Session.owned.duplicate(true)]
+	await _press(0, InputFrame.STORAGE)
+	var inv := map_node._menu as MapMenus.Inventory
+	await _press(0, InputFrame.NEXT)
+	var view := map_node._menu_view as InventoryView
+	check(inv.tab == MapMenus.Inventory.Tab.LOOKS and inv.wearing_look(inv.sel) and view._pages[1].visible
+		and view._preview_box.visible, "RB turns to Looks, with the cursor on the look you're wearing")
+	var p0: MapPlayer = map_node.players[0]
+	var friend := Session.color_index_of(1)
+	inv.sel = friend
+	await _press(0, J)
+	check(Session.color_index_of(0) != friend, "a colour a friend wears is theirs")
+	inv.sel = 18  # Silver
+	await _press(0, J)
+	var card: Hud.Chip = map_node.hud._chips_by_slot[0]
+	check(Session.color_index_of(0) == 18 and p0.color == 18 and p0.sprite.material_override == SpriteLibrary.material_3d(18, p0.costume)
+		and card._color == Session.look_color(18), "wearing Silver repaints you on the map and on your card")
+	var own := {color = Color(0.2, 0.9, 0.5), metallic = 1.0, roughness = 0.2, emissive = 0.0, name = "Mint Chrome"}
+	inv._wear_look({look = own, saved = true})
+	check(Session.color_index_of(0) >= Session.COLORS.size() and Session.look_name(p0.color) == "Mint Chrome"
+		and Session.roster[0].look.name == "Mint Chrome", "a saved look gets its own colour index past the presets")
+	await _press(0, InputFrame.NEXT)
+	check(inv.tab == MapMenus.Inventory.Tab.HATS, "...then Hats")
+	var o: Dictionary = Session.owned_of(0).duplicate(true)
+	o.hats = ["cone"]
+	Session.set_owned(0, o)
+	var cone := Hats.index_of("cone")
+	inv.sel = inv.hats().find(cone)
+	await _press(0, J)
+	check(Session.hat_of(0) == cone and p0.hat == cone, "wearing a hat you own puts it on")
+	var locked := -1
+	for h in Hats.count():
+		if not inv.can_wear(h):
+			locked = h
+			break
+	if locked >= 0:
+		inv.sel = inv.hats().find(locked)
+		await _press(0, J)
+		check(Session.hat_of(0) == cone and inv.how_to_get(locked).begins_with("Get it from"),
+			"a hat you don't have stays off, and says how to get it")
+	await _press(0, InputFrame.NEXT)
+	o = Session.owned_of(0).duplicate(true)
+	o.costumes = ["ninja"]
+	Session.set_owned(0, o)
+	inv.sel = inv.costumes().find("ninja")
+	await _press(0, J)
+	check(inv.tab == MapMenus.Inventory.Tab.COSTUMES and Session.costume_of(0) == "ninja" and p0.costume == "ninja"
+		and (p0.sprite.material_override as ShaderMaterial).get_shader_parameter(&"costume_on") == true,
+		"...then Costumes: wear one you own, on the map")
+	inv.sel = inv.costumes().find("knight")
+	await _press(0, J)
+	check(Session.costume_of(0) == "ninja" and inv.how_to_get_costume("knight").begins_with("Get it from"),
+		"...but not one still at the shop")
+	inv.sel = 0
+	await _press(0, J)
+	check(Session.costume_of(0) == "" and p0.costume == "", "...and none takes it off")
+	await _press(0, InputFrame.NEXT)
+	o = Session.owned_of(0).duplicate(true)
+	o.trails = ["hearts"]
+	Session.set_owned(0, o)
+	inv.sel = inv.trails().find("hearts")
+	await _press(0, J)
+	check(inv.tab == MapMenus.Inventory.Tab.TRAILS and Session.trail_of(0) == "hearts", "...and Trails: wear one you've bought")
+	inv.sel = inv.trails().find("rainbow")
+	await _press(0, J)
+	check(Session.trail_of(0) == "hearts", "...but not one still at the shop")
+	var trail := p0.get_node_or_null(^"Trail") as MapTrail
+	check(trail != null and trail.kind == "hearts" and view._preview_trail != null and view._preview_trail.kind == "rainbow"
+		and view._preview_trail.preview_speed > 0.0,
+		"you wear it on the map too, and the try-on figure trails the one under the cursor")
+	var home := p0.global_position
+	trail._last = home + Vector3(0.0, -MapPlayer.FEET + MapTrail.DROP_Y, 0.0)
+	var n: int = trail._dots.size()
+	p0.global_position = home + Vector3(0.8, 0.0, 0.0)
+	await get_tree().process_frame
+	await get_tree().process_frame  # (emitted before the frame's _process calls)
+	check(trail._dots.size() > n and (trail._dots.back()[3] as Sprite3D).visible
+		and (trail._dots.back()[3] as Sprite3D).material_override == Vfx.sheet_material(str(Trail.info().path), false, -1,
+		Vfx.View.BILLBOARD), "walking the map drops the same bits, as billboards")
+	p0.global_position = home
+	p0.set_trail("paint")
+	var paint := p0.get_node(^"Trail") as MapTrail
+	paint._drop(home, p0)
+	var splat := paint._dots.back()[3] as Sprite3D
+	check(paint.kind == "paint" and splat.axis == Vector3.AXIS_Y and splat.material_override
+		== Vfx.sheet_material(str(Trail.info().path), false, p0.color, Vfx.View.FLAT),
+		"paint lies flat on the map's ground, in your look")
+	p0.set_trail("afterimage")
+	var ghost := p0.get_node(^"Trail") as MapTrail
+	ghost._drop(home, p0)
+	check((ghost._dots.back()[3] as Sprite3D).texture is AtlasTexture
+		and (ghost._dots.back()[3] as Sprite3D).material_override == MapTrail._silhouette_material(),
+		"the afterimage copies your figure's billboard")
+	await _press(0, InputFrame.NEXT)
+	var keep_parade: Dictionary = Session.parade.duplicate(true)
+	Session.parade.erase(0)
+	o = Session.owned_of(0).duplicate(true)
+	o.pets = [3, 20]
+	Session.set_owned(0, o)
+	inv.sel = 20
+	await _press(0, J)
+	check(inv.tab == MapMenus.Inventory.Tab.PETS and Session.parade.get(0, []) == [20]
+		and Session.pets_of(0).size() == 2 + Followers.STARTERS.size() and map_node.followers._lines.has(p0)
+		and view._pet_view != null and view._pet_view.visible and not view._preview.visible,
+		"...then Pets: bring a sprout you've met along, and it follows you on the map")
+	inv.sel = 7
+	await _press(0, J)
+	check(Session.parade.get(0, []) == [20] and inv.pet_name(7) == Followers.NAMES[7] and not inv.owns_pet(7), "one you haven't met shows its name, but isn't yours")
+	inv.sel = 20
+	await _press(0, J)
+	check(Session.parade.get(0, []).is_empty() and not map_node.followers._lines.has(p0)
+		and (Session.owned_of(0).pets_on as Array).is_empty(), "...and Jump again sends it home")
+	Session.parade = {0: [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3]}
+	inv.sel = 20
+	await _press(0, J)
+	check((Session.parade[0] as Array).size() == Followers.MAX_PER_PLAYER, "twelve follow you at most")
+	Session.parade = keep_parade
+	await _press(0, InputFrame.NEXT)
+	check(inv.tab == MapMenus.Inventory.Tab.POWERS, "the tabs wrap round to Power-ups")
+	await _press(0, InputFrame.BACK)
+	Session.roster[0] = keep[0]
+	Session.owned = keep[1]
+	map_node.on_cosmetics_changed(0)
+
+
+## Pause Settings, fast travel, and map cards.
+## The bottom-left button hints never run under the player cards: on a phone's narrow screen with three
+## players they lift above the bottom row (and only that row: never up to the top one, with ten).
+func _hint_tests() -> void:
+	var root := get_tree().root
+	var was_size := root.size
+	var was_k := root.content_scale_factor
+	root.size = Vector2i(1480, 684)
+	root.content_scale_factor = 1.5
+	for n in [3, 10]:
+		var roster: Array = []
+		for i in n:
+			roster.append({slot = i, color = i})
+		map_node.hud.roster_cards(roster)
+		await ticks(8)
+		var hint: Control = map_node._hint_plate
+		var r := hint.get_global_rect()
+		var clear := true
+		for c: Variant in map_node.hud._chips_by_slot.values():
+			clear = clear and not (c as Control).get_global_rect().grow(-1.0).intersects(r)
+		var view := hint.get_viewport_rect().size
+		check(clear and r.position.y > view.y * 0.5, "the island's button hints clear of %d players' cards, still at the bottom (%s)" % [n, str(r)])
+	root.size = was_size
+	root.content_scale_factor = was_k
+	map_node.hud.roster_cards(Session.roster)
+	await ticks(8)
+
+
+func _qol_tests() -> void:
+	map_node.input_provider = _provider
+	map_node._open_pause(0)
+	check(map_node._pause_options().has("Controls"), "the map pause menu includes rebindable controls")
+	map_node._pause_sel = map_node._pause_options().find("Controls")
+	await _press(0, J)
+	check(map_node._controls_open and map_node._rebind != null
+		and map_node._rebind.lines().has("Map directions are movement-only; jump, crouch and pound use separate bindings."),
+		"the map Controls page explains its directional-only movement")
+	check(map_node._rebind.lines().has("Hold Grab to catch or pass to a teammate ahead; dots show the path."),
+		"the map Controls page documents catching, passing and the throw preview")
+	await _press(0, InputFrame.BACK)
+	check(not map_node._controls_open and map_node._paused, "Back returns from Controls to the map pause menu")
+	map_node._pause_sel = map_node._pause_options().find("Settings")
+	await _press(0, J)
+	check(map_node._settings_open, "the map's pause menu opens Settings")
+	await _press(0, InputFrame.BACK)
+	check(not map_node._settings_open and map_node._paused, "...and Back goes back to the pause menu")
+	map_node._pause_sel = map_node._pause_options().find("Resume")
+	await _press(0, J)
+	check(not map_node._paused, "...and Resume closes the menu")
+
+	# Fast travel: P1 HOLDS LB / RB (a ring fills) - a tap's nothing, RB being a pad's Grab too
+	var at_1: String = map_node._nearest_node(map_node.players[0].global_position)
+	await _press(0, InputFrame.NEXT)
+	await ticks(10)
+	check(map_node._beam == 0 and map_node._nearest_node(map_node.players[0].global_position) == at_1 and map_node._travel_t == 0.0,
+		"a tap of RB doesn't fast travel (it's a pad's Grab too)")
+	await _hold(1, InputFrame.NEXT, 70)
+	check(map_node._beam == 0 and map_node._nearest_node(map_node.players[0].global_position) == at_1,
+		"only P1 can fast travel (P2 holding RB does nothing)")
+	var keep_unl := Session.unlocked
+	var keep_path: String = map_node.map.path
+	map_node.map.path = "res://maps/world_1.json"  # (the fixture plays World 1's part in the campaign here)
+	Session.unlocked = 1
+	await _hold(0, InputFrame.NEXT, 70)
+	check(map_node._beam == 0 and get_tree().current_scene == map_node, "with only World 1 open, holding RB goes nowhere (it says to clear it)")
+	Session.unlocked = 8  # (World 2's first level open)
+	cur[0] = Vector3(0, 0, InputFrame.NEXT)
+	await ticks(30)
+	check(map_node._travel_ring.modulate.a > 0.5 and map_node._travel_ring.value > 0.2 and map_node._travel_ring.value < 0.9,
+		"holding RB fills the ring on the HUD (%.2f)" % map_node._travel_ring.value)
+	await ticks(32)
+	check(map_node._beam == map_node.Beam.UP and map_node._beam_world == "res://maps/world_2.json",
+		"...and when it's full, everyone beams off to the next world (%s)" % map_node._beam_world)
+	map_node._beam = map_node.Beam.NONE  # (the test stays on this map)
+	map_node._beam_world = ""
+	for q: MapPlayer in map_node.players:
+		q.beam_k = 0.0
+	cur[0] = Vector3.ZERO
+	await ticks(3)
+	check(map_node._travel_ring.modulate.a == 0.0, "...and letting go hides the ring")
+	check(map_node.open_worlds() == [0, 1], "the open worlds: the ones whose first level's unlocked")
+	Session.unlocked = keep_unl
+	map_node.map.path = keep_path
+
+	# a map of your own (not the campaign's): the hold hops the group between its open spots, as ever
+	Session.map_test = true
+	await _hold(0, InputFrame.NEXT, 62)
+	await ticks(34)
+	check(map_node._beam == map_node.Beam.FLY and map_node.players.all(func(q: MapPlayer) -> bool: return q.beam_k > 0.99),
+		"P1's RB beams everyone out...")
+	await ticks(70)
+	check(map_node._beam == 0 and map_node.players.all(func(q: MapPlayer) -> bool: return q.beam_k == 0.0),
+		"...and back down at the next spot")
+	var to_id: String = map_node._nearest_node(map_node.players[0].global_position)
+	var to_c: Vector3 = map_node.map.cell_top(map_node.map.node_cell(map_node.map.node(to_id)))
+	check(to_id != at_1 and map_node.map.is_unlocked(map_node.map.node(to_id)) and map_node.players.all(func(q: MapPlayer) -> bool:
+		return q.grounded() and Vector2(q.global_position.x - to_c.x, q.global_position.z - to_c.z).length() < 5.0),
+		"RB hops everyone to the next open node (%s -> %s)" % [at_1, to_id])
+	var pals: Array = map_node.find_child("MapFollowers", false, false).get_children()
+	check(pals.size() == 2 and pals.all(func(s: Node3D) -> bool:
+		return s.global_position.distance_to(map_node.players[0].global_position) < 2.0),
+		"rescued sprouts travel with their leader")
+	await _hold(0, InputFrame.PREV, 62)
+	await ticks(100)
+	check(map_node._nearest_node(map_node.players[0].global_position) == at_1, "LB hops back")
+	Session.map_test = false
+
+	# the level card counts sprouts
+	map_node._card_for = ""
+	var n11: Dictionary = map_node.map.node("1-1")
+	map_node.players[0].global_position = map_node.map.cell_top(map_node.map.node_cell(n11)) + Vector3(0, 1.2, 0)
+	await ticks(30)
+	check(map_node._card_label.text.contains("Sprouts rescued:"),
+		"a level's card shows sprouts rescued out of how many (%s)" % map_node._card_label.text.replace("\n", " | "))
+
+	# continue where you left off (reads only: nothing is saved while testing)
+	Session.persist = true
+	Session.last_spot = {"map": "res://maps/world_1.json", "node": "1-2"}
+	var keep_unlocked := Session.unlocked
+	Session.unlocked = 4
+	check(Session.continue_level() == 1 and Session.continue_return("res://maps/world_1.json").get("node", "") == "1-2"
+		and Session.continue_return("res://maps/world_2.json").is_empty(), "the lobby starts on the last level played, the map at its node")
+	Session.unlocked = 1
+	check(Session.continue_level() == 0, "...unless that level isn't unlocked")
+	Session.unlocked = keep_unlocked
+	Session.last_spot = {}
+	Session.persist = false
+
+
+## Couch drop in / out on the map: a new controller beams in beside P1 (the
+## Power-ups tab shows a Join card meanwhile), and Spin twice there drops out.
+func _drop_in_tests() -> void:
+	check(not map_node.can_drop_in(), "no drop in while inputs come from elsewhere (online, tests)")
+	map_node.input_provider = Callable()
+	check(map_node.can_drop_in(), "...but offline couch play can")
+	var p0: MapPlayer = map_node.players[0]
+	var n: int = map_node.players.size()
+	var p2: MapPlayer = map_node.drop_in(102)
+	map_node.input_provider = _provider
+	check(map_node.players.size() == n + 1 and Session.roster.size() == n + 1 and p2.slot == n,
+		"a new controller drops in as the next player")
+	check(p2.global_position.distance_to(p0.global_position) < 2.0, "...popping up beside P1")
+	var colours := {}
+	for e in Session.roster:
+		colours[int(e.color)] = true
+	check(colours.size() == Session.roster.size(), "...in a colour nobody else is wearing")
+	await ticks(45)  # (landed)
+	await _press(n, InputFrame.STORAGE)
+	var inv := map_node._menu as MapMenus.Inventory
+	check(inv != null and inv.owner_slot() == n, "the new player opens their own inventory")
+	inv.tab = MapMenus.Inventory.Tab.POWERS
+	await _press(n, InputFrame.SPIN)
+	check(map_node.players.size() == n + 1 and inv.drop_ask > 0, "Spin once in the Power-ups tab asks first")
+	await _press(n, InputFrame.SPIN)
+	check(map_node.players.size() == n and Session.roster.size() == n and map_node._menu == null, "...twice drops them out")
+	check(not is_instance_valid(p2) or p2.is_queued_for_deletion(), "...and they leave the map")
+
+
+## Bots on the map: signals, and a lift when you ask.
+func _foe(type: String, at: Vector3, entity := {}) -> MapEnemies.Foe:
+	var node := MapEnemies.make_sprite(type, map_node.map.theme)
+	map_node.add_child(node)
+	return map_node.enemies.spawn(type, at, node, entity, "test#%s" % type)
+
+
+## The Catalog's enemies, alive on the map.
+func _enemy_tests() -> void:
+	print("== enemies on the map")
+	var missing: Array = []
+	for type: String in Catalog.TYPES:
+		var group := str(Catalog.TYPES[type].get("group", ""))
+		if (group == "Enemies" or type.begins_with("boss_")) and not MapEnemies.is_enemy(type) and not type in ["ball", "arena"]:
+			missing.append(type)
+	check(missing.is_empty(), "every enemy in the Catalog has a brain on the map (missing %s)" % str(missing))
+	var no_art: Array = []
+	for type: String in MapEnemies.KINDS:
+		if not Art.has_sprite(MapEnemies.sheet_of(type, "meadow")):
+			no_art.append(type)
+	check(no_art.is_empty(), "...and its sprite sheet (%s)" % str(no_art))
+
+	var p: MapPlayer = map_node.players[0]
+	var ground := p.global_position
+	var near := func(off: Vector3) -> Vector3:
+		var at := ground + off
+		at.y = map_node.map.height_at(map_node.map.cell_of(at).x, map_node.map.cell_of(at).y) * MapData.STEP
+		return at
+	var reset := func() -> void:
+		for f in map_node.enemies.foes:
+			f.node.queue_free()
+		map_node.enemies.foes.clear()
+		for s in map_node.enemies.shots:
+			s.node.queue_free()
+		map_node.enemies.shots.clear()
+		p.invuln = 0.0
+		p.bubble = false  # (a hit with no power-up bubbles you now: MapBubbles)
+		p.bonk_t = 0.0
+		p.global_position = ground
+		p.velocity = Vector3.ZERO
+	var w := _foe("walker", near.call(Vector3(5, 0, 0)))
+	var x0 := w.at.x
+	await ticks(30)
+	check(absf(w.at.x - x0) > 0.2, "a walker walks")
+	reset.call()
+
+	# a stomp
+	var s0 := float(Achievements.stats.get("stomps", 0))
+	w = _foe("walker", near.call(Vector3.ZERO))
+	w.speed = 0.0
+	p.global_position = w.at + Vector3(0, w.tall + MapPlayer.FEET + 0.1, 0)
+	p.velocity = Vector3(0, -2.0, 0)
+	await ticks(4)
+	check(not w.alive, "a stomp beats it")
+	check(p.velocity.y > 0.0, "...and bounces you off")
+	check(float(Achievements.stats.get("stomps", 0)) > s0, "...and counts as a stomp")
+	await ticks(50)
+	reset.call()
+
+	# a touch hurts, and costs the newest power-up first
+	Session.map_powers[0] = ["speed", "jump"]
+	Session.next_powers.erase(0)
+	var sp := _foe("spiky", near.call(Vector3(0.4, 0, 0)))
+	sp.speed = 0.0
+	await ticks(3)
+	check(p.invuln > 0.0 and p.bonk_t > 0.0, "touching it hurts: knocked back, dazed")
+	check(Session.map_powers[0] == ["speed"], "...and costs your newest power-up (%s)" % str(Session.map_powers[0]))
+	Session.map_powers.erase(0)
+	var was := p.invuln
+	await ticks(5)
+	check(p.invuln < was and p.invuln > 0.0, "...then you blink for a moment")
+	reset.call()
+
+	# a spin, and what it can't beat: as in a level, with the "spin_kills" rule off a spin knocks it back and
+	# takes SPIN_HITS of them (a small one: two)
+	w = _foe("walker", near.call(Vector3(1.2, 0, 0)))
+	w.speed = 0.0
+	var tough := _foe("spiky", near.call(Vector3(-1.2, 0, 0)))
+	tough.speed = 0.0
+	var w_at := w.at
+	p.spin_t = Tuning.SPIN_TIME
+	await ticks(2)
+	check(w.alive and w.chips == 1 and w.state == MapEnemies.State.STUNNED and tough.alive,
+		"a spin knocks a walker back, dazed (one of its two), not a spiky")
+	await ticks(10)
+	check(MapEnemies._flat(w.at - w_at) > 0.2, "...shoved away from you")
+	await ticks(20)
+	w.at = w_at
+	p.global_position = ground
+	p.spin_t = Tuning.SPIN_TIME
+	await ticks(2)
+	check(not w.alive, "...and the second spin knocks it out")
+	await ticks(40)
+	reset.call()
+	Session.settings["spin_kills"] = true
+	w = _foe("walker", near.call(Vector3(1.2, 0, 0)))
+	w.speed = 0.0
+	p.spin_t = Tuning.SPIN_TIME
+	await ticks(2)
+	check(not w.alive, "with the spin_kills rule on, one spin does")
+	Session.settings["spin_kills"] = false
+	await ticks(40)
+	reset.call()
+
+	# a ground pound landing bumps over what stands close (World._pound_shock), not what flies
+	w = _foe("walker", near.call(Vector3(1.5, 0, 0)))
+	w.speed = 0.0
+	var bird := _foe("flyer", near.call(Vector3(-1.5, 0, 0)))
+	map_node.enemies._pound_shock(p)
+	check(not w.alive and bird.alive, "a pound's landing knocks over a walker nearby, not a flyer")
+	await ticks(40)
+	reset.call()
+
+	# they face you (as this machine's camera sees it) when they come for you
+	var cr: Vector3 = map_node.enemies._camera_right()
+	var chaser := _foe("mummy", near.call(cr * 3.0))
+	chaser.speed = 0.0
+	await ticks(2)
+	var faced_left: bool = not chaser.node.flip_h
+	chaser.at = near.call(-cr * 3.0)
+	await ticks(2)
+	check(faced_left and chaser.node.flip_h, "an enemy faces you, by the camera: from your right and from your left")
+	reset.call()
+
+	# the movement power-ups work on the map too (as Player's)
+	p.powers.assign(["moon_boots", "wings", "triple_jump", "speed"])
+	check(p.max_jumps() == Tuning.MAX_JUMPS + 2 and is_equal_approx(p.grav_mult(), Tuning.MOON_GRAVITY)
+		and p.speed_mult() > 1.0 and p.jump_mult() > 0.0, "power-ups: extra jumps, moon gravity, speed (as in a level)")
+	p.powers.clear()
+
+	# the rest of the power-ups work on the map too (as Player's)
+	reset.call()
+	Session.map_powers[0] = ["spurs"]
+	p.global_position = ground + Vector3(0, 3.0, 0)
+	p.velocity = Vector3.ZERO
+	await ticks(2)
+	cur[0] = Vector3(0, 0, InputFrame.RUN)
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	check(p.dash_t > 0.0 and Vector2(p.velocity.x, p.velocity.z).length() > Tuning.SPURS_SPEED * MapPlayer.MAP_SCALE * 0.9,
+		"Spurs: Run in mid-air dashes")
+	await ticks(60)
+	Session.map_powers[0] = ["jetpack"]
+	p.global_position = ground + Vector3(0, 3.0, 0)
+	p.velocity = Vector3.ZERO
+	await ticks(12)  # (well off the ground: past the late-jump grace)
+	p.jumps_used = p.max_jumps()
+	p.jump_t = -1.0
+	p.coyote_t = 0.0
+	cur[0] = Vector3(0, 0, InputFrame.JUMP)
+	await ticks(40)
+	check(p.velocity.y > 0.0 and p.jet_fuel < Tuning.JET_FUEL, "Jetpack: jumps spent, holding Jump flies you up")
+	cur[0] = Vector3.ZERO
+	await ticks(90)
+	p.global_position = ground + Vector3(0, 3.0, 0)
+	p.velocity = Vector3.ZERO
+	await ticks(2)  # (in the air, as far as the physics knows)
+	p.powers.assign(["claws"])
+	p.wall_t = 0.1
+	p.wall_away = Vector3.RIGHT
+	p.kicked_away = Vector3.RIGHT
+	var with_claws: bool = p.can_wall_jump()
+	p.powers.clear()
+	var without: bool = p.can_wall_jump()
+	check(with_claws and not without, "Climbing Claws: kick off the same wall again")
+	p.wall_t = 0.0
+	Session.map_powers[0] = ["ankh"]
+	p.global_position = ground
+	p.invuln = 0.0
+	p.bubble = false  # (a hit with no power-up bubbles you now: MapBubbles)
+	map_node.hurt_player(p, ground + Vector3(1, 0, 0))
+	check(not Session.map_powers_for(0).has("ankh") and p.invuln > 0.0, "the Ankh: a hit spends it and puts you back on safe ground")
+	Session.map_powers.erase(0)
+	var coin: Variant = null
+	for c in map_node._coins:
+		if str(c.get("kind", "coin")) == "coin":
+			coin = c
+			break
+	if coin != null:
+		Session.map_powers[0] = ["magnet"]
+		var cpos: Vector3 = (coin.node as Sprite3D).position
+		p.global_position = cpos + Vector3(2.5, 0.3, 0)
+		p.velocity = Vector3.ZERO
+		await ticks(30)
+		check(Session.map_taken.has(coin.key), "the Coin Magnet: a coin nearby flies to you")
+		Session.map_powers.erase(0)
+		Session.map_taken.erase(coin.key)
+	await ticks(20)
+	reset.call()
+
+	# the spin-button power-ups fire on the map too (MapWeapons), with the levels' numbers
+	var wp: MapWeapons = map_node.weapons
+	var aim := Vector3(p.face_dir.x, 0, p.face_dir.z).normalized()
+	var shoot := func(kind: String, foe_type: String, dist: float, wait: int) -> MapEnemies.Foe:
+		reset.call()
+		wp.cooldown.clear()
+		var target := _foe(foe_type, near.call(aim * dist))
+		target.at.y = ground.y - MapPlayer.FEET  # (on your own level: a shot's flight is what's tested)
+		target.speed = 0.0
+		p.powers.assign([kind])
+		p.spin_cd = 0.0
+		var fired: bool = wp.fire(p)
+		await ticks(wait)
+		check(fired, "%s fires" % kind)
+		return target
+	var hit_by_fire: MapEnemies.Foe = await shoot.call("fire_flower", "walker", 2.5, 40)
+	check(not hit_by_fire.alive, "a fireball knocks out a walker ahead")
+	var hit_by_bolt: MapEnemies.Foe = await shoot.call("blaster", "walker", 4.0, 20)
+	check(not hit_by_bolt.alive, "a blaster bolt does")
+	var hit_by_arrow: MapEnemies.Foe = await shoot.call("bow", "walker", 6.5, 40)  # (an arc: it comes down further on)
+	check(not hit_by_arrow.alive, "an arrow does")
+	var in_bubble: MapEnemies.Foe = await shoot.call("bubbles", "walker", 2.0, 30)
+	check(in_bubble.alive and in_bubble.bubbled, "a bubble traps a walker, harmless")
+	p.global_position = in_bubble.at + Vector3(0, in_bubble.tall * 0.5, 0)
+	await ticks(3)
+	check(not in_bubble.alive, "...and touching the bubble pops it, beating it")
+	var roped: MapEnemies.Foe = await shoot.call("lasso", "walker", 4.0, 2)
+	check(not roped.alive, "the lasso knocks out the first enemy in reach")
+	reset.call()
+	wp.cooldown.clear()
+	p.powers.assign(["sun_disc"])
+	wp.fire(p)
+	await ticks(int((Tuning.DISC_OUT + 1.2) * 60.0))
+	check(wp.bolts.is_empty(), "the sun disc flies out and comes back to you")
+	var disc_foe: MapEnemies.Foe = await shoot.call("sun_disc", "walker", 3.0, 25)
+	check(not disc_foe.alive, "the sun disc knocks out a walker in its path")
+	reset.call()
+	wp.cooldown.clear()
+	await ticks(int((Tuning.DISC_OUT + 1.2) * 60.0))
+	Session.map_powers[0] = ["sun_disc"]  # (as in play: the power held on the map, Spin pressed)
+	await ticks(3)
+	p.spin_cd = 0.0
+	cur[0] = Vector3(0, 0, InputFrame.SPIN)
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	check(wp.bolts.any(func(bb: Dictionary) -> bool: return bb.kind == "sun_disc"),
+		"pressing Spin with the Sun Disc throws it (powers %s)" % [p.powers])
+	await ticks(int((Tuning.DISC_OUT + 1.2) * 60.0))
+	Session.map_powers.erase(0)
+	p.powers.clear()
+	# the power-ups as the levels' have them: the disc's look, and what each shot does besides
+	reset.call()
+	wp.cooldown.clear()
+	p.powers.assign(["sun_disc"])
+	wp.fire(p)
+	var pw_disc: Dictionary = wp.bolts[0] if not wp.bolts.is_empty() else {}
+	check(not pw_disc.is_empty() and pw_disc.node is MapWeapons.SunDisc3D and bool(p.get_meta(&"disc_out", false))
+		and p.throw_t > 0.0, "the thrown sun disc is its own spinning 3D disc, it leaves the hand, and you throw it")
+	await ticks(3)
+	if not pw_disc.is_empty():
+		var pw_dground: float = map_node.enemies._ground(pw_disc.at)
+		pw_disc.at = Vector3((pw_disc.at as Vector3).x, pw_dground - 1.0, (pw_disc.at as Vector3).z)
+		wp._step(pw_disc, 1.0 / 60.0)
+		check((pw_disc.at as Vector3).y >= map_node.enemies._ground(pw_disc.at) + MapWeapons.DISC_HOVER - 0.01,
+			"...it skims over a hill, never into it")
+		pw_disc.back = true
+		p.bubble = true
+		check(not wp._step(pw_disc, 1.0 / 60.0), "...and is gone when its thrower is knocked out (as the levels')")
+		p.bubble = false
+	await ticks(int((Tuning.DISC_OUT + 1.2) * 60.0))
+	check(wp.bolts.is_empty() and not bool(p.get_meta(&"disc_out", false)), "...back in the hand once it's home")
+	reset.call()
+	p.powers.assign(["hammer"])
+	var pw_ham1 := _foe("walker", near.call(aim * 2.0))
+	var pw_ham2 := _foe("walker", near.call(aim * 2.0))
+	pw_ham1.speed = 0.0
+	pw_ham2.speed = 0.0
+	wp._add("hammer", p, pw_ham1.at + Vector3.UP * pw_ham1.tall * 0.5, Vector3.ZERO, 1.0)
+	var pw_hb: Dictionary = wp.bolts[-1]
+	check(wp._hits(pw_hb) and not pw_ham1.alive and not pw_ham2.alive, "a hammer smashes through enemies (it keeps going)")
+	var pw_hboss := _foe("boss_blob", near.call(aim * 2.0), {"hp": 3})
+	pw_hboss.speed = 0.0
+	pw_hboss.phase = MapBosses.Blob.IDLE
+	pw_hboss.hurt_t = 0.0
+	pw_hboss.chip_tick = -1000
+	pw_hb.at = pw_hboss.at + Vector3.UP * 0.5
+	check(not wp._hits(pw_hb) and pw_hboss.chips == 1, "...but a boss stops it (a chip)")
+	reset.call()
+	wp._add("bubble", p, pw_hboss.at + Vector3.UP * 0.5, Vector3.ZERO, 1.0)
+	var pw_bossb: Dictionary = wp.bolts[-1]
+	pw_hboss = _foe("boss_blob", near.call(aim * 2.0), {"hp": 3})
+	pw_hboss.speed = 0.0
+	pw_hboss.phase = MapBosses.Blob.IDLE
+	pw_hboss.hurt_t = 0.0
+	pw_hboss.chip_tick = -1000
+	pw_bossb.at = pw_hboss.at + Vector3.UP * 0.5
+	check(not wp._hits(pw_bossb) and pw_hboss.chips == 1, "a bubble bursts on a boss, chipping it (too big to trap)")
+	reset.call()
+	var pw_bub_at := ground + aim * 1.5 + Vector3.UP * 1.0
+	wp._add("bubble", p, pw_bub_at, Vector3.ZERO, Tuning.BUBBLE_LIFE)
+	var pw_bub: Dictionary = wp.bolts[-1]
+	p.global_position = pw_bub_at + Vector3.UP * (MapPlayer.FEET + MapWeapons.BUBBLE_R * 0.6)
+	p.velocity = Vector3(0, -3.0, 0)
+	var pw_bub_kept: bool = wp._hits(pw_bub)
+	check(pw_bub_kept and p.velocity.y > 20.0 and int(pw_bub.bounces) == Tuning.BUBBLE_BOUNCES - 1,
+		"landing on an empty bubble bounces you high (%.1f), %d times before it pops" % [p.velocity.y, Tuning.BUBBLE_BOUNCES])
+	reset.call()
+	await ticks(2)
+	for pw_bb in wp.bolts:
+		(pw_bb.node as Node3D).queue_free()
+	wp.bolts.clear()
+	wp._add("arrow", p, ground + aim * 1.0 + Vector3.UP * 0.3, aim * 4.0 + Vector3.DOWN * 8.0, MapWeapons.ARROW_LIFE)
+	var pw_arrow: Dictionary = wp.bolts[-1]
+	for pw_i in 30:
+		if (pw_arrow.vel as Vector3) == Vector3.ZERO:
+			break
+		wp._step(pw_arrow, 1.0 / 60.0)
+	check((pw_arrow.vel as Vector3) == Vector3.ZERO and wp.bolts.has(pw_arrow) and float(pw_arrow.life) <= Tuning.ARROW_STICK,
+		"an arrow that hits the ground sticks in it a moment (as the levels')")
+	await ticks(int(Tuning.ARROW_STICK * 60.0) + 4)
+	check(not wp.bolts.has(pw_arrow), "...then it's gone")
+	var pw_target := {"type": "target", "at": ground + aim * 3.0, "entity": {"channel": 7}, "cd": 0.0, "on": false}
+	map_node.things.things.append(pw_target)
+	var pw_rang: bool = map_node.things.arrow_hit(ground + aim * 3.0 + Vector3.UP * 1.0, MapWeapons.REACH.arrow)
+	map_node.things.things.erase(pw_target)
+	check(pw_rang and float(pw_target.cd) > 100.0, "an arrow rings an archery target (latched on, as the levels')")
+	p.powers.assign(["blaster"])
+	p.mount = "yak"
+	var pw_rode: bool = wp.fire(p)
+	p.mount = ""
+	check(not pw_rode, "riding a mount, Spin is a spin, not the weapon (as the levels')")
+	p.powers.assign(["parrot"])
+	p.jumps_used = Tuning.MAX_JUMPS
+	p._jump(Vector3.ZERO, false, p.input)
+	check(absf(p.velocity.y - (-Tuning.PARROT_FLAP) * MapPlayer.MAP_SCALE * MapStacking.weight_factor(p) * p.jump_mult()) < 0.01,
+		"the parrot's flaps past your double jump are its own, lighter (as the levels')")
+	p.powers.assign(["cutlass"])
+	p._start_spin(false)
+	check(p.get_parent().get_children().any(func(n: Node) -> bool: return n is MapWeapons.Slash3D),
+		"the Cutlass's spin shows its blade's arc")
+	p.powers.clear()
+	p.spin_t = 0.0
+	reset.call()
+	await ticks(30)
+	Session.map_powers[0] = ["star"]
+	await ticks(2)
+	check(p.has_star() and p.star_t > Tuning.STAR_TIME - 0.2, "a star: star power for STAR_TIME")
+	map_node.hurt_player(p, p.global_position + Vector3(1, 0, 0))
+	check(p.invuln == 0.0 and Session.map_powers_for(0).has("star"), "...nothing hurts you meanwhile (as the levels')")
+	p.star_t = 0.02
+	await ticks(3)
+	check(not p.has_star() and p.speed_mult() == 1.0, "...and it runs out (spent out here, as the levels')")
+	Session.map_powers.erase(0)
+	await ticks(2)
+	reset.call()
+	var boss2 := _foe("boss_blob", near.call(aim * 2.0), {"hp": 3})
+	boss2.speed = 0.0
+	boss2.phase = MapBosses.Blob.IDLE  # (awake: asleep, power-ups clink off)
+	for k in Tuning.BOSS_CHIPS:
+		boss2.hurt_t = 0.0
+		boss2.chip_tick = -1000
+		map_node.enemies.power_hit(boss2, p)
+	check(boss2.alive and boss2.hp == 2, "a boss takes power-up hits as chips: %d make one hit" % Tuning.BOSS_CHIPS)
+	reset.call()
+	var spiky := _foe("spiky", near.call(aim * 1.6))
+	spiky.speed = 0.0
+	p.powers.assign(["cutlass"])
+	Session.map_powers[0] = ["cutlass"]  # (the map keeps a player's power-ups in step with these)
+	p.spin_t = Tuning.SPIN_TIME
+	await ticks(2)
+	check(not spiky.alive, "the Cutlass's spin reaches further and beats even a spiky")
+	Session.map_powers.erase(0)
+	p.powers.clear()
+	p.spin_t = 0.0
+	await ticks(40)
+	reset.call()
+	check(map_node.state_values().size() > 0, "the shots are in the lockstep state")
+
+	# a roll, by size
+	var big := _foe("tripod", near.call(Vector3(0.5, 0, 0)))
+	big.speed = 0.0
+	p.mode = MapPlayer.Mode.ROLL
+	map_node.enemies._contact(big, p)
+	check(big.state == MapEnemies.State.STUNNED and p.bonk_t > 0.0, "a roll into something big shoves it a little, and you bounce off it")
+	p.mode = MapPlayer.Mode.NORMAL
+	reset.call()
+	var mid := _foe("thrower", near.call(Vector3(0.5, 0, 0)))
+	p.mode = MapPlayer.Mode.ROLL
+	map_node.enemies._contact(mid, p)
+	check(mid.state == MapEnemies.State.STUNNED and mid.shove != Vector3.ZERO and p.bonk_t == 0.0 and p.invuln == 0.0,
+		"a medium one is shoved back and stunned (you keep rolling, unhurt)")
+	var slow_shove := mid.shove.length()
+	mid.at += Vector3(6, 0, 0)
+	var mid2 := _foe("thrower", near.call(Vector3(0.5, 0, 0)))
+	p.velocity = Vector3(Tuning.ROLL_SPEED * MapPlayer.MAP_SCALE * 2.4, 0.0, 0.0)
+	map_node.enemies._contact(mid2, p)
+	check(mid2.shove.length() > slow_shove * 1.5 and mid2.state_t > mid.state_t, "...harder and longer the faster you roll (%.3f vs %.3f, %.2f vs %.2f)" % [mid2.shove.length(), slow_shove, mid2.state_t, mid.state_t])
+	p.mode = MapPlayer.Mode.NORMAL
+	reset.call()
+
+	# shots, bombs, and what comes back
+	var thrower := _foe("thrower", near.call(Vector3(4, 0, 0)))
+	await ticks(100)
+	check(p.invuln > 0.0 or map_node.enemies.shots.size() > 0, "a thrower shoots at you")
+	reset.call()
+	var bomb := _foe("bomber", near.call(Vector3(3, 0, 0)))
+	bomb.state = MapEnemies.State.FUSE
+	bomb.state_t = 0.05
+	await ticks(6)
+	check(not bomb.alive and p.invuln > 0.0, "a lit bomber blows up and catches you")
+	await ticks(50)
+	reset.call()
+	var bones := _foe("skeleton", near.call(Vector3(5, 0, 0)))
+	bones.state = MapEnemies.State.PILE
+	bones.state_t = 0.1
+	await ticks(10)
+	check(bones.state == MapEnemies.State.NORMAL, "a skeleton gets back up")
+	reset.call()
+
+	# a boss takes several hits, then stays beaten
+	var boss := _foe("boss_blob", near.call(Vector3(8, 0, 0)), {"hp": 2})
+	boss.speed = 0.0
+	map_node.enemies._boss_hit(boss)
+	check(boss.alive and boss.hp == 1, "a boss takes more than one hit")
+	check(boss.hurt_t > 0.0, "...blinking a moment after each")
+	boss.hurt_t = 0.0
+	map_node.enemies._boss_hit(boss)
+	check(not boss.alive and Session.map_taken.has("test#boss_blob"), "...and stays beaten")
+	Session.map_taken.erase("test#boss_blob")
+	await ticks(50)
+	reset.call()
+	check(map_node.state_values().size() > 0, "they're in the lockstep state")
+
+
+## Each type's own moves, and the bosses' attack patterns and rules (MapBosses), as their level scripts.
+func _ai_tests() -> void:
+	print("== enemy AI and bosses on the map")
+	var e: MapEnemies = map_node.enemies
+	var p: MapPlayer = map_node.players[0]
+	var other: MapPlayer = map_node.players[1]
+	var other_was := other.global_position
+	other.global_position += Vector3(0, 0, 60.0)  # (out of every brain's reach: this is P1's fight)
+	var ground := p.global_position
+	var near := func(off: Vector3) -> Vector3:
+		var at := ground + off
+		at.y = map_node.map.height_at(map_node.map.cell_of(at).x, map_node.map.cell_of(at).y) * MapData.STEP
+		return at
+	var reset := func() -> void:
+		for f in e.foes:
+			f.node.queue_free()
+			if f.extra != null:
+				f.extra.queue_free()
+		e.foes.clear()
+		for s in e.shots:
+			s.node.queue_free()
+		e.shots.clear()
+		p.invuln = 0.0
+		p.bubble = false  # (a hit with no power-up bubbles you now: MapBubbles)
+		p.bonk_t = 0.0
+		p.global_position = ground
+		p.velocity = Vector3.ZERO
+		p.pound = MapPlayer.Pound.NONE
+		p.thrown = false
+		p.spin_t = 0.0
+	reset.call()
+
+	# shooters: the tell first, then the shot, led a little ahead of you
+	var bandit := _foe("bandit", near.call(Vector3(4, 0, 0)))
+	bandit.shot_t = 0.0
+	await ticks(2)
+	check(bandit.state == MapEnemies.State.WINDUP and bandit.node.animation == "aim" and e.shots.is_empty(),
+		"a bandit draws first (its tell), facing you")
+	await ticks(40)
+	check(e.shots.size() > 0 or p.invuln > 0.0, "...then fires")
+	if e.shots.size() > 0:
+		check(absf(float(e.shots[0].vel.y)) < 0.01, "...straight (a bandit's shot doesn't arc)")
+	p.velocity = Vector3(3.0, 0, 0)
+	check(MapEnemies._lead(p).x > p.global_position.x + 0.5, "shooters aim where you're going")
+	reset.call()
+	var cobra := _foe("cobra", near.call(Vector3(4, 0, 0)))
+	await ticks(2)
+	check(cobra.state == MapEnemies.State.WINDUP and cobra.node.animation == "rise", "a cobra rears up before it spits")
+	await ticks(30)
+	check(e.shots.size() > 0 and float(e.shots[0].get("grav", 0.0)) > 0.0, "...an arc of venom")
+	reset.call()
+	var plant := _foe("plant", near.call(Vector3(4, 0, 0)))
+	plant.cycle = 0.0
+	await ticks(2)
+	check(plant.state == MapEnemies.State.HIDDEN, "a plant starts down in its pipe (it can't bite, or be hit)")
+	plant.cycle = MapEnemies.PLANT_HIDE + MapEnemies.PLANT_RISE + 0.1
+	await ticks(2)
+	check(plant.state == MapEnemies.State.NORMAL, "...and comes up")
+	await ticks(60)
+	check(e.shots.size() > 0 or p.invuln > 0.0, "...spitting a fireball while it's up")
+	reset.call()
+
+	# the charger: paws (facing you), charges, a wall dazes it
+	var boar := _foe("charger", near.call(Vector3(3, 0, 0)))
+	boar.dir = Vector3.LEFT  # (facing P1)
+	await ticks(2)
+	check(boar.state == MapEnemies.State.WINDUP and boar.node.animation == "windup", "a charger paws the ground when it sees you ahead")
+	var b0 := boar.at
+	await ticks(40)
+	check(boar.state == MapEnemies.State.RUSH or MapEnemies._flat(boar.at - b0) > 1.0, "...then charges")
+	reset.call()
+	boar = _foe("charger", near.call(Vector3(3, 0, 0)))
+	boar.dir = Vector3.RIGHT  # (its back to P1)
+	await ticks(3)
+	check(boar.state == MapEnemies.State.NORMAL, "...but not at someone behind it")
+	reset.call()
+
+	# the werewolf: howls, pounces, lands dazed; a spin shoves it back
+	var wolf := _foe("werewolf", near.call(Vector3(4, 0, 0)))
+	wolf.speed = 0.0
+	await ticks(2)
+	check(wolf.state == MapEnemies.State.WINDUP and wolf.node.animation == "howl", "a werewolf howls first")
+	await ticks(32)
+	check(wolf.state == MapEnemies.State.RUSH and (wolf.vy > 0.0 or not wolf.on_floor), "...then pounces in a long leap")
+	for k in 90:
+		await ticks(1)
+		if wolf.state != MapEnemies.State.RUSH:
+			break
+	check(wolf.state == MapEnemies.State.STUNNED or p.invuln > 0.0, "...and lands dazed")
+	reset.call()
+	wolf = _foe("werewolf", near.call(Vector3(1.0, 0, 0)))
+	wolf.speed = 0.0
+	wolf.timer = 9.0
+	p.spin_t = Tuning.SPIN_TIME
+	await ticks(2)
+	check(wolf.alive and wolf.state == MapEnemies.State.RUSH and wolf.vel.x > 0.0, "a spin only shoves a werewolf back")
+	reset.call()
+	# the spin shoves back everything on the ground round you, even what it can't beat (a spiky), and reaches a bit further
+	var sp1 := _foe("spiky", near.call(Vector3(1.4, 0, 0)))
+	var sp2 := _foe("spiky", near.call(Vector3(-1.4, 0, 0.3)))
+	sp1.speed = 0.0
+	sp2.speed = 0.0
+	var s1 := sp1.at
+	var s2 := sp2.at
+	p.spin_t = Tuning.SPIN_TIME
+	await ticks(2)
+	check(sp1.alive and sp2.alive and sp1.state == MapEnemies.State.STUNNED and sp2.state == MapEnemies.State.STUNNED,
+		"a spin shoves back spikies on both sides of you (dazed, not beaten)")
+	await ticks(12)
+	check(sp1.at.x > s1.x + 0.2 and sp2.at.x < s2.x - 0.2 and p.invuln == 0.0, "...away from you, and they don't hurt you meanwhile")
+	reset.call()
+
+	# hoppers hop at you; a stomped splitter springs apart in two
+	var frog := _foe("hopper", near.call(Vector3(4, 0, 0.5)))
+	frog.state_t = 0.0
+	var f0 := MapEnemies._flat(frog.at - p.global_position)
+	await ticks(30)
+	check(MapEnemies._flat(frog.at - p.global_position) < f0 - 0.5, "a hopper leaps at you")
+	reset.call()
+	var slime := _foe("splitter", near.call(Vector3(0, 0, 0)))
+	slime.speed = 0.0
+	slime.state_t = 9.0
+	e._stomp(slime, p)
+	var halves := e.foes.filter(func(o: MapEnemies.Foe) -> bool: return o.type == "splitter" and o.small)
+	check(halves.size() == 2 and not slime.alive, "a stomped splitter splits in two small ones")
+	check(halves.size() == 2 and halves[0].grace > 0.0 and halves[0].vy > 0.0, "...that spring apart, safe for a moment")
+	reset.call()
+	# the dropper drops spikies on you, three at most
+	var cloud := _foe("dropper", near.call(Vector3(1, 0, 0)))
+	cloud.shot_t = 0.0
+	await ticks(3)
+	check(e.minions(cloud, "spiky") == 1, "a dropper drops a spiky on whoever's under it")
+	for k in 3:
+		cloud.shot_t = 0.0
+		await ticks(2)
+	check(e.minions(cloud, "spiky") == 3, "...three at most")
+	reset.call()
+
+	# bosses: asleep until someone's near, then their patterns
+	var blob := _foe("boss_blob", near.call(Vector3(30, 0, 0)), {"hp": 3})
+	await ticks(2)
+	check(blob.phase == MapBosses.Blob.SLEEP, "a boss sleeps until someone comes near")
+	blob.at = near.call(Vector3(5, 0, 0))
+	blob.home = blob.at
+	await ticks(2)
+	check(blob.phase != MapBosses.Blob.SLEEP, "...and wakes when they do")
+	blob.timer = 0.0
+	await ticks(3)
+	check(blob.phase == MapBosses.Blob.AIR and blob.vel.x < 0.0, "the Blob King hops at you")
+	blob.count = 2
+	for k in 150:
+		await ticks(1)
+		if blob.phase == MapBosses.Blob.IDLE:
+			break
+	check(e.minions(blob, "walker") == 2, "...and every third landing calls in two slimes")
+	blob.hurt_t = 0.0
+	MapBosses.touch(e, blob, p, true, false)
+	check(blob.hp == 2 and p.velocity.y > 0.0, "...a stomp hurts it, and bounces you high")
+	blob.hurt_t = 0.0
+	blob.hp = 1
+	MapBosses.touch(e, blob, p, false, false)
+	check(blob.hp == 1 and p.invuln > 0.0, "...touching it otherwise hurts you")
+	p.invuln = 0.0
+	p.bubble = false  # (a hit with no power-up bubbles you now: MapBubbles)
+	p.thrown = true
+	MapBosses.touch(e, blob, p, false, false)
+	p.thrown = false
+	check(not blob.alive and Session.map_taken.has("test#boss_blob"), "...a thrown friend lands the last hit, and it stays beaten")
+	await ticks(1)
+	check(e.minions(blob, "walker") == 0, "...its slimes go with it")
+	Session.map_taken.erase("test#boss_blob")
+	await ticks(40)
+	reset.call()
+
+	var bull := _foe("boss_bull", near.call(Vector3(5, 0, 0)), {"hp": 3})
+	bull.phase = MapBosses.Bull.PAW
+	bull.timer = 0.0
+	await ticks(2)
+	check(bull.phase == MapBosses.Bull.CHARGE and bull.dir.x < 0.0, "El Toro charges at you after pawing")
+	MapBosses.touch(e, bull, p, true, false)
+	check(bull.hp == 3, "...a stomp while it's charging just bucks you off")
+	bull.phase = MapBosses.Bull.CHARGE
+	bull.timer = 0.0
+	await ticks(2)
+	check(bull.phase == MapBosses.Bull.DAZED, "...a long charge winds it (dazed)")
+	MapBosses.touch(e, bull, p, true, false)
+	check(bull.hp == 2 and bull.phase == MapBosses.Bull.TROT, "...stomp it while it's dazed")
+	reset.call()
+
+	var golem := _foe("boss_golem", near.call(Vector3(5, 0, 0)), {"hp": 3})
+	golem.phase = MapBosses.Golem.IDLE
+	golem.timer = 0.0
+	await ticks(60)
+	check(e.shots.size() > 0 or p.invuln > 0.0, "the Frost Golem throws snowballs at you")
+	reset.call()
+
+	var dragon := _foe("boss_dragon", near.call(Vector3(5, 0, 0)), {"hp": 3})
+	dragon.phase = MapBosses.Dragon.BREATHE
+	dragon.timer = 0.0
+	await ticks(2)
+	check(e.shots.size() >= 3, "the Sky Dragon breathes a fan of fire")
+	dragon.hurt_t = 0.0
+	map_node.players.erase(other)  # (just P1 playing: one pound on its back does)
+	MapBosses._pound_back(e, dragon, p)
+	check(dragon.hp == 2 and dragon.phase == MapBosses.Dragon.HURT, "...playing alone, a pound on its back hurts it")
+	map_node.players.append(other)
+	dragon.hurt_t = 0.0
+	dragon.phase = MapBosses.Dragon.CRUISE
+	dragon.pound_tick = -1000
+	MapBosses._pound_back(e, dragon, p)
+	check(dragon.hp == 2 and dragon.state_t > 0.0, "...with friends, a lone pound only makes it flinch")
+	MapBosses._pound_back(e, dragon, other)
+	check(dragon.hp == 1, "...pounds landed together hurt it")
+	reset.call()
+
+	var ghost := _foe("boss_phantom", near.call(Vector3(5, 0, 0)), {"hp": 3})
+	ghost.phase = MapBosses.Phantom.SUMMON
+	ghost.timer = 0.0
+	await ticks(2)
+	check(e.minions(ghost, "ghost") == 2 and ghost.phase == MapBosses.Phantom.AIM, "the Phantom King calls ghosts, then aims")
+	ghost.timer = 0.0
+	await ticks(70)
+	check(ghost.phase == MapBosses.Phantom.DAZED, "...swoops at you and lies dazed")
+	MapBosses.touch(e, ghost, p, true, false)
+	check(ghost.hp == 2, "...stomp it then")
+	reset.call()
+
+	var cap := _foe("boss_captain", near.call(Vector3(5, 0, 0)), {"hp": 3})
+	cap.phase = MapBosses.Captain.WALK
+	MapBosses.touch(e, cap, p, true, false)
+	check(cap.hp == 3 and cap.hat_on and p.velocity.y > 0.0, "a stomp clangs off the Captain's hat")
+	MapBosses.touch(e, cap, p, true, true)
+	check(not cap.hat_on and cap.phase == MapBosses.Captain.DAZED, "...a pound knocks it off")
+	MapBosses.touch(e, cap, p, true, false)
+	check(cap.hp == 2 and cap.hat_on, "...and a stomp hatless hurts him (he gets it back)")
+	cap.hurt_t = 0.0
+	cap.chip_tick = -1000
+	cap.chips = Tuning.BOSS_CHIPS - 1
+	e.power_hit(cap, p)
+	check(cap.hp == 2 and not cap.hat_on, "...power-up chips knock his hat off first")
+	cap.phase = MapBosses.Captain.AIM
+	cap.hat_on = true
+	cap.count2 = 1
+	cap.timer = 0.0
+	await ticks(2)
+	check(e.shots.size() > 0 and float(e.shots[0].get("grav", 0.0)) > 0.0, "...he lobs cannonballs")
+	reset.call()
+
+	var king := _foe("boss_pharaoh", near.call(Vector3(5, 0, 0)), {"hp": 3})
+	king.phase = MapBosses.Pharaoh.FLOAT
+	for k in 120:
+		await ticks(1)
+	check(king.at.y > e._ground(king.home) + MapBosses.TILE * 3.2, "the Pharaoh floats out of a jump's reach (a double jump just gets there)")
+	MapBosses.touch(e, king, p, true, false)
+	check(king.hp == 2 and king.phase == MapBosses.Pharaoh.VANISH and not king.node.visible, "...a hit makes him vanish")
+	check(not MapBosses.can_chip(king), "...power-up shots pass through him then")
+	await ticks(50)
+	check(king.phase == MapBosses.Pharaoh.FLOAT and king.node.visible, "...and he's back")
+	king.phase = MapBosses.Pharaoh.CAST
+	king.count = 0
+	king.timer = 0.0
+	await ticks(2)
+	check(e.shots.size() >= 5, "...raining fire")
+	reset.call()
+
+	var bones := _foe("boss_skeleton", near.call(Vector3(5, 0, 0)), {"hp": 3})
+	bones.phase = MapBosses.Skeleton.WALK
+	MapBosses.touch(e, bones, p, false, false)
+	check(p.invuln > 0.0, "the Skeleton King hurts")
+	p.invuln = 0.0
+	p.bubble = false  # (a hit with no power-up bubbles you now: MapBubbles)
+	MapBosses.touch(e, bones, p, true, false)
+	check(bones.hp == 3 and bones.phase == MapBosses.Skeleton.PILE, "...a stomp drops him in a pile of bones")
+	MapBosses.touch(e, bones, p, false, false)
+	check(p.invuln == 0.0, "...a pile doesn't hurt")
+	MapBosses.touch(e, bones, p, true, true)
+	check(bones.hp == 2, "...pound the pile")
+	bones.hurt_t = 0.0
+	MapBosses._collapse(e, bones)
+	bones.pound_tick = -1000
+	MapBosses._pound_pile(e, bones, p)
+	MapBosses._pound_pile(e, bones, other)
+	check(bones.hp == 0 and not bones.alive, "...two pounds together: two")
+	Session.map_taken.erase("test#boss_skeleton")
+	await ticks(40)
+	reset.call()
+
+	var ufo := _foe("boss_ufo", near.call(Vector3(0.3, 0, 0)), {"hp": 3})
+	ufo.phase = MapBosses.Ufo.BEAM
+	ufo.timer = 3.0
+	ufo.at = ground + Vector3(0.3, 3.5, 0)
+	p.velocity = Vector3.ZERO
+	await ticks(20)
+	check(p.global_position.y > ground.y + 0.3, "the Mothership's tractor beam lifts you up")
+	check(ufo.extra != null and ufo.extra.visible, "...glowing under it")
+	MapBosses.touch(e, ufo, p, true, false)
+	check(ufo.hp == 2 and ufo.phase == MapBosses.Ufo.RISE, "...stomp its dome while it's down low")
+	ufo.hurt_t = 0.0
+	ufo.phase = MapBosses.Ufo.CRUISE
+	MapBosses.touch(e, ufo, p, true, false)
+	check(ufo.hp == 2, "...but not while it cruises high (bounce)")
+	reset.call()
+	var n0: int = map_node.state_values().size()
+	_foe("boss_ufo", near.call(Vector3(5, 0, 0)))
+	check(map_node.state_values().size() > n0, "the bosses' states are in the lockstep state")
+	reset.call()
+	other.global_position = other_was
+
+
+## The bosses' 3D models (BossModel): one for every boss, built from many parts, an animation for each of its
+## sprite's, mirrored parts truly mirrored, and swapped in and out with the setting (the billboard underneath).
+func _boss_model_tests() -> void:
+	print("== boss 3D models")
+	var missing: Array = []
+	var thin: Array = []
+	var no_anim: Array = []
+	for t: String in MapEnemies.KINDS:
+		if not t.begins_with("boss_"):
+			continue
+		if not BossModel.has_model(t):
+			missing.append(t)
+			continue
+		var bm := BossModel.new(t)
+		if bm.mesh_count() < 30:
+			thin.append("%s %d" % [t, bm.mesh_count()])
+		var frames := Art.frames(MapEnemies.sheet_of(t, "meadow"))
+		for an in frames.get_animation_names():
+			if not bm.anims().has(str(an)):
+				no_anim.append("%s.%s" % [t, an])
+			bm.play(str(an), 0.0)
+			bm.play(str(an), 0.4)
+		bm.free()
+	check(missing.is_empty(), "every boss has a 3D model (missing %s)" % str(missing))
+	# and every regular enemy, by sheet (each world's skin its own)
+	var sheets: Array = []
+	for t: String in MapEnemies.KINDS:
+		if t.begins_with("boss_"):
+			continue
+		if MapEnemies.SKINS.has(t):
+			for k in Art.atlas().sprites:
+				if str(k).begins_with(str(MapEnemies.SKINS[t][1])):
+					sheets.append(str(k))
+		elif BossModel.has_model(t):
+			sheets.append(t)  # (its own model by type, on a borrowed sheet: the King's clucklings)
+		else:
+			sheets.append(MapEnemies.sheet_of(t, "meadow"))
+	var e_missing: Array = []
+	var e_thin: Array = []
+	var e_anim: Array = []
+	for sh: String in sheets:
+		if not BossModel.has_model(sh):
+			e_missing.append(sh)
+			continue
+		var em := BossModel.new(sh)
+		if em.mesh_count() < 8:
+			e_thin.append("%s %d" % [sh, em.mesh_count()])
+		var frames_of := MapEnemies.sheet_of(sh, "meadow") if MapEnemies.KINDS.has(sh) else sh
+		for an in Art.frames(frames_of).get_animation_names():
+			if not em.anims().has(str(an)):
+				e_anim.append("%s.%s" % [sh, an])
+			em.play(str(an), 0.0)
+			em.play(str(an), 0.4)
+		em.free()
+	check(e_missing.is_empty() and sheets.size() >= 45, "every enemy has a 3D model, each world's skin its own (%d; missing %s)" % [sheets.size(), str(e_missing)])
+	check(e_thin.is_empty(), "...built from plenty of parts (%s)" % str(e_thin))
+	check(e_anim.is_empty(), "...with an animation for each of its sprite's (missing %s)" % str(e_anim))
+	# an animation's turns are offsets from the part's resting turn: one that repeats the rest turns it twice
+	var doubled: Array = []
+	var keys: Array = BossModel.MODELS.keys() + EnemyModels.MODELS.keys()
+	for key: String in keys:
+		var d := BossModel.def_of(key)
+		var rest := {}
+		for part: Dictionary in d.get("parts", []):
+			rest[str(part.name)] = part.get("rot", [0, 0, 0])
+		for an: String in (d.get("anims", {}) as Dictionary):
+			for tr: Array in d.anims[an]:
+				var axis := ["rx", "ry", "rz"].find(str(tr[1]))
+				if axis < 0 or not rest.has(str(tr[0])):
+					continue
+				var r := float(rest[str(tr[0])][axis])
+				if absf(r) > 5.0 and absf(float(tr[2]) - r) < 0.5:
+					doubled.append("%s.%s.%s" % [key, an, tr[0]])
+	check(doubled.is_empty(), "no animation turns a part by its resting turn again (%s)" % str(doubled))
+	check(thin.is_empty(), "...built from plenty of parts (%s)" % str(thin))
+	check(no_anim.is_empty(), "...with an animation for each of its sprite's (missing %s)" % str(no_anim))
+
+	var bull := BossModel.new("boss_bull")
+	map_node.add_child(bull)
+	var tips: Array = bull._pivots["horn_tip"]
+	var t0: Node3D = tips[0]
+	var t1: Node3D = tips[1]
+	var y0 := t0.global_basis.y.normalized()
+	var y1 := t1.global_basis.y.normalized()
+	check(tips.size() == 2 and absf(y0.y - y1.y) < 0.01 and absf(y0.z + y1.z) < 0.01 and y0.y > 0.5,
+		"a mirrored part is the true mirror image (both horn tips curl up: %s, %s)" % [y0, y1])
+	var before: Material = (bull._paint[0][0] as MeshInstance3D).material_override
+	bull.set_tone(BossModel.Tone.PALE)
+	check((bull._paint[0][0] as MeshInstance3D).material_override != before, "a hurt boss's model flashes pale")
+	bull.set_tone(BossModel.Tone.NORMAL)
+	check((bull._paint[0][0] as MeshInstance3D).material_override == before, "...and back")
+	bull.play("dazed", 0.0)
+	check(bull._stars != null and bull._stars.visible, "...dazed, stars circle its head")
+	bull.play("walk", 0.0)
+	check(not bull._stars.visible, "...not otherwise")
+	bull.queue_free()
+	var cap := BossModel.new("boss_captain")
+	cap.play("hatless", 0.0)
+	var hat: Node3D = cap._pivots["hat"][0]
+	check(not hat.visible, "the Captain's model loses its hat with his sprite's")
+	cap.play("walk", 0.0)
+	check(hat.visible, "...and gets it back")
+	cap.free()
+
+	# on the map: the setting swaps them in and out
+	var e: MapEnemies = map_node.enemies
+	var p: MapPlayer = map_node.players[0]
+	var was_on := MapEnemies.models_on
+	MapEnemies.models_on = true
+	var at := p.global_position + Vector3(8, 0, 0)
+	at.y = map_node.map.height_at(map_node.map.cell_of(at).x, map_node.map.cell_of(at).y) * MapData.STEP
+	var boss := _foe("boss_golem", at, {"hp": 3})
+	check(boss.model != null and boss.node.layers == 0, "with 3D models on, a boss is its model (its billboard unseen)")
+	e.present(1.0 / 60.0)
+	check(boss.model.position.is_equal_approx(boss.node.position) and boss.model.anim == str(boss.node.animation),
+		"...standing where its billboard is, playing its animation")
+	boss.hurt_t = 1.0
+	e.present(1.0 / 60.0)
+	check(boss.model._tone == BossModel.Tone.PALE, "...pale while it's hurt")
+	boss.hurt_t = 0.0
+	e.set_models(false)
+	check(boss.model == null and boss.node.layers == 1, "the setting off (or a slow machine): back to the billboard")
+	e.set_models(true)
+	check(boss.model != null and boss.node.layers == 0, "...and on again")
+	var gone := boss.model
+	MapBosses._beaten(e, boss)
+	await ticks(int(MapEnemies.DIE_TIME * 2.0 * 60.0) + 10)
+	check(not is_instance_valid(gone), "a beaten boss's model goes with it")
+	Session.map_taken.erase("test#boss_golem")
+	var crab_node := MapEnemies.make_sprite("walker", map_node.map.theme, "crab")
+	map_node.add_child(crab_node)
+	var crab := e.spawn("walker", at + Vector3(0, 0, 3), crab_node, {})
+	check(crab.model != null and crab.model.type == "walker_crab", "an enemy gets its own skin's model (%s)" % (crab.model.type if crab.model != null else "none"))
+	e.present(1.0 / 60.0)
+	var cam: Camera3D = map_node.get_viewport().get_camera_3d()
+	if cam != null:
+		var far_at: Vector3 = map_node.players[0].global_position + Vector3(0, 0, -(Styles.model_far() + 40.0))
+		crab.node.global_position = far_at
+		e.present(1.0 / 60.0)
+		check(not crab.model.visible and crab.node.layers == 1, "...and far off, its billboard stands in (lots of enemies stay cheap)")
+	MapEnemies.models_on = was_on
+	e.set_models(was_on)
+
+
+## Enemies' bodies on the map: an oval footprint from the model, kept out of walls by their size, steps climbed
+## smoothly, solid to each other and to players. (The map's cells are reshaped for this, in its data only.)
+func _collision_tests() -> void:
+	print("== enemy bodies on the map")
+	var e: MapEnemies = map_node.enemies
+	var md: MapData = map_node.map
+	var p: MapPlayer = map_node.players[0]
+	var other: MapPlayer = map_node.players[1]
+	var other_was := other.global_position
+	other.global_position += Vector3(0, 0, 60.0)
+	var ground := p.global_position
+	var c0 := md.cell_of(ground)
+	var h0 := md.height_at(c0.x, c0.y)
+	var g0 := md.ground_at(c0.x, c0.y)
+	var saved := {}
+	for x in range(c0.x + 2, c0.x + 9):
+		for z in range(c0.y - 1, c0.y + 2):
+			if md.in_bounds(x, z):
+				saved[Vector2i(x, z)] = [md.height_at(x, z), md.ground_at(x, z)]
+				md.set_ground(x, z, g0)
+				md.set_height(x, z, h0)
+	var wall := Vector2i(c0.x + 7, c0.y)
+	for z in range(c0.y - 1, c0.y + 2):
+		md.set_height(wall.x, z, h0 + 3)
+	var lane := func(cx: int) -> Vector3:
+		var t := md.cell_top(Vector2i(cx, c0.y))
+		return Vector3(t.x, h0 * MapData.STEP, t.z)
+	var reset := func() -> void:
+		for f in e.foes:
+			f.node.queue_free()
+		e.foes.clear()
+		p.invuln = 0.0
+		p.bubble = false  # (a hit with no power-up bubbles you now: MapBubbles)
+		p.bonk_t = 0.0
+		p.global_position = ground
+		p.velocity = Vector3.ZERO
+
+	# a footprint from the model: a long boar is longer than it is wide
+	var fp := BossModel.footprint("charger")
+	check(fp.x > fp.y and fp.y > 0.0, "an enemy's body comes from its model's shape: a boar is long and narrow (%s)" % fp)
+
+	# walls: its nose stays out of them
+	var spike := _foe("spiky", lane.call(c0.x + 5))
+	spike.dir = Vector3.RIGHT
+	spike.speed = 2.0
+	var poked := false
+	for i in 200:
+		await ticks(1)
+		if md.cell_of(spike.at + Vector3.RIGHT * spike.reach * 0.9) == wall:
+			poked = true
+	check(not poked, "an enemy walking at a wall stops with its body outside it")
+	check(spike.dir.x < 0.0, "...and turns round")
+	reset.call()
+
+	# a step up: climbed over several frames, not jumped to (a blocky step: smooth hills make it a slope)
+	var was_smooth: bool = md.smooth()
+	md.set_smooth(false)
+	for x in [c0.x + 6, c0.x + 7]:  # (a step up onto a little plateau, the wall out of the way)
+		for z in range(c0.y - 1, c0.y + 2):
+			md.set_height(x, z, h0 + 1)
+	var climber := _foe("spiky", lane.call(c0.x + 5))
+	climber.dir = Vector3.RIGHT
+	climber.speed = 1.6
+	var ys: Array[float] = []
+	for i in 90:
+		await ticks(1)
+		ys.append(climber.at.y)
+	var top := (h0 + 1) * MapData.STEP
+	var first_up := ys.find(ys.filter(func(y: float) -> bool: return y > h0 * MapData.STEP + 0.01)[0]) if ys.any(func(y: float) -> bool: return y > h0 * MapData.STEP + 0.01) else -1
+	var reached := -1
+	for i in ys.size():
+		if absf(ys[i] - top) < 0.001:
+			reached = i
+			break
+	check(first_up >= 0 and reached > first_up + 2, "a step up is climbed over a few frames, not jumped to (%d -> %d)" % [first_up, reached])
+	md.set_smooth(was_smooth)
+	for x in [c0.x + 6, c0.x + 7]:
+		for z in range(c0.y - 1, c0.y + 2):
+			md.set_height(x, z, h0 if x == c0.x + 6 else h0 + 3)
+	reset.call()
+
+	# each other: two dropped on one spot end up side by side
+	var a1 := _foe("walker", lane.call(c0.x + 4))
+	var a2 := _foe("walker", lane.call(c0.x + 4) + Vector3(0.05, 0, 0.02))
+	a1.speed = 0.0
+	a2.speed = 0.0
+	await ticks(30)
+	var need := (minf(a1.reach, a1.half_w) + minf(a2.reach, a2.half_w)) * 0.85
+	check(MapEnemies._flat(a1.at - a2.at) >= need, "enemies don't stand inside each other (%.2f apart, %.2f needed)" % [MapEnemies._flat(a1.at - a2.at), need])
+	reset.call()
+
+	# players: pressed into one, they're eased apart
+	p.invuln = 99.0
+	var bump := _foe("walker", ground + Vector3(0.15, -MapPlayer.FEET, 0))
+	bump.at.y = md.height_at(md.cell_of(bump.at).x, md.cell_of(bump.at).y) * MapData.STEP
+	bump.speed = 0.0
+	await ticks(20)
+	check(e._oval(bump, p.global_position, MapEnemies.PLAYER_R) >= 0.95, "a player and an enemy don't stand inside each other")
+	p.invuln = 0.0
+	p.bubble = false  # (a hit with no power-up bubbles you now: MapBubbles)
+	reset.call()
+
+	# the oval: in front of a long one you touch it, beside it at the same distance you don't
+	var boar := _foe("charger", lane.call(c0.x + 4))
+	boar.speed = 0.0
+	boar.look = Vector3.RIGHT
+	var gap := boar.half_w + MapEnemies.PLAYER_R + 0.15
+	check(boar.reach > boar.half_w + 0.1, "...its footprint is an oval, long the way it looks")
+	check(e._inside(boar, boar.at + Vector3(gap, 0, 0), MapEnemies.PLAYER_R) and not e._inside(boar, boar.at + Vector3(0, 0, gap), MapEnemies.PLAYER_R),
+		"close in front of a boar you touch it; as close beside it, you don't")
+	reset.call()
+
+	for c: Vector2i in saved:
+		md.set_height(c.x, c.y, saved[c][0])
+		md.set_ground(c.x, c.y, saved[c][1])
+	other.global_position = other_was
+
+
+## Pools: swimmable water with a floor (MapData "w"), and swimming in one (MapPlayer._swim_physics).
+## A 3D ladder (MapThings "ladder"): push toward it and you climb; at its top you step off onto the ledge.
+func _ladder_tests() -> void:
+	print("== ladders")
+	var p: MapPlayer = map_node.players[0]
+	var other: MapPlayer = map_node.players[1]
+	other.global_position += Vector3(0, 0, 6.0)
+	cur[0] = Vector3.ZERO
+	await ticks(20)
+	var m: MapData = map_node.map
+	var c := m.cell_of(p.global_position)
+	var top := Vector3((c.x + 0.5) * MapData.CELL, p.global_position.y - MapPlayer.FEET, (c.y + 0.5) * MapData.CELL)
+	var th: Dictionary = map_node.things.add("ladder", top, Node3D.new(), {"type": "ladder", "dir": "n", "h": 3})
+	check(is_equal_approx(float(th.top_y), top.y + 3 * MapData.STEP) and th.toward == Vector3(0, 0, -1),
+		"a ladder stands against its side, as tall as it's set")
+	p.global_position = Vector3(th.at.x, p.global_position.y, th.at.z + 0.5)
+	cur[0] = Vector3(0, -1, 0)  # (pushing north: toward it)
+	await ticks(12)
+	check(not p.ladder.is_empty(), "pushing toward a ladder grabs it")
+	var y0 := p.global_position.y
+	await ticks(20)
+	check(p.global_position.y > y0 + 0.5 and p.velocity == Vector3.ZERO, "...and climbs it (%.2f up)" % (p.global_position.y - y0))
+	for i in 120:
+		await ticks(1)
+		if p.ladder.is_empty():
+			break
+	check(p.ladder.is_empty() and p.global_position.y - MapPlayer.FEET >= float(th.top_y) - 0.1,
+		"...and at its top you step off onto the ledge")
+	cur[0] = Vector3.ZERO
+	map_node.things.things.erase(th)
+	if th.node_extra != null:
+		(th.node_extra as Node).queue_free()
+	p.global_position = top + Vector3(0, MapPlayer.FEET + 0.2, 0)
+	p.velocity = Vector3.ZERO
+	await ticks(40)
+	other.global_position -= Vector3(0, 0, 6.0)
+
+
+## The course grounds (MapGrounds): conveyors carry you, a bounce pad throws you up, molten lava knocks you out,
+## crumble gives way under you - painted under P1 on the live map (its looks don't matter here, only its cells).
+func _course_ground_tests() -> void:
+	print("== course grounds")
+	var md := MapData.new()
+	md.load_dict({"format": 1, "size": [4, 1], "ground": ["gxqo"], "height": ["1111"], "nodes": [], "paths": []})
+	check(md.has_ground(1, 0) and not md.has_land(1, 0) and not md.has_land(2, 0) and md.has_land(3, 0),
+		"molten lava and crumble are ground, but never where you come back")
+	var built: Dictionary = MapBuilder.terrain(md, false)
+	var slab := MapBuilder.crumble_slab(Node3D.new(), md, Vector2i(2, 0), true)
+	check(slab.body != null and is_equal_approx(float(slab.top), MapData.STEP), "a crumble cell is its own slab, at its height")
+	(built.mesh as Node).free()
+	(slab.node as Node).get_parent().free()
+	var p: MapPlayer = map_node.players[0]
+	var m: MapData = map_node.map
+	var other: MapPlayer = map_node.players[1]
+	other.global_position += Vector3(0, 0, 6.0)
+	cur[0] = Vector3.ZERO
+	await ticks(20)
+	var c := m.cell_of(p.global_position)
+	var was := m.ground_at(c.x, c.y)
+	var safe := p.last_safe
+	# a conveyor east
+	m.set_ground(c.x, c.y, "e")
+	var x0 := p.global_position.x
+	await ticks(15)
+	check(p.global_position.x > x0 + 0.4, "a conveyor carries you its way (%.2f east)" % (p.global_position.x - x0))
+	m.set_ground(c.x, c.y, was)
+	await ticks(30)
+	# a bounce pad
+	c = m.cell_of(p.global_position)
+	was = m.ground_at(c.x, c.y)
+	m.set_ground(c.x, c.y, "o")
+	var top := p.global_position.y
+	var y0 := top
+	for i in 30:
+		await ticks(1)
+		top = maxf(top, p.global_position.y)
+	m.set_ground(c.x, c.y, was)
+	check(top - y0 > 1.5, "a bounce pad throws you up (%.2f)" % (top - y0))
+	await ticks(90)
+	# crumble: it shakes, then drops away, and comes back
+	c = m.cell_of(p.global_position)
+	was = m.ground_at(c.x, c.y)
+	var slab2 := MapBuilder.crumble_slab(map_node, m, c, true)
+	map_node.grounds.crumbles.append(slab2)
+	slab2["state"] = 0
+	slab2["t"] = 0.0
+	map_node.grounds._by_cell[c] = slab2
+	m.set_ground(c.x, c.y, "q")
+	await ticks(roundi((MapGrounds.WAIT + MapGrounds.SHAKE) * 60.0) + 6)
+	check(int(slab2.state) == 2, "crumble shakes a moment after you stand on it, then drops away")
+	m.set_ground(c.x, c.y, was)
+	map_node.grounds.crumbles.erase(slab2)
+	map_node.grounds._by_cell.erase(c)
+	(slab2.node as Node).queue_free()
+	await ticks(60)
+	# molten lava: knocked out as by the sea (on an island: back where it was safe)
+	p.last_safe = safe
+	c = m.cell_of(p.global_position)
+	was = m.ground_at(c.x, c.y)
+	m.set_ground(c.x, c.y, "x")
+	await ticks(3)
+	m.set_ground(c.x, c.y, was)
+	check(p.splashed, "molten lava knocks you out (back on safe ground)")
+	await ticks(30)
+	other.global_position -= Vector3(0, 0, 6.0)
+
+
+## The underwater look (presentation): a camera put under the water fogs over and gets the underwater picture,
+## and comes back as it was once it's out. (No frames pass in between: the map's own camera stays put.)
+func _underwater_tests() -> void:
+	print("== underwater look")
+	var uw_node: MapUnderwater = map_node.underwater
+	check(uw_node != null, "the island has an underwater look")
+	if uw_node == null:
+		return
+	var uw_cam: Camera3D = map_node.camera
+	var uw_keep_hook: Callable = MapPlayer.water_hook
+	var uw_keep_env: Environment = uw_cam.environment
+	var uw_surface := uw_cam.global_position.y + 3.0
+	MapPlayer.water_hook = func(_at: Vector3) -> float: return uw_surface
+	for uw_i in 10:
+		uw_node.step(0.1)
+	check(uw_node.is_under(uw_cam) and uw_node.any_under() and uw_cam.environment != null
+		and uw_cam.environment != uw_keep_env and uw_cam.environment.fog_enabled,
+		"a camera under the water is under, in the water's fog")
+	check(uw_node._layer != null and uw_node._layer.visible, "...with the underwater picture over its view")
+	MapPlayer.water_hook = func(_at: Vector3) -> float: return -INF
+	for uw_i in 10:
+		uw_node.step(0.1)
+	check(not uw_node.is_under(uw_cam) and uw_cam.environment == uw_keep_env and not uw_node._layer.visible,
+		"out of the water: the camera and the picture as they were")
+	MapPlayer.water_hook = uw_keep_hook
+	_water_fx_tests()
+
+
+## Splashes and wakes (presentation): falling in throws up a splash, swimming along leaves rings behind,
+## and they all spread and fade away. Driven straight through _watch (no frames pass, the hook faked).
+func _water_fx_tests() -> void:
+	print("== splashes and wakes")
+	var fx: MapWaterFx = map_node.water_fx
+	check(fx != null, "the island has splashes and wakes")
+	if fx == null:
+		return
+	var fx_keep: Callable = MapPlayer.water_hook
+	MapPlayer.water_hook = func(_at: Vector3) -> float: return 0.0
+	fx._rings.clear()
+	fx._drops.clear()
+	fx._seen.clear()
+	fx._watch(-7, Vector3(0, 1.0, 0), 1.0, 1.0 / 60.0)
+	fx._watch(-7, Vector3(0, -0.2, 0), 1.0, 1.0 / 60.0)  # (in, fast: 72 units/s down)
+	check(fx._drops.size() >= 8 and fx._rings.size() >= 2, "falling in throws up a splash (%d drops, %d rings)" % [fx._drops.size(), fx._rings.size()])
+	var fx_before := fx._rings.size()
+	for fx_i in 30:  # swimming along at the top, 6 units/s
+		fx._watch(-7, Vector3(0.1 * (fx_i + 1), -0.4, 0), 1.0, 1.0 / 60.0)
+	check(fx._rings.size() >= fx_before + 3, "swimming along leaves a wake of rings (%d new)" % (fx._rings.size() - fx_before))
+	fx._draw()
+	check(fx._ring_mm.visible_instance_count == fx._rings.size() and fx._drop_mm.visible_instance_count == fx._drops.size(),
+		"...all of them drawn")
+	for fx_i in 40:
+		fx._age(0.1)
+	check(fx._rings.is_empty() and fx._drops.is_empty(), "...and they spread, fall back and fade away")
+	var fx_sea := false
+	for fx_n: Node in map_node.find_children("*", "MeshInstance3D", true, false):
+		var fx_m := (fx_n as MeshInstance3D).material_override as ShaderMaterial
+		if fx_m != null and fx_m.shader != null and fx_m.shader.code.contains("wave_slope") and fx_n.name != "PoolWater":
+			fx_sea = true
+	check(map_node.map.theme == "castle" or fx_sea, "the sea has rolling waves, glints and shore foam")
+	MapPlayer.water_hook = fx_keep
+
+
+## Picking up your own pet (presentation): only from a crouch, stood still on the ground - a GRAB standing or on
+## the move takes nothing. It hops up into your arms, GRAB throws it, it lands. And the hands-up bubble: holding
+## GRAB with nothing to pick up. Driven straight through _pet_grab (no frames pass: the sim's input and
+## pose for the moment set by hand, put back after).
+func _pet_grab_tests(q: MapPlayer) -> void:
+	print("== picking up pets")
+	var fol: MapFollowers = map_node.followers
+	var pg_line: Array = fol._lines.get(q, [])
+	if pg_line.is_empty():
+		check(false, "a pet line to test with")
+		return
+	q.global_position = map_node.map.cell_top(map_node.map.nearest_ground(map_node.map.cell_of(q.global_position), {})) + Vector3(0, MapPlayer.FEET + 0.05, 0)
+	await ticks(60)  # (settled on the ground)
+	var pg_keep_in := q.input
+	var pg_keep_mode := q.mode
+	var pg_keep_vel := q.velocity
+	var pg_dt := 1.0 / 60.0
+	var pg_pet: MapFollowers.Sprout = pg_line[0]
+	var pg_feet := q.global_position - Vector3(0, MapPlayer.FEET, 0)
+	pg_pet.global_position = pg_feet + Vector3(0.7, 0.0, 0.0)
+	var pg_none := InputFrame.new()
+	var pg_grab := InputFrame.new()
+	pg_grab.held = InputFrame.GRAB
+	pg_grab.pressed = InputFrame.GRAB
+	var pg_press := func() -> void:
+		q.input = pg_none
+		fol._pet_grab(q, pg_dt)
+		q.input = pg_grab
+		fol._pet_grab(q, pg_dt)
+	q.velocity = Vector3.ZERO
+	q.mode = MapPlayer.Mode.NORMAL
+	pg_press.call()
+	check(fol.holding(q) == null, "GRAB standing up next to a pet doesn't pick it up")
+	q.mode = MapPlayer.Mode.CROUCH
+	q.velocity = Vector3(5.0, 0.0, 0.0)
+	pg_press.call()
+	check(fol.holding(q) == null, "...nor crouched on the move")
+	q.velocity = Vector3.ZERO
+	pg_press.call()
+	check(q.grounded(), "(stood on the ground)")
+	check(fol.holding(q) == pg_pet, "crouched, still, on the ground: GRAB picks up your pet")
+	if fol.holding(q) == pg_pet:
+		check(not q.hands_up(), "...no hands-up bubble then")
+		for pg_i in 40:
+			fol._pet_grab(q, pg_dt)
+		check(pg_pet.hop >= 1.0 and q.pet_held == pg_pet and pg_pet.global_position.distance_to(fol._arms(q)) < 0.05,
+			"it hops up into your arms")
+		q.mode = MapPlayer.Mode.NORMAL
+		pg_press.call()
+		check(fol.holding(q) == null and pg_pet.flying and q.pet_held == null, "GRAB again throws it")
+		q.input = pg_none
+		for pg_i in 400:
+			fol._pet_grab(q, pg_dt)
+			if not pg_pet.flying:
+				break
+		check(not pg_pet.flying, "...and it comes down again")
+	q.mode = MapPlayer.Mode.NORMAL
+	q.input = pg_grab
+	check(q.hands_up(), "holding GRAB with nothing to pick up: hands up")
+	q._show_hands(pg_dt)
+	check(q.hands_sprite != null and q.hands_sprite.visible and q.hands_sprite.texture != null, "...the hands bubble shows over them")
+	q.input = pg_none
+	q._show_hands(pg_dt)
+	check(not q.hands_sprite.visible, "...and goes when they let go")
+	q.input = pg_keep_in
+	q.mode = pg_keep_mode
+	q.velocity = pg_keep_vel
+	fol._grab_was.erase(q)
+	# Pets swim: over the water they float at the top, bobbing, and leave a wake.
+	var sw_keep: Callable = MapPlayer.water_hook
+	MapPlayer.water_hook = func(_at: Vector3) -> float: return 0.0
+	var sw_pet: MapFollowers.Sprout = pg_line[0]
+	var sw_keep_at := sw_pet.global_position
+	sw_pet.global_position = Vector3(-60.0, 3.0, -60.0)  # (off the island: open water)
+	sw_pet.lift = 0.0
+	for sw_i in 120:
+		fol._fall(sw_pet, 1.0 / 30.0)
+	var sw_y := sw_pet.global_position.y
+	check(sw_pet.swimming and absf(sw_y + MapFollowers.FLOAT_SINK) <= MapFollowers.BOB + 0.02,
+		"a pet over the water floats at the top, bobbing (feet %.2f under)" % -sw_y)
+	var sw_fx: MapWaterFx = map_node.water_fx
+	if sw_fx != null:
+		sw_fx._rings.clear()
+		sw_fx._seen.clear()
+		for sw_i in 40:
+			sw_pet.global_position.x += 0.08
+			sw_fx._watch(-9, sw_pet.global_position, MapWaterFx.PET_SIZE, 1.0 / 60.0)
+		check(sw_fx._rings.size() >= 2, "...and paddling along leaves a little wake (%d rings)" % sw_fx._rings.size())
+	# A sea pet dives after its leader under the water; a winged one hovers over it, and flies up high after them.
+	var sw_kinds: Array = PropModels.PETS.map(func(e: Array) -> String: return str(e[2]))
+	var sw_sea := MapFollowers.Sprout.new(sw_kinds.find("shark"))
+	var sw_fly := MapFollowers.Sprout.new(sw_kinds.find("dragon"))
+	var sw_walk := MapFollowers.Sprout.new(sw_kinds.find("pig"))
+	for sw_s: MapFollowers.Sprout in [sw_sea, sw_fly, sw_walk]:
+		fol.add_child(sw_s)
+		sw_s.global_position = Vector3(-60.0, 0.0, -60.0)
+		sw_s.lead_y = -3.0  # (their leader 3 under)
+		sw_s.lift = 0.0
+	check(sw_sea.sea and not sw_sea.flier and sw_fly.flier and not sw_walk.sea and not sw_walk.flier, "sea, winged and walking pets known apart")
+	sw_sea.lane = MapFollowers.Lane.UNDER
+	sw_fly.lane = MapFollowers.Lane.SKY
+	sw_walk.lane = MapFollowers.Lane.GROUND
+	for sw_i in 150:
+		for sw_s: MapFollowers.Sprout in [sw_sea, sw_fly, sw_walk]:
+			fol._fall(sw_s, 1.0 / 30.0)
+	check(sw_sea.diving and sw_sea.global_position.y < -2.0, "a sea pet dives down after its leader (%.2f)" % sw_sea.global_position.y)
+	check(not sw_fly.diving and absf(sw_fly.global_position.y - MapFollowers.SKY_H) < 0.15, "a winged pet flies in the sky lane over the water (%.2f)" % sw_fly.global_position.y)
+	check(sw_walk.swimming and absf(sw_walk.global_position.y + MapFollowers.FLOAT_SINK) < 0.1, "...a walking one floats on top")
+	for sw_s: MapFollowers.Sprout in [sw_sea, sw_fly, sw_walk]:
+		sw_s.queue_free()
+	var sw_spot := fol.on_ground(Vector3(-60.0, 0.0, -58.0), Vector3(-60.0, 0.0, -60.0))
+	check(Vector2(sw_spot.x + 60.0, sw_spot.z + 58.0).length() < 0.01, "a spot out on the water stays on the trail (not pulled in on its leader)")
+	var wp := MapBuilder.warp_pad("meadow")
+	check(wp.get_child_count() >= 2, "a warp pad: a little Start pad with a glowing ring")
+	wp.free()
+	var rb_line: Array = fol._lines.get(q, [])
+	if rb_line.size() >= 2:
+		var rb_at: Array = rb_line.map(func(e: Node3D) -> Vector3: return e.global_position)
+		fol.rebuild(q)
+		var rb_new: Array = fol._lines.get(q, [])
+		var rb_same := rb_new.size() == rb_at.size()
+		for rb_i in mini(rb_new.size(), rb_at.size()):
+			rb_same = rb_same and (rb_new[rb_i] as Node3D).global_position.distance_to(rb_at[rb_i]) < 0.001
+		check(rb_same, "changing a hat or costume leaves the pets where they are")
+	map_node._show_card_text("P1 got Triple Jump!")
+	map_node._place_card(5.0)
+	var nt_mid: bool = map_node._card.visible
+	map_node._place_card(5.5)
+	check(nt_mid and not map_node._card.visible, "a notice on the card fades away by itself after 10 s")
+	sw_pet.global_position = sw_keep_at
+	sw_pet.swimming = false
+	MapPlayer.water_hook = sw_keep
+
+
+func _swim_tests() -> void:
+	print("== pools and swimming")
+	var md := MapData.new()
+	md.load_dict({"format": 1, "size": [3, 1], "ground": ["gwg"], "height": ["222"], "nodes": [], "paths": []})
+	check(md.is_pool(1, 0) and not md.has_land(1, 0) and md.has_ground(1, 0) and md.has_land(0, 0),
+		"a Pool is ground but not land (no respawning in it, no walking enemies)")
+	check(md.floor_height(1, 0) == 2 - MapData.POOL_STEPS and md.floor_height(0, 0) == 2
+		and is_equal_approx(md.pool_surface(Vector2i(1, 0)), 2 * MapData.STEP - MapData.POOL_SINK)
+		and md.pool_surface(Vector2i(0, 0)) == -INF, "...its floor sits POOL_STEPS under its water")
+	var built: Dictionary = MapBuilder.terrain(md, false)
+	var low: float = (built.mesh as MeshInstance3D).mesh.get_aabb().position.y
+	check(low <= (2 - MapData.POOL_STEPS) * MapData.STEP + 0.01, "the terrain goes down to the pool's floor (%.1f)" % low)
+	check(MapBuilder.pool_water(md) != null, "...and there's water over it")
+	(built.mesh as Node).free()
+	# swimming: water over where P1 stands
+	var p: MapPlayer = map_node.players[0]
+	var keep: Callable = MapPlayer.water_hook
+	var floor_y := p.global_position.y
+	var surface := floor_y + 1.6
+	MapPlayer.water_hook = func(_at: Vector3) -> float: return surface
+	cur[0] = Vector3.ZERO
+	await ticks(60)
+	check(p.in_water and not p.surfaced and absf(p.velocity.y) < 0.05, "down in a pool, let go and you stay down (no floating up)")
+	var under_x := p.global_position.x
+	cur[0] = Vector3(1, 0, 0)
+	await ticks(30)
+	print("  (underwater, holding right: moved %.2f)" % (p.global_position.x - under_x))
+	check(p.global_position.x - under_x > 0.5, "underwater, the stick swims you along (%.2f)" % (p.global_position.x - under_x))
+	cur[0] = Vector3.ZERO
+	p.global_position.x = under_x
+	p.velocity = Vector3.ZERO
+	await ticks(10)
+	p.global_position.y = surface - MapPlayer.CHEST - MapPlayer.SWIM_FLOAT - 0.1
+	p.velocity = Vector3.ZERO
+	await ticks(90)
+	var chest := surface - (p.global_position.y + MapPlayer.CHEST)
+	check(p.in_water and p.surfaced and absf(chest - MapPlayer.SWIM_FLOAT) < 0.15,
+		"at a pool's top you float (chest %.2f under)" % chest)
+	cur[0] = Vector3(0, 0, InputFrame.CROUCH)
+	await ticks(9)
+	check(not p.surfaced and p.velocity.y < -Tuning.SWIM_DIVE_SPEED * MapPlayer.MAP_SCALE * 0.5,
+		"hold Crouch to dive (%.2f)" % p.velocity.y)
+	await ticks(60)
+	cur[0] = Vector3(0, 0, InputFrame.JUMP)
+	await ticks(20)
+	check(p.velocity.y > 0.0, "hold Jump underwater to swim up")
+	for i in 120:  # (keep holding it: all the way back up to the top)
+		if p.surfaced:
+			break
+		await ticks(1)
+	check(p.surfaced, "...back up to the top")
+	cur[0] = Vector3.ZERO
+	await ticks(4)
+	cur[0] = Vector3(0, 0, InputFrame.JUMP)
+	await ticks(2)
+	check(p.velocity.y > Tuning.SWIM_STROKE * -1.5 * MapPlayer.MAP_SCALE, "at the top, Jump leaps out (%.2f)" % p.velocity.y)
+	cur[0] = Vector3.ZERO
+	MapPlayer.water_hook = keep
+	await ticks(90)
+	check(not p.in_water, "out of the water, you're out of it")
+
+
+func _thing(type: String, at: Vector3, entity := {}) -> Dictionary:
+	var node := Sprite3D.new()
+	map_node.add_child(node)
+	var e := Catalog.defaults(type)
+	e.merge(entity, true)
+	return map_node.things.add(type, at, node, e, "test#%s" % type)
+
+
+## The Catalog's other things, working on the map.
+func _thing_tests() -> void:
+	print("== the mini menus and the cameras")
+	Session.settings.mini_pause = true
+	var who: Array[int] = map_node.cam_slots()
+	check(who == [0], "by default P1 alone steers the camera (%s)" % str(who))
+	Session.settings.cam_p2 = true
+	who = map_node.cam_slots()
+	check(who.has(0) and who.has(1), "...and another player can be switched on to share it (%s)" % str(who))
+	Session.settings.cam_p2 = false
+	await _press(0, InputFrame.PAUSE)
+	check(map_node._mini.is_open(0) and not map_node._paused, "Pause pops up a little menu and doesn't stop the map")
+	var other: MapPlayer = map_node.players[1]
+	var other_from: Vector3 = other.global_position
+	cur[1] = Vector3(1, 0, 0)
+	await ticks(20)
+	cur[1] = Vector3.ZERO
+	check(other.global_position.distance_to(other_from) > 0.5, "...everyone else keeps moving")
+	var me_from: Vector3 = map_node.players[0].global_position
+	cur[0] = Vector3(1, 0, 0)
+	await ticks(20)
+	cur[0] = Vector3.ZERO
+	check(map_node.players[0].global_position.distance_to(me_from) < 0.3, "...and you stand still while it's open")
+	map_node._mini.close(0)
+	await ticks(3)
+	cur[0] = Vector3(0, 0, InputFrame.PAUSE)
+	await ticks(90)
+	cur[0] = Vector3.ZERO
+	check(map_node._paused and not map_node._mini.is_open(0), "holding Pause fills the ring and opens the full menu")
+	map_node._close_pause()
+	await ticks(5)
+	map_node._mini.open(0, "pause")
+	await ticks(3)
+	map_node._mini._picked(map_node._mini._options(0).find("Controls"), 0)
+	await ticks(3)
+	check(map_node._paused and map_node._controls_open, "Jump on Controls in the little menu opens the Controls page")
+	map_node._close_pause()
+	await ticks(5)
+	var map_cards: float = map_node.hud._chips.scale.x
+	await _press(0, InputFrame.STORAGE)
+	check(map_node._mini.is_open(0), "Storage pops up the little inventory")
+	map_node._mini._cycle(0, 0, 1)
+	await ticks(20)
+	check(absf(map_node.hud._chips.scale.x - map_cards) < 0.01, "...and changing a colour keeps the HUD cards the same size")
+	map_node._mini.close(0)
+	await ticks(3)
+	await _press(0, InputFrame.STORAGE)
+	var owned_before: Dictionary = Session.owned.duplicate(true)
+	Session.owned[0] = {"hats": ["cap"], "trails": [], "trail": "", "costumes": ["tiger"], "costume": ""}
+	map_node._mini._cycle(0, 2, 1)
+	check(Session.costume_of(0) == "tiger" and map_node.players[0].costume == "tiger", "...and a costume goes on you live")
+	map_node._mini.close(0)
+	await ticks(3)
+	Session.owned = owned_before
+	map_node.on_cosmetics_changed(0)
+	Session.settings.mini_pause = false  # (the other tests want the big menus)
+	print("== the mouse camera")
+	var hero: MapPlayer = map_node.players[0]
+	var from: Vector3 = hero.global_position
+	map_node.look_around(Vector2(-PI / 2.0 / map_node.MOUSE_TURN, 0))
+	await ticks(2)
+	check(absf(absf(map_node.cam_yaw) - PI / 2.0) < 0.01 and absf(map_node.camera.global_rotation.y - map_node.cam_yaw) < 0.01,
+		"the mouse turns the map camera")
+	cur[0] = Vector3(0, -1, 0)  # up on the stick
+	await ticks(20)
+	cur[0] = Vector3.ZERO
+	var went: Vector3 = hero.global_position - from
+	var ahead: Vector3 = -map_node.camera.global_transform.basis.z
+	check(Vector2(went.x, went.z).normalized().dot(Vector2(ahead.x, ahead.z).normalized()) > 0.9, "...and up on the stick goes the way it's facing")
+	map_node.look_around(Vector2(0, -100000))
+	check(map_node.cam_pitch == map_node.LOOK_UP_MIN, "...and it can't tip over (it looks up at the sky, no further)")
+	map_node.cam_yaw = 0.0
+	map_node.cam_pitch = map_node.PITCH
+	await ticks(20)
+	hero.global_position = from
+	hero.velocity = Vector3.ZERO
+	print("== level things on the map")
+	map_node._roster_changed()
+	map_node._roster_changed()
+	check(map_node.hud.card_count() == Session.roster.size(), "someone joining or leaving doesn't double the HUD cards (%d for %d)"
+		% [map_node.hud.card_count(), Session.roster.size()])
+	var p: MapPlayer = map_node.players[0]
+	var ground := p.global_position
+	var at := func(off: Vector3) -> Vector3:
+		var v: Vector3 = ground + off
+		v.y = map_node.map.height_at(map_node.map.cell_of(v).x, map_node.map.cell_of(v).y) * MapData.STEP
+		return v
+	var keep: Array[Dictionary] = map_node.things.things.duplicate()
+	var clean := func() -> void:
+		map_node.things.things.assign(keep)
+		p.invuln = 0.0
+		p.bubble = false  # (a hit with no power-up bubbles you now: MapBubbles)
+		p.bonk_t = 0.0
+		p.global_position = ground
+		p.velocity = Vector3.ZERO
+
+	# channels: a lever opens a gate on its number, and a mover waits for it
+	var gate := _thing("gate", at.call(Vector3(6, 0, 0)), {"channel": 7})
+	var lever := _thing("lever", at.call(Vector3(1, 0, 0)), {"channel": 7})
+	var mover := _thing("mover", at.call(Vector3(9, 0, 4)), {"channel": 7, "path": "0,0 3,0"})
+	await ticks(3)
+	check(gate.body.visible and not gate.shape.disabled, "a gate stays shut")
+	var x0: float = mover.at.x
+	check(x0 == mover.home.x, "...and a mover on the channel waits")
+	p.spin_t = 0.2
+	await ticks(2)
+	p.spin_t = 0.0
+	await ticks(20)
+	check(lever.on and not gate.body.visible and gate.shape.disabled, "spin a lever: its gate opens")
+	check(mover.at.x > x0, "...and its mover goes")
+	await ticks(40)
+	cur[0] = Vector3(0, 0, InputFrame.GRAB)
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	await ticks(2)
+	check(not lever.on, "Grab at a lever flips it too (a power-up can take over the spin)")
+	clean.call()
+
+	# a plate needs its weight
+	var plate := _thing("plate", at.call(Vector3.ZERO), {"need": 1, "channel": 8})
+	await ticks(2)
+	check(plate.on and map_node.things.powered(8), "standing on a plate powers its channel")
+	p.global_position = ground + Vector3(4, 0, 0)
+	await ticks(2)
+	check(not plate.on, "...and stepping off stops it")
+	clean.call()
+
+	# hazards
+	var saw := _thing("saw", at.call(Vector3(0.3, 0, 0)), {"path": "0,0"})
+	await ticks(2)
+	check(p.invuln > 0.0, "a saw hurts")
+	clean.call()
+	var bar := _thing("firebar", at.call(Vector3(1.4, 0, 0)), {"length": 4, "speed": 180})
+	await ticks(70)
+	check(p.invuln > 0.0, "a firebar swings round and catches you")
+	clean.call()
+	_thing("cannon", at.call(Vector3(5, 0, 0)))
+	await ticks(2)
+	check(map_node.enemies.shots.size() > 0, "a cannon fires at you")
+	for s in map_node.enemies.shots:
+		s.node.queue_free()
+	map_node.enemies.shots.clear()
+	clean.call()
+
+	# pickups and stops
+	var crowns: int = Session.crowns_total()
+	var medal := _thing("medal", at.call(Vector3.ZERO))
+	await ticks(2)
+	check(Session.crowns_total() == crowns + 1 and Session.has_island_crown("test#medal") and Session.map_taken.has("test#medal")
+		and not medal.node.visible, "an island's crown counts with the levels' crowns, once")
+	check(p.cheer_t > 0.0, "...and its finder holds it up a moment (no control)")
+	await ticks(int(MapPlayer.CHEER_TIME * 60.0) + 2)
+	check(p.cheer_t <= 0.0, "...then plays on")
+	Session.stats.erase(Session.ISLE + "test#medal")
+	Session.map_taken.erase("test#medal")
+	clean.call()
+	var cp := _thing("checkpoint", at.call(Vector3.ZERO))
+	await ticks(2)
+	check(cp.on and map_node.checkpoints.has(cp.at), "a checkpoint marks where you land when hurt")
+	map_node.checkpoints.clear()
+	clean.call()
+	var a := _thing("warp", at.call(Vector3.ZERO), {"id": "a", "to": "b"})
+	var b := _thing("warp", at.call(Vector3(7, 0, 0)), {"id": "b", "to": ""})
+	await ticks(1)
+	p.global_position = at.call(Vector3.ZERO) + Vector3(0, MapPlayer.FEET + 0.02, 0)
+	await ticks(10)
+	cur[0] = Vector3(0, 0, InputFrame.CROUCH)
+	await ticks(3)
+	cur[0] = Vector3.ZERO
+	check(p.beam_k > 0.0 and p.warp_t > 0.0, "crouch on a warp: beamed up, as fast travel (held still)")
+	await ticks(int((MapThings.WARP_UP + MapThings.WARP_FLY + MapThings.WARP_DOWN) * 60.0) + 6)
+	check(p.global_position.distance_to(b.at) < 2.5 and p.beam_k <= 0.0 and p.warp_t <= 0.0,
+		"...and down out of the one it names")
+	await ticks(10)
+	clean.call()
+	var sign_t := _thing("sign", at.call(Vector3(1, 0, 0)), {"text": "Hello"})
+	await ticks(2)
+	check(sign_t.label.visible and sign_t.label.text == "Hello", "a sign talks when you're near")
+	sign_t.label.queue_free()
+	clean.call()
+	var goal := _thing("goal", at.call(Vector3.ZERO))
+	await ticks(2)
+	check(goal.on, "a goal flag can be reached")
+	clean.call()
+	check(map_node.state_values().size() > 0 and MapThings.LEVEL_ONLY.has("room"), "they're in the lockstep state")
+
+
+func _bot_signal_tests() -> void:
+	var p: MapPlayer = map_node.players[0]
+	var b: MapPlayer = map_node.players[1]
+	var start: Dictionary = map_node.map.node("start")
+	var home: Vector3 = map_node.map.cell_top(map_node.map.node_cell(start)) + Vector3(0, MapPlayer.FEET + 0.1, 1.6)
+	if map_node._paused:
+		map_node._close_pause()  # (the shop tests leave it open)
+	var keep_device = map_node._devices[1]
+	map_node._devices[1] = BotBrain.DEVICE
+	var place := func() -> void:
+		p.global_position = home
+		b.global_position = home + Vector3(-3.0, 0.0, 0.0)
+		p.velocity = Vector3.ZERO
+		b.velocity = Vector3.ZERO
+		b.bot_plan = ""
+		b.bot_order = ""
+	place.call()
+	await ticks(20)
+	cur[0] = Vector3(0, 0, InputFrame.SIG_STACK)
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	check(p.signal_kind == "stack" and p.signal_t > 0.0 and b.bot_order == "stack", "map: the Stack signal reaches a bot")
+	for i in 120:
+		await ticks(1)
+		if b.carrier == p:
+			break
+	check(b.carrier == p, "map: ...and it climbs on your head")
+	await ticks(4)
+	check(p.signal_sprite != null, "map: ...with a signal bubble over you")
+	cur[0] = Vector3(0, 0, InputFrame.SIG_STACK)
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	for i in 40:
+		await ticks(1)
+		if b.carrier == null:
+			break
+	check(b.carrier == null, "map: ...and hops off when you signal again")
+	await ticks(60)
+
+	place.call()
+	await ticks(20)
+	cur[0] = Vector3(0, 0, InputFrame.SIG_THROW)
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	var lifted := false
+	for i in 150:
+		await ticks(1)
+		lifted = lifted or p.carrier == b
+		if lifted and p.carrier == null:
+			break
+	check(lifted and p.carrier == null and p.velocity.y > 2.0, "map: the Throw signal: it picks you up and throws you (vy %.1f)" % p.velocity.y)
+	await ticks(90)
+
+	place.call()
+	await ticks(20)
+	cur[0] = Vector3(0, 0, InputFrame.GRAB)
+	lifted = false
+	for i in 150:
+		await ticks(1)
+		lifted = lifted or p.carrier == b
+		if lifted:
+			break
+	cur[0] = Vector3.ZERO
+	check(lifted, "map: hold Grab and a bot gives you a lift")
+	await ticks(90)
+
+	place.call()
+	b.bot_owners = 1 << 5
+	await ticks(10)
+	cur[0] = Vector3(0, 0, InputFrame.SIG_ATTACK)
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	check(b.signal_t == 0.0, "map: someone else's bot ignores you")
+	b.bot_owners = 0
+	var chest: Dictionary = MapBuilder.chest(map_node, home + Vector3(2.5, -MapPlayer.FEET, 0.0), "wood", "test_chest", false, map_node.map.theme)
+	map_node._chests.append(chest)
+	await ticks(4)
+	var coins := Session.coins_of(0)
+	cur[0] = Vector3(0, 0, InputFrame.SIG_ATTACK)
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	for i in 180:
+		await ticks(1)
+		if chest.opened:
+			break
+	check(chest.opened and Session.coins_of(0) > coins, "map: the Attack signal: a bot smashes a chest, and what's in it is yours")
+	map_node._chests.erase(chest)
+	b.bot_order = ""
+	b.bot_plan = ""
+
+	# the Bots page from the pause menu
+	var keep_entry: Dictionary = Session.roster[1].duplicate(true)
+	Session.roster[1].device = BotBrain.DEVICE
+	await _press(0, InputFrame.PAUSE)
+	check(map_node._paused and map_node._pause_options().has("Bots"), "map: the pause menu has Bots")
+	map_node._open_menu(MapMenus.Bots.new(map_node, 0), true)
+	await ticks(3)
+	var menu := map_node._menu as MapMenus.Bots
+	check(menu != null and menu.page.panel.find_child("skill1", true, false) != null, "map: ...the same Bots page as the lobby")
+	menu.page.bot_set(1, 1, 8, BotBrain.HELPER | BotBrain.COLLECTOR, 30)
+	check(b.bot_owners == 1 and b.bot_skill == 8 and b.bot_traits == BotBrain.HELPER | BotBrain.COLLECTOR and b.bot_warp == 30
+		and int(Session.roster[1].bot_skill) == 8, "map: changing a bot there changes it now, and it stays changed")
+	menu.page.panel.rebuild()
+	await ticks(1)
+	check(menu.page.panel.find_child("warp1", true, false) == null, "map: no warp slider while Warps is off")
+	menu.page.bot_set(1, 1, 8, BotBrain.WARPS, 30)
+	Session.roster[1].bot_traits = BotBrain.WARPS
+	menu.page.panel.rebuild()
+	await ticks(2)
+	check(menu.page.panel.find_child("warp1", true, false) != null, "map: ...it shows once Warps is on")
+	menu.page.bot_name(1)
+	await ticks(2)
+	menu.page.keys._box.text = "Rusty"
+	menu.page.keys._done()
+	await ticks(3)
+	check(b.tag.text == "Rusty" and menu.page.keys == null, "map: ...its name too")
+	var n_before := Session.roster.size()
+	menu.page.bot_duplicate(1)
+	await ticks(3)
+	var twin: Dictionary = Session.roster[-1]
+	check(Session.roster.size() == n_before + 1 and int(twin.bot_skill) == 8 and int(twin.bot_traits) == int(Session.roster[1].bot_traits)
+		and str(twin.name) == "Rusty 2" and int(twin.color) != int(Session.roster[1].color),
+		"map: Duplicate makes a copy of a bot, with a numbered name and a colour of its own (%s)" % str(twin.name))
+	menu.page.bot_remove()
+	await ticks(3)
+	var hat := int(Session.roster[1].get("hat", -1))
+	menu.page.bot_close()
+	await ticks(3)
+	check(map_node._menu == null and map_node._paused, "map: Close goes back to the pause menu")
+	map_node._close_pause()
+	Session.roster[1] = keep_entry
+	map_node._devices[1] = keep_device
+	b.tag.text = Session.tag_of(1)
+	b.bot_owners = 0
+	b.bot_skill = 5
+	b.bot_traits = BotBrain.DEFAULT_TRAITS
+	b.bot_warp = BotBrain.WARP_DEFAULT
+	await ticks(30)
+
+
+## A brand-new save's first look at World 1: the opening cinematic, once.
+func _opening_tests() -> void:
+	var keep := [Session.stats.duplicate(true), Session.seen_maps.duplicate(true), Session.map_path]
+	Session.stats.clear()
+	Session.seen_maps.clear()
+	Session.map_path = "res://maps/world_1.json"
+	Session.skip_intros = false
+	get_tree().change_scene_to_file("res://scenes/map.tscn")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	map_node = get_tree().current_scene
+	map_node.input_provider = _provider
+	await ticks(10)
+	var p0: MapPlayer = map_node.players[0]
+	var at := p0.global_position
+	check(map_node._opening_t > 0.0 and Session.seen_maps.has("opening") and map_node.hud.find_child("BossIntro", true, false) != null,
+		"a fresh save opens World 1 with its cinematic (letterbox, the world's name)")
+	cur[0] = Vector3(1, 0, InputFrame.RUN)
+	await ticks(20)
+	check(p0.global_position.distance_to(at) < 0.3, "...everyone held still while it plays")
+	cur[0] = Vector3.ZERO
+	await ticks(30)
+	await _press(0, InputFrame.JUMP)
+	check(map_node._opening_t == 0.0, "...and Jump skips it")
+	cur[0] = Vector3(1, 0, 0)
+	await ticks(20)
+	cur[0] = Vector3.ZERO
+	check(p0.global_position.distance_to(at) > 0.5, "...then you can walk")
+	get_tree().change_scene_to_file("res://scenes/map.tscn")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	map_node = get_tree().current_scene
+	map_node.input_provider = _provider
+	await ticks(5)
+	check(map_node._opening_t == 0.0, "it plays once per save")
+	Session.skip_intros = true
+	Session.stats = keep[0]
+	Session.seen_maps = keep[1]
+	Session.map_path = keep[2]
+
+
+## The open islands joined into one sea: World 1's bridge to World 2 is a crossing (a pipe of kind "bridge") that
+## takes the group across to World 2's bridge back - not its pipe - and the rest of the sea lies on the horizon.
+func _bridge_tests() -> void:
+	var keep: String = Session.map_path
+	Session.map_unlock_all = true
+	Session.map_path = "res://maps/world_1.json"
+	get_tree().change_scene_to_file("res://scenes/map.tscn")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	map_node = get_tree().current_scene
+	map_node.input_provider = _provider
+	await ticks(5)
+	var bridge: Dictionary = map_node.map.node("bridge_world_2")
+	check(not bridge.is_empty() and str(bridge.get("kind", "")) == "bridge" and str(bridge.get("to", "")) == "res://maps/world_2.json",
+		"World 1 has a bridge to World 2")
+	var horizon: Node = map_node.get_node_or_null("Horizon")
+	check(horizon != null and horizon.find_children("FarIsland*", "", true, false).size() >= 3
+		and horizon.find_children("BridgeSpan*", "", true, false).size() == 1,
+		"the other islands lie on the horizon, and a long bridge spans the sea to World 2 (%s)" % (str(horizon.get_children().map(func(n: Node) -> String: return n.name)) if horizon != null else "none"))
+	var p0: MapPlayer = map_node.players[0]
+	p0.global_position = map_node.map.cell_top(map_node.map.node_cell(bridge)) + Vector3(0, 1.0, 0)
+	await ticks(10)
+	map_node._activate(bridge, p0)
+	await ticks(2)
+	check(Session.map_path == "res://maps/world_2.json" and Session.map_arrive == "res://maps/world_1.json#bridge",
+		"crossing it takes everyone to World 2 (%s, %s)" % [Session.map_path, Session.map_arrive])
+	get_tree().change_scene_to_file("res://scenes/map.tscn")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	map_node = get_tree().current_scene
+	map_node.input_provider = _provider
+	await ticks(10)
+	var end: Vector3 = map_node.map.cell_top(map_node.map.node_cell(map_node.map.node("bridge_world_1")))
+	var pipe: Vector3 = map_node.map.cell_top(map_node.map.node_cell(map_node.map.node("back1")))
+	var at: Vector3 = map_node.players[0].global_position
+	check(Vector2(at.x - end.x, at.z - end.z).length() < 6.0 and Vector2(at.x - pipe.x, at.z - pipe.z).length() > 10.0,
+		"...arriving at World 2's bridge back, not its pipe")
+	# A stump: the dive first (run up, vault on, arms up, sucked down, pets after), then off - on its own ticks.
+	var stump: Dictionary = map_node.map.node("back1")
+	var p1: MapPlayer = map_node.players[0]
+	var c: Vector3 = map_node.map.cell_top(map_node.map.node_cell(stump))
+	p1.global_position = c + Vector3(1.6, MapPlayer.FEET, 0)
+	await ticks(3)
+	map_node._activate(stump, p1)
+	check(p1.diving and not map_node._dive.is_empty() and not map_node._leaving, "a stump starts the dive, not the trip")
+	var top_seen := false
+	var poses := {}
+	for i in int(map_node.DIVE_TIME * 60.0) - 6:
+		await ticks(1)
+		poses[p1.dive_pose] = true
+		top_seen = top_seen or (p1.global_position.y > c.y + map_node.STUMP_RIM + MapPlayer.FEET - 0.05 and p1.dive_pose == "dance_cheer")
+		if p1.visible and p1.global_position.y - MapPlayer.FEET + MapPlayer.DIVE_HEIGHT * p1.dive_k.y < c.y + map_node.STUMP_RIM - 0.01:
+			poses["drawn inside"] = true
+	check(not map_node._leaving and top_seen and poses.has("crouch") and poses.has("jump") and p1.dive_gone and not p1.visible
+		and not poses.has("drawn inside") and p1.dive_pets_t > 0.0, "...they vault up on top, cheer, and go down it, not drawn once in (%s)" % [poses.keys()])
+	await ticks(12)
+	check(map_node._leaving and map_node._dive.is_empty(), "...then the trip")
+	# Out the other end: shot out of World 1's stump back to World 2, one by one, and down on their spots.
+	get_tree().change_scene_to_file("res://scenes/map.tscn")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	map_node = get_tree().current_scene
+	map_node.input_provider = _provider
+	var unseen: bool = map_node.players.all(func(q: MapPlayer) -> bool: return q.dive_gone and q.popping)
+	await ticks(3)
+	var started: bool = unseen and not map_node._pop.is_empty() and map_node.players.all(func(q: MapPlayer) -> bool: return not q.visible)
+	var hidden_at_first: bool = started and map_node.players[0].dive_gone
+	var flew := false
+	for i in 240:
+		if map_node._pop.is_empty():
+			break
+		await ticks(1)
+		flew = flew or (map_node.players[0].visible and map_node.players[0].popping and map_node.players[0].dive_pose == "jump")
+	var q0: MapPlayer = map_node.players[0]
+	var way: Dictionary = map_node.map.node(map_node._nearest_node(q0.global_position))
+	check(started and hidden_at_first and flew and map_node._pop.is_empty() and not q0.popping and q0.visible and q0.dive_pose == ""
+		and str(way.get("type", "")) == "pipe", "...and out of the stump on the other side, shot out and landed (%s, %s, %s)" % [started, hidden_at_first, flew])
+	var sizes: Array = []
+	for line: Array in map_node.followers._lines.values():
+		for sp: Node3D in line:
+			sizes.append(snappedf(sp.scale.x, 0.01))
+	check(sizes.all(func(x: float) -> bool: return is_equal_approx(x, MapFollowers.SIZE)), "...their pets out with them at full size (%s)" % [sizes])
+	# A pet's cage: Grab at it breaks it open - the pet is theirs, joins their line, and they cheer while it flies up.
+	var cage := {}
+	for th: Dictionary in map_node.things.things:
+		if str(th.type) == "captive" and not th.on:
+			cage = th
+			break
+	check(not cage.is_empty(), "World 2 has a pet's cage")
+	var occ: OccluderInstance3D = map_node.find_child("GroundOccluder", true, false)
+	var above := 0
+	if occ != null:
+		var mp: MapData = map_node.map
+		for vtx: Vector3 in (occ.occluder as ArrayOccluder3D).vertices:
+			for d: Vector2i in [Vector2i(0, 0), Vector2i(-1, 0), Vector2i(0, -1), Vector2i(-1, -1)]:
+				var cc := Vector2i(int(vtx.x / MapData.CELL) + d.x, int(vtx.z / MapData.CELL) + d.y)
+				if cc.x >= 0 and cc.y >= 0 and cc.x < mp.width and cc.y < mp.depth and vtx.y > mp.cell_top(cc).y - 0.2:
+					above += 1
+	check(occ != null and above == 0, "an island's ground occludes what's behind its hills, never poking out of the ground (%s, %d above)" % [occ != null, above])
+	for pr: Dictionary in map_node.props.props:
+		if pr.thing == cage and pr.pet_model != null and pr.model != null:
+			var cm: Node3D = pr.model
+			var pm: Node3D = pr.pet_model
+			var ch: float = MapProps._bounds(cm).size.y * cm.global_basis.get_scale().y
+			var ph: float = MapProps._bounds(pm).size.y * pm.global_basis.get_scale().y
+			check(ph > ch * 0.25 and ph < ch * 0.7, "its pet fits inside it (pet %.2f tall, cage %.2f)" % [ph, ch])
+	for th: Dictionary in map_node.things.things:
+		if str(th.type) == "item_box" and th.node is Sprite3D and (th.node as Sprite3D).texture != null:
+			var sp: Sprite3D = th.node
+			var across: float = maxf(sp.texture.get_width(), sp.texture.get_height()) * sp.pixel_size
+			check(across <= MapProps.ITEM_SIZE + 0.01, "an item box's far picture is its model's size (%.2f, %s, %s, %s)" % [across, th.get("shows", "-"), sp.texture.get_size(), sp.pixel_size])
+			break
+	if not cage.is_empty():
+		var keep_owned: Variant = Session.owned_of(q0.slot).duplicate(true)
+		var keep_parade: Variant = Session.parade.duplicate(true)
+		var v := MapProps.captive_variant(cage.entity, map_node.map.cell_of(cage.at))
+		var o: Dictionary = Session.owned_of(q0.slot).duplicate(true)
+		o.pets = (o.get("pets", []) as Array).filter(func(x: Variant) -> bool: return int(x) != v)
+		Session.set_owned(q0.slot, o)
+		Session.parade[q0.slot] = []
+		q0.global_position = (cage.at as Vector3) + Vector3(1.0, MapPlayer.FEET + 0.05, 0)
+		await ticks(4)
+		var was: Dictionary = {"on": cage.on}
+		await _press(q0.slot, InputFrame.GRAB)
+		check(not was.on and cage.on and Session.pets_of(q0.slot).has(v) and (Session.parade.get(q0.slot, []) as Array).has(v)
+			and q0.cheer_t > 0.0,
+			"Grab at a cage breaks it: the pet is theirs, follows them, and they cheer (%s, %s, %s, %s, %s)" % [cage.on, v, q0.slot, Session.parade, q0.cheer_t])
+		await ticks(int(60 * (MapPlayer.CHEER_TIME + 0.7)))
+		check(map_node.followers._lines.has(q0) and (map_node.followers._lines[q0] as Array).size() == 1,
+			"...and it joins their line once it lands beside them")
+		# On a steep slope their pets stand on the ground round them: not inside the hill, not hanging off it.
+		var sp_map: MapData = map_node.map
+		var sp_steep := Vector2i(-1, -1)
+		for sz in range(4, sp_map.depth - 4):
+			for sx in range(4, sp_map.width - 4):
+				var sk := sp_map.corners(sx, sz)
+				if sp_map.has_land(sx, sz) and maxf(maxf(sk[0], sk[1]), maxf(sk[2], sk[3])) - minf(minf(sk[0], sk[1]), minf(sk[2], sk[3])) >= 1.5 						and sp_map.ground_at(sx, sz) != "w":
+					sp_steep = Vector2i(sx, sz)
+					break
+			if sp_steep.x >= 0:
+				break
+		if sp_steep.x >= 0:
+			Session.parade[q0.slot] = [1, 2, 3, 4]
+			map_node.followers.rebuild(q0)
+			q0.global_position = sp_map.cell_top(sp_steep) + Vector3(0, MapPlayer.FEET + 0.05, 0)
+			await ticks(150)
+			var sp_off := []
+			for sp: Node3D in map_node.followers._lines[q0]:
+				var sp_at := sp.global_position
+				var sp_c := sp_map.cell_of(sp_at)
+				if sp_map.has_land(sp_c.x, sp_c.y) and absf(sp_at.y - sp_map.surface_y(sp_at)) > 0.25 and absf(sp_at.y - (q0.global_position.y - MapPlayer.FEET)) > 0.25:
+					sp_off.append(snappedf(sp_at.y - sp_map.surface_y(sp_at), 0.01))
+			check(sp_off.is_empty(), "pets on a slope stand on the ground round their leader (%s: %s)" % [sp_steep, sp_off])
+		# A jump: the pets stay down (gravity brings any back, a jellyfish too), and no two pets overlap.
+		var pc_walk := 0
+		var pc_fly: int = PropModels.PETS.map(func(e: Array) -> String: return str(e[2])).find("jelly")
+		Session.parade[q0.slot] = [pc_walk, pc_walk, pc_walk, pc_fly, pc_walk, pc_walk]
+		map_node.followers.rebuild(q0)
+		q0.global_position = map_node.map.cell_top(map_node.map.nearest_ground(map_node.map.cell_of(q0.global_position), {})) + Vector3(0, MapPlayer.FEET + 0.05, 0)
+		await ticks(60)
+		var pc_was_y: float = (map_node.followers._lines[q0][0] as Node3D).global_position.y
+		q0.global_position += Vector3.UP * 2.5  # (up in the air, as at a jump's top)
+		await get_tree().create_timer(0.15).timeout  # (real time: the pets ease up after their leader in seconds)
+		var pc_up: Node3D = map_node.followers._lines[q0][0]
+		var pc_rise: float = pc_up.global_position.y - pc_was_y
+		check(pc_rise > 0.4, "their pets jump up after them, as in the levels (first pet %.2f up)" % pc_rise)
+		await ticks(8)
+		q0.global_position -= Vector3.UP * 2.5
+		await ticks(120)
+		var pc_line: Array = map_node.followers._lines[q0]
+		var pc_close := 0
+		var pc_off := []
+		for pc_i in pc_line.size():
+			var pc_a: Node3D = pc_line[pc_i]
+			for pc_j in range(pc_i + 1, pc_line.size()):
+				var pc_b: Node3D = pc_line[pc_j]
+				if Vector2(pc_a.global_position.x - pc_b.global_position.x, pc_a.global_position.z - pc_b.global_position.z).length() < MapFollowers.PET_R * 1.6 \
+						and absf(pc_a.global_position.y - pc_b.global_position.y) < MapFollowers.PET_R:
+					pc_close += 1
+			var pc_c: Vector2i = map_node.map.cell_of(pc_a.global_position)
+			if map_node.map.has_land(pc_c.x, pc_c.y):
+				var pc_h: float = pc_a.global_position.y - map_node.map.surface_y(pc_a.global_position)
+				if absf(pc_h) > 0.05:
+					pc_off.append("%.2f" % pc_h)
+		check(pc_close == 0, "after a jump no two pets clump together (%d pairs overlap)" % pc_close)
+		check(pc_off.is_empty(), "every pet lands back on the ground, winged and sea pets too %s" % [pc_off])
+		# Turning round on the spot: like the levels' trail, the pets stay put (no hopping round to the other side).
+		var pc_was := []
+		for pc_s: Node3D in pc_line:
+			pc_was.append(pc_s.global_position)
+		q0.face_dir = -q0.face_dir if q0.face_dir.length_squared() > 0.01 else Vector3(0, 0, -1)
+		await ticks(60)
+		var pc_moved := 0.0
+		for pc_i in pc_line.size():
+			var pc_now: Vector3 = (pc_line[pc_i] as Node3D).global_position
+			pc_moved = maxf(pc_moved, Vector2(pc_now.x - pc_was[pc_i].x, pc_now.z - pc_was[pc_i].z).length())  # (flat: one afloat bobs)
+		check(pc_moved < 0.05, "turning round on the spot leaves the pets where they are (moved %.2f)" % pc_moved)
+		await _pet_grab_tests(q0)
+		# The shop stall, the crystal heart and the rainbow clock.
+		var rb_stall := Node3D.new()
+		MapBuilder.shop_stall(rb_stall, "meadow")
+		var rb_roof := rb_stall.get_children().filter(func(n: Node) -> bool: return n is MeshInstance3D and (n as MeshInstance3D).material_override is ShaderMaterial)
+		check(rb_stall.get_child_count() > 60 and rb_roof.size() == 1, "a shop is a sprout's stall, its roof the ? box's eye in the rainbow (%d pieces)" % rb_stall.get_child_count())
+		var rb_top: Array = rb_roof[0].get_children() if rb_roof.size() == 1 else []
+		check(rb_top.size() == 1 and (rb_top[0] as MeshInstance3D).mesh is QuadMesh
+			and (rb_roof[0] as MeshInstance3D).material_override != (rb_top[0] as MeshInstance3D).material_override,
+			"its roof: solid glowing rims, the eye plate drawn large on top")
+		rb_stall.free()
+		var rb_looks := []
+		for rb_seed: int in [101, 202, 303]:
+			var rb_s := Node3D.new()
+			MapBuilder.shop_stall(rb_s, "meadow", rb_seed)
+			rb_looks.append(str(rb_s.get_children().filter(func(n: Node) -> bool: return n is Sprite3D)
+				.map(func(n: Node) -> String: return str((n as Sprite3D).texture.get_rid()) if (n as Sprite3D).texture != null else "")))
+			rb_s.free()
+		check(rb_looks[0] != rb_looks[1] or rb_looks[1] != rb_looks[2], "each shop has its own keeper and its own wares on its shelves")
+		check(MapProps.power_key("triple_jump") == "gear_triple" and BossModel.has_model("gear_triple"),
+			"the triple jump has a 3D model of its own (its icon and pickup)")
+		check(MapBuilder._quarter(Vector3(0, 0, 1), 1).is_equal_approx(Basis(Vector3.UP, PI * 0.5) * Vector3(0, 0, 1)),
+			"a stall's solid boxes turn the way the stall does")
+		# every shop on every island opens onto walkable land at its own level, never the sea
+		var rb_bad := []
+		var rb_count := 0
+		for rb_file: String in DirAccess.get_files_at("res://maps"):
+			if not rb_file.ends_with(".json"):
+				continue
+			var rb_m := MapData.load_file("res://maps/" + rb_file)
+			if rb_m == null:
+				continue
+			for rb_n: Dictionary in rb_m.nodes:
+				if str(rb_n.get("kind", "")) != "shop":
+					continue
+				rb_count += 1
+				var rb_c := rb_m.node_cell(rb_n)
+				var rb_sk := MapBuilder.node_scale(rb_m, "house") * MapBuilder.STALL_SCALE
+				var rb_q := MapBuilder.stall_facing(rb_m, rb_c, rb_sk)
+				var rb_f := MapBuilder._quarter(Vector3(0, 0, 1), rb_q)
+				var rb_at := (Vector2(rb_c) + Vector2(0.5, 0.5)) * MapData.CELL + Vector2(rb_f.x, rb_f.z) * rb_sk * 1.5
+				var rb_cx := floori(rb_at.x / MapData.CELL)
+				var rb_cz := floori(rb_at.y / MapData.CELL)
+				if not rb_m.has_land(rb_cx, rb_cz) or absf(rb_m.level_at(rb_cx, rb_cz) - rb_m.level_at(rb_c.x, rb_c.y)) > 1.5:
+					rb_bad.append("%s %s" % [rb_file, rb_c])
+		check(rb_bad.is_empty(), "every shop's front faces land you can walk up on (%d shops; off: %s)" % [rb_count, rb_bad])
+		var rb_used := Rainbow.box_material(MapBuilder.block_textures("")[1])
+		Rainbow.set_box(rb_used, MapBuilder.block_textures(""), true)
+		check(float(rb_used.get_shader_parameter(&"rainbow")) > 0.5, "an opened ? box keeps its rainbow rim")
+		var rb_heart := Rainbow.heart()
+		var rb_parts := rb_heart.get_children().filter(func(n: Node) -> bool: return n is MeshInstance3D and (n as MeshInstance3D).mesh.get_faces().size() > 100)
+		check(rb_parts.size() == 2, "a 1-UP is a crystal heart in a rainbow rim (%d parts)" % rb_parts.size())
+		rb_heart.free()
+		var rb_hearts: Array = map_node.find_children("CrystalHeart", "Node3D", true, false)
+		var rb_entities: int = map_node.map.entities.filter(func(e: Dictionary) -> bool: return str(e.get("type", "")) == "heart").size()
+		check(rb_entities == 0 or rb_hearts.size() > 0, "the island's 1-UPs are crystal hearts (%d of %d)" % [rb_hearts.size(), rb_entities])
+		var rb_stalls: Array = map_node.find_children("ShopStall", "Node3D", true, false)
+		var rb_shops: int = map_node.map.nodes.filter(func(n: Dictionary) -> bool: return str(n.get("kind", "")) == "shop").size()
+		check(rb_shops == 0 or rb_stalls.size() == rb_shops, "every shop on the island is a stall (%d of %d)" % [rb_stalls.size(), rb_shops])
+		Session.set_owned(q0.slot, keep_owned)
+		Session.parade = keep_parade
+		map_node.followers.rebuild(q0)
+	Session.map_unlock_all = false
+	Session.map_path = keep
+
+
+## The sea, and the World Editor's maps: two islands, an islet nobody can leave and a
+## hill by B, for the fast travels in _water_tests.
+const WATER_MAP := {"format": 1, "name": "Water Test", "theme": "meadow", "size": [20, 7],
+	"height": ["00000000000000000000", "00000000000000000000", "00000000000000000000", "00000000000000004000",
+		"00000000000000000000", "00000000000000000000", "00000000000000000000"],
+	"ground": ["....................", ".gggggg.....gggggg..", ".gggggg.....gggggg..", ".gggggg..g..gggggg..",
+		".gggggg.....gggggg..", ".gggggg.....gggggg..", "...................."],
+	"nodes": [{"id": "start", "type": "start", "cell": [3, 3]},
+		{"id": "B", "type": "level", "cell": [14, 3], "level": "res://tests/levels/classic_1.json"}],
+	"paths": [["start", "B"]], "props": []}
+## A strip of land with a bumper on its west shore.
+const SHORE_MAP := {"format": 1, "name": "Shore Test", "theme": "meadow", "size": [10, 5],
+	"height": ["0000000000", "0000000000", "0000000000", "0000000000", "0000000000"],
+	"ground": ["..........", ".gggggggg.", ".gggggggg.", ".gggggggg.", ".........."],
+	"nodes": [{"id": "start", "type": "start", "cell": [6, 2]}], "paths": [], "props": [],
+	"entities": [{"type": "bumper", "cell": [1, 2]}]}
+
+
+func _load_water_map(d: Dictionary, count: int) -> void:
+	Session.roster.clear()
+	for i in count:
+		Session.roster.append({slot = i, device = 100 + i, color = i})
+	Session.world_edit = {"map": d, "path": "user://water_test.json"}
+	Session.map_path = "user://water_test.json"
+	get_tree().change_scene_to_file("res://scenes/map.tscn")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	map_node = get_tree().current_scene
+	map_node.input_provider = _provider
+	cur.clear()
+
+
+## Slots not standing on land for all of `watch` ticks, after `settle` ticks to land in.
+func _not_standing(settle := 150, watch := 60) -> Array:
+	await ticks(settle)
+	var out := []
+	for i in watch:
+		await ticks(1)
+		for p: MapPlayer in map_node.players:
+			var c: Vector2i = map_node.map.cell_of(p.global_position)
+			if not out.has(p.slot) and (not p.grounded() or not map_node.map.has_ground(c.x, c.y)):
+				out.append(p.slot)
+	return out
+
+
+## Slots that touch the water in the next `n` ticks.
+func _dunked(n: int) -> Array:
+	var out := []
+	for i in n:
+		await ticks(1)
+		for p: MapPlayer in map_node.players:
+			if p.global_position.y < -0.2 and not out.has(p.slot):
+				out.append(p.slot)
+	return out
+
+
+## P1 fast travels to the next node, the others standing wherever would land them on `cells`.
+func _spread_and_travel(cells: Array) -> void:
+	var p0: MapPlayer = map_node.players[0]
+	map_node._fast_travel(p0, 1)
+	var arrive: Vector3 = map_node.map.cell_top(map_node.map.node_cell(map_node._beam_target))
+	for i in cells.size():
+		var q: MapPlayer = map_node.players[i + 1]
+		q.global_position = p0.global_position + map_node.map.cell_top(cells[i]) - arrive
+
+
+## Every open island's spawn platform: a full 24 land on it standing, none caught on its posts, and each walks
+## straight off it (the old layout lined players up over the front post, where some stuck fast).
+func _dais_tests() -> void:
+	print("== spawn platforms")
+	var keep := [Session.map_path, Session.roster.duplicate(true), Session.map_arrive, Session.map_return]
+	Session.roster.clear()
+	for i in 24:
+		Session.roster.append({slot = i, device = 100 + i, color = i})
+	for w in Session.WORLDS:
+		var path := Session.map_for_level(Session.LEVELS.find(w.levels[0]))
+		Session.map_path = path
+		Session.map_arrive = ""
+		Session.map_return = {}
+		get_tree().change_scene_to_file("res://scenes/map.tscn")
+		await get_tree().process_frame
+		await get_tree().process_frame
+		map_node = get_tree().current_scene
+		map_node.input_provider = _provider
+		cur.clear()
+		if not map_node.map.has_relief():
+			continue
+		map_node._opening_t = 0.0
+		var lost := await _not_standing(60, 20)
+		var mid: Vector3 = map_node.map.cell_top(map_node.map.node_cell(map_node.map.node("start")))
+		var posts := []  # (the posts' columns: their shapes on the solids within the platform)
+		for cs: CollisionShape3D in map_node.find_children("*", "CollisionShape3D", true, false):
+			var cyl := cs.shape as CylinderShape3D
+			var at := cs.global_position
+			if cyl != null and cyl.radius < 0.6 and Vector2(at.x - mid.x, at.z - mid.z).length() < MapBuilder.SPAWN_R + 0.2:
+				posts.append([at, cyl.radius])
+		var stuck := []
+		for p: MapPlayer in map_node.players:
+			var d := Vector2(p.global_position.x - mid.x, p.global_position.z - mid.z)
+			if d.length() > MapBuilder.SPAWN_R - 0.4:
+				lost.append(p.slot)
+			for q: Array in posts:
+				var c: Vector3 = q[0]
+				if maxf(absf(p.global_position.x - c.x), absf(p.global_position.z - c.z)) < float(q[1]) + 0.3:
+					stuck.append(p.slot)
+		check(posts.size() >= 4 and lost.is_empty() and stuck.is_empty(), "%s: 24 stand on the spawn platform, none caught on its %d posts (off it / not standing %s, on a post %s)" % [path.get_file(), posts.size(), str(lost), str(stuck)])
+	Session.map_path = keep[0]
+	Session.roster = keep[1]
+	Session.map_arrive = keep[2]
+	Session.map_return = keep[3]
+
+
+## The 2D <-> 3D swap never leaves a moment with neither showing: the sprite's all in before the model starts
+## dissolving (BossModel's shaders start at Styles.MODEL_FROM), and a beaten foe's own fade still carries through.
+func _swap_fade_tests() -> void:
+	var s := Sprite3D.new()
+	var whole := true
+	for i in 21:
+		var k := i / 20.0
+		Styles.fade_sprite(s, k)
+		if k >= Styles.MODEL_FROM and k > 0.0 and k < 1.0 and s.modulate.a < 0.99:
+			whole = false
+	check(whole and Styles.SPRITE_IN <= Styles.MODEL_FROM + 0.1 and s.alpha_cut != SpriteBase3D.ALPHA_CUT_HASH,
+		"the 2D/3D swap: the sprite's in whole by the time its model starts dissolving, and crisp again after")
+	Styles.fade_sprite(s, 0.7, 0.5)
+	check(is_equal_approx(s.modulate.a, 0.5), "...and a beaten foe fading out keeps its own fade through the swap")
+	s.free()
+	var keep := Styles.swap_eyes
+	Styles.swap_eyes = PackedVector3Array([Vector3(0, 0, 0), Vector3(40, 0, 0)])
+	check(is_equal_approx(Styles.swap_distance(null, Vector3(36, 0, 0)), 4.0),
+		"...and it goes by the nearest player, not the camera hanging back behind them")
+	Styles.swap_eyes = keep
+
+
+func _water_tests() -> void:
+	print("== water")
+	var keep := [Session.map_path, Session.map_unlock_all, Session.roster.duplicate(true), Session.world_edit, Session.map_test]
+	Session.map_test = true
+	Session.map_unlock_all = true
+	Session.map_return = {}
+	Session.map_arrive = ""
+	await _load_water_map(WATER_MAP, 8)
+	check(await _not_standing(30, 10) == [], "the test map: everyone stands at the Start")
+	var cells := [Vector2i(19, 3), Vector2i(30, 3), Vector2i(14, -5), Vector2i(14, 0),  # sea, past both map edges, off the beach
+		Vector2i(9, 3), Vector2i(16, 3), Vector2i(15, 5)]  # the islet, up the hill, plain ground
+	_spread_and_travel(cells)
+	await ticks(14)
+	var plain: MapPlayer = map_node.players[7]
+	check(plain.global_position.is_equal_approx(map_node.map.cell_top(cells[6]) + Vector3(0, 1.2, 0)),
+		"fast travel: someone headed for plain ground lands just where they always did")
+	var wet: Array = await _dunked(120)
+	check(wet.is_empty(), "fast travel: nobody spread out from P1 comes down in the water (%s)" % str(wet))
+	var stuck: Array = await _not_standing()
+	check(stuck.is_empty(), "fast travel: everyone stands on land after it, however spread out (%s)" % str(stuck))
+	var from_b := MapCheck.walkable(map_node.map, map_node.map.node_cell(map_node.map.node("B")))
+	var islet: MapPlayer = map_node.players[5]
+	check(from_b.has(map_node.map.cell_of(islet.global_position)), "fast travel: nobody gets stranded on an islet they can't walk back from")
+	check(map_node.players[6].global_position.y > map_node.map.cell_top(cells[5]).y,
+		"fast travel: arriving at a hill means on top of it, not inside it")
+	check(map_node.state_values().size() > 0, "fast travel: state still hashes")
+
+	var p: MapPlayer = map_node.players[1]
+	p.last_safe = map_node.map.cell_top(Vector2i(19, 3)) + Vector3(0, 0.5, 0)  # (like a platform that has since moved on)
+	p.global_position = p.last_safe + Vector3(0, -2.5, 0)
+	p.velocity = Vector3.ZERO
+	stuck = await _not_standing()
+	check(stuck.is_empty(), "water: a last safe spot out over the sea can't bring you back to the sea (%s)" % str(stuck))
+	for i in 2:  # (missing the same jump twice is fine: you only get sent home if you never landed)
+		var ledge: Vector3 = p.global_position
+		p.global_position = map_node.map.cell_top(Vector2i(19, 3)) + Vector3(0, -1.0, 0)
+		p.velocity = Vector3.ZERO
+		await ticks(90)
+		check(p.grounded() and Vector2(p.global_position.x - ledge.x, p.global_position.z - ledge.z).length() < 0.1,
+			"water: falling in puts you back where you last stood (time %d)" % (i + 1))
+
+	var shore := SHORE_MAP.duplicate(true)
+	await _load_water_map(shore, 2)
+	await ticks(10)
+	check(map_node._interactives.size() == 1, "the shore map has its bumper")
+	p = map_node.players[1]
+	p.global_position = Vector3(2.35, 0.6, 5.0)  # (just west of it: it fires you out to sea)
+	p.last_safe = p.global_position
+	stuck = await _not_standing(420, 60)
+	check(stuck.is_empty(), "water: a spot that only ever throws you back in gets given up on (%s)" % str(stuck))
+
+	shore = SHORE_MAP.duplicate(true)
+	shore.entities = []
+	shore.nodes[0].cell = [5, 4]  # (everyone would come down in the sea, south of it)
+	await _load_water_map(shore, 12)
+	var dunked: Array = await _dunked(90)
+	stuck = await _not_standing(60)
+	check(dunked.is_empty() and stuck.is_empty(), "custom map: a Start left in the water still puts everyone on land (%s, %s)" % [str(dunked), str(stuck)])
+
+	shore = SHORE_MAP.duplicate(true)
+	shore.entities = []
+	shore.ground = ["..........", "..........", "..........", "..........", ".........."]
+	await _load_water_map(shore, 3)
+	stuck = await _not_standing()
+	check(stuck.is_empty(), "custom map: even a map of nothing but water gives you something to stand on (%s)" % str(stuck))
+
+	await _load_water_map(WATER_MAP, 2)
+	await ticks(30)
+	var lead: MapPlayer = map_node.players[0]
+	var bot: MapPlayer = map_node.players[1]
+	map_node._devices[1] = BotBrain.DEVICE
+	lead.global_position = map_node.map.cell_top(Vector2i(2, 5)) + Vector3(0, 0.6, 0.95)  # (the south shore)
+	bot.global_position = map_node.map.cell_top(Vector2i(16, 2)) + Vector3(0, 1.0, 0)
+	bot.last_safe = bot.global_position
+	bot.bot_traits = BotBrain.WARPS
+	bot.bot_warp = 5
+	var wet_bot: Array = await _dunked(60)
+	check(not wet_bot.has(1), "bots: warping to someone on the shore doesn't land them in the sea (%s)" % str(wet_bot))
+
+	var wrong: Array = []
+	for file: String in DirAccess.get_files_at("res://maps"):
+		var shipped := MapData.load_file("res://maps/" + file)
+		if shipped == null:
+			continue
+		for n: Dictionary in shipped.nodes:
+			var land := shipped.node_cell(n)
+			var reach := MapCheck.walkable(shipped, land)
+			for dz in range(-30, 31, 10):
+				for dx in range(-40, 41, 10):
+					var c := shipped.cell_of(shipped.safe_spot(shipped.cell_top(land) + Vector3(dx, 0, dz), 5, 1.2, reach))
+					if not shipped.has_ground(c.x, c.y) or not reach.has(c):
+						wrong.append("%s %s" % [file, str(n.id)])
+	check(wrong.is_empty(), "every shipped map: every spread lands on ground reachable from the node (%s)" % str(wrong.slice(0, 3)))
+
+	var edge := MapData.from_dict(MapData.blank())
+	var at := edge.cell_top(Vector2i(4, 4)) + Vector3(0.3, 0, -0.4)
+	check(edge.safe_spot(at, 2).is_equal_approx(at + Vector3(0, 1.2, 0)), "a spot over land stays exactly where it is")
+	check(edge.safe_spot(Vector3(-50, 3, 7), 2) == edge.safe_spot(Vector3(-50, 3, 7), 2)
+		and edge.cell_of(edge.safe_spot(Vector3(-50, 3, 7), 2)) == edge.nearest_ground(Vector2i(-25, 3)), "a spot off the map comes in to the nearest land")
+
+	Session.map_path = keep[0]
+	Session.map_unlock_all = keep[1]
+	Session.roster.assign(keep[2])
+	Session.world_edit = keep[3]
+	Session.map_test = keep[4]
+
+
+## A long flat field with loose props on it (MapCarry).
+const CARRY_MAP := {"format": 1, "name": "Carry Test", "theme": "meadow", "size": [40, 7],
+	"height": ["0000000000000000000000000000000000000000", "0000000000000000000000000000000000000000",
+		"0000000000000000000000000000000000000000", "0000000000000000000000000000000000000000",
+		"0000000000000000000000000000000000000000", "0000000000000000000000000000000000000000",
+		"0000000000000000000000000000000000000000"],
+	"ground": ["........................................", ".gggggggggggggggggggggggggggggggggggggg.",
+		".gggggggggggggggggggggggggggggggggggggg.", ".gggggggggggggggggggggggggggggggggggggg.",
+		".gggggggggggggggggggggggggggggggggggggg.", ".gggggggggggggggggggggggggggggggggggggg.",
+		"........................................"],
+	"nodes": [{"id": "start", "type": "start", "cell": [2, 1]}], "paths": [],
+	"props": [{"type": "rock", "cell": [4, 3]}, {"type": "flower", "cell": [4, 5]}, {"type": "grave", "cell": [2, 5]}]}
+
+
+## Puts `p` beside item `i`, facing +x, and has them pick it up; true once it's held overhead.
+func _lift(p: MapPlayer, i: int) -> bool:
+	var it: Dictionary = map_node.carry.items[i]
+	map_node.carry.drop_by(p)
+	if it.state != MapCarry.State.REST:
+		it.at = it.home
+		it.state = MapCarry.State.REST
+		it.vel = Vector3.ZERO
+	p.global_position = (it.at as Vector3) + Vector3(-0.9, MapPlayer.FEET + 0.02, 0.0)
+	p.velocity = Vector3.ZERO
+	p.face_dir = Vector3.RIGHT
+	await ticks(6)
+	await _press(p.slot, InputFrame.GRAB)
+	await ticks(roundi(MapCarry.LIFT_TIME * 60.0) + 4)
+	p.face_dir = Vector3.RIGHT
+	return it.state == MapCarry.State.HELD and p.held_item == i
+
+
+## Throws what `p` holds; how far (flat) it lands from where it left, and the arc preview's own landing then.
+func _throw_far(p: MapPlayer, i: int, run := false) -> Array:
+	var it: Dictionary = map_node.carry.items[i]
+	if run:  # (sprinting along before the throw)
+		cur[p.slot] = Vector3(1, 0, InputFrame.RUN)
+		await ticks(40)
+	var arc: PackedVector3Array = map_node.throw_hints.trajectory_for(p)
+	var from := MapCarry.head_spot(p)
+	cur[p.slot] = Vector3(1 if run else 0, 0, InputFrame.GRAB | (InputFrame.RUN if run else 0))
+	await ticks(1)
+	cur[p.slot] = Vector3.ZERO
+	var flew: bool = it.state == MapCarry.State.FLY
+	for k in 300:
+		await ticks(1)
+		if it.state == MapCarry.State.REST:
+			break
+	var at: Vector3 = it.at
+	var predicted: Vector3 = arc[arc.size() - 1] if arc.size() > 1 else Vector3.INF
+	return [Vector2(at.x - from.x, at.z - from.z).length() if flew else 0.0, predicted, at]
+
+
+func _carry_tests() -> void:
+	print("== loose props: pick up, hold, throw")
+	Session.map_test = true
+	Session.map_unlock_all = true
+	Session.map_return = {}
+	Session.map_arrive = ""
+	await _load_water_map(CARRY_MAP, 2)
+	await ticks(40)
+	var p: MapPlayer = map_node.players[0]
+	map_node.players[1].global_position = Vector3(3.0, 1.0, 11.0)
+	var c: MapCarry = map_node.carry
+	var types := c.items.map(func(it: Dictionary) -> String: return it.type)
+	check(c != null and types == ["rock", "flower"], "rocks and flowers are loose props; the grave is not (%s)" % str(types))
+	var rock: Dictionary = c.items[0]
+	# a resting rock is in the way
+	p.global_position = (rock.at as Vector3) + Vector3(-2.0, MapPlayer.FEET + 0.02, 0.0)
+	p.velocity = Vector3.ZERO
+	await ticks(4)
+	cur[0] = Vector3(1, 0, 0)
+	await ticks(40)
+	cur[0] = Vector3.ZERO
+	var on_top: bool = p.global_position.y - MapPlayer.FEET > (rock.at as Vector3).y + (rock.size as Vector3).y - 0.05
+	check(p.global_position.x < (rock.at as Vector3).x - 0.4 or on_top,
+		"a resting rock is solid: it stops you or you step up onto it (x %.2f, rock %.2f)" % [p.global_position.x, rock.at.x])
+	# picking it up: bent down first, still; then over your head
+	p.global_position = (rock.at as Vector3) + Vector3(-0.9, MapPlayer.FEET + 0.02, 0.0)
+	await ticks(6)
+	await _press(0, InputFrame.GRAB)
+	check(rock.state == MapCarry.State.LIFT and p.lift_t > 0.0 and p.held_item == 0, "Grab by a rock: you bend down for it")
+	var x0 := p.global_position.x
+	cur[0] = Vector3(1, 0, 0)
+	await ticks(roundi(MapCarry.LIFT_TIME * 60.0) - 6)
+	cur[0] = Vector3.ZERO
+	check(absf(p.global_position.x - x0) < 0.05, "...standing still while you lift it")
+	await ticks(10)
+	check(rock.state == MapCarry.State.HELD and (rock.at as Vector3).distance_to(MapCarry.head_spot(p)) < 0.01,
+		"...then it's held over your head")
+	var walk0 := p.global_position.x
+	cur[0] = Vector3(1, 0, 0)
+	await ticks(30)
+	cur[0] = Vector3.ZERO
+	await ticks(1)
+	check(p.global_position.x > walk0 + 0.5 and (rock.at as Vector3).distance_to(MapCarry.head_spot(p)) < 0.01,
+		"...and it goes where you go")
+	await ticks(20)
+	# standing throws: the arc lands where it does, lighter flies further
+	check(await _lift(p, 0), "lift the rock again")
+	var rock_throw: Array = await _throw_far(p, 0)
+	var miss := Vector2(rock_throw[1].x - rock_throw[2].x, rock_throw[1].z - rock_throw[2].z).length()
+	check(rock_throw[0] > 3.0 and miss < 0.35, "a thrown rock lands where its arc said (%.2f far, %.2f off)" % [rock_throw[0], miss])
+	await ticks(20)
+	check(await _lift(p, 1), "lift a flower")
+	var flower_throw: Array = await _throw_far(p, 1)
+	check(flower_throw[0] > rock_throw[0] * 1.4, "a flower flies much further than a rock (%.1f vs %.1f)" % [flower_throw[0], rock_throw[0]])
+	await ticks(20)
+	# momentum: a sprinting throw goes much further than a standing one
+	check(await _lift(p, 0), "lift the rock for a running throw")
+	p.global_position.x = 6.0
+	var run_throw: Array = await _throw_far(p, 0, true)
+	var run_miss := Vector2(run_throw[1].x - run_throw[2].x, run_throw[1].z - run_throw[2].z).length()
+	check(run_throw[0] > rock_throw[0] * 1.4, "a sprinting throw flies much further (%.1f vs %.1f standing)" % [run_throw[0], rock_throw[0]])
+	check(run_miss < 0.5, "...and still lands on its arc (%.2f off)" % run_miss)
+	# a thrown prop bonks a friend
+	var q: MapPlayer = map_node.players[1]
+	check(await _lift(p, 0), "lift the rock to hit a friend")
+	var aim: PackedVector3Array = map_node.throw_hints.trajectory_for(p)
+	q.global_position = aim[aim.size() - 1] + Vector3(-0.3, MapPlayer.FEET + 0.02, 0.0)
+	q.velocity = Vector3.ZERO
+	q.invuln = 0.0
+	await _press(0, InputFrame.GRAB)
+	var bonked := false
+	for k in 60:
+		await ticks(1)
+		bonked = bonked or q.bonk_t > 0.0
+	check(bonked, "a thrown rock bonks the friend it hits")
+	await _aim_catch_tests(p, map_node.players[1])
+	# players thrown with momentum too
+	p.held_item = -1
+	var rider := map_node.players[1] as MapPlayer
+	rider.bonk_t = 0.0
+	p.velocity = Vector3(MapPlayer.RUN, 0.0, 0.0)
+	p.face_dir = Vector3.RIGHT
+	var still := MapStacking.THROW_SPEED
+	var moving := MapStacking.throw_velocity(p, rider, [p, rider] as Array[MapPlayer])
+	check(moving.x > still * 1.4, "throwing a friend on the run carries your speed (%.1f vs %.1f)" % [moving.x, still])
+	p.velocity = Vector3.ZERO
+	# the riding pose: hands low and forward on the reins, not up in the air
+	var ends := RigModel.ends_of("ride_map", 0)
+	var ok: bool = ends.size() >= 36
+	for side in 2:
+		var arm: Array = RigModel.ARMS[side]
+		var sh: Vector3 = ends[int(arm[0]) * 2]
+		var hand: Vector3 = ends[int(arm[2]) * 2]
+		ok = ok and hand.y < sh.y - 2.0 and hand.x > sh.x + 4.0
+	check(ok, "riding: both hands down in front on the reins")
+	var held := RigModel.data()
+	check(not held.is_empty(), "rig data loads")
+	await _split_tests()
+
+
+## Held props lock on (as a power-up's crosshair) and fly an arc onto the target; a hit knocks a player back
+## the way it flew and dazes them; Grab just before it arrives catches it. Power-up shots lock on to players
+## (and hurt them) with PvP on, not with it off.
+func _aim_catch_tests(p: MapPlayer, q: MapPlayer) -> void:
+	print("== props: lock on, knock back, catch")
+	var c: MapCarry = map_node.carry
+	var rock: Dictionary = c.items[0]
+	for k in 90:  # (the friend's daze from the last test wears off)
+		await ticks(1)
+		if q.bonk_t <= 0.0:
+			break
+	check(await _lift(p, 0), "lift the rock to aim at a friend")
+	q.global_position = p.global_position + Vector3(6.0, 0.0, 2.4)  # (well off to the side of where you face)
+	q.velocity = Vector3.ZERO
+	q.invuln = 0.0
+	q.bonk_t = 0.0
+	await ticks(2)
+	var aim := c.aim_point(p)
+	check(not aim.is_empty() and bool(aim.locked), "holding a prop: the crosshair locks on to a player ahead")
+	var plain := MapStacking.THROW_SPEED * MapCarry.throw_k(float(rock.weight))
+	var v := c.throw_velocity(p, rock)
+	check(v.z > 0.5 and Vector2(v.x, v.z).normalized().dot(Vector2(6.0, 2.4).normalized()) > 0.95,
+		"...and the throw turns toward them (%s, plain %.1f)" % [str(v), plain])
+	var qx := q.global_position.x
+	var qz := q.global_position.z
+	await _press(0, InputFrame.GRAB)
+	var hit := false
+	var pushed := Vector3.ZERO
+	for k in 90:
+		await ticks(1)
+		if q.bonk_t > 0.0 and not hit:
+			hit = true
+			pushed = q.velocity
+	check(hit, "a locked-on throw hits the player it was aimed at")
+	check(pushed.x > 0.5 and pushed.z > 0.0, "...knocking them back the way it flew (%s)" % str(pushed))
+	await ticks(10)
+	check(q.global_position.x > qx + 0.3 and q.global_position.z > qz, "...and they stumble away (%.2f, %.2f)" % [
+		q.global_position.x - qx, q.global_position.z - qz])
+	# a well-timed Grab catches it
+	for k in 120:
+		await ticks(1)
+		if q.bonk_t <= 0.0 and rock.state == MapCarry.State.REST:
+			break
+	q.held_item = -1
+	check(await _lift(p, 0), "lift the rock to throw to a friend who catches")
+	q.global_position = p.global_position + Vector3(5.0, 0.0, 0.0)
+	q.velocity = Vector3.ZERO
+	q.invuln = 0.0
+	q.bonk_t = 0.0
+	q.grab_cd = 0.0
+	await ticks(2)
+	await _press(0, InputFrame.GRAB)
+	var caught := false
+	var pressed := false
+	for k in 90:
+		var mid: Vector3 = (rock.at as Vector3) + Vector3.UP * 0.3
+		if not pressed and rock.state == MapCarry.State.FLY and Vector2(mid.x - q.global_position.x, mid.z - q.global_position.z).length() < 2.2:
+			cur[1] = Vector3(0, 0, InputFrame.GRAB)
+			pressed = true
+		await ticks(1)
+		cur[1] = Vector3.ZERO
+		if rock.state == MapCarry.State.HELD and rock.holder == q:
+			caught = true
+			break
+	check(pressed and caught and q.held_item == 0 and q.bonk_t <= 0.0, "Grab right as it reaches you: you catch it (not bonked)")
+	await ticks(30)
+	check(rock.state == MapCarry.State.HELD and (rock.at as Vector3).distance_to(MapCarry.head_spot(q)) < 0.01,
+		"...and it's over your head, ready to throw back")
+	c.drop_by(q)
+	await ticks(60)
+	# power-up shots: players are targets with PvP on, not off
+	var w: MapWeapons = map_node.weapons
+	q.held_item = -1
+	q.bonk_t = 0.0
+	q.invuln = 0.0
+	p.face_dir = Vector3.RIGHT
+	q.global_position = p.global_position + Vector3(5.0, 0.0, 1.5)
+	q.velocity = Vector3.ZERO
+	var was_pvp: Variant = Session.settings.get("pvp", false)
+	var powers := p.powers.duplicate()
+	p.powers = ["blaster"]
+	Session.settings["pvp"] = false
+	var off := w.aim_point(p)
+	check(not off.is_empty() and not bool(off.locked), "PvP off: a blaster doesn't lock on to a player")
+	Session.settings["pvp"] = true
+	var on := w.aim_point(p)
+	check(not on.is_empty() and bool(on.locked) and (on.at as Vector3).distance_to(q.global_position) < 0.01,
+		"PvP on: it locks on to them")
+	var q_powers: Variant = Session.map_powers.get(q.slot, [])
+	Session.map_powers[q.slot] = ["speed"]  # (the hit costs that, not a bubble)
+	w.cooldown[p.slot] = 0.0
+	w.fire(p)
+	var hurt := false
+	for k in 60:
+		await ticks(1)
+		p.powers = ["blaster"]
+		if q.invuln > 0.0:
+			hurt = true
+			break
+	check(hurt, "...and the locked shot hits and hurts them")
+	Session.settings["pvp"] = was_pvp
+	Session.map_powers[q.slot] = q_powers
+	p.powers = powers
+	q.invuln = 0.0
+	q.bonk_t = 0.0
+
+
+## Splitscreen on one machine: far apart, the screen splits with P1's part on the left and P2's on the right,
+## each turning only their own camera - and nobody changes side when anyone turns.
+func _split_tests() -> void:
+	print("== splitscreen")
+	var a: MapPlayer = map_node.players[0]
+	var b: MapPlayer = map_node.players[1]
+	for q: MapPlayer in [a, b]:
+		q.held_item = -1
+		q.bonk_t = 0.0
+	a.global_position = Vector3(64.0, 1.2, 6.0)  # (P1 east, P2 west: P1 still gets the left part)
+	b.global_position = Vector3(6.0, 1.2, 6.0)
+	a.velocity = Vector3.ZERO
+	b.velocity = Vector3.ZERO
+	for i in 40:
+		await get_tree().process_frame
+	var sp: MapSplit = map_node.split
+	var on: bool = sp.active and sp.sites.size() == 2
+	check(on, "far apart: the screen splits in two")
+	if not on:
+		return
+	check(sp.sites[0].x < sp.sites[1].x and (sp.groups[0][0] as MapPlayer) == a, "P1's part is on the left")
+	var yaw_b: float = map_node.yaw_of(b.slot)
+	var cam0: float = map_node.cam_yaw
+	map_node._turn(a.slot, 0.6)
+	for i in 3:
+		await get_tree().process_frame
+	check(absf(wrapf(map_node.yaw_of(b.slot) - yaw_b, -PI, PI)) < 0.001 and absf(wrapf(map_node.cam_yaw - cam0 - 0.6, -PI, PI)) < 0.001,
+		"P1 turning turns only P1's camera")
+	var yaw_a: float = map_node.yaw_of(a.slot)
+	map_node._turn(b.slot, -0.9)
+	for i in 3:
+		await get_tree().process_frame
+	check(absf(wrapf(map_node.yaw_of(a.slot) - yaw_a, -PI, PI)) < 0.001 and absf(wrapf(map_node.yaw_of(b.slot) - yaw_b + 0.9, -PI, PI)) < 0.001,
+		"P2 turning turns only P2's camera")
+	check(sp.active and sp.sites[0].x < sp.sites[1].x and (sp.groups[0][0] as MapPlayer) == a, "...and nobody changes side")
+	var p0: float = map_node.cam_pitch
+	var view_b: Transform3D = sp.camera_of(1).global_transform
+	map_node._tilt(a.slot, 0.2)
+	for i in 3:
+		await get_tree().process_frame
+	check(absf(map_node.cam_pitch - p0 - 0.2) < 0.001 and sp.camera_of(1).global_transform.basis.is_equal_approx(view_b.basis),
+		"P1 tilting up and down tilts only P1's camera")
+	var view_a: Basis = map_node.camera.global_transform.basis
+	map_node._tilt(b.slot, -0.15)
+	for i in 3:
+		await get_tree().process_frame
+	check(absf(map_node.cam_pitch - p0 - 0.2) < 0.001 and map_node.camera.global_transform.basis.is_equal_approx(view_a)
+		and not sp.camera_of(1).global_transform.basis.is_equal_approx(view_b.basis), "P2 tilting tilts only P2's camera")
+	var vc: Camera3D = sp.camera_of(1)
+	var to_b := b.global_position - vc.global_position
+	check(vc != map_node.camera and Vector2(to_b.x, to_b.z).length() < 50.0, "P2's camera follows P2")
+	b.global_position = a.global_position + Vector3(-1.0, 0, 0)
+	for i in 30:
+		await get_tree().process_frame
+	check(not sp.active, "together again: one camera")
+
+
+func _done() -> void:
+	print("\n%d failed" % failed)
+	get_tree().quit(1 if failed > 0 else 0)
+
+
+## Models and Art apply at once on the map (no reload): figures and enemy models in and out, the ground and the
+## billboards in the other style.
+func _live_setting_tests() -> void:
+	print("== live settings on the map")
+	var was_models = Session.settings.get("models", "auto")
+	var was_art = Session.settings.get("art_style", "ink")
+	var was_persist: bool = Session.persist
+	Session.persist = false
+	var p0: MapPlayer = map_node.players[0]
+	p0.use_rig(true)  # (headless never wants models: put them in by hand, then the setting takes them out)
+	map_node.enemies.set_models(true)
+	Session.set_setting("models", "pixel")
+	await ticks(2)
+	var any_model := false
+	for f in map_node.enemies.foes:
+		any_model = any_model or f.model != null
+	check(p0.rig == null and p0.sprite.layers == 1 and not any_model, "Models to Pixel on the map: sprites at once, players and enemies")
+	Session.set_setting("models", "3d")
+	await ticks(2)
+	check((p0.rig != null) == RigModel.wanted() and MapEnemies.models_on == RigModel.wanted(),
+		"...and back to 3D at once, wherever models can be drawn (players and enemies follow RigModel.wanted)")
+	var old_mat: StandardMaterial3D = MapBuilder.atlas_material()
+	Session.set_setting("art_style", "pixel" if str(was_art) != "pixel" else "ink")
+	await ticks(2)
+	var fresh: StandardMaterial3D = MapBuilder.atlas_material()
+	var stale := 0
+	var swapped := 0
+	var stack: Array[Node] = [map_node]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		stack.append_array(n.get_children())
+		if n is MeshInstance3D and (n as MeshInstance3D).material_override == old_mat:
+			stale += 1
+		if n is Sprite3D and n.has_meta(&"tile"):
+			var t: Array = n.get_meta(&"tile")
+			if (n as Sprite3D).texture == Art.tile_texture(str(t[0]), str(t[1])):
+				swapped += 1
+			else:
+				stale += 1
+		if n is AnimatedSprite3D and n.has_meta(&"sheet"):
+			if (n as AnimatedSprite3D).sprite_frames == Art.frames(str(n.get_meta(&"sheet"))):
+				swapped += 1
+			else:
+				stale += 1
+	print("  (enemies: %d, fresh material: %s)" % [map_node.enemies.foes.size(), fresh != old_mat])
+	check(fresh != old_mat and stale == 0 and swapped > 0,
+		"Art on the map changes at once: the ground and every billboard in the other style (%d swapped, %d stale)" % [swapped, stale])
+	Session.set_setting("art_style", was_art)
+	Session.set_setting("models", was_models)
+	Session.persist = was_persist
+	await ticks(2)
+
+
+## Every pet, mount, guide, the helper, the cage and signs as 3D models (PropModels): each builds, has a fair few
+## parts and plays its animations.
+func _prop_model_tests() -> void:
+	print("== an island item box: the power-up it gives, as its model")
+	var th := {"home": Vector3(10, 2, 30), "hold": 0.0}
+	var seen := {}
+	for i in MapThings.ITEM_POWERS.size():
+		seen[MapThings.item_kind(th)] = true
+		th.hold = float(th.hold) + 1.0
+	check(seen.size() == MapThings.ITEM_POWERS.size(), "a box comes back as each power-up in turn (%d)" % seen.size())
+	var sizes: Array = []
+	for kind: String in MapThings.ITEM_POWERS:
+		var key := MapProps.power_key(kind)
+		if key == "" or not BossModel.has_model(key):
+			sizes.append(kind + " (no model)")
+			continue
+		var m := BossModel.new(key)
+		var b := MapProps._bounds(m)
+		if maxf(b.size.x, maxf(b.size.y, b.size.z)) <= 0.01:
+			sizes.append(kind + " (empty)")
+		m.free()
+	check(sizes.is_empty(), "every item box power-up has a 3D model %s" % str(sizes))
+	print("== pet, mount and NPC 3D models")
+	var bad: Array = []
+	var keys: Array = []
+	for v in Followers.VARIANTS:
+		keys.append("pet_%d" % v)
+	for k: String in PropModels.MODELS:
+		keys.append(k)
+	for k: String in keys:
+		if not BossModel.has_model(k):
+			bad.append(k + " (none)")
+			continue
+		var m := BossModel.new(k)
+		add_child(m)
+		for a in m.anims():
+			m.play(str(a), 0.1)
+		var least := 8 if k.begins_with("pet_") or k.begins_with("crown_") or k == "sign" else (5 if k in MapProps.PIECES else 14)  # (a level piece is simpler than a creature)
+		if m.mesh_count() < least:
+			bad.append("%s %d parts" % [k, m.mesh_count()])
+		m.free()
+	check(bad.is_empty(), "all %d pets, the mounts, guides, helper, cage and sign build as 3D models %s" % [Followers.VARIANTS, str(bad)])
+	for kind: String in ["lizard", "yak", "bat", "horse", "turtle", "camel", "saucer"]:
+		check(BossModel.has_model("mount_" + kind), "the %s mount has a 3D model" % kind)
+	# on the map: the guides, mounts... as models in place of their billboards, and back (the setting)
+	var props: MapProps = map_node.props
+	props.set_models(true)
+	var all_in := not props.props.is_empty()
+	for pr: Dictionary in props.props:  # (a mount follows the Pets & mounts style; the rest the 3D models switch)
+		var want := MapProps.wants_model(pr)
+		all_in = all_in and (pr.model != null) == want and ((pr.node as Sprite3D).layers == 0) == want
+	props.present(0.1)
+	var kinds := props.props.map(func(pr: Dictionary) -> String: return str(pr.key))
+	check(all_in and kinds.has("guide_green") and kinds.has("mount_lizard"),
+		"the map's guide and mount stand as 3D models, each its own kind and in its own style %s" % str(kinds))
+	props.set_models(false)
+	var all_out := true
+	for pr: Dictionary in props.props:
+		all_out = all_out and pr.model == null and (pr.node as Sprite3D).layers == 1
+	check(all_out, "...and back to their billboards with the setting")
+	check(MapProps.mount_kind({"kind": ""}, "desert") == "camel" and MapProps.mount_kind({"kind": "bat"}, "desert") == "bat"
+		and MapProps.captive_variant({"sprout": 70}, Vector2i(1, 1)) == 70 and MapProps.captive_variant({}, Vector2i(2, 1)) < Followers.CAGE_VARIANTS,
+		"a mount is its world's kind unless it says, a caged sprout is its pick or one by where it is")
+	var sp := MapFollowers.Sprout.new(Followers.GOLDEN_FROM)
+	add_child(sp)
+	sp.use_model(true)
+	sp.follow(sp.global_position + Vector3(0.5, 0, 0), 0.1)
+	check(sp.model != null and sp.sprite.layers == 0 and sp.model.anim == "hop", "a following sprout as its 3D model hops along with its billboard's frames")
+	sp.use_model(false)
+	check(sp.model == null and sp.sprite.layers == 1, "...and back to its billboard")
+	sp.free()
+
+
+## Waits for a popped power-up to land beside its block, then walks `p` onto it.
+func _grab_popped(p: MapPlayer) -> void:
+	await ticks(60)
+	for c: Dictionary in map_node._coins:
+		if str(c.get("kind", "")) == "powerup" and str(c.get("key", "x")) == "":
+			p.global_position = (c.node as Node3D).position
+			p.velocity = Vector3.ZERO
+	await ticks(3)
+
+
+## Riding a mount on the islands (MapMounts, MapPlayer.mount): GRAB on, its moves, a hit knocks you off and it
+## runs off then wanders home, GRAB off.
+## Slopes (MapData.corners): smooth hills round 1-2 step rises into slopes, cliffs stay, a ramp runs down to
+## its lowest neighbour, a sharp cell stays a block, blocky maps stay blocky; the mesh and the things on it follow.
+func _chest_model_tests() -> void:
+	print("== 3D chests")
+	var at: Vector3 = map_node.players[0].global_position + Vector3(0, -MapPlayer.FEET, 2)
+	at.y = map_node.map.surface_y(at)
+	for tier in ["wood", "iron", "gold", "crystal"]:
+		check(BossModel.has_model("chest_" + tier), "a %s chest has a 3D model" % tier)
+	var c: Dictionary = MapBuilder.chest(map_node, at, "gold", "test#chest3d", false, "meadow")
+	MapBuilder.chest_model(c, true)
+	check(c.model != null and (c.lid as Sprite3D).layers == 0 and (c.body as Sprite3D).layers == 0,
+		"with models on, a chest is its 3D model (the sprites hidden)")
+	var lid: Node3D = (c.model as BossModel)._pivots["lid"][0]
+	var shut := lid.rotation.z
+	for i in 40:
+		(c.model as BossModel).play("open", 1.0 / 60.0)
+	check(lid.rotation.z > shut + 1.2, "...whose lid swings open on its hinge (%.2f)" % lid.rotation.z)
+	MapBuilder.chest_model(c, false)
+	check(c.model == null and (c.lid as Sprite3D).layers == 1, "models off: back to the sprites")
+	check(absf((c.node as Node3D).global_position.y - map_node.map.surface_y(at)) < 0.01, "...standing on the ground")
+	(c.node as Node).queue_free()
+	await ticks(2)
+
+
+func _mount_anim_tests() -> void:
+	print("== 3D mounts' moves and shiny coins")
+	var miss: Array = []
+	for kind: String in ["lizard", "yak", "bat", "horse", "turtle", "camel", "saucer"]:
+		var have: Array = BossModel.def_of("mount_" + kind).get("anims", {}).keys()
+		for want: String in ["idle", "walk", "run", "jump"]:
+			if not have.has(want):
+				miss.append("%s %s" % [kind, want])
+	check(miss.is_empty(), "every 3D mount walks, gallops and jumps %s" % str(miss))
+	check(BossModel.def_of("mount_turtle").anims.has("swim") and BossModel.def_of("mount_lizard").anims.has("flap"),
+		"...the turtle swims, the lizard flutters")
+	var sp := Sprite3D.new()
+	map_node.add_child(sp)
+	MapBuilder.coin_model(sp, true)
+	check(sp.get_node_or_null("Coin3D") != null and sp.layers == 0, "a coin can be a shiny 3D coin (its sprite hidden)")
+	MapBuilder.coin_model(sp, false)
+	await ticks(1)
+	check(sp.get_node_or_null("Coin3D") == null and sp.layers == 1, "...and back to its sprite")
+	sp.queue_free()
+
+
+func _slope_tests() -> void:
+	print("== slopes and hills")
+	var m := MapData.from_dict(MapData.blank(8, 8, "meadow"))
+	for z in range(1, 7):
+		for x in range(4, 7):
+			m.set_height(x, z, 1)   # a one-step rise...
+	m.set_height(2, 3, 5)           # ...and a tall pillar
+	m.refresh_shape()
+	var k := m.corners(3, 3)
+	check(m.smooth() and k[1] > 0.0 and k[1] < 1.0, "smooth hills: a one-step rise rounds into a slope (%.2f)" % k[1])
+	var pk := m.corners(2, 3)
+	check(pk[0] == 5.0 and pk[2] == 5.0, "...a tall cliff stays a cliff")
+	var mid := m.cell_top(Vector2i(3, 3)).y
+	check(mid > 0.0 and mid < MapData.STEP, "...and things stand on the slope (%.2f)" % mid)
+	check(absf(m.surface_y(Vector3(4.0 * MapData.CELL, 0, 3.5 * MapData.CELL)) - m.corners(4, 3)[0] * MapData.STEP) < 0.01,
+		"...so do enemies, along it")
+	m.set_shape(2, 4, MapData.SHAPE_RAMP)
+	m.set_height(2, 4, 3)
+	var rk := m.corners(2, 4)
+	check(rk.count(3.0) == 2 and rk.count(0.0) == 2, "a ramp runs down to its lowest neighbour, however far (%s)" % str(rk))
+	m.set_shape(3, 3, MapData.SHAPE_SHARP)
+	check(m.corners(3, 3) == PackedFloat32Array([0, 0, 0, 0]), "a sharp cell stays a flat-topped block")
+	m.set_shape(3, 3, MapData.SHAPE_AUTO)
+	m.set_smooth(false)
+	check(m.corners(3, 3) == PackedFloat32Array([0, 0, 0, 0]) and not m.to_dict().has("smooth") == false, "a blocky map stays blocky")
+	m.set_smooth(true)
+	var again := MapData.from_dict(m.to_dict())
+	check(again.shape_at(2, 4) == MapData.SHAPE_RAMP and again.smooth(), "ramps and the terrain setting save with the map")
+	var t: Dictionary = MapBuilder.terrain(m)
+	var mesh: Mesh = (t.mesh as MeshInstance3D).mesh
+	var faces := mesh.get_faces()
+	var sloped := 0
+	for i in range(0, faces.size(), 3):
+		var n := (faces[i + 1] - faces[i]).cross(faces[i + 2] - faces[i]).normalized()
+		if absf(n.y) > 0.2 and absf(n.y) < 0.98:
+			sloped += 1
+	check(sloped > 0 and t.body != null, "the terrain is built with sloped faces, and you walk on them (%d)" % sloped)
+	(t.mesh as Node).free()
+	if t.body != null:
+		(t.body as Node).free()
+	check(map_node.map.smooth(), "the islands have smooth hills")
+
+
+## NSMBW bubbles on an island (MapBubbles): knocked out, you float in a bubble a friend pops; a tap of
+## LB / Q bubbles you on purpose; everyone bubbled pops back at a stop.
+func _bubble_tests() -> void:
+	print("== bubbles on the islands")
+	var until := func(cond: Callable, limit: int) -> void:
+		for i in limit:
+			if cond.call():
+				return
+			await ticks(1)
+	var b: MapBubbles = map_node.bubbles
+	var p: MapPlayer = map_node.players[0]
+	var q: MapPlayer = map_node.players[1]
+	var keep_p := p.global_position
+	var keep_q := q.global_position
+	var keep_powers: Array = Session.map_powers.get(0, []).duplicate()
+	Session.map_powers[0] = []
+	p.set_powers([])
+	q.global_position = p.global_position + Vector3(6, 0, 0)
+	await ticks(10)
+	p.invuln = 0.0
+	map_node.hurt_player(p, p.global_position + Vector3(-1, 0, 0))
+	check(p.bubble and not MapBubbles.free_player(p), "a hit with no power-up left floats you in a bubble")
+	p.invuln = 0.0
+	map_node.hurt_player(p, p.global_position)
+	check(p.bubble and p.invuln == 0.0, "...where nothing can hurt you")
+	var gap0 := Vector2(p.global_position.x - q.global_position.x, p.global_position.z - q.global_position.z).length()
+	await ticks(150)
+	var gap1 := Vector2(p.global_position.x - q.global_position.x, p.global_position.z - q.global_position.z).length()
+	check(gap1 < gap0 - 1.0 or not p.bubble, "...left alone it drifts to a friend (%.1f -> %.1f)" % [gap0, gap1])
+	q.global_position = p.global_position - Vector3(0, 0.3, 0)
+	await until.call(func() -> bool: return not p.bubble, 60)
+	check(not p.bubble, "a friend touching it pops you back in")
+	await ticks(30)
+	# a tap of LB / Q: in on purpose (not P1's hold: fast travel)
+	q.global_position = p.global_position + Vector3(6, 0, 0)
+	await ticks(5)
+	cur[1] = Vector3(0, 0, InputFrame.PREV)
+	await ticks(4)
+	cur[1] = Vector3.ZERO
+	await ticks(2)
+	check(q.bubble, "a tap of LB / Q bubbles you on purpose")
+	# everyone bubbled: back at a stop
+	p.invuln = 0.0
+	map_node.hurt_player(p, p.global_position + Vector3(-1, 0, 0))
+	check(p.bubble and q.bubble, "(everyone in a bubble)")
+	await until.call(func() -> bool: return not p.bubble and not q.bubble, 160)
+	check(not p.bubble and not q.bubble and p.is_inside_tree(), "everyone in bubbles: \"Too bad!\", then back at a stop")
+	check(map_node.bubbles.state_values().size() >= 3, "the bubbles are in the lockstep state")
+	await ticks(20)
+	Session.map_powers[0] = keep_powers
+	p.set_powers(keep_powers)
+	p.invuln = 0.0
+	p.global_position = keep_p
+	q.global_position = keep_q
+	p.velocity = Vector3.ZERO
+	q.velocity = Vector3.ZERO
+	await ticks(20)
+
+
+func _mount_tests() -> void:
+	print("== riding mounts on the islands")
+	var mounts: MapMounts = map_node.mounts
+	check(mounts != null and not mounts.list.is_empty(), "the island's mount is rideable (world_1 has one)")
+	if mounts == null or mounts.list.is_empty():
+		return
+	var m: Dictionary = mounts.list[0]
+	var p: MapPlayer = map_node.players[0]
+	var keep_at := p.global_position
+	p.mode = MapPlayer.Mode.NORMAL
+	p.global_position = (m.at as Vector3) + Vector3(0.6, MapPlayer.FEET + 0.05, 0)
+	p.velocity = Vector3.ZERO
+	await ticks(4)
+	check(mounts.on_grab(p) and p.mount == str(m.kind) and m.rider == p, "GRAB next to it climbs on (%s)" % str(m.kind))
+	check(p.speed_mult() >= 1.0 and p.max_jumps() >= 1, "it rides its own way (speed, jumps)")
+	var before: Vector3 = m.at
+	p.global_position += Vector3(1.5, 0, 0)
+	await ticks(2)
+	check((m.at as Vector3).distance_to(before) > 1.0, "it goes where its rider goes")
+	p.invuln = 0.0
+	p.bubble = false  # (a hit with no power-up bubbles you now: MapBubbles)
+	map_node.hurt_player(p, p.global_position + Vector3(-1, 0, 0))
+	check(p.mount == "" and m.rider == null and float(m.flee_t) > 0.0 and p.invuln > 0.0,
+		"a hit knocks you off: it takes the hit and runs off")
+	await ticks(60)
+	var far := (m.at as Vector3).distance_to(m.home as Vector3)
+	await ticks(480)
+	check(far > 0.5 and (m.at as Vector3).distance_to(m.home as Vector3) < 0.3,
+		"...then wanders back home (%.2f away, then %.2f)" % [far, (m.at as Vector3).distance_to(m.home as Vector3)])
+	p.invuln = 0.0
+	p.bubble = false  # (a hit with no power-up bubbles you now: MapBubbles)
+	p.global_position = (m.at as Vector3) + Vector3(0.6, MapPlayer.FEET + 0.05, 0)
+	await ticks(4)
+	check(mounts.on_grab(p) and p.mount != "", "...to be caught again")
+	check(mounts.on_grab(p) and p.mount == "" and m.rider == null, "GRAB again hops off")
+	# with the real button, and jumping on from above
+	await ticks(70)
+	p.global_position = (m.at as Vector3) + Vector3(0, MapPlayer.FEET + 1.6, 0)
+	p.velocity = Vector3.ZERO
+	await ticks(50)
+	check(p.mount != "", "jumping (dropping) onto a mount's back rides it")
+	await ticks(10)
+	cur[0] = Vector3(0, 0, InputFrame.GRAB)
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	await ticks(60)
+	check(p.mount == "" and m.rider == null, "GRAB (the real button) hops off, and you don't land straight back on")
+	check(mounts.state().size() > 1, "where the mounts are is in the lockstep state")
+	p.global_position = keep_at  # (back where the next tests expect them)
+	p.velocity = Vector3.ZERO
+	p.invuln = 0.0
+	p.bubble = false  # (a hit with no power-up bubbles you now: MapBubbles)
+	await ticks(30)

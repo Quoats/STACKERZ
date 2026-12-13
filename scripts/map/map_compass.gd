@@ -1,0 +1,212 @@
+class_name MapCompass extends Control
+## The compass along the top of the screen on an island: a strip of the half of the world in front of your camera,
+## its ticks and N / NE / E ... (north gold), the bearing under the middle, and a coloured pin for each place nearby
+## where it lies (levels, pipes and bridges, the guides, the party games, the shop, the Start...) hanging under it,
+## bigger the nearer it is. It fits itself into the gap between the plates along the top (the title, the tallies),
+## narrower when that's tight, and drops in under them when there's no room. Presentation only: it reads the map and
+## this machine's camera, never the game.
+
+const WIDE := 640.0       # the strip's widest (it shows SPAN degrees then; fewer when it's narrower)
+const SLIM := 300.0       # narrower than this between the plates: it goes under them instead
+const PAD := 14.0         # clear of the plates either side
+const HIGH := 50.0
+const LANE := 30.0        # the pins' lane under the strip
+const SPAN := 180.0
+const REACH := 170.0      # places further than this (world units) don't show
+const NAMES := {0: "N", 45: "NE", 90: "E", 135: "SE", 180: "S", 225: "SW", 270: "W", 315: "NW"}
+
+## Each kind of place: its pin's colour and what's drawn on its head.
+const KINDS := {
+	"level": [Color(1.0, 0.8, 0.2), "star"],
+	"pipe": [Color(0.3, 0.85, 0.35), "pipe"],
+	"bridge": [Color(0.72, 0.5, 0.3), "pipe"],
+	"minigame": [Color(0.75, 0.45, 1.0), "diamond"],
+	"guide": [Color(0.35, 0.8, 1.0), "dot"],
+	"shop": [Color(1.0, 0.55, 0.2), "coin"],
+	"lives": [Color(1.0, 0.35, 0.4), "dot"],
+	"items": [Color(0.4, 0.6, 1.0), "diamond"],
+	"start": [Color(1, 1, 1), "star"],
+}
+
+var host: Node           # the WorldMap
+var heading := 0.0       # where the camera looks (degrees, 0 = north, 90 = east)
+var _places: Array = []  # [world position, kind, label]
+var _from := Vector3.ZERO
+var _show := 0.0         # fades in and out
+var accent := Color(1, 0.86, 0.3)
+var wide := WIDE         # this frame's width
+var span := SPAN         # and how many degrees that shows
+
+
+func _init(world_map: Node) -> void:
+	host = world_map
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name = "Compass"
+	size = Vector2(WIDE, HIGH + LANE)
+
+
+## The places to point at (once the island's built; again after an edit).
+func gather(m: MapData) -> void:
+	_places.clear()
+	for n in m.nodes:
+		var kind := str(n.get("type", ""))
+		if kind == "pipe" and str(n.get("kind", "")) == "bridge":
+			kind = "bridge"
+		if KINDS.has(kind):
+			_places.append([m.cell_top(m.node_cell(n)), kind, str(n.get("label", n.get("name", "")))])
+	for e in m.entities:
+		if e is Dictionary and str(e.get("type", "")) == "guide" and e.get("cell") is Array:
+			var c: Array = e.cell
+			_places.append([m.cell_top(Vector2i(int(c[0]), int(c[1]))), "guide", ""])
+	var look: Dictionary = MapBuilder.SPAWN_LOOK.get(m.theme, {})
+	accent = look.get("tip", accent)
+
+
+## Each frame: where the camera's looking, from where, and whether it shows at all.
+func follow(yaw: float, from: Vector3, on: bool, dt: float) -> void:
+	heading = fposmod(rad_to_deg(-yaw), 360.0)
+	_from = from
+	_show = move_toward(_show, 1.0 if on else 0.0, dt * 4.0)
+	visible = _show > 0.0
+	modulate.a = _show
+	_fit()
+	if CachedCanvas.due(self, PackedInt32Array([roundi(heading * 4.0), roundi(from.x * 2.0), roundi(from.z * 2.0), roundi(size.x),
+			roundi(size.y), roundi(position.y)])):  # (a new picture every few frames, when it turns or moves: CachedCanvas)
+		queue_redraw()
+
+
+## Into the gap between the top plates: as wide as it can be there (up to WIDE), as near the middle of the screen as
+## the gap lets it; under the plates (and any top row of player cards) when the gap's too narrow. The notices drop in
+## under wherever it ends up.
+func _fit() -> void:
+	var hud: Hud = host.hud
+	if hud == null:
+		return
+	var view := host.get_viewport().get_visible_rect().size  # (the screen: it may draw inside a CachedCanvas)
+	var free := hud.top_free()
+	var left := free.x + PAD
+	var right := free.y - PAD
+	var top := hud.top_edge() + 12.0
+	if right - left < SLIM:  # (no room up there: a row of its own under the plates)
+		left = PAD
+		right = view.x - PAD
+		top = free.z + 8.0
+	if hud.top_inset() > 0.0:
+		top = maxf(top, hud.top_inset() + 4.0)
+	wide = minf(WIDE, right - left)
+	span = SPAN * clampf(wide / WIDE, 0.6, 1.0)
+	var x := clampf(view.x * 0.5 - wide * 0.5, left, right - wide)
+	position = Vector2(x, top).round()
+	size = Vector2(wide, HIGH + LANE)
+	hud.toast_drop = (top + HIGH + LANE + 6.0 - Hud.TOAST_TOP) if visible else 0.0
+
+
+func _x_of(bearing: float) -> float:  # (where a bearing lies on the strip; NAN off it)
+	var rel := wrapf(bearing - heading, -180.0, 180.0)
+	if absf(rel) > span * 0.5:
+		return NAN
+	return wide * 0.5 + rel / span * wide
+
+
+func _draw() -> void:
+	var font := get_theme_font("font", "Label")
+	# the strip: dark glass with the island's colour along its edges, faded out at both ends
+	var bar := Rect2(0, 0, wide, HIGH)
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.03, 0.04, 0.09, 0.74)
+	st.border_color = Color(accent, 0.45)
+	st.set_border_width_all(2)
+	st.set_corner_radius_all(12)
+	draw_style_box(st, bar)
+	# ticks: every 5 degrees a short one, every 15 a longer one with its bearing, the eight names
+	var texts: Array = []  # [at, words, size, outline, colour]: drawn after all the shapes (Batch2D: they share a draw call)
+	var first := ceilf((heading - span * 0.5) / 5.0) * 5.0
+	var deg := first
+	while deg <= heading + span * 0.5:
+		var b := int(fposmod(deg, 360.0))
+		var x := _x_of(float(b))
+		if not is_nan(x):
+			var edge := 1.0 - pow(absf(x - wide * 0.5) / (wide * 0.5), 3.0)  # (fading at the ends)
+			if NAMES.has(b):
+				var nm: String = NAMES[b]
+				var big := nm.length() == 1
+				var col := Color(1.0, 0.86, 0.3) if b == 0 else Color(1, 1, 1)
+				var fs := 24 if big else 16
+				var w := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+				texts.append([Vector2(x - w * 0.5, HIGH - 9), nm, fs, 5, Color(0, 0, 0, 0.8 * edge)])
+				texts.append([Vector2(x - w * 0.5, HIGH - 9), nm, fs, 0, Color(col, edge)])
+			elif b % 15 == 0:
+				Batch2D.line(self, Vector2(x, HIGH - 14), Vector2(x, HIGH - 4), Color(1, 1, 1, 0.75 * edge), 2.0)
+				if absf(x - wide * 0.5) < 34.0:  # (the bearing's there)
+					deg += 5.0
+					continue
+				var t := str(b)
+				var tw := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+				texts.append([Vector2(x - tw * 0.5, 15), t, 12, 0, Color(1, 1, 1, 0.5 * edge)])
+			else:
+				Batch2D.line(self, Vector2(x, HIGH - 9), Vector2(x, HIGH - 4), Color(1, 1, 1, 0.4 * edge), 1.5)
+		deg += 5.0
+	# the places: a pin each, further ones first (the nearest on top)
+	var shown: Array = []
+	for p: Array in _places:
+		var d := Vector2((p[0] as Vector3).x - _from.x, (p[0] as Vector3).z - _from.z)
+		var dist := d.length()
+		if dist > REACH or dist < 1.5:
+			continue
+		var x2 := _x_of(fposmod(rad_to_deg(atan2(d.x, -d.y)), 360.0))
+		if is_nan(x2):
+			continue
+		shown.append([dist, x2, p[1]])
+	shown.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+	for s: Array in shown:
+		var k := clampf(1.0 - float(s[0]) / REACH, 0.0, 1.0)
+		var edge2 := 1.0 - pow(absf(float(s[1]) - wide * 0.5) / (wide * 0.5), 3.0)
+		_pin(Vector2(float(s[1]), HIGH + 1.0), str(s[2]), lerpf(0.62, 1.0, k), edge2 * lerpf(0.55, 1.0, k))
+	# the middle: the bearing along the top, a caret up from the bottom edge
+	var mid := wide * 0.5
+	Batch2D.tri(self, Vector2(mid - 7, HIGH + 1), Vector2(mid + 7, HIGH + 1), Vector2(mid, HIGH - 7), accent)
+	var hb := str(int(round(heading)) % 360)
+	var hw := font.get_string_size(hb, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	texts.append([Vector2(mid - hw * 0.5, 17), hb, 15, 5, Color(0, 0, 0, 0.8)])
+	texts.append([Vector2(mid - hw * 0.5, 17), hb, 15, 0, accent])
+	# the words, outlines first, each size together (each size and outline is its own glyph texture)
+	texts.sort_custom(func(a: Array, b: Array) -> bool:
+		return int(a[3]) > int(b[3]) or (int(a[3]) == int(b[3]) and int(a[2]) < int(b[2])))
+	for t: Array in texts:
+		if int(t[3]) > 0:
+			draw_string_outline(font, t[0], t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, t[2], t[3], t[4])
+		else:
+			draw_string(font, t[0], t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, t[2], t[4])
+
+
+## A map pin hanging under the strip: its point up at `at` (the bearing), a coloured head below with the kind's mark
+## on it, an ink outline.
+func _pin(at: Vector2, kind: String, s: float, a: float) -> void:
+	var look: Array = KINDS[kind]
+	var col: Color = look[0]
+	var r := 8.0 * s
+	var tip := at
+	var head := at + Vector2(0, 7.0 + 9.0 * s)
+	var ink := Color(0.05, 0.05, 0.1, a)
+	Batch2D.poly(self, PackedVector2Array([head + Vector2(-r * 0.75 - 1.5, -2), head + Vector2(r * 0.75 + 1.5, -2), tip + Vector2(0, -2)]), ink)
+	Batch2D.circle(self, head, r + 2.0, ink)
+	Batch2D.poly(self, PackedVector2Array([head + Vector2(-r * 0.75, -2), head + Vector2(r * 0.75, -2), tip]), Color(col.darkened(0.15), a))
+	Batch2D.circle(self, head, r, Color(col, a))
+	var w := Color(1, 1, 1, a)
+	match look[1]:
+		"star":
+			var pts := PackedVector2Array()
+			for i in 10:
+				var ang := -PI * 0.5 + TAU * i / 10.0
+				pts.append(head + Vector2(cos(ang), sin(ang)) * (r * (0.62 if i % 2 == 0 else 0.27)))
+			Batch2D.poly(self, pts, w if kind != "start" else Color(1.0, 0.75, 0.2, a))
+		"pipe":
+			Batch2D.rect(self, Rect2(head + Vector2(-r * 0.45, -r * 0.2), Vector2(r * 0.9, r * 0.65)), w)
+			Batch2D.rect(self, Rect2(head + Vector2(-r * 0.58, -r * 0.48), Vector2(r * 1.16, r * 0.32)), w)
+		"diamond":
+			Batch2D.poly(self, PackedVector2Array([head + Vector2(0, -r * 0.6), head + Vector2(r * 0.5, 0), head + Vector2(0, r * 0.6), head + Vector2(-r * 0.5, 0)]), w)
+		"coin":
+			Batch2D.circle(self, head, r * 0.48, w)
+			Batch2D.circle(self, head, r * 0.28, Color(col, a))
+		_:
+			Batch2D.circle(self, head, r * 0.36, w)
