@@ -31,6 +31,8 @@ static var _textures := {}   # map path -> ImageTexture (built once)
 static var _maps := {}       # map path -> MapData
 static var _rails := {}      # map path -> MapMinimap.rails_of (built once)
 static var _places := {}     # map path -> MapMinimap.places_of
+static var _jobs := {}       # map path -> a picture being made a little at a time (warm)
+static var _stale := {}      # map path -> true: its picture is out of date (edited, played again) - made afresh, kept till then
 
 var host: Node               # the WorldMap
 var view: Control
@@ -43,6 +45,7 @@ var _mouse_was := Input.MOUSE_MODE_VISIBLE   # (the island hides the pointer for
 var _hover := -1                             # the island under the pointer (or the pad's reticle)
 var _pad_used := false
 var _t := 0.0
+var _isles: Control
 
 
 func _init(p_host: Node) -> void:
@@ -68,10 +71,17 @@ func _ready() -> void:
 	hint.offset_bottom = -10
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(hint)
-	for p: String in LAYOUT:
-		var m := _island(p)
-		if m != null and not _textures.has(p):
-			_textures[p] = _picture(m)
+	_isles = Control.new()  # (the islands' pictures and the bridges, under the rest: the coast's sharp edge is a shader's)
+	_isles.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_isles.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_isles.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_isles.material = _coast_material()
+	_isles.draw.connect(_draw_isles)
+	add_child(_isles)
+	move_child(_isles, view.get_index())
+	for p: String in LAYOUT:  # (made ahead, a little a frame, while the island's played: warm. Any not done yet: now)
+		if not _textures.has(p) and _island(p) != null:
+			_step_job(p)
 	centre = _here()
 	InputHub.map_open = true
 	_mouse_was = Input.mouse_mode
@@ -99,45 +109,144 @@ const SUB := 5
 
 
 static func _picture(m: MapData) -> ImageTexture:
-	var w := m.width
-	var d := m.depth
-	var img := Image.create(w, d, false, Image.FORMAT_RGBA8)
+	var job := _new_job(m)
+	_job_rows(job, Time.get_ticks_usec() + (1 << 40))
+	return job.tex
+
+
+## Makes the islands' pictures ahead, a little each frame (WorldMap calls it while an island's played): about
+## `budget_usec` of work, then it stops till next time. True once every one is made (and its paths). Opening the
+## full map then costs nothing: it made them all at once, and froze for seconds (about a second an island on a PC).
+static func warm(budget_usec: int) -> bool:
+	var until := Time.get_ticks_usec() + budget_usec
+	for p: String in LAYOUT:
+		if _textures.has(p) and not _stale.has(p) and _rails.has(p):
+			continue
+		var m := _island(p)
+		if m == null:
+			continue
+		if _textures.has(p) and not _stale.has(p):
+			_rails[p] = MapMinimap.rails_of(m)
+			_places[p] = MapMinimap.places_of(m)
+		elif not _step_job(p, until):
+			return false
+		if Time.get_ticks_usec() >= until:
+			return false
+	return true
+
+
+## The picture of `p` some rows further on (till `until`, usec; -1: to the end); true once it's made.
+static func _step_job(p: String, until := -1) -> bool:
+	var job: Dictionary = _jobs.get(p, {})
+	if job.is_empty() or not is_same(job.m, _maps.get(p)):
+		job = _new_job(_maps[p])
+		_jobs[p] = job
+	if not _job_rows(job, until if until >= 0 else Time.get_ticks_usec() + (1 << 40)):
+		return false
+	_textures[p] = job.tex
+	_jobs.erase(p)
+	_stale.erase(p)
+	return true
+
+
+## An island's picture is out of date (WorldMap: it was edited, or it's being played again): made afresh, the old
+## one shown till then.
+static func refresh(p: String) -> void:
+	_stale[p] = true
+	_jobs.erase(p)
+	_rails.erase(p)
+	_places.erase(p)
+
+
+static func _new_job(m: MapData) -> Dictionary:
+	var img := Image.create(m.width, m.depth, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
 	var land := PackedByteArray()
-	land.resize(w * d)
-	for z in d:
-		for x in w:
-			var g := m.ground_at(x, z)
-			if g == ".":
-				continue
-			var k := m.corners(x, z)
-			var lit := (k[0] + k[3] - k[1] - k[2]) * 0.05 + (k[0] + k[1] + k[2] + k[3]) * 0.25 * 0.01
-			var c: Color = GROUND_COL.get(g, Color(0.5, 0.6, 0.4))
-			if maxf(maxf(k[0], k[1]), maxf(k[2], k[3])) - minf(minf(k[0], k[1]), minf(k[2], k[3])) > 2.6 and g != "w":
-				c = GROUND_COL["r"]
-			c = c.lightened(clampf(lit, 0.0, 0.5)) if lit > 0.0 else c.darkened(clampf(-lit, 0.0, 0.5))
-			img.set_pixel(x, z, c)
-			land[z * w + x] = 1
-	for z in d:  # (the sea next to land: its shore's colour, still clear - so the smoothing doesn't darken the coast)
-		for x in w:
-			if land[z * w + x] == 1:
-				continue
-			var sum := Color(0, 0, 0, 0)
-			var n := 0
-			for o: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-				var xx := x + o.x
-				var zz := z + o.y
-				if xx >= 0 and zz >= 0 and xx < w and zz < d and land[zz * w + xx] == 1:
-					sum += img.get_pixel(xx, zz)
-					n += 1
-			if n > 0:
-				var c := sum / float(n)
-				img.set_pixel(x, z, Color(c.r, c.g, c.b, 0.0))
-	img.resize(w * SUB, d * SUB, Image.INTERPOLATE_BILINEAR)
-	var px := img.get_data()  # (a crisp coast: land or sea, no half-clear fringe)
-	for i in range(3, px.size(), 4):
-		px[i] = 255 if px[i] >= 128 else 0
-	return ImageTexture.create_from_image(Image.create_from_data(w * SUB, d * SUB, false, Image.FORMAT_RGBA8, px))
+	land.resize(m.width * m.depth)
+	return {m = m, img = img, land = land, z = 0, stage = 0, tex = null}
+
+
+## One lit pixel a cell (its ground, lit by its slope as the 3D sun lights it), then the sea's pixels next to land
+## given their shore's colour (still clear, so the smoothing doesn't darken the coast). Drawn smoothed (bilinear)
+## with a sharp edge where it's half clear (_coast_material): the ground blends cell to cell, the coast comes out
+## round. A row at a time till `until` (usec); true when done.
+static func _job_rows(job: Dictionary, until: int) -> bool:
+	var m: MapData = job.m
+	var img: Image = job.img
+	var land: PackedByteArray = job.land
+	var w := m.width
+	var d := m.depth
+	while int(job.stage) < 2:
+		var z: int = job.z
+		if int(job.stage) == 0:
+			for x in w:
+				var g := m.ground_at(x, z)
+				if g == ".":
+					continue
+				# (its own height and the relief at its corners: plain reads - MapData.corners worked out every one
+				# of an island's 12000 the first time, near a second an island; a picture this size can't tell)
+				var h := float(m.floor_height(x, z))
+				var k0 := h + m.relief_at(x, z)
+				var k1 := h + m.relief_at(x + 1, z)
+				var k2 := h + m.relief_at(x + 1, z + 1)
+				var k3 := h + m.relief_at(x, z + 1)
+				var lit := (k0 + k3 - k1 - k2) * 0.05 + (k0 + k1 + k2 + k3) * 0.25 * 0.01
+				var c: Color = GROUND_COL.get(g, Color(0.5, 0.6, 0.4))
+				var hi := m.height_at(x, z)
+				var cliff := false  # (a sheer drop to a neighbour: rock, as the 3D cliffs are)
+				for o: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					if m.has_land(x + o.x, z + o.y) and absi(hi - m.height_at(x + o.x, z + o.y)) >= 3:
+						cliff = true
+						break
+				if cliff and g != "w":
+					c = GROUND_COL["r"]
+				c = c.lightened(clampf(lit, 0.0, 0.5)) if lit > 0.0 else c.darkened(clampf(-lit, 0.0, 0.5))
+				img.set_pixel(x, z, c)
+				land[z * w + x] = 1
+		else:
+			for x in w:
+				if land[z * w + x] == 1:
+					continue
+				var sum := Color(0, 0, 0, 0)
+				var n := 0
+				for o: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					var xx := x + o.x
+					var zz := z + o.y
+					if xx >= 0 and zz >= 0 and xx < w and zz < d and land[zz * w + xx] == 1:
+						sum += img.get_pixel(xx, zz)
+						n += 1
+				if n > 0:
+					var c := sum / float(n)
+					img.set_pixel(x, z, Color(c.r, c.g, c.b, 0.0))
+		job.z = z + 1
+		if int(job.z) >= d:
+			job.z = 0
+			job.stage = int(job.stage) + 1
+		if Time.get_ticks_usec() >= until:
+			break
+	if int(job.stage) < 2:
+		return false
+	job.tex = ImageTexture.create_from_image(img)
+	return true
+
+
+## The islands' pictures drawn smoothed, the coast cut sharp where they're half clear. (It was an enlarged copy with
+## every pixel's clearness snapped by hand: most of the second each island took.)
+static var _coast_mat: ShaderMaterial
+
+
+static func _coast_material() -> ShaderMaterial:
+	if _coast_mat == null:
+		var sh := Shader.new()
+		sh.code = """shader_type canvas_item;
+void fragment() {
+	vec4 t = texture(TEXTURE, UV);
+	COLOR = vec4(t.rgb * COLOR.rgb, step(0.5, t.a) * COLOR.a);  // (a line has no texture: white, all there)
+}
+"""
+		_coast_mat = ShaderMaterial.new()
+		_coast_mat.shader = sh
+	return _coast_mat
 
 
 func _here() -> Vector2:
@@ -181,6 +290,7 @@ func _process(delta: float) -> void:
 		var goal: Vector2 = LAYOUT[keys[_focus]] + Vector2(66, 45)
 		centre = centre.lerp(goal, 1.0 - exp(-8.0 * delta))
 	view.queue_redraw()
+	_isles.queue_redraw()
 
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -305,10 +415,9 @@ func close() -> void:
 
 # --- drawing ------------------------------------------------------------------------
 
-func _draw_map() -> void:
-	var font := ThemeDB.fallback_font
+## Under the rest: the bridges, then each island's picture (_coast_material: smoothed, the coast cut sharp).
+func _draw_isles() -> void:
 	var here := _path()
-	var labels: Array = []  # [at, words]: the levels' names, drawn after every island's shapes (text breaks the batch)
 	for p: String in LAYOUT:  # the bridges first, under the islands
 		var m: MapData = _maps.get(p)
 		if m == null:
@@ -321,8 +430,21 @@ func _draw_map() -> void:
 				if str(o.get("kind", "")) == "bridge" and str(o.get("to", "")) == p:
 					var a := _to_screen(LAYOUT[p] + Vector2(m.node_cell(n)) + Vector2(0.5, 0.5))
 					var b := _to_screen(LAYOUT[to] + Vector2((_maps[to] as MapData).node_cell(o)) + Vector2(0.5, 0.5))
-					view.draw_line(a, b, Color(0.25, 0.15, 0.06), clampf(6.0 * zoom, 4.0, 22.0))
-					view.draw_line(a, b, Color(0.62, 0.42, 0.22), clampf(4.0 * zoom, 2.5, 16.0))
+					_isles.draw_line(a, b, Color(0.25, 0.15, 0.06), clampf(6.0 * zoom, 4.0, 22.0))
+					_isles.draw_line(a, b, Color(0.62, 0.42, 0.22), clampf(4.0 * zoom, 2.5, 16.0))
+	for p: String in LAYOUT:
+		var m: MapData = _maps.get(p)
+		var tex: ImageTexture = _textures.get(p)
+		if m == null or tex == null:
+			continue
+		var r := Rect2(_to_screen(LAYOUT[p]), Vector2(m.width, m.depth) * PX * zoom)
+		_isles.draw_texture_rect(tex, r, false, Color(1, 1, 1, 1) if p == here else Color(0.82, 0.82, 0.86))
+
+
+func _draw_map() -> void:
+	var font := ThemeDB.fallback_font
+	var here := _path()
+	var labels: Array = []  # [at, words]: the levels' names, drawn after every island's shapes (text breaks the batch)
 	for p: String in LAYOUT:
 		var m: MapData = _maps.get(p)
 		var tex: ImageTexture = _textures.get(p)
@@ -330,7 +452,6 @@ func _draw_map() -> void:
 			continue
 		var off: Vector2 = LAYOUT[p]
 		var r := Rect2(_to_screen(off), Vector2(m.width, m.depth) * PX * zoom)
-		view.draw_texture_rect(tex, r, false, Color(1, 1, 1, 1) if p == here else Color(0.82, 0.82, 0.86))
 		if p == here:
 			view.draw_rect(r.grow(4), Color(1, 0.86, 0.3, 0.8), false, 3.0)
 		var keys_all := LAYOUT.keys()

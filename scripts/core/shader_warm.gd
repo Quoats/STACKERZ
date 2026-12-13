@@ -320,6 +320,13 @@ static func _effects(holder: Node3D, n: int, cam: Camera3D, layer: int) -> int:
 			_place(s, n, cam, layer)
 			holder.add_child(s)
 			n += 1
+	var ball := MeshInstance3D.new()  # (the bubble a player floats in when knocked out: its own shader)
+	ball.mesh = SphereMesh.new()
+	ball.material_override = MapWeapons._bubble_material()
+	ball.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_place(ball, n, cam, layer)
+	holder.add_child(ball)
+	n += 1
 	# a sprite that turns up later (a thrown rock, a pickup popping out) is drawn with one of these settings
 	var tex := Hud.heart()
 	for bb in [BaseMaterial3D.BILLBOARD_DISABLED, BaseMaterial3D.BILLBOARD_ENABLED, BaseMaterial3D.BILLBOARD_FIXED_Y]:

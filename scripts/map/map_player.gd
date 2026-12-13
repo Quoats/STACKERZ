@@ -130,6 +130,7 @@ var bubble_idle := 0.0
 var bubble_vel := Vector3.ZERO
 var out := false             # out of lives in a level's 3D part: sitting out till the level's over
 var _bubble_ball: MeshInstance3D
+var _bubble_warm := 3  # (its first frames: drawn tiny, so its shader's made at the start - not when someone's first bubbled)
 var invuln := 0.0            # just hurt (WorldMap.hurt_player): blinking, nothing can hit you
 var bonk_t := 0.0            # (as Player) rolled head-on into a wall: dazed (no control, the stunned pose) this long
 var stun_on_land := false    # (as Player) thrown off a bonked stack: dazed too once you land
@@ -1462,7 +1463,7 @@ void fragment() {
 
 ## The bubble round you (presentation): a see-through ball with a rainbow sheen, wobbling as it floats.
 func _show_bubble() -> void:
-	if not bubble:
+	if not bubble and _bubble_warm <= 0:
 		if _bubble_ball != null:
 			_bubble_ball.visible = false
 		return
@@ -1479,6 +1480,11 @@ func _show_bubble() -> void:
 		_bubble_ball.position = Vector3(0, 0.15, 0)
 		add_child(_bubble_ball)
 	_bubble_ball.visible = true
+	if not bubble:
+		_bubble_warm -= 1
+		_bubble_ball.scale = Vector3.ONE * 0.001
+		return
+	_bubble_warm = 0
 	var w := sin(bubble_t * 6.0) * 0.05
 	_bubble_ball.scale = Vector3(1.0 + w, 1.0 - w, 1.0 + w)
 

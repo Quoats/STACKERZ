@@ -71,6 +71,7 @@ func _ready() -> void:
 	await _mount_anim_tests()
 	await _chest_model_tests()
 	await _bubble_tests()
+	await _full_map_tests()
 	await _live_setting_tests()
 	await _thing_tests()
 	await _coin_kinds_tests()
@@ -4528,6 +4529,43 @@ func _slope_tests() -> void:
 
 
 ## NSMBW bubbles on an island (MapBubbles): knocked out, you float in a bubble a friend pops; a tap of
+## The full map (M): its islands' pictures made ahead a little a frame, so opening it doesn't freeze.
+func _full_map_tests() -> void:
+	print("== the full map")
+	var here := str(map_node.map.path)
+	MapScreen.refresh(here)
+	var t0 := Time.get_ticks_usec()
+	var worst := 0
+	var frames := 0
+	while frames < 2000:
+		var a := Time.get_ticks_usec()
+		var done := MapScreen.warm(1500)
+		worst = maxi(worst, Time.get_ticks_usec() - a)
+		frames += 1
+		if done:
+			break
+	check(frames < 2000, "the islands' pictures are all made ahead (%d frames, %d ms)" % [frames, (Time.get_ticks_usec() - t0) / 1000])
+	check(worst < 12000, "...a little a frame: the longest slice %.1f ms" % (worst / 1000.0))
+	var all_made := true
+	for p: String in MapScreen.LAYOUT:
+		if MapScreen._maps.get(p) != null and MapScreen._textures.get(p) == null:
+			all_made = false
+	check(all_made, "...every island has its picture")
+	var old: Variant = MapScreen._textures.get(here)
+	MapScreen.refresh(here)
+	check(MapScreen._textures.get(here) == old and old != null, "an island played again keeps its old picture till its new one's made")
+	var ms := MapScreen.new(map_node)
+	ms.name = "MapScreen"
+	t0 = Time.get_ticks_usec()
+	map_node.add_child(ms)
+	var open_ms := (Time.get_ticks_usec() - t0) / 1000.0
+	check(open_ms < 400.0, "opening the full map is quick (%.0f ms)" % open_ms)
+	await ticks(2)
+	ms.close()
+	await ticks(2)
+	check(map_node.get_node_or_null("MapScreen") == null and not InputHub.map_open, "...and it closes")
+
+
 ## LB / Q bubbles you on purpose; everyone bubbled pops back at a stop.
 func _bubble_tests() -> void:
 	print("== bubbles on the islands")

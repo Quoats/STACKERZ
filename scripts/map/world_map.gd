@@ -885,8 +885,15 @@ func shake(amount: float) -> void:
 	_shake = maxf(_shake, amount)
 
 
+## The full map's island pictures, made ahead a little each frame (MapScreen.warm) so opening it doesn't freeze.
+var _isles_warm := true
+const ISLES_WARM_USEC := 1500
+
+
 func _process(delta: float) -> void:
 	_portal_present(delta)
+	if not _isles_warm and _opening_t <= 0.0 and not _leaving:
+		_isles_warm = MapScreen.warm(ISLES_WARM_USEC)
 	_area_title(delta)
 	_place_hints()
 	if compass != null and camera != null:  # (an island's compass: not in a level's part, a party game, a cinematic, nor over a menu)
@@ -2398,7 +2405,14 @@ func _split_time() -> bool:
 ## other machines' players too; its views are only for the ones on this screen.)
 func _split_framed(framed: Array[MapPlayer]) -> Array[MapPlayer]:
 	if game == null:
-		return framed
+		if split == null or not split.active:
+			return framed
+		var keep := framed.duplicate()  # (split already: someone bubbled keeps their view - it drifts to a friend and
+		for p in players:                #  joins theirs, rather than the screen snapping to one and back on the pop)
+			if p.bubble and not p.out and not keep.has(p) and (lockstep == null or _is_mine(p.slot)) \
+					and not BotBrain.is_bot(int(_devices.get(p.slot, 0))):
+				keep.append(p)
+		return keep
 	var out: Array[MapPlayer] = []
 	for p in framed:
 		if (lockstep == null or _is_mine(p.slot)) and not p.bubble and not BotBrain.is_bot(int(_devices.get(p.slot, 0))):
@@ -2486,9 +2500,8 @@ func _build_horizon() -> void:
 	if here == null or not map.has_relief() or in_section() or game != null:
 		return
 	MapScreen._maps[str(map.path)] = map  # (the full map draws this island as it is now: edits and all)
-	MapScreen._textures.erase(str(map.path))
-	MapScreen._rails.erase(str(map.path))  # (its paths and places too)
-	MapScreen._places.erase(str(map.path))
+	MapScreen.refresh(str(map.path))  # (its picture, paths and places made afresh, ahead: _isles_warm)
+	_isles_warm = false
 	var root := Node3D.new()
 	root.name = "Horizon"
 	add_child(root)
