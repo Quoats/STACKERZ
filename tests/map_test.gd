@@ -4484,6 +4484,27 @@ func _mount_anim_tests() -> void:
 	sp.queue_free()
 
 
+## Where a fixed cell's (a node's pad, a ramp) smooth neighbours don't meet its corners on the edge they share:
+## ["cell->neighbour corner gap"]. A neighbour more than SMOOTH_SPAN away (a cliff) or one that keeps its own
+## corners (a ledge, another node) is left out.
+func _seam_steps(m: MapData, fc: Vector2i) -> Array:
+	var out: Array = []
+	var k := m.corners(fc.x, fc.y)
+	# the fixed cell's corners on each side, then the neighbour's facing them (NW 0, NE 1, SE 2, SW 3)
+	var sides := {Vector2i(0, -1): [0, 1, 3, 2], Vector2i(1, 0): [1, 2, 0, 3], Vector2i(0, 1): [2, 3, 1, 0], Vector2i(-1, 0): [3, 0, 2, 1]}
+	for dir: Vector2i in sides:
+		var o: Vector2i = fc + dir
+		if not m._rounds(o.x, o.y) or absi(m.height_at(o.x, o.y) - m.height_at(fc.x, fc.y)) > MapData.SMOOTH_SPAN:
+			continue
+		var e: Array = sides[dir]
+		var nk := m.corners(o.x, o.y)
+		var ga := absf(k[e[0]] - nk[e[2]])
+		var gb := absf(k[e[1]] - nk[e[3]])
+		if ga > 0.01 or gb > 0.01:
+			out.append("%s->%s %.2f/%.2f" % [fc, o, ga, gb])
+	return out
+
+
 func _slope_tests() -> void:
 	print("== slopes and hills")
 	var m := MapData.from_dict(MapData.blank(8, 8, "meadow"))
@@ -4525,6 +4546,45 @@ func _slope_tests() -> void:
 	if t.body != null:
 		(t.body as Node).free()
 	check(map_node.map.smooth(), "the islands have smooth hills")
+	# A node's pad and a ramp keep their own corners; the smooth ground round them meets them there (no V wedge).
+	var w := MapData.from_dict(MapData.blank(9, 9, "meadow"))
+	for z in range(1, 8):
+		for x in range(1, 8):
+			w.set_height(x, z, 1 if x >= 5 else 0)
+	w.set_height(4, 4, 1)
+	w.nodes.append({"id": "pad", "type": "level", "cell": [4, 4]})
+	w.set_shape(4, 6, MapData.SHAPE_RAMP)
+	w.set_height(4, 6, 1)
+	w.refresh_shape()
+	check(w.corners(4, 4) == PackedFloat32Array([1, 1, 1, 1]), "a node's pad stays flat beside smooth ground")
+	check(w.corners(4, 6).count(1.0) == 2 and w.corners(4, 6).count(0.0) == 2, "...and a ramp keeps its slope (%s)" % str(w.corners(4, 6)))
+	var steps: Array = []
+	for fixed: Vector2i in [Vector2i(4, 4), Vector2i(4, 6)]:
+		steps.append_array(_seam_steps(w, fixed))
+	check(steps.is_empty(), "...the ground round them meets their corners (no wedge step) %s" % str(steps))
+	steps = []
+	var seen := 0
+	for f: String in ["world_3.json", "wild_west.json", "dragon_roost.json", "world_1.json"]:
+		var im := MapData.load_file("res://maps/" + f)
+		im.refresh_shape()
+		for n in im.nodes:
+			for s: String in _seam_steps(im, im.node_cell(n)):
+				steps.append("%s %s" % [f, s])
+		seen += 1
+	check(seen == 4 and steps.is_empty(), "...on the islands a node's neighbours meet its pad, no step on a shared corner %s" % str(steps.slice(0, 6)))
+	var mc: MapCollide = map_node.collide
+	var mm: MapData = map_node.map
+	var off := 0
+	for n in mm.nodes:
+		var nc := mm.node_cell(n)
+		for c: Vector2i in [nc, nc + Vector2i(1, 0), nc + Vector2i(-1, 0), nc + Vector2i(0, 1), nc + Vector2i(0, -1)]:
+			if mc != null and mc._corners.has(c):
+				var ck: PackedFloat32Array = mc._corners[c]
+				var k2 := mm.corners(c.x, c.y)
+				for i in 4:
+					if absf(ck[i] - k2[i] * MapData.STEP) > 0.001:
+						off += 1
+	check(mc != null and off == 0, "...and the ground you stand on round the pads is the ground drawn (%d off)" % off)
 
 
 ## NSMBW bubbles on an island (MapBubbles): knocked out, you float in a bubble a friend pops; a tap of
