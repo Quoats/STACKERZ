@@ -82,6 +82,10 @@ var _sprout_box: HBoxContainer
 var _seed_icon: TextureRect
 var _seeds: Label
 var _shown_seeds := -1
+var _green_icon: TextureRect      # this place's green coins found, of its ten (CoinKinds)
+var _greens: Label
+var _shown_greens := -1
+var _blue_timer: Label            # a blue switch's countdown, under the top middle
 var _sprout_icons: Array[TextureRect] = []
 var _shown_coins := -1
 var _shown_medals: Array = [false, false, false]
@@ -151,6 +155,12 @@ func _ready() -> void:
 	_seeds = pixel_label(26, Color(0.75, 1.0, 0.6))
 	_seeds.visible = false
 	tally.add_child(_seeds)
+	_green_icon = _icon(Hud.sprite_icon(CoinKinds.GREEN), 30)
+	_green_icon.visible = false
+	tally.add_child(_green_icon)
+	_greens = pixel_label(26, Color(0.6, 1.0, 0.6))
+	_greens.visible = false
+	tally.add_child(_greens)
 	_sprout_box = HBoxContainer.new()
 	_sprout_box.add_theme_constant_override("separation", 2)
 	tally.add_child(_sprout_box)
@@ -163,6 +173,12 @@ func _ready() -> void:
 	_countdown.position = Vector2(-200, 20)
 	_countdown.size = Vector2(400, 80)
 	root.add_child(_countdown)
+	_blue_timer = pixel_label(44, Color(0.55, 0.8, 1.0))
+	_blue_timer.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_blue_timer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_blue_timer.position = Vector2(-200, 96)
+	_blue_timer.size = Vector2(400, 56)
+	root.add_child(_blue_timer)
 
 	_toasts = VBoxContainer.new()
 	_toasts.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -406,6 +422,36 @@ func set_time(seconds: float) -> void:
 
 func set_countdown(seconds: float) -> void:
 	_countdown.text = "" if seconds <= 0.0 else str(ceili(seconds))
+
+
+## A blue switch's time left (CoinKinds): its seconds, ticking down under the top middle; 0 hides it.
+func set_blue_timer(seconds: float) -> void:
+	var t := "" if seconds <= 0.0 else "Blue coins  %d" % ceili(seconds)
+	if t != _blue_timer.text:
+		_blue_timer.text = t
+		if t != "":
+			_blue_timer.modulate = Color(1.0, 0.55, 0.5) if seconds <= 3.0 else Color.WHITE
+			pop(_blue_timer, 0.15)
+
+
+func blue_timer_text() -> String:
+	return _blue_timer.text
+
+
+## This place's green coins: found of `total` (0 hides them).
+func set_greens(found: int, total: int) -> void:
+	_green_icon.visible = total > 0
+	_greens.visible = total > 0
+	if total <= 0:
+		return
+	_greens.text = "%d/%d" % [found, total]
+	if found != _shown_greens and _shown_greens >= 0:
+		pop(_green_icon, 0.5)
+	_shown_greens = found
+
+
+func greens_text() -> String:
+	return _greens.text if _greens.visible else ""
 
 
 ## A notification: a small card that drops in at the top middle and slides

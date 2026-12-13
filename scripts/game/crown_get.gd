@@ -41,6 +41,35 @@ static func start_3d(parent: Node, who: Node3D, hat: int, from: Vector3, time: f
 	parent.add_child(show)
 
 
+## The green crown (ten green coins' prize: CoinKinds) found by `who` at `from`: as start_3d.
+static func start_3d_green(parent: Node, who: Node3D, from: Vector3, time: float) -> void:
+	if parent == null or who == null:
+		return
+	var show := Show3D.new()
+	show.who = who
+	show.from = from
+	show.time = time
+	show.crown = green_crown_3d()
+	parent.add_child(show)
+
+
+## The green crown in 3D: the gold crown's pieces made green with the Items style 3D, else its picture.
+static func green_crown_3d(picture_px := 0.016) -> Node3D:
+	if Styles.models("items"):
+		var m := MapBuilder.crown_model(Hats.index_of("crown_gold"), true)
+		if m != null:
+			var holder := Node3D.new()
+			holder.add_child(m)
+			return holder
+	var s := Sprite3D.new()
+	s.texture = Art.crown_icon(CoinKinds.GREEN_CROWN)
+	s.pixel_size = picture_px
+	s.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+	s.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	return s
+
+
 ## A pet let out of its cage (an island's, a level's 3D part): it bounces out happily, flies up over `who`'s head and
 ## hangs there in the light like a crown, then hops down beside them; `done` then (it joins their line: MapFollowers).
 const PET_HOPS := 0.24  # (of its time) the happy bounces in the broken cage, before it flies up

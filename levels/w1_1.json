@@ -143,6 +143,16 @@
     {"type": "seed", "x": 105, "y": 4, "n": 3},
     {"type": "seed", "x": 144, "y": 12, "n": 4},
     {"type": "seed", "x": 180, "y": 12, "n": 5},
-    {"type": "portal3d", "x": 72, "y": 12, "id": "coop", "section": "coop", "look": "portal"}
+    {"type": "portal3d", "x": 72, "y": 12, "id": "coop", "section": "coop", "look": "portal"},
+    {"type": "green_coin", "x": 19, "y": 8, "n": 1},
+    {"type": "green_coin", "x": 48, "y": 7, "n": 2},
+    {"type": "green_coin", "x": 79, "y": 9, "n": 3},
+    {"type": "green_coin", "x": 101, "y": 9, "n": 4},
+    {"type": "green_coin", "x": 107, "y": 8, "n": 5},
+    {"type": "green_coin", "x": 137, "y": 10, "n": 6},
+    {"type": "green_coin", "x": 149, "y": 3, "n": 7},
+    {"type": "green_coin", "x": 184, "y": 12, "n": 8},
+    {"type": "green_coin", "x": 210, "y": 12, "n": 9},
+    {"type": "green_coin", "x": 218, "y": 5, "n": 10}
   ]
 }

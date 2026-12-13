@@ -48,6 +48,16 @@
     {"type": "seed", "x": 49, "y": 4, "n": 2},
     {"type": "seed", "x": 89, "y": 6, "n": 3},
     {"type": "seed", "x": 103, "y": 10, "n": 4},
-    {"type": "seed", "x": 123, "y": 12, "n": 5}
+    {"type": "seed", "x": 123, "y": 12, "n": 5},
+    {"type": "green_coin", "x": 26, "y": 12, "n": 1},
+    {"type": "green_coin", "x": 42, "y": 10, "n": 2},
+    {"type": "green_coin", "x": 46, "y": 7, "n": 3},
+    {"type": "green_coin", "x": 64, "y": 10, "n": 4},
+    {"type": "green_coin", "x": 82, "y": 8, "n": 5},
+    {"type": "green_coin", "x": 95, "y": 14, "n": 6},
+    {"type": "green_coin", "x": 128, "y": 12, "n": 7},
+    {"type": "green_coin", "x": 138, "y": 12, "n": 8},
+    {"type": "green_coin", "x": 155, "y": 12, "n": 9},
+    {"type": "green_coin", "x": 168, "y": 5, "n": 10}
   ]
 }

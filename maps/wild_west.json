@@ -721,6 +721,16 @@
     {"type": "walker", "cell": [127, 49], "dir": -1, "src": "fill"},
     {"type": "tumbleweed", "cell": [86, 71], "src": "fill"},
     {"type": "walker", "cell": [73, 61], "dir": 1, "src": "fill"},
-    {"type": "bandit", "cell": [17, 12], "dir": -1, "src": "fill"}
+    {"type": "bandit", "cell": [17, 12], "dir": -1, "src": "fill"},
+    {"type": "green_coin", "cell": [126, 85], "n": 1},
+    {"type": "green_coin", "cell": [85, 17], "n": 2},
+    {"type": "green_coin", "cell": [46, 83], "n": 3},
+    {"type": "green_coin", "cell": [11, 18], "n": 4},
+    {"type": "green_coin", "cell": [83, 61], "n": 5},
+    {"type": "green_coin", "cell": [128, 29], "n": 6},
+    {"type": "green_coin", "cell": [48, 27], "n": 7},
+    {"type": "green_coin", "cell": [114, 57], "n": 8},
+    {"type": "green_coin", "cell": [9, 53], "n": 9},
+    {"type": "green_coin", "cell": [128, 70], "n": 10}
   ]
 }

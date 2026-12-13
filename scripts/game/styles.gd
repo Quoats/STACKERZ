@@ -11,7 +11,8 @@ const PARTS: Array[String] = ["players", "hats", "pets", "enemies", "items", "hu
 const NAMES := {"players": "Players", "hats": "Hats", "pets": "Pets & mounts", "enemies": "Enemies & bosses",
 	"items": "Items (coins, chests, pickups)", "hud": "HUD"}
 ## The items' sheets (the Items part): coins, crowns, seeds, power-ups, hearts, checkpoints, flags, boxes.
-const ITEM_SHEETS := ["coin", "medal", "medal_2", "medal_3", "checkpoint", "goal", "goal_red", "spring", "item_box", "heart", "gift"]
+const ITEM_SHEETS := ["coin", "coin_silver", "coin_bronze", "coin_red", "coin_blue", "coin_green", "coin_ghost",
+	"medal", "medal_2", "medal_3", "medal_4", "checkpoint", "goal", "goal_red", "spring", "item_box", "heart", "gift"]
 const CHOICES: Array[String] = ["3d", "ink", "pixel"]
 
 static var _enemy_sheets := {}

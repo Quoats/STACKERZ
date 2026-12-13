@@ -241,6 +241,7 @@ func _ready() -> void:
 	for c in level.cells_with("o"):
 		_create({"type": "coin", "x": c.x, "y": c.y})
 	_count_section_finds()
+	_green_crown_waiting()
 	_spawn_props()
 	if retrying:
 		for e in entities:
@@ -2109,7 +2110,8 @@ func on_player_down(p: Player) -> void:
 		minigame.on_down(p, by)
 
 
-func add_coins(n: int, at: Vector2, by: Player = null) -> void:
+## `kind`: the coin's look (CoinKinds): a red one dings higher with a bigger sparkle.
+func add_coins(n: int, at: Vector2, by: Player = null, kind := "coin") -> void:
 	if by != null and not from_editor:
 		Session.add_coins(by.slot, n)  # into whoever grabbed it's own wallet
 	Achievements.add("coins", n)
@@ -2118,8 +2120,12 @@ func add_coins(n: int, at: Vector2, by: Player = null) -> void:
 	if minigame != null:
 		minigame.on_coin(by, n, at)
 	coins += n
-	Sfx.play(&"coin", at)
-	effect("sparkle", at)
+	Sfx.play(&"coin", at, CoinKinds.pitch(kind))
+	if CoinKinds.sparkle(kind) > 1.0:
+		Vfx.spawn("sparkle", at, -1, {scale = 0.8 * CoinKinds.sparkle(kind)})
+		Vfx.spawn("sparkle_pop", at, -1, {scale = 0.6})
+	else:
+		effect("sparkle", at)
 	if lives_on:
 		coin_meter += n
 		while coin_meter >= Tuning.COINS_PER_LIFE:
@@ -2156,6 +2162,7 @@ func scatter_coins(p: Player, away := 0.0) -> void:
 func _show_totals() -> void:
 	hud.set_totals(coin_meter if lives_on else coins, medals, rescued, rescue_total)
 	hud.set_seeds(_seed_bits_count(), seeds_total, Session.seed_sheet(level_key))
+	hud.set_greens(green_found(), greens_total)
 
 
 const CROWN_NAMES := ["Gold", "Silver", "Bronze"]  # a level's three crowns (the save still calls them medals)
@@ -2182,6 +2189,8 @@ func _count_section_finds() -> void:
 			if not e is Dictionary:
 				continue
 			match str((e as Dictionary).get("type", "")):
+				"green_coin":
+					greens_total += 1
 				"captive":
 					rescue_total += 1
 				"seed":
@@ -2280,6 +2289,9 @@ func collect_golden(e: Entity, p: Player) -> void:
 
 
 func collect_medal(n: int, at: Vector2, who: Player = null) -> void:
+	if n == CoinKinds.GREEN_CROWN:
+		_collect_green_crown(at, who)
+		return
 	medals[n - 1] = true
 	Sfx.play(&"medal", at)
 	effect("sparkle", at)
@@ -2288,6 +2300,91 @@ func collect_medal(n: int, at: Vector2, who: Player = null) -> void:
 		CrownGet.start_2d(self, who, n, at, Player.CHEER_TIME)
 	hud.flash("%s crown!" % CROWN_NAMES[clampi(n - 1, 0, 2)], 1.4, Art.crown_icon(n), Hud.GOOD)
 	_show_totals()
+
+
+# ============================================================================
+# Green coins (CoinKinds): ten hidden in each level; all of them bring out a green crown
+# ============================================================================
+
+var greens_total := 0   # the level's green coins (its 2D part's and its 3D sections')
+var greens_run := 0     # (bits, by n) found this run: a playtest keeps them only here
+
+
+## The level's place in the save's green coins ("" when playtesting: nothing kept).
+func green_place() -> String:
+	return "" if from_editor else level_key
+
+
+func has_green(n: int) -> bool:
+	return greens_run & (1 << (n - 1)) != 0 or Session.has_green(green_place(), n)
+
+
+func green_found() -> int:
+	var c := 0
+	for i in CoinKinds.GREEN_PER_PLACE:
+		c += int(has_green(i + 1))
+	return c
+
+
+## How many bring out the crown: all ten (fewer only in a level made with fewer).
+func greens_needed() -> int:
+	return mini(CoinKinds.GREEN_PER_PLACE, greens_total) if greens_total > 0 else CoinKinds.GREEN_PER_PLACE
+
+
+## Green coin `n` taken (here, or in a 3D section: MapThings) at `at`. The one that makes ten brings out the green
+## crown right there. Returns what to say.
+func green_got(n: int, slot: int) -> String:
+	var fresh := not has_green(n)
+	greens_run |= 1 << (n - 1)
+	Session.add_green(green_place(), n)
+	var found := green_found()
+	_show_totals()
+	var text := "Green coin!  (%d / %d)" % [found, greens_needed()]
+	if fresh and found >= greens_needed() and not Session.has_green_crown(green_place()) and not _green_crown_out:
+		_green_crown_out = true
+		text = "All the green coins! A green crown appeared!"
+	return text if fresh or slot < 0 else "Green coin  (%d / %d)" % [found, greens_needed()]
+
+
+var _green_crown_out := false   # the green crown's out (or taken) this run
+
+
+func collect_green(n: int, at: Vector2, p: Player) -> void:
+	var was_out := _green_crown_out
+	var text := green_got(n, p.slot if p != null else -1)
+	Sfx.play(&"coin", at, CoinKinds.pitch(CoinKinds.GREEN))
+	Vfx.spawn("sparkle", at, -1, {scale = 1.1})
+	Vfx.spawn("sparkle_pop", at, -1, {scale = 0.6})
+	hud.flash(text, 1.6, Art.icon(CoinKinds.GREEN), Color(0.4, 0.9, 0.45))
+	if _green_crown_out and not was_out:  # the tenth: the crown, where it was
+		spawn("medal", at + Vector2(0, 6), {"n": CoinKinds.GREEN_CROWN})
+		Sfx.play(&"secret", at)
+
+
+func _collect_green_crown(at: Vector2, who: Player) -> void:
+	_green_crown_out = true
+	Session.add_green_crown(green_place())
+	Sfx.play(&"medal", at)
+	effect("sparkle", at)
+	if who != null and not who.dead:
+		who.cheer_t = Player.CHEER_TIME
+		CrownGet.start_2d(self, who, CoinKinds.GREEN_CROWN, at, Player.CHEER_TIME)
+	hud.flash("Green crown!", 1.8, Art.crown_icon(CoinKinds.GREEN_CROWN), Hud.GOOD)
+	_show_totals()
+
+
+## A save that found all its green coins but left before taking the crown: it waits where the last one was.
+func _green_crown_waiting() -> void:
+	var place := green_place()
+	if place == "" or Session.has_green_crown(place) or greens_total <= 0 or green_found() < greens_needed():
+		return
+	var last: Entity = null
+	for e in entities:
+		if e.type == "green_coin" and (last == null or int(e.get("n")) > int(last.get("n"))):
+			last = e
+	if last != null:
+		_green_crown_out = true
+		spawn("medal", last.position + Vector2(0, -10), {"n": CoinKinds.GREEN_CROWN})
 
 
 func rescue(e: Entity) -> void:
@@ -3473,7 +3570,7 @@ func state_values() -> PackedFloat64Array:
 	var v := PackedFloat64Array([tick_count, state, _checkpoint_pos.x, _finish_order.size(), _countdown,
 		_results_t, elapsed, entities.size(), _popped, cams.size(),
 		coins, rescued, _ch_now.size(), room.position.x, _warp_t, coin_meter, _wipe_t, int(_game_over), boss_intro,
-		int(medals[0]) | int(medals[1]) << 1 | int(medals[2]) << 2, seeds_found])  # (what a 3D section found counts too)
+		int(medals[0]) | int(medals[1]) << 1 | int(medals[2]) << 2, seeds_found, greens_run])  # (what a 3D section found counts too)
 	for peer: int in _cam_order():
 		var c: StageCamera = cams[peer]
 		v.append_array(PackedFloat64Array([peer, c.position.x, c.position.y, c.zoom.x]))

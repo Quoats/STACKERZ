@@ -1367,6 +1367,86 @@
       4
      ],
      "sprout": 1
+    },
+    {
+     "type": "green_coin",
+     "cell": [
+      2,
+      50
+     ],
+     "n": 1
+    },
+    {
+     "type": "green_coin",
+     "cell": [
+      4,
+      16
+     ],
+     "n": 2
+    },
+    {
+     "type": "green_coin",
+     "cell": [
+      39,
+      11
+     ],
+     "n": 3
+    },
+    {
+     "type": "green_coin",
+     "cell": [
+      39,
+      45
+     ],
+     "n": 4
+    },
+    {
+     "type": "green_coin",
+     "cell": [
+      35,
+      70
+     ],
+     "n": 5
+    },
+    {
+     "type": "green_coin",
+     "cell": [
+      8,
+      70
+     ],
+     "n": 6
+    },
+    {
+     "type": "green_coin",
+     "cell": [
+      4,
+      33
+     ],
+     "n": 7
+    },
+    {
+     "type": "green_coin",
+     "cell": [
+      38,
+      28
+     ],
+     "n": 8
+    },
+    {
+     "type": "green_coin",
+     "cell": [
+      20,
+      3
+     ],
+     "n": 9
+    },
+    {
+     "type": "green_coin",
+     "cell": [
+      7,
+      3
+     ],
+     "n": 10
     }
    ],
    "shape": [

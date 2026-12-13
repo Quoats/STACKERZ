@@ -247,10 +247,34 @@ void fragment() {
 """
 
 
+static var _coin_looks: Dictionary = {}   # a coin look (CoinKinds) -> [its rim material, its face material]
+
+
+## The rim and face materials of a coin look (CoinKinds.FACE: gold, silver, bronze, red, blue, green).
+static func _coin_look_mats(look: String) -> Array:
+	if look == "coin" or not CoinKinds.FACE.has(look):
+		return [_coin_mat, _coin_face_mat]
+	if not _coin_looks.has(look):
+		var face: Color = CoinKinds.FACE[look]
+		var rim := _coin_mat.duplicate() as ShaderMaterial
+		rim.set_shader_parameter(&"base", Vector3(face.r, face.g, face.b) * 1.08)
+		var top := _coin_face_mat.duplicate() as ShaderMaterial
+		top.set_shader_parameter(&"base", Vector3(face.r, face.g, face.b))
+		_coin_looks[look] = [rim, top]
+	return _coin_looks[look]
+
+
+## `sp`'s look is its "icon" meta (a coin sheet: CoinKinds); a blue coin's outline (coin_ghost) never has a model.
 static func coin_model(sp: Sprite3D, on: bool) -> void:
 	if not is_instance_valid(sp):
 		return
+	var look := str(sp.get_meta(&"icon", "coin"))
+	if look == CoinKinds.GHOST:
+		on = false
 	var have := sp.get_node_or_null("Coin3D") as Node3D
+	if have != null and on and str(have.get_meta(&"look", "coin")) != look:  # (a blue coin switched on or off)
+		have.free()
+		have = null
 	if on and have == null:
 		if _coin_mesh == null:
 			var cyl := CylinderMesh.new()
@@ -278,8 +302,12 @@ static func coin_model(sp: Sprite3D, on: bool) -> void:
 			_coin_mat.next_pass = InkLines.hull()  # (an ink line round the rim, as the coin icon's)
 		var holder := Node3D.new()
 		holder.name = "Coin3D"
+		holder.set_meta(&"look", look)
 		sp.add_child(holder)
-		for part: Array in [[_coin_mesh, _coin_mat], [_coin_face, _coin_face_mat]]:
+		var mats := _coin_look_mats(look)
+		if look == CoinKinds.RED:
+			holder.scale = Vector3.ONE * 1.2  # (a bit bigger: worth five)
+		for part: Array in [[_coin_mesh, mats[0]], [_coin_face, mats[1]]]:
 			var mi := MeshInstance3D.new()
 			mi.mesh = part[0]
 			mi.material_override = part[1]
@@ -656,14 +684,15 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 				if taken.call(key):
 					continue
 				var sp := Sprite3D.new()
-				sp.texture = Art.icon("coin")
-				sp.set_meta(&"icon", "coin")
+				var look := CoinKinds.ordinary(c.x, c.y)  # (gold, silver or bronze by its cell; now and then red)
+				sp.texture = Art.icon(look)
+				sp.set_meta(&"icon", look)
 				sp.pixel_size = 0.03
 				sp.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 				sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 				sp.position = top + Vector3(0, 0.6, 0)
 				parent.add_child(sp)
-				out.coins.append({"node": sp, "key": key})
+				out.coins.append({"node": sp, "key": key, "kind": "coin", "look": look})
 
 	if MERGE_STATICS or bool(state.get("merge", false)):
 		merge_static(statics)
@@ -714,19 +743,38 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 			var ckey := "%s#entity#%d" % [m.path, entity_index]
 			out.chests.append(chest(parent, top, str(entity.get("tier", "auto")), ckey, taken.call(ckey), m.theme))
 			continue
-		if type in ["coin", "powerup"]:
+		if type in ["coin", "powerup", "red_coin", "green_coin", "blue_coin"]:
 			var key := "%s#entity#%d" % [m.path, entity_index]
-			if taken.call(key):
+			var coinish := type != "powerup"
+			if type == "green_coin" or type == "blue_coin":
+				key = ""  # (a green coin found shows see-through instead: WorldMap; blue ones come back each visit)
+			elif taken.call(key):
 				continue
+			var look := ""
+			match type:
+				"coin":
+					look = str(entity.get("look", ""))
+					if not (look in CoinKinds.LOOKS or look == CoinKinds.RED):
+						look = CoinKinds.ordinary(c.x, c.y)
+				"red_coin":
+					look = CoinKinds.RED
+				"green_coin":
+					look = CoinKinds.GREEN
+				"blue_coin":
+					look = CoinKinds.GHOST  # (an outline until its switch)
 			var pickup := Sprite3D.new()
 			pickup.name = "MapEntity_%s" % type
-			pickup.texture = texture
-			pickup.pixel_size = (0.03 if type == "coin" else 0.02) * float(info.get("scale_3d", 1.0))
+			pickup.texture = Art.icon(look) if coinish else texture
+			if coinish:
+				pickup.set_meta(&"icon", look)
+			pickup.pixel_size = (0.03 if coinish else 0.02) * float(info.get("scale_3d", 1.0))
 			pickup.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 			pickup.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 			pickup.position = top + Vector3(0, 0.6, 0)
 			parent.add_child(pickup)
-			out.coins.append({"node": pickup, "key": key, "kind": type, "power": str(entity.get("kind", "speed"))})
+			var kind := {"red_coin": "coin", "green_coin": "green", "blue_coin": "blue"}.get(type, type) as String
+			out.coins.append({"node": pickup, "key": key, "kind": kind, "power": str(entity.get("kind", "speed")), "look": look,
+				"n": clampi(int(entity.get("n", 1)), 1, CoinKinds.GREEN_PER_PLACE), "set": int(entity.get("set", 1)), "on": false})
 			continue
 		if MapEnemies.is_enemy(type):
 			var foe_key := "%s#entity#%d" % [m.path, entity_index]
@@ -808,9 +856,10 @@ static func tree_nest(m: MapData) -> Variant:
 const CROWN_SIZE := 0.85
 
 
-static func crown_model(hat: int) -> Node3D:
+## `green`: the green crown (ten green coins' prize: CoinKinds) - this crown's gold made green.
+static func crown_model(hat: int, green := false) -> Node3D:
 	var id := Hats.id_of(hat)
-	if BossModel.has_model(id):  # (the world crowns' own models: PropModels "crown_meadow"...)
+	if BossModel.has_model(id) and not green:  # (the world crowns' own models: PropModels "crown_meadow"...)
 		var holder := Node3D.new()
 		holder.name = "Crown3D"
 		var m := BossModel.new(id)
@@ -840,7 +889,10 @@ static func crown_model(hat: int) -> Node3D:
 	for pc: Array in pieces:  # (its ink line in its own units: a figure's hat's, scaled with it)
 		var mi := MeshInstance3D.new()
 		mi.mesh = pc[0]
-		mi.material_override = RigModel.gear_tinted(RigModel.Context.MAP, k, pc[1], true)
+		var col: Color = pc[1]
+		if green and col.s > 0.3 and col.h > 0.05 and col.h < 0.2:  # (the gold: green; the gems stay)
+			col = Color.from_hsv(0.36, col.s, col.v * 0.85)
+		mi.material_override = RigModel.gear_tinted(RigModel.Context.MAP, k, col, true)
 		body.add_child(mi)
 	body.scale = Vector3.ONE * k
 	body.position = -box.get_center() * k  # (turning round its own middle)

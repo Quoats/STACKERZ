@@ -1031,7 +1031,8 @@ SPROUTS = [  # (body, cheek, top) for each rescued-friend variant
 GOLDEN_FROM = 78  # (the first golden sprout's index)
 
 # crowns (they replaced the medals: the sheets keep the medal names): gold, silver, bronze
-CROWN_TIERS = [("#f2b632", "#ffe9a0", "#9a6410"), ("#c8d2e0", "#ffffff", "#5a6478"), ("#c8804a", "#f4c098", "#6a3a1a")]
+CROWN_TIERS = [("#f2b632", "#ffe9a0", "#9a6410"), ("#c8d2e0", "#ffffff", "#5a6478"), ("#c8804a", "#f4c098", "#6a3a1a"),
+               ("#3fae49", "#c8f4b0", "#164a1c")]  # (4: the green crown, ten green coins' prize)
 CROWN_GEMS = ["#e2453c", "#3a8ae0", "#3fae49"]
 
 
@@ -2205,21 +2206,55 @@ def geyser_frames():
 # Props / pickups / effects
 # ============================================================================
 
-def coin_frames(size=12, big=False):
+# coin looks beside the gold (CoinKinds in the game): body colour and outline ink. Each is still a coin
+# (silver / bronze worth 1 like gold), red worth 5, blue the switch coins, green the ten hidden ones per place.
+COIN_LOOKS = {"coin_silver": ("#c8d2e0", "#4a5468"), "coin_bronze": ("#c8804a", "#5a2e12"),
+              "coin_red": ("#e2453c", "#5a1010"), "coin_blue": ("#3a8ae0", "#122a5a"),
+              "coin_green": ("#3fae49", "#123f18")}
+
+
+def coin_frames(size=12, big=False, body="#f2b632", ink="#7a4a10"):
     frames = []
     widths = [1.0, 0.6, 0.15, 0.6]
     for f in range(4):
         c = cv(size, size)
         r = size / 2 - 1
-        gold = H("#f2b632")
+        gold = H(body)
         c.ellipse(size / 2, size / 2, max(r * widths[f], 0.8), r, gold)
         if widths[f] > 0.3:
             c.ellipse(size / 2, size / 2, max(r * widths[f] * 0.6, 0.5), r * 0.6, S(gold, 1.25))
             if big:
                 c.rect(size // 2 - 1, size // 2 - 3, 2, 6, S(gold, 0.7))
                 c.rect(size // 2 - 3, size // 2 - 1, 6, 2, S(gold, 0.7))
-        frames.append(finish(c, H("#7a4a10")))
+        frames.append(finish(c, H(ink)))
     return frames
+
+
+def coin_ghost_frames(size=12):
+    """A blue coin's empty outline (not yet switched on): a pale dashed ring, mostly see-through. 2 frames (a slow blink)."""
+    frames = []
+    for f in range(2):
+        c = cv(size, size)
+        r = size / 2 - 1
+        ring = H("#9ad0ff", 200 if f == 0 else 140)
+        for i in range(12):
+            if i % 2:
+                continue
+            for k in range(3):
+                a = (i + k / 3.0) * math.tau / 12
+                c.px(size / 2 + math.cos(a) * r - 0.5, size / 2 + math.sin(a) * r - 0.5, ring)
+        c.ellipse(size / 2, size / 2, r * 0.45, r * 0.45, H("#9ad0ff", 50))
+        frames.append(c)
+    return frames
+
+
+def coin_sheets():
+    """The coin looks beside the gold, the blue coins' outline and the green crown (tools/make_coin_sheets.py
+    draws just these)."""
+    for name, (body, ink) in COIN_LOOKS.items():
+        sheet(name, coin_frames(12, body=body, ink=ink), {"spin": [0, 4, 8, True]})
+    sheet("coin_ghost", coin_ghost_frames(12), {"blink": [0, 2, 2, True]})
+    sheet("medal_4", crown_frames(3), {"spin": [0, 4, 6, True]})
 
 
 def spring_frames():
@@ -3033,6 +3068,7 @@ def build(out, canvas_cls, hexc, shade, scale):
     sheet("medal", crown_frames(0), {"spin": [0, 4, 6, True]})  # (crowns now: gold, silver, bronze)
     sheet("medal_2", crown_frames(1), {"spin": [0, 4, 6, True]})
     sheet("medal_3", crown_frames(2), {"spin": [0, 4, 6, True]})
+    coin_sheets()
     for k, (name, _b, _d) in enumerate(SEED_KINDS):
         sheet(f"seed_{name}", seed_frames(k), {"idle": [0, 2, 3, True], "hop": [2, 2, 8, True]})
     sheet("spring", spring_frames(), {"idle": [0, 1, 1, False], "boing": [1, 1, 1, False]})

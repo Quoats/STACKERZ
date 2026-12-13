@@ -288,15 +288,17 @@ func _start_game() -> void:
 ## A coin that wasn't in the map's file (Coin Rush: back where one was taken, a burst, knocked loose).
 func spawn_coin(at: Vector3, came_back := false) -> void:
 	var sp := Sprite3D.new()
-	sp.texture = Art.icon("coin")
-	sp.set_meta(&"icon", "coin")
+	var c := map.cell_of(at) if map != null else Vector2i.ZERO
+	var look := CoinKinds.ordinary(c.x, c.y, false)  # (gold, silver or bronze; never red: worth one)
+	sp.texture = Art.icon(look)
+	sp.set_meta(&"icon", look)
 	sp.pixel_size = 0.03
 	sp.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	sp.position = at
 	add_child(sp)
 	MapBuilder.coin_model(sp, Styles.models("items"))
-	_coins.append({"node": sp, "key": "", "kind": "coin"})
+	_coins.append({"node": sp, "key": "", "kind": "coin", "look": look})
 	if came_back:
 		Vfx.spawn("sparkle", at)
 
@@ -452,8 +454,9 @@ func _build_world() -> void:
 	for c in _chests:
 		MapBuilder.chest_model(c, Styles.models("items"))  # (3D chests with the Items style; sprites as the fallback)
 	for c in _coins:
-		if str(c.get("kind", "coin")) == "coin":
+		if _coinish(c):
 			MapBuilder.coin_model(c.node, Styles.models("items"))  # (shiny 3D coins likewise)
+	_greens_setup()
 	_interactives.assign(made.interactives)
 	_portals.assign(made.portals)
 	_crowns.assign(made.crowns)
@@ -924,6 +927,8 @@ func _process(delta: float) -> void:
 		_bank_label.text = "%d" % team_coins()
 	if _seed_label != null:
 		_seed_label.text = "%d" % Session.island_seeds(_seed_island)
+	if _green_label != null:
+		_green_label.text = "%d/%d" % [green_found(), greens_needed()]
 	if _level_tally.is_valid():  # (a level's 3D part: what's been found in this level)
 		_level_tally.call()
 	for c in _chests:  # an opened chest's lid pops up, tips and fades, then the chest pops away (presentation)
@@ -1005,7 +1010,7 @@ func _props_models(on: bool) -> void:
 	for c in _chests:
 		MapBuilder.chest_model(c, on and Styles.models("items"))
 	for c in _coins:
-		if str(c.get("kind", "coin")) == "coin":
+		if _coinish(c):
 			MapBuilder.coin_model(c.node, on and Styles.models("items"))
 	for c in _crowns:
 		if is_instance_valid(c.node):
@@ -2094,6 +2099,8 @@ func _blocks_and_coins(dt: float) -> void:
 			sp.position = top.lerp(land, k) + Vector3.UP * DetMath.sin(k * PI) * 0.8
 			if k >= 1.0:
 				c.erase("pop")
+		elif str(c.get("kind", "")) == "green_crown":
+			pass  # (the green crown turns itself)
 		elif sp.layers == 0 and sp.get_node_or_null("Coin3D") != null:  # a 3D coin turns for real
 			sp.scale.x = 1.0
 			(sp.get_node("Coin3D") as Node3D).rotation.y = _t * 2.6 + i
@@ -2108,8 +2115,16 @@ func _blocks_and_coins(dt: float) -> void:
 					best = p.global_position.distance_to(sp.position)
 			if to_p != null:
 				sp.position = sp.position.move_toward(to_p.global_position, Tuning.MAGNET_SPEED * MapPlayer.MAP_SCALE * dt)
+		if str(c.get("kind", "")) == "blue" and not bool(c.get("on", false)):
+			continue  # (an outline: nobody can take it until its switch)
 		for p in players:
 			if p.global_position.distance_to(sp.position) < 0.85:
+				if str(c.get("kind", "")) in ["green", "green_crown", "blue"]:
+					sp.queue_free()
+					_coins.remove_at(i)
+					_take_special_coin(c, p)
+					hud.refresh_roster_card(p.slot, p.powers)
+					break
 				if str(c.key) != "":
 					Session.map_taken[c.key] = true
 				if str(c.get("kind", "coin")) == "powerup":
@@ -2128,9 +2143,12 @@ func _blocks_and_coins(dt: float) -> void:
 				elif game != null and game.on_coin(p, sp.position):
 					Sfx.play(&"coin", sp.position)  # (Coin Rush: a point; paid out at the end)
 				else:
-					Session.add_coins(p.slot, 1)
+					var look := str(c.get("look", "coin"))
+					Session.add_coins(p.slot, CoinKinds.value(look))  # (a red coin: five)
 					Session.save_economy()
-					Sfx.play(&"coin", sp.position)
+					Sfx.play(&"coin", sp.position, CoinKinds.pitch(look))
+					if look == CoinKinds.RED:
+						Vfx.spawn("sparkle", sp.position, -1, {scale = 1.1})
 				sp.queue_free()
 				_coins.remove_at(i)
 				hud.refresh_roster_card(p.slot, p.powers)
@@ -2577,9 +2595,7 @@ func _build_hud() -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(10, 0)
 	tally.add_child(gap)
-	var medal_total := 0
-	for k in Session.stats:
-		medal_total += Session.medal_count(k)
+	var medal_total := Session.crowns_total()  # (the levels', the islands' and the green crowns)
 	var ml_name := UiKit.text(22, UiKit.SUB_COLOR)
 	ml_name.text = "Crowns"
 	tally.add_child(ml_name)
@@ -2588,6 +2604,19 @@ func _build_hud() -> void:
 	ml.text = "%d" % medal_total
 	_crown_label = ml
 	tally.add_child(ml)
+	if _greens_total > 0:  # this place's green coins, found of its ten
+		var gg := Control.new()
+		gg.custom_minimum_size = Vector2(10, 0)
+		tally.add_child(gg)
+		var gn := UiKit.text(22, UiKit.SUB_COLOR)
+		gn.text = "Green"
+		tally.add_child(gn)
+		var gi := Hud._icon(Hud.sprite_icon(CoinKinds.GREEN), 30)
+		HudArt.smooth(gi)
+		tally.add_child(gi)
+		_green_label = UiKit.text(28)
+		_green_label.text = "%d/%d" % [green_found(), greens_needed()]
+		tally.add_child(_green_label)
 	var level_w: Node = section.get("world") if in_section() else null
 	var gap2 := Control.new()
 	gap2.custom_minimum_size = Vector2(10, 0)
@@ -3635,3 +3664,179 @@ func _transition(scene: String) -> void:
 		Net.world_finished(scene)  # every machine gets here on the same tick; the host moves everyone on
 		return
 	tw.tween_callback(func() -> void: Loading.go(scene))
+
+
+# ============================================================================
+# Coin kinds (CoinKinds): green coins (ten here, a green crown for them all) and blue coins (a blue switch's)
+# ============================================================================
+
+var _greens_total := 0          # this place's green coins (a level's 3D part: its level's, all its parts)
+var _greens_run := 0            # (bits) found this visit, out on an island
+var _green_crown_out := false   # the green crown's out (or taken) this visit
+var _green_label: Label         # the tally's count of them
+
+
+func _coinish(c: Dictionary) -> bool:
+	return str(c.get("kind", "coin")) in ["coin", "green", "blue"]
+
+
+## The level whose 3D part this is (World), or null out on an island.
+func _level_world() -> Node:
+	var lw: Variant = section.get("world") if in_section() else null
+	return lw if lw != null and is_instance_valid(lw) else null
+
+
+## Where this place's green coins are kept in the save: a level's file, or the island's map.
+func green_place() -> String:
+	var lw := _level_world()
+	if lw != null:
+		return str(lw.call(&"green_place"))
+	return CoinKinds.place_of_map(map.path) if map != null and map.path != "" else ""
+
+
+func has_green(n: int) -> bool:
+	var lw := _level_world()
+	if lw != null:
+		return bool(lw.call(&"has_green", n))
+	return _greens_run & (1 << (n - 1)) != 0 or Session.has_green(green_place(), n)
+
+
+func green_found() -> int:
+	var c := 0
+	for i in CoinKinds.GREEN_PER_PLACE:
+		c += int(has_green(i + 1))
+	return c
+
+
+func greens_needed() -> int:
+	return mini(CoinKinds.GREEN_PER_PLACE, _greens_total) if _greens_total > 0 else CoinKinds.GREEN_PER_PLACE
+
+
+## After the build: count them, show the ones found before see-through, and bring the green crown back out where
+## the last one was if a save found them all but left before taking it.
+func _greens_setup() -> void:
+	var lw := _level_world()
+	_greens_total = int(lw.get(&"greens_total")) if lw != null else 0
+	var last: Dictionary = {}
+	for c in _coins:
+		if str(c.get("kind", "")) != "green":
+			continue
+		if lw == null:
+			_greens_total += 1
+		if has_green(int(c.n)):
+			(c.node as Sprite3D).modulate.a = 0.45
+		if last.is_empty() or int(c.n) > int(last.n):
+			last = c
+	var place := green_place()
+	if lw != null:
+		_green_crown_out = bool(lw.get(&"_green_crown_out"))
+	if place != "" and not last.is_empty() and not _green_crown_out and not Session.has_green_crown(place) \
+			and green_found() >= greens_needed():
+		_spawn_green_crown((last.node as Node3D).position)
+
+
+func _spawn_green_crown(at: Vector3) -> void:
+	_green_crown_out = true
+	var lw := _level_world()
+	if lw != null:
+		lw.set(&"_green_crown_out", true)
+	var sp := Sprite3D.new()
+	sp.texture = Art.crown_icon(CoinKinds.GREEN_CROWN)
+	sp.pixel_size = 0.016
+	sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+	sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	sp.position = at + Vector3(0, 0.15, 0)
+	add_child(sp)
+	if Styles.models("items"):
+		var m := CrownGet.green_crown_3d()
+		if not m is Sprite3D:
+			sp.add_child(m)
+			sp.layers = 0
+		else:
+			m.free()
+	Vfx.ambient(sp, "secret_hat")
+	Vfx.spawn("sparkle", at)
+	_coins.append({"node": sp, "key": "", "kind": "green_crown"})
+
+
+## A green coin, the green crown or a blue coin taken by `p` (its node's already gone).
+func _take_special_coin(c: Dictionary, p: MapPlayer) -> void:
+	var at: Vector3 = (c.node as Node3D).position
+	match str(c.kind):
+		"green":
+			var n := int(c.n)
+			var lw := _level_world()
+			var text := ""
+			var crown := false
+			if lw != null:  # a level's 3D part: the level's own count
+				var was := bool(lw.get(&"_green_crown_out"))
+				text = str(lw.call(&"green_got", n, p.slot))
+				crown = bool(lw.get(&"_green_crown_out")) and not was
+			else:
+				var fresh := not has_green(n)
+				_greens_run |= 1 << (n - 1)
+				Session.add_green(green_place(), n)
+				text = "Green coin!  (%d / %d)" % [green_found(), greens_needed()]
+				if fresh and green_found() >= greens_needed() and not _green_crown_out \
+						and not Session.has_green_crown(green_place()):
+					crown = true
+					text = "All the green coins! A green crown appeared!"
+			Sfx.play(&"coin", at, CoinKinds.pitch(CoinKinds.GREEN))
+			Vfx.spawn("sparkle", at, -1, {scale = 1.1})
+			hud.flash(text, 1.6, Art.icon(CoinKinds.GREEN), Color(0.4, 0.9, 0.45))
+			if crown:
+				_spawn_green_crown(at)
+				Sfx.play(&"secret", at)
+		"green_crown":
+			Session.add_green_crown(green_place())
+			Sfx.play(&"medal", at)
+			hud.flash("Green crown!", 1.8, Art.crown_icon(CoinKinds.GREEN_CROWN), Hud.GOOD)
+			if _crown_label != null and is_instance_valid(_crown_label):
+				_crown_label.text = "%d" % Session.crowns_total()
+			p.cheer_t = MapPlayer.CHEER_TIME
+			CrownGet.start_3d_green(self, p, at, MapPlayer.CHEER_TIME)
+		"blue":
+			Session.add_coins(p.slot, 1)
+			Session.save_economy()
+			Sfx.play(&"coin", at, CoinKinds.pitch(CoinKinds.BLUE))
+			if blue_left(int(c.set)).is_empty():  # the whole set in time: a 1-UP
+				for th in things.things:
+					if str(th.type) == "blue_switch" and int(th.entity.get("set", 1)) == int(c.set):
+						th.on = true  # (done: it stays down)
+						th.cd = 0.0
+						th.hold = 0.0
+				hud.set_blue_timer(0.0)
+				Session.lives[p.slot] = Session.lives_of(p.slot) + 1
+				Sfx.play(&"one_up", at)
+				hud.flash("All the blue coins! 1-UP for %s!" % Session.tag_of(p.slot), 2.0, Art.icon("power_1up"), Hud.GOOD)
+
+
+## The blue coins of set `s` still out.
+func blue_left(s: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for c in _coins:
+		if str(c.get("kind", "")) == "blue" and int(c.get("set", 1)) == s:
+			out.append(c)
+	return out
+
+
+## A blue switch (MapThings) pressed, or its time up: set `s`'s coins real (`on`) or back to outlines. False when
+## there are none left to switch on.
+func blue_switch(s: int, on: bool) -> bool:
+	var left := blue_left(s)
+	if left.is_empty():
+		return false
+	for c in left:
+		c.on = on
+		var sp := c.node as Sprite3D
+		var look := CoinKinds.BLUE if on else CoinKinds.GHOST
+		sp.texture = Art.icon(look)
+		sp.set_meta(&"icon", look)
+		MapBuilder.coin_model(sp, on and Styles.models("items"))
+	if on:
+		hud.flash("Blue coins! Grab them all!", 1.4, Art.icon(CoinKinds.BLUE), Color(0.45, 0.7, 1.0))
+	else:
+		hud.set_blue_timer(0.0)
+		hud.flash("Time's up! The blue coins faded.", 1.6, Art.icon(CoinKinds.GHOST), Hud.INFO)
+	return true

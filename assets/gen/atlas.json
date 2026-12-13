@@ -9756,6 +9756,104 @@
     ]
    },
    "ink": "res://assets/gen/sprites/ink/bubble.png"
+  },
+  "coin_silver": {
+   "path": "res://assets/gen/sprites/coin_silver.png",
+   "w": 48,
+   "h": 36,
+   "anims": {
+    "spin": [
+     0,
+     4,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/coin_silver.png"
+  },
+  "coin_bronze": {
+   "path": "res://assets/gen/sprites/coin_bronze.png",
+   "w": 48,
+   "h": 36,
+   "anims": {
+    "spin": [
+     0,
+     4,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/coin_bronze.png"
+  },
+  "coin_red": {
+   "path": "res://assets/gen/sprites/coin_red.png",
+   "w": 48,
+   "h": 36,
+   "anims": {
+    "spin": [
+     0,
+     4,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/coin_red.png"
+  },
+  "coin_blue": {
+   "path": "res://assets/gen/sprites/coin_blue.png",
+   "w": 48,
+   "h": 36,
+   "anims": {
+    "spin": [
+     0,
+     4,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/coin_blue.png"
+  },
+  "coin_green": {
+   "path": "res://assets/gen/sprites/coin_green.png",
+   "w": 48,
+   "h": 36,
+   "anims": {
+    "spin": [
+     0,
+     4,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/coin_green.png"
+  },
+  "coin_ghost": {
+   "path": "res://assets/gen/sprites/coin_ghost.png",
+   "w": 48,
+   "h": 36,
+   "anims": {
+    "blink": [
+     0,
+     2,
+     2,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/coin_ghost.png"
+  },
+  "medal_4": {
+   "path": "res://assets/gen/sprites/medal_4.png",
+   "w": 68,
+   "h": 56,
+   "anims": {
+    "spin": [
+     0,
+     4,
+     6,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/medal_4.png"
   }
  },
  "map": {

@@ -308,6 +308,7 @@ func write_save(cfg: ConfigFile) -> void:
 func load_progress() -> void:
 	unlocked = 1
 	stats = {}
+	greens = {}
 	coin_bank = 0
 	wallets = {}
 	storage = {}
@@ -328,6 +329,7 @@ func load_progress() -> void:
 	if cfg.load(save_path) == OK:
 		unlocked = clampi(int(cfg.get_value("progress", "unlocked", 1)), 1, LEVELS.size())
 		stats = cfg.get_value("progress", "stats", {})
+		greens = cfg.get_value("progress", "greens", {})
 		coin_bank = int(cfg.get_value("progress", "bank", 0))
 		wallets = cfg.get_value("economy", "wallets", {})
 		storage = cfg.get_value("economy", "storage", {})
@@ -1754,12 +1756,86 @@ func has_island_crown(key: String) -> bool:
 	return progress().has(ISLE + key) or stats.has(ISLE + key)
 
 
-## Every crown this save has found: the levels' and the islands'.
+## Every crown this save has found: the levels' and the islands', and the green crowns.
 func crowns_total() -> int:
-	var n := 0
+	var n := green_crowns()
 	for k in stats:
 		n += medal_count(str(k))
 	return n
+
+
+# --- Green coins (CoinKinds): ten hidden in each level and on each island ---
+
+## place (a level's file, or CoinKinds.place_of_map: "isle:" + a map's) -> bits: the green coins found there
+## (bit n - 1, n 1..10), and GREEN_CROWN_BIT once its green crown has been taken. Saved as they're found.
+var greens: Dictionary = {}
+const GREEN_CROWN_BIT := 1 << 10
+var _own_greens = null  # an online guest's own, kept aside while it plays the host's game
+
+
+func green_bits(place: String) -> int:
+	return int(greens.get(place, 0))
+
+
+func has_green(place: String, n: int) -> bool:
+	return n >= 1 and n <= CoinKinds.GREEN_PER_PLACE and green_bits(place) & (1 << (n - 1)) != 0
+
+
+func green_count(place: String) -> int:
+	var c := 0
+	for i in CoinKinds.GREEN_PER_PLACE:
+		c += int(green_bits(place) & (1 << i) != 0)
+	return c
+
+
+## Green coin `n` found in `place`: true when it's a new one (and it's saved).
+func add_green(place: String, n: int) -> bool:
+	if place == "" or n < 1 or n > CoinKinds.GREEN_PER_PLACE or has_green(place, n):
+		return false
+	greens[place] = green_bits(place) | (1 << (n - 1))
+	_save_greens()
+	return true
+
+
+func has_green_crown(place: String) -> bool:
+	return green_bits(place) & GREEN_CROWN_BIT != 0
+
+
+func add_green_crown(place: String) -> void:
+	if place == "" or has_green_crown(place):
+		return
+	greens[place] = green_bits(place) | GREEN_CROWN_BIT
+	_save_greens()
+
+
+func green_crowns() -> int:
+	var n := 0
+	for k in greens:
+		n += int(int(greens[k]) & GREEN_CROWN_BIT != 0)
+	return n
+
+
+func _save_greens() -> void:
+	if not persist or host_stats != null:
+		return  # (tests; online guests play the host's game)
+	var cfg := ConfigFile.new()
+	var save_ok := open_save(cfg)
+	cfg.set_value("progress", "greens", greens)
+	if save_ok:
+		write_save(cfg)
+
+
+## Online: a guest plays with the host's green coins (the same ones out on every machine), its own kept aside.
+func use_host_greens(g: Dictionary) -> void:
+	if _own_greens == null:
+		_own_greens = greens
+	greens = g.duplicate()
+
+
+func restore_own_greens() -> void:
+	if _own_greens is Dictionary:
+		greens = _own_greens
+	_own_greens = null
 
 
 func medal_count(key: String) -> int:
