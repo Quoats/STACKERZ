@@ -2412,13 +2412,13 @@ func _water_fx_tests() -> void:
 	MapPlayer.water_hook = fx_keep
 
 
-## Picking up your own pet (presentation): only from a crouch, stood still on the ground - a GRAB standing or on
-## the move takes nothing. It hops up into your arms, GRAB throws it, it lands. And the hands-up bubble: holding
-## GRAB with nothing to pick up. Driven straight through _pet_grab (no frames pass: the sim's input and
-## pose for the moment set by hand, put back after).
+## Picking up your own pet: only from a crouch, stood still on the ground - a GRAB standing or on the move takes
+## nothing. In the game it's a light prop (MapCarry.pet_pickup): its sprout hops up into your arms, GRAB throws it
+## as any prop, it lands and trots back into the line. And the hands-up bubble: holding GRAB with nothing to pick up.
 func _pet_grab_tests(q: MapPlayer) -> void:
 	print("== picking up pets")
 	var fol: MapFollowers = map_node.followers
+	var c: MapCarry = map_node.carry
 	var pg_line: Array = fol._lines.get(q, [])
 	if pg_line.is_empty():
 		check(false, "a pet line to test with")
@@ -2429,45 +2429,71 @@ func _pet_grab_tests(q: MapPlayer) -> void:
 	var pg_keep_mode := q.mode
 	var pg_keep_vel := q.velocity
 	var pg_dt := 1.0 / 60.0
-	var pg_pet: MapFollowers.Sprout = pg_line[0]
-	var pg_feet := q.global_position - Vector3(0, MapPlayer.FEET, 0)
-	pg_pet.global_position = pg_feet + Vector3(0.7, 0.0, 0.0)
 	var pg_none := InputFrame.new()
 	var pg_grab := InputFrame.new()
 	pg_grab.held = InputFrame.GRAB
 	pg_grab.pressed = InputFrame.GRAB
-	var pg_press := func() -> void:
-		q.input = pg_none
-		fol._pet_grab(q, pg_dt)
-		q.input = pg_grab
-		fol._pet_grab(q, pg_dt)
+	# (the conditions, straight through pet_pickup: no frames pass, the pose put back after)
 	q.velocity = Vector3.ZERO
 	q.mode = MapPlayer.Mode.NORMAL
-	pg_press.call()
-	check(fol.holding(q) == null, "GRAB standing up next to a pet doesn't pick it up")
+	check(not c.pet_pickup(q) and q.held_item < 0, "GRAB standing up next to a pet doesn't pick it up")
 	q.mode = MapPlayer.Mode.CROUCH
 	q.velocity = Vector3(5.0, 0.0, 0.0)
-	pg_press.call()
-	check(fol.holding(q) == null, "...nor crouched on the move")
-	q.velocity = Vector3.ZERO
-	pg_press.call()
-	check(q.grounded(), "(stood on the ground)")
-	check(fol.holding(q) == pg_pet, "crouched, still, on the ground: GRAB picks up your pet")
-	if fol.holding(q) == pg_pet:
+	check(not c.pet_pickup(q) and q.held_item < 0, "...nor crouched on the move")
+	q.mode = pg_keep_mode
+	q.velocity = pg_keep_vel
+	# the real thing, frame by frame: crouch, Grab
+	var pg_count := c.items.size()
+	cur[q.slot] = Vector3(0, 0, InputFrame.CROUCH)
+	await ticks(10)
+	check(q.grounded() and q.mode == MapPlayer.Mode.CROUCH, "(crouched on the ground)")
+	cur[q.slot] = Vector3(0, 0, InputFrame.CROUCH | InputFrame.GRAB)
+	await ticks(2)
+	cur[q.slot] = Vector3(0, 0, InputFrame.CROUCH)
+	await ticks(1)
+	var pg_it := c.held_by(q)
+	var pg_idx := q.held_item
+	check(not pg_it.is_empty() and bool(pg_it.get("pet", false)) and pg_it.state == MapCarry.State.LIFT,
+		"crouched, still, on the ground: GRAB picks up your pet (a light prop in the game)")
+	var pg_pet: MapFollowers.Sprout = fol.holding(q)
+	check(pg_pet != null and pg_pet in pg_line and pg_pet.item == pg_idx, "...one of your sprouts, bound to it")
+	await ticks(roundi(MapCarry.LIFT_TIME * 60.0) + 4)
+	cur[q.slot] = Vector3.ZERO
+	await ticks(6)
+	if pg_pet != null and not pg_it.is_empty():
+		check(pg_it.state == MapCarry.State.HELD and pg_pet.hop >= 1.0 and q.pet_held == pg_pet
+			and pg_pet.global_position.distance_to(fol._arms(q)) < 0.05, "it hops up into your arms")
 		check(not q.hands_up(), "...no hands-up bubble then")
-		for pg_i in 40:
-			fol._pet_grab(q, pg_dt)
-		check(pg_pet.hop >= 1.0 and q.pet_held == pg_pet and pg_pet.global_position.distance_to(fol._arms(q)) < 0.05,
-			"it hops up into your arms")
-		q.mode = MapPlayer.Mode.NORMAL
-		pg_press.call()
-		check(fol.holding(q) == null and pg_pet.flying and q.pet_held == null, "GRAB again throws it")
-		q.input = pg_none
-		for pg_i in 400:
-			fol._pet_grab(q, pg_dt)
-			if not pg_pet.flying:
+		check(map_node.throw_hints.trajectory_for(q).size() > 2, "...and the throw's arc shows, as for any prop")
+		await _press(q.slot, InputFrame.GRAB)
+		check(pg_it.state == MapCarry.State.FLY and pg_pet.flying and q.pet_held == null and q.held_item < 0,
+			"GRAB again throws it")
+		for pg_i in 300:
+			await ticks(1)
+			if pg_it.state == MapCarry.State.REST:
 				break
-		check(not pg_pet.flying, "...and it comes down again")
+		await ticks(2)
+		var pg_land: Vector3 = pg_it.at
+		var pg_off := Vector2(pg_pet.global_position.x - pg_land.x, pg_pet.global_position.z - pg_land.z).length()
+		var pg_home := pg_pet.global_position.distance_to(q.global_position)  # (lost off the edge: back by its leader)
+		check(pg_it.state == MapCarry.State.REST and not pg_pet.flying and not pg_pet.held and pg_pet.item < 0
+			and (pg_off < 1.0 or pg_home < 3.0), "...it comes down again and goes back into the line (%s, %s, %s, %s, %.2f off, %.2f from you)" % [
+				pg_it.state, pg_pet.flying, pg_pet.held, pg_pet.item, pg_off, pg_home])
+		await ticks(30)
+		cur[q.slot] = Vector3(0, 0, InputFrame.CROUCH)
+		await ticks(10)
+		cur[q.slot] = Vector3(0, 0, InputFrame.CROUCH | InputFrame.GRAB)
+		await ticks(2)
+		cur[q.slot] = Vector3.ZERO
+		check(q.held_item == pg_idx and c.items.size() == pg_count + (1 if pg_idx == pg_count else 0),
+			"picking up a pet again reuses its spent prop (%d, %d props)" % [q.held_item, c.items.size()])
+		c.drop_by(q)
+		for pg_i in 120:
+			await ticks(1)
+			if pg_it.state == MapCarry.State.REST:
+				break
+		await ticks(2)
+		check(fol.holding(q) == null and q.pet_held == null and q.held_item < 0, "knocked out of your arms: it's let go of")
 	q.mode = MapPlayer.Mode.NORMAL
 	q.input = pg_grab
 	check(q.hands_up(), "holding GRAB with nothing to pick up: hands up")
@@ -2479,7 +2505,6 @@ func _pet_grab_tests(q: MapPlayer) -> void:
 	q.input = pg_keep_in
 	q.mode = pg_keep_mode
 	q.velocity = pg_keep_vel
-	fol._grab_was.erase(q)
 	# Pets swim: over the water they float at the top, bobbing, and leave a wake.
 	var sw_keep: Callable = MapPlayer.water_hook
 	MapPlayer.water_hook = func(_at: Vector3) -> float: return 0.0
@@ -3647,6 +3672,7 @@ func _carry_tests() -> void:
 		bonked = bonked or q.bonk_t > 0.0
 	check(bonked, "a thrown rock bonks the friend it hits")
 	await _aim_catch_tests(p, map_node.players[1])
+	await _pet_throw_tests(p, map_node.players[1])
 	# players thrown with momentum too
 	p.held_item = -1
 	var rider := map_node.players[1] as MapPlayer
@@ -3669,6 +3695,73 @@ func _carry_tests() -> void:
 	var held := RigModel.data()
 	check(not held.is_empty(), "rig data loads")
 	await _split_tests()
+
+
+## A pet thrown as a prop: the arc shows, it locks on to an enemy ahead and knocks it down, and the other props
+## keep their places in the list (MapPlayer.held_item).
+func _pet_throw_tests(p: MapPlayer, q: MapPlayer) -> void:
+	print("== pets: thrown at enemies")
+	var c: MapCarry = map_node.carry
+	var fol: MapFollowers = map_node.followers
+	if (fol._lines.get(p, []) as Array).is_empty():
+		check(false, "a pet line to throw from")
+		return
+	c.drop_by(p)
+	p.held_item = -1
+	q.global_position = Vector3(3.0, 1.0, 11.0)  # (well out of the way)
+	var types_before: Array = c.items.map(func(it: Dictionary) -> String: return it.type)
+	var rock_at: Vector3 = c.items[0].at
+	p.global_position = Vector3(8.0, MapPlayer.FEET + 0.02, 6.0)
+	p.velocity = Vector3.ZERO
+	p.face_dir = Vector3.RIGHT
+	await ticks(10)
+	cur[p.slot] = Vector3(0, 0, InputFrame.CROUCH)
+	await ticks(10)
+	cur[p.slot] = Vector3(0, 0, InputFrame.CROUCH | InputFrame.GRAB)
+	await ticks(2)
+	cur[p.slot] = Vector3.ZERO
+	var it := c.held_by(p)
+	check(not it.is_empty() and bool(it.get("pet", false)), "crouch and Grab: your pet's a prop in your arms")
+	if it.is_empty():
+		return
+	var after: Array = c.items.map(func(x: Dictionary) -> String: return x.type).slice(0, types_before.size())
+	check(after == types_before and p.held_item >= types_before.size() - (1 if types_before.has("pet") else 0)
+		and (c.items[0].at as Vector3) == rock_at and c.items[0].state == MapCarry.State.REST,
+		"...the other props keep their places (%s -> %s, held %d)" % [types_before, after, p.held_item])
+	await ticks(roundi(MapCarry.LIFT_TIME * 60.0) + 6)
+	p.face_dir = Vector3.RIGHT
+	check(it.state == MapCarry.State.HELD, "...held, ready to throw")
+	var arc: PackedVector3Array = map_node.throw_hints.trajectory_for(p)
+	check(arc.size() > 2 and not c.preview(p).is_empty(), "holding a pet: the throw's arc shows (%d points)" % arc.size())
+	var at := p.global_position + Vector3(5.0, 0.0, 1.5)
+	at.y = map_node.map.height_at(map_node.map.cell_of(at).x, map_node.map.cell_of(at).y) * MapData.STEP
+	var w := _foe("walker", at)
+	w.speed = 0.0
+	await ticks(2)
+	var aim := c.aim_point(p)
+	check(not aim.is_empty() and bool(aim.locked), "...and locks on to an enemy ahead")
+	await _press(p.slot, InputFrame.GRAB)
+	check(it.state == MapCarry.State.FLY, "Grab throws it")
+	var downed := false
+	for k in 90:
+		await ticks(1)
+		downed = downed or not w.alive or w.state == MapEnemies.State.DYING
+		if downed and it.state == MapCarry.State.REST:
+			break
+	check(downed, "a pet thrown at an enemy knocks it down")
+	for k in 120:
+		await ticks(1)
+		if it.state == MapCarry.State.REST:
+			break
+	await ticks(2)
+	var s: MapFollowers.Sprout = null
+	for x: MapFollowers.Sprout in fol._lines[p]:
+		if x.item >= 0:
+			s = x
+	check(it.state == MapCarry.State.REST and s == null and fol.holding(p) == null, "...then it's back in the line")
+	for f in map_node.enemies.foes:
+		f.node.queue_free()
+	map_node.enemies.foes.clear()
 
 
 ## Held props lock on (as a power-up's crosshair) and fly an arc onto the target; a hit knocks a player back
