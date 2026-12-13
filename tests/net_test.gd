@@ -34,6 +34,9 @@ const FAST_TRAVEL_AT := 240     # round 5, the map's ticks: P1's fast travel...
 const FAST_TRAVEL_DONE := 480   # ...and everyone has come down from it
 const OWN_INV_AT := 400         # round 5: P2 holds Inventory from here (the small one, then its ring fills: the full one)...
 const OWN_INV_CHECK := 485      # ...which is open, theirs alone, by here; Back closes it just after
+const FINDS_CHECK := FAST_TRAVEL_AT - 10  # round 5: P2 and P3 have walked over the map's seed and crown (at the east end of their walks) by here
+const ISLE_SEED := "isle:" + NET_MAP + "#entity#0"   # (Session.ISLE + the map's things' keys: MapBuilder's)
+const ISLE_CROWN := "isle:" + NET_MAP + "#entity#1"
 
 var guest := false
 var passed := 0
@@ -182,6 +185,27 @@ func _cam_on(m: Node, slots: Array) -> bool:
 	return mine + 1.0 < theirs
 
 
+## The map's HUD counters and progress, for the seed and crown P2 and P3 (the guest's) find in round 5.
+func _finds(m: Node) -> Dictionary:
+	return {"seeds": Session.island_seeds(-1), "crowns": Session.crowns_total(),
+		"seed_hud": m._seed_label.text if m._seed_label != null else "-", "crown_hud": m._crown_label.text if m._crown_label != null else "-"}
+
+
+## On every machine: the seed and the crown the guest's P2 and P3 walked over are gone, the shared game's progress (the
+## host's: Session.progress()) has them, and the HUD's seed and crown counters went up by one each, at once.
+func _check_finds(m: Node, was: Dictionary, who: String) -> void:
+	var gone := 0
+	for th: Dictionary in m.things.things:
+		gone += int(str(th.key) in [NET_MAP + "#entity#0", NET_MAP + "#entity#1"] and bool(th.on))
+	var now := _finds(m)
+	check(gone == 2 and Session.progress().has(ISLE_SEED) and Session.progress().has(ISLE_CROWN),
+		who + "P2 and P3 (the guest's) walked over the map's seed and crown: taken, in the shared game's progress (%d taken)" % gone)
+	check(was.seed_hud == "%d" % int(was.seeds) and now.seeds == int(was.seeds) + 1 and now.seed_hud == "%d" % now.seeds,
+		who + "the HUD's seed counter counts the guest's find (%s -> %s)" % [was.seed_hud, now.seed_hud])
+	check(was.crown_hud == "%d" % int(was.crowns) and now.crowns == int(was.crowns) + 1 and now.crown_hud == "%d" % now.crowns,
+		who + "...and its crown counter (%s -> %s; %d -> %d)" % [was.crown_hud, now.crown_hud, int(was.crowns), int(now.crowns)])
+
+
 func _on_land(m: Node) -> bool:
 	return m != null and m.players.all(func(p: MapPlayer) -> bool:
 		var c: Vector2i = m.map.cell_of(p.global_position)
@@ -300,6 +324,10 @@ func _host_main() -> void:
 		"it's the level picked on the map, with P1's power-up from the map")
 	check(await at_map_tick(5, 30, 60.0), "\"Back to map\" in the level's pause menu: everyone is back on the map")
 	check(_dist_to(map_scene(), "L1") < 4.0, "players come back at L1")
+	m = map_scene()
+	var finds_was := _finds(m)
+	check(await at_map_tick(5, FINDS_CHECK, 60.0), "round 5 reached the finds check")
+	_check_finds(map_scene(), finds_was, "")
 	check(await at_map_tick(5, FAST_TRAVEL_AT - 5, 60.0) and _spread_past_edge(map_scene()),
 		"P2 and P3 are far enough east that keeping their place would drop them past the map's edge")
 	m = map_scene()
@@ -420,6 +448,9 @@ func _guest_main() -> void:
 	check(not world()._mini.is_open(0), "guest: ...and it closed here too")
 	check(await until(in_lobby, 20.0), "guest: back in the lobby with the host")
 	Session.stats.clear()  # the host has cleared level 1; this machine now hasn't
+	# ...but has, in its own save, the map's crown already (found playing alone): online the crown is still out (the
+	# host's progress decides what's out, the same on every machine), and the counters count the host's crowns.
+	Session.stats[ISLE_CROWN] = {"medals": 1, "rescued": 0, "best": 0.0}
 	await _ready_up_and_start()
 
 	check(await at_map_tick(3, 30, 30.0), "guest: on the world map with the host")
@@ -432,6 +463,11 @@ func _guest_main() -> void:
 	check(await at_tick(4, 30, 60.0) and world().level_key == L1_FILE and Content.remote.has(L1_FILE)
 		and world().players[0].power == "speed", "guest: in L1 from the map, with P1's power-up")
 	check(await at_map_tick(5, 30, 60.0) and _dist_to(map_scene(), "L1") < 4.0, "guest: back on the map at L1")
+	var finds_was := _finds(map_scene())
+	check(await at_map_tick(5, FINDS_CHECK, 60.0), "guest: round 5 reached the finds check")
+	_check_finds(map_scene(), finds_was, "guest: ")
+	check(Session.stats.has(ISLE_SEED) and Session.stats.has(ISLE_CROWN) and int(Session.stats[ISLE_CROWN].medals) == 1,
+		"guest: ...and the seed and crown its P2 and P3 found are in its own save too (they count when it plays alone)")
 	check(await at_map_tick(5, FAST_TRAVEL_AT - 5, 60.0) and absf(map_scene().cam_yaw) > 3.0 and _cam_on(map_scene(), [1, 2]),
 		"guest: its map camera is turned right round and follows P2 and P3, not P1")
 	check(await at_map_tick(5, OWN_INV_CHECK, 60.0) and map_scene()._own.is_open(1) and map_scene()._own.menus[1].view != null,
@@ -583,7 +619,9 @@ func _map_round(m: Node, slot: int, t: int) -> Vector3:
 			if slot != 0:  # (the guest's camera is turned right round: left on the stick walks them east)
 				m.cam_yaw = PI
 				if t < FAST_TRAVEL_AT - 20 and m.players[slot].global_position.x < 17.0:
-					return Vector3(-1, 0, 0)
+					var row: float = m.map.cell_top(Vector2i(8, 5 if slot == 1 else 3)).z  # (east along the rows with the seed, P2's, and the crown, P3's, at their ends)
+					var dz: float = row - m.players[slot].global_position.z
+					return Vector3(-1, -clampf(dz, -1.0, 1.0) if absf(dz) > 0.2 else 0.0, 0)
 				return Vector3.ZERO
 			if t >= FAST_TRAVEL_AT and t < FAST_TRAVEL_AT + 64:
 				return Vector3(0, 0, InputFrame.PREV)  # (held: fast travel fills its ring first)

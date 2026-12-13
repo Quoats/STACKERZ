@@ -62,10 +62,7 @@ func is_open() -> bool:
 
 
 static func crowns_found() -> int:
-	var n := 0
-	for k in Session.stats:
-		n += Session.medal_count(k)
-	return n
+	return Session.crowns_in(Session.progress())  # (online, the host's: a door opens the same on every machine)
 
 
 func locked_text() -> String:

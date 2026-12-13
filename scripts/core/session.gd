@@ -1660,9 +1660,9 @@ func island_seeds(w: int) -> int:
 		while bits != 0:
 			found += bits & 1
 			bits >>= 1
-	for key: Variant in st:  # ...and out on the island itself (add_island_seed)
+	for key: Variant in st:  # ...and out on the island itself (add_island_seed; your own maps' count as the first island's, as their shop does)
 		var e: Variant = st[key]
-		if str(key).begins_with(ISLE) and e is Dictionary and int((e as Dictionary).get("island", -2)) == w:
+		if str(key).begins_with(ISLE) and e is Dictionary and (e as Dictionary).has("island") and maxi(int((e as Dictionary).island), 0) == w:
 			found += mini(int((e as Dictionary).get("seeds", 0)), 1)
 	return maxi(found - int(seeds_spent.get(str(w), 0)), 0)
 
@@ -1746,7 +1746,18 @@ const ISLE := "isle:"
 
 
 func add_island_crown(key: String, n: int) -> void:
-	stats[ISLE + key] = {"medals": 1 << clampi(n - 1, 0, 2), "rescued": 0, "best": 0.0}
+	_add_isle(key, {"medals": 1 << clampi(n - 1, 0, 2), "rescued": 0, "best": 0.0})
+
+
+## An island's find, kept in `stats` (and saved), and online in the host's progress this machine plays too.
+## Online, every machine takes a find on the same tick (map_things runs on everyone's input): the host keeps
+## it in its own save, a guest in its own save as well (as its levels' crowns and seeds: it counts when it
+## plays alone), and in its copy of the host's progress (host_stats), so the counters, which show the shared
+## game, count it at once, as the host's do. Never read back into the sim from a guest's own `stats`.
+func _add_isle(key: String, e: Dictionary) -> void:
+	stats[ISLE + key] = e
+	if host_stats is Dictionary:
+		host_stats[ISLE + key] = e.duplicate()
 	if not persist:
 		return
 	var cfg := ConfigFile.new()
@@ -1760,26 +1771,29 @@ func add_island_crown(key: String, n: int) -> void:
 ## crown in `stats` under "isle:<its thing key>" with "island": w, so the save's seed total (and so the hatching)
 ## and that island's seeds to spend (its shop, the map's seed count) take it in, and it stays taken.
 func add_island_seed(key: String, w: int) -> void:
-	stats[ISLE + key] = {"medals": 0, "seeds": 1, "island": w, "rescued": 0, "best": 0.0}
-	if not persist:
-		return
-	var cfg := ConfigFile.new()
-	var save_ok := open_save(cfg)
-	cfg.set_value("progress", "stats", stats)
-	if save_ok:
-		write_save(cfg)
+	_add_isle(key, {"medals": 0, "seeds": 1, "island": w, "rescued": 0, "best": 0.0})
 
 
-## An island's crown, or seed (add_island_seed), found: taken for good.
+## An island's crown, or seed (add_island_seed), found: taken for good. Online, by the host's progress only
+## (what's out on the map is the sim's: the same on every machine, whatever a guest's own save has found).
 func has_island_crown(key: String) -> bool:
-	return progress().has(ISLE + key) or stats.has(ISLE + key)
+	return progress().has(ISLE + key)
 
 
-## Every crown this save has found: the levels' and the islands', and the green crowns.
+## Every crown found: the levels' and the islands', and the green crowns. Online, a guest counts the host's
+## (the shared game's: its progress and green coins), as the doors that want crowns do.
 func crowns_total() -> int:
-	var n := green_crowns()
-	for k in stats:
-		n += medal_count(str(k))
+	return green_crowns() + crowns_in(progress())
+
+
+## The levels' and the islands' crowns in a progress dictionary (stats, or online the host's).
+static func crowns_in(st: Dictionary) -> int:
+	var n := 0
+	for k: Variant in st:
+		var e: Variant = st[k]
+		if e is Dictionary:
+			var m := int((e as Dictionary).get("medals", 0))
+			n += int(m & 1 != 0) + int(m & 2 != 0) + int(m & 4 != 0)
 	return n
 
 
