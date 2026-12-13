@@ -249,6 +249,14 @@ func _flush() -> void:
 		_out.pop_front()
 
 
+## Out to the socket now (Net.flush_now): a WebSocket writes what's queued only when it's polled.
+func flush_now() -> void:
+	if _status == CONNECTION_DISCONNECTED:
+		return
+	_flush()
+	_ws.poll()
+
+
 func _get_available_packet_count() -> int:
 	var n := 0
 	for e in _in:

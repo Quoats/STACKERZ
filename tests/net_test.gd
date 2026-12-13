@@ -389,6 +389,7 @@ func _start_guest() -> void:
 			"--", "--scene=res://tests/net_test.tscn", "--net-test-guest"])
 	if relay != "":
 		args.append_array(["--relay=" + relay, "--code=" + Net.room_code])
+	args.append("--tempo-shake")  # (its tempo and ticks a frame jump about all the time: still in step with the host)
 	_guest_pid = OS.create_process(OS.get_executable_path(), args)
 	check(_guest_pid > 0, "started the guest process")
 

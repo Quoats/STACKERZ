@@ -240,7 +240,7 @@ func _aimed(p: MapPlayer, it: Dictionary, target: Dictionary) -> Vector3:
 		flight = clampf(d / maxf(speed, 0.1), AIM_FLIGHT.x, AIM_FLIGHT.y)
 	var at := to + Vector3(tv.x, 0.0, tv.z) * flight
 	var g := MapPlayer.GRAVITY
-	var dt := 1.0 / float(Engine.physics_ticks_per_second)
+	var dt := 1.0 / float(Net.TICK_HZ)
 	return Vector3((at.x - from.x) / flight, (at.y - from.y) / flight + 0.5 * g * flight + 0.5 * g * dt,
 		(at.z - from.z) / flight)
 

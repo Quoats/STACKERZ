@@ -1133,7 +1133,7 @@ static func _trace() -> bool:
 
 
 func _snap_bodies() -> void:
-	var vs := SNAP / Engine.physics_ticks_per_second
+	var vs := SNAP / Net.TICK_HZ
 	for p in players:
 		p.global_position = (p.global_position * SNAP).round() / SNAP
 		p.velocity = (p.velocity * vs).round() / vs
@@ -1142,7 +1142,7 @@ func _snap_bodies() -> void:
 
 func _correction_values() -> PackedInt32Array:
 	var out := PackedInt32Array()
-	var vs := SNAP / Engine.physics_ticks_per_second
+	var vs := SNAP / Net.TICK_HZ
 	for p in players:
 		var at := p.global_position
 		out.append_array([p.slot, roundi(at.x * SNAP), roundi(at.y * SNAP), roundi(at.z * SNAP), roundi(p.velocity.x * vs),
@@ -1154,7 +1154,7 @@ func _correction_values() -> PackedInt32Array:
 func _apply_correction(mine: PackedInt32Array, host: PackedInt32Array) -> void:
 	if mine.size() != host.size():
 		return  # (not even the same players: a real desync)
-	var vs := SNAP / Engine.physics_ticks_per_second
+	var vs := SNAP / Net.TICK_HZ
 	var k := 0
 	while k + 7 <= mine.size() and mine[k] != -1:
 		if host[k] != mine[k]:
@@ -1183,6 +1183,7 @@ func _apply_correction(mine: PackedInt32Array, host: PackedInt32Array) -> void:
 ## the next tick is here (the physics server waits too, like World does).
 func _lockstep_ready() -> bool:
 	lockstep.produce(tick)
+	Net.pace(tick)  # (how fast the next ticks come: a few of everyone's frames kept in hand)
 	if not lockstep.has_tick(tick + 1):
 		Net.pump()  # (a frame may have come in since the network was last read)
 	if not lockstep.has_tick(tick + 1):

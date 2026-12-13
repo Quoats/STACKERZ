@@ -28,7 +28,7 @@ var delay := MIN_DELAY               # input delay in ticks, the same on every m
 ## their own connection, not the slowest one in the room. (It's only when frames are sent: every machine
 ## still simulates the same frames in the same order.)
 var lead := MIN_DELAY
-var lead_cap := MAX_DELAY            # (the host keeps it within `delay`: its corrections must beat its frames)
+var lead_cap := MAX_DELAY            # (the host too: its corrections say which tick they're for, Net.correction_point)
 const LEAD_MIN := 2
 const MARGIN_EVERY := 60             # ticks between the reports of how early everyone's frames came
 var report_margins := Callable()     # func(margins: Dictionary): slot -> the fewest ticks early its frames came
@@ -153,6 +153,10 @@ func stalled() -> void:
 	_streak += 1
 	if _streak == 1:
 		waits += 1
+	if _streak == 60:  # (a second without a tick: whose frames haven't come, in the log)
+		var have: Array = _last.keys().map(func(s: int) -> String: return "%d:%d" % [s, int(_last[s])])
+		print("Net: round %d waiting a second at tick %d for slots %s (newest frames by slot %s, made %d)" % [round_id, _sim + 1,
+			waiting_on(_sim + 1), ", ".join(have), made])
 	longest = maxi(longest, _streak)
 
 
@@ -160,6 +164,39 @@ func stalled() -> void:
 ## physics engine moves the platforms once a frame, so a second tick would move them out of step.)
 func ran() -> void:
 	_streak = 0
+
+
+## How many ticks past `tick` this machine could run right now: every slot's frame is here for each
+## (capped at `most`). Net.pace() keeps it near a target - a machine that has little in hand is ahead
+## of someone and eases off, one with a lot is behind and catches up - instead of freezing a frame.
+## (Only the other machines' frames count: this one makes its own as it goes.)
+func depth(tick: int, most := 24) -> int:
+	if not started:
+		return 0
+	var k := 0
+	while k < most:
+		var t := tick + k + 1
+		if t > delay:
+			var at: Dictionary = _frames.get(t, {})
+			var ok := true
+			for s in slot_total():
+				if not local_devices.has(s) and not at.has(s) and (s < slot_count or t >= int(_added.get(s, 1 << 30))):
+					ok = false
+					break
+			if not ok:
+				break
+		k += 1
+	return k
+
+
+## The last tick simulated here.
+func simulated_last() -> int:
+	return _sim
+
+
+## Some slot is played on another machine (alone, nobody is waited for).
+func has_remote() -> bool:
+	return local_devices.size() < slot_total()
 
 
 ## The slots whose frame for `tick` hasn't come yet (who everyone is waiting on).

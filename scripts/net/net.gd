@@ -29,7 +29,7 @@ enum Mode { OFFLINE, HOSTING, CONNECTING, JOINED }
 enum { JOIN, READY, BACK, COLOR, LEVEL, START, HAT, MODE, TEAM, LEAVE }   # lobby actions (HAT: arg = Hats index, -1 none;
                                                              # MODE: P1 steps campaign -> each Battle arena)
 
-const PROTOCOL := 10
+const PROTOCOL := 11
 const DEFAULT_PORT := 7777
 const MAX_GUESTS := 23
 const WORLD_SCENE := "res://scenes/world.tscn"
@@ -82,10 +82,14 @@ var away: Dictionary = {}            # peer -> true
 const PLATFORMS := ["pc", "web", "phone"]
 const PLATFORM_NAMES := {"pc": "PC", "web": "Browser", "phone": "Phone"}
 const RAW_FRAMES := 1                # RelayPeer raw packet: [1][round u32][tick u32][bundle]
-const RAW_CORRECTION := 2            # ...and [2][round u32][tick u32][the host's World.correction_values()]
+const RAW_CORRECTION := 2            # ...and [2][round u32][tick u32][apply at u32][the host's World.correction_values()]
 ## Every this many ticks the host sends where every body is (World.correction_values) and every machine
 ## puts tiny differences right on the same tick: see correction_for().
 const CORR_EVERY := 10
+## The simulation's rate. Always this: the tempo (pace()) changes how often a tick comes in real time,
+## never the length of one (the physics step stays exactly 1 / TICK_HZ). Simulation code reads this,
+## not Engine.physics_ticks_per_second.
+const TICK_HZ := 60
 
 var _round := 0
 var _slot_peer: Dictionary = {}      # slot -> peer, for the running round
@@ -102,7 +106,7 @@ var _upnp_port := 0
 var _plats: Dictionary = {}          # host: peer -> "pc" | "web" | "phone"
 var _my_ping := 0                    # guest: the host's last measure of our round trip
 var _early: Dictionary = {}          # round -> [[from, tick, bundle]]: frames that beat the round's start here
-var _corr_host: Dictionary = {}      # guest: tick -> the host's correction values for that tick
+var _corr_host: Dictionary = {}      # guest: tick to apply it on -> [the tick it's from, the host's correction values]
 var _corr_mine: Dictionary = {}      # tick -> this machine's own values for that tick
 var _tab_hidden := false
 var _js_visibility: JavaScriptObject  # (kept: the browser calls it when the tab hides or shows)
@@ -112,7 +116,9 @@ func _ready() -> void:
 	HitchLog.mark("net starts")
 	process_mode = Node.PROCESS_MODE_ALWAYS  # goodbyes go on while a stage is paused
 	set_process(false)
-	multiplayer.peer_connected.connect(func(_id: int) -> void: changed.emit())
+	multiplayer.peer_connected.connect(func(id: int) -> void:
+		_patient(id)
+		changed.emit())
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected)
 	multiplayer.connection_failed.connect(func() -> void: leave("Could not connect to %s" % _address))
@@ -152,6 +158,8 @@ func _parse_args() -> void:
 			delay_override = int(arg.get_slice("=", 1))
 		elif arg == "--no-upnp":
 			upnp_enabled = false
+		elif arg == "--tempo-shake":
+			tempo_shake = true
 		elif arg == "--host":
 			host(DEFAULT_PORT)
 		elif arg.begins_with("--host="):
@@ -330,6 +338,7 @@ func leave(reason := "") -> void:
 	Content.reset()
 	Session.round_level = ""
 	_note = reason
+	_tempo_reset()
 	if reason != "":
 		print("Net: offline: ", reason)
 	var mine: Array[Dictionary] = []
@@ -379,6 +388,32 @@ func _say_goodbye(any: MultiplayerPeer) -> void:
 	_goodbyes.append({peer = peer, links = links, hosting = mode == Mode.HOSTING,
 		until = Time.get_ticks_msec() + GOODBYE_MSEC})
 	set_process(true)
+
+
+## Send what's queued now, not at the next network poll. Godot sends ENet's packets only when it polls,
+## once a frame: an RPC sent just before this machine builds a stage (seconds, blocking) sat here all
+## that while, and the other end - hearing nothing - timed the link out (net_soak's map world_1 drop).
+func flush_now() -> void:
+	var peer := multiplayer.multiplayer_peer
+	if peer is ENetMultiplayerPeer and (peer as ENetMultiplayerPeer).host != null:
+		(peer as ENetMultiplayerPeer).host.flush()
+	elif peer is RelayPeer:
+		(peer as RelayPeer).flush_now()
+
+
+## A link mustn't drop just because the other machine is busy a few seconds (building a stage, a phone
+## pausing a background tab): ENet's own limit (5 s with nothing back) is raised to ENET_TIMEOUT_MIN.
+const ENET_TIMEOUT_MIN := 20000
+const ENET_TIMEOUT_MAX := 45000
+
+
+func _patient(id: int) -> void:
+	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if enet == null:
+		return
+	var link := enet.get_peer(id)
+	if link != null:
+		link.set_timeout(0, ENET_TIMEOUT_MIN, ENET_TIMEOUT_MAX)
 
 
 func _process(_delta: float) -> void:
@@ -636,6 +671,8 @@ func usual_ping_ms(peer: int) -> int:
 	return int(trips[trips.size() / 2])
 
 
+const UNKNOWN_PING_MS := 120
+
 ## Host: the input delay for the next round, in ticks. A guest's frames reach the
 ## host half a round trip after they're made, and the other guests half of their
 ## round trip after that, so the slowest path is the two slowest guests' halves
@@ -644,8 +681,8 @@ func pick_delay() -> int:
 	if delay_override > 0:
 		return clampi(delay_override, Lockstep.MIN_DELAY, Lockstep.MAX_DELAY)
 	var halves: Array[float] = []
-	for id in multiplayer.get_peers():
-		halves.append(usual_ping_ms(id) * 0.5)
+	for id in multiplayer.get_peers():  # (not measured yet - a round started the moment they joined: a typical internet trip)
+		halves.append((usual_ping_ms(id) if _pings.has(id) else UNKNOWN_PING_MS) * 0.5)
 	halves.sort()
 	var worst := 0.0
 	if halves.size() > 0:
@@ -655,7 +692,7 @@ func pick_delay() -> int:
 	# (a browser machine's frames come in bursts: it runs on the page's frame timer, and it
 	# pauses for garbage collection. One more tick of room keeps the rest from stalling on it.)
 	var spare := 3 if browser_in_game() else 2
-	return clampi(ceili(worst * Engine.physics_ticks_per_second / 1000.0) + spare, Lockstep.MIN_DELAY, Lockstep.MAX_DELAY)
+	return clampi(ceili(worst * TICK_HZ / 1000.0) + spare, Lockstep.MIN_DELAY, Lockstep.MAX_DELAY)
 
 
 # ============================================================================
@@ -914,6 +951,9 @@ func _event_up(round_id: int, ev: Dictionary) -> void:
 ## then play the same game every run, whatever the timing).
 var adaptive_lead := true
 var _calm := 0                       # reports in a row that our frames came with time to spare
+## The most a late report moves the lead in one go. (It used to be one tick a second, so a phone on a
+## bad link spent the first half minute of every round with everyone waiting for it.)
+const LEAD_JUMP := 4
 var _hinted: Dictionary = {}         # peers that have told us this round
 
 
@@ -937,8 +977,8 @@ func _margin_hint(round_id: int, margin: int) -> void:
 	if lockstep == null or round_id != lockstep.round_id or not adaptive_lead:
 		return
 	_hinted[multiplayer.get_remote_sender_id()] = true
-	if margin < 1:  # someone waited (or nearly): send further ahead
-		lockstep.lead = mini(lockstep.lead + 1, lockstep.lead_cap)
+	if margin < 1:  # someone waited (or nearly): send further ahead - by as much as they were short, at once
+		lockstep.lead = mini(lockstep.lead + clampi(2 - margin, 1, LEAD_JUMP), lockstep.lead_cap)
 		_calm = 0
 	elif margin >= 3:
 		_calm += 1
@@ -957,12 +997,134 @@ func pump() -> void:
 		(multiplayer.multiplayer_peer as RelayPeer).poll()
 
 
+# --- Tempo: each machine keeps a few ticks of everyone's frames in hand, by running a little faster or slower ---
+# A lockstep machine can only run a tick once it has every player's frame for it. Without this, a machine
+# that got ahead (a PC playing with a phone) ran until it had nothing, then stood still for a frame or
+# several - the choppiness - and every tick a machine lost waiting (or to a hiccup: a phone's garbage
+# collection) was gone for good, so the next hiccup anywhere made everyone wait again.
+# Now each machine eases its tick rate down (to TEMPO_MIN) when it's about to run out of the others'
+# frames, and up (to TEMPO_MAX) to win back time it lost - but only while it has the others' frames in
+# hand (they're ahead of it) and it's behind its own clock, so the room as a whole never runs faster
+# than TICK_HZ. Only real time changes: Godot runs physics steps TEMPO Hz in real time, and
+# Engine.time_scale = TEMPO / TICK_HZ keeps every step exactly 1 / TICK_HZ long (checked: _tempo_ok).
+# Every machine still simulates the same ticks with the same inputs.
+
+const TEMPO_TARGET := 3.0            # ticks of everyone else's frames to keep in hand
+const TEMPO_MIN := 52
+const TEMPO_MAX := 65
+const TEMPO_DEBT_MAX := 30           # ticks behind its own clock a machine still tries to win back
+var tempo_on := true                 # (tests, and a machine whose physics step came out wrong, turn it off)
+var tempo := TICK_HZ                 # the rate now
+## Tests (--tempo-shake, net_test's guest): the tempo and the ticks a frame jump about on a fixed pattern
+## whatever the timing, to show they can't change what's simulated (the state hashes still match).
+var tempo_shake := false
+var _depth_avg := -1.0
+var _sched_msec := -1                # the clock the round runs against: tick _sched_tick at _sched_msec
+var _sched_tick := 0
+## A machine drawing slowly (a phone at 15 frames a second) gets only max_physics_steps_per_frame ticks a frame
+## (3 in project.godot: 45 a second), and everyone had to wait for it. While it's behind its clock with
+## everyone's frames in hand it may run up to this many a frame instead: the same ticks, fewer frames drawn.
+const CATCH_UP_STEPS := 6
+var _steps_normal := -1
+var _tempo_lo := TICK_HZ             # the slowest and fastest this round (the round's log line)
+var _tempo_hi := TICK_HZ
+
+
+## The World or the map, every physics step of an online round, once it knows whether it can run
+## (`tick`: the tick it's at now). Sets the tempo for the steps that come next.
+func pace(tick: int) -> void:
+	if lockstep == null or not lockstep.started or not tempo_on or not lockstep.has_remote():
+		_set_tempo(TICK_HZ)
+		_set_steps(-1)
+		return
+	if get_physics_process_delta_time() != 1.0 / TICK_HZ:  # (never seen: Godot's step came out a hair off)
+		push_warning("Net: the physics step isn't exactly 1/%d s at %d Hz: tempo off" % [TICK_HZ, tempo])
+		tempo_on = false
+		_set_tempo(TICK_HZ)
+		_set_steps(-1)
+		return
+	var now := Time.get_ticks_msec()
+	if _sched_msec < 0:
+		_sched_msec = now
+		_sched_tick = tick
+	var behind := (now - _sched_msec) * TICK_HZ / 1000.0 - (tick - _sched_tick)
+	if behind > TEMPO_DEBT_MAX or behind < -2.0:  # (old debt let go; ahead of the clock: the clock moves up)
+		var keep := clampf(behind, -2.0, float(TEMPO_DEBT_MAX))
+		_sched_tick = tick
+		_sched_msec = now - int((keep * 1000.0) / TICK_HZ)
+		behind = keep
+	if tempo_shake:
+		_set_tempo(TEMPO_MIN + (tick * 5) % (TEMPO_MAX - TEMPO_MIN + 1))
+		_set_steps(CATCH_UP_STEPS if (tick / 45) % 2 == 1 else -1)
+		return
+	var d := float(lockstep.depth(tick, 16))
+	_depth_avg = d if _depth_avg < 0.0 else lerpf(_depth_avg, d, 0.08)
+	_set_steps(CATCH_UP_STEPS if behind > 4.0 and d > TEMPO_TARGET else -1)
+	var want := TICK_HZ
+	var low := minf(_depth_avg, d + 0.5)  # (running dry right now counts at once)
+	if low < TEMPO_TARGET - 0.5:
+		want = TICK_HZ - roundi((TEMPO_TARGET - low) * 3.0)
+	elif behind > 1.5 and _depth_avg > TEMPO_TARGET + 0.5:
+		want = TICK_HZ + mini(roundi(minf(behind, _depth_avg - TEMPO_TARGET) * 2.0), TEMPO_MAX - TICK_HZ)
+	_set_tempo(clampi(want, TEMPO_MIN, TEMPO_MAX))
+
+
+static var _exact := {}
+
+
+## A rate whose step Godot works out as exactly 1 / TICK_HZ: (1 / hz) * (hz / TICK_HZ) has to round
+## back to the same double (most do; 66 doesn't). Otherwise the nearest one that does.
+static func _tempo_ok(hz: int) -> int:
+	if not _exact.has(hz):
+		_exact[hz] = (1.0 / hz) * (float(hz) / TICK_HZ) == 1.0 / TICK_HZ
+	if _exact[hz]:
+		return hz
+	return _tempo_ok(hz - 1 if hz > TICK_HZ else hz + 1)
+
+
+func _set_tempo(hz: int) -> void:
+	hz = _tempo_ok(hz)
+	if hz == tempo and Engine.physics_ticks_per_second == hz:
+		return
+	tempo = hz
+	Engine.physics_ticks_per_second = hz
+	Engine.time_scale = float(hz) / TICK_HZ
+	_tempo_lo = mini(_tempo_lo, hz)
+	_tempo_hi = maxi(_tempo_hi, hz)
+
+
+## Physics steps a frame may run: `n`, or -1 for project.godot's own.
+func _set_steps(n: int) -> void:
+	if _steps_normal < 0:
+		_steps_normal = Engine.max_physics_steps_per_frame
+	n = _steps_normal if n < 0 else maxi(n, _steps_normal)
+	if Engine.max_physics_steps_per_frame != n:
+		Engine.max_physics_steps_per_frame = n
+		if n > _steps_normal:
+			_caught_up += 1
+
+
+var _caught_up := 0                  # times this round a machine ran extra ticks a frame to catch up
+
+
+func _tempo_reset() -> void:
+	_set_tempo(TICK_HZ)
+	_set_steps(-1)
+	_caught_up = 0
+	_depth_avg = -1.0
+	_sched_msec = -1
+	_tempo_lo = TICK_HZ
+	_tempo_hi = TICK_HZ
+
+
 # --- Everyone starts together: each machine says when its round has loaded, the host says go ---
 
 ## Off: each machine plays as soon as it has loaded, as before (tests can turn it off).
 var sync_start := true
 var _loaded: Dictionary = {}         # host: peer -> true, machines whose round has loaded
 var _round_msec := 0                 # when this machine began loading the round
+var _go_msec := 0                    # ...and when it started playing it, and the frames drawn by then
+var _go_frames := 0
 var _marks: Array = []               # [what, ms since the round began loading]: where a load's time goes
 
 
@@ -1011,6 +1173,8 @@ func _check_go() -> void:
 func _go(round_id: int) -> void:
 	if lockstep != null and round_id == lockstep.round_id and not lockstep.started:
 		lockstep.started = true
+		_go_msec = Time.get_ticks_msec()
+		_go_frames = Engine.get_frames_drawn()
 		print("Net: round %d starts here %d ms after it began loading" % [round_id, Time.get_ticks_msec() - _round_msec])
 
 
@@ -1384,6 +1548,7 @@ func _start_round(roster: Array[Dictionary], info: Dictionary) -> void:
 		info["files"] = Content.bundle(_round_files(info))
 		info["delay"] = pick_delay()
 		_round_start.rpc(_round, info, roster)
+		flush_now()  # (out before this machine builds the round: that can hold it up for seconds)
 	_begin_round(_round, info, roster)
 
 
@@ -1432,6 +1597,7 @@ func _round_start(id: int, info: Dictionary, roster: Array) -> void:
 
 func _begin_round(id: int, info: Dictionary, roster: Array) -> void:
 	_log_round_end()
+	_tempo_reset()
 	_corr_host.clear()
 	_corr_mine.clear()
 	_events.clear()
@@ -1464,8 +1630,6 @@ func _begin_round(id: int, info: Dictionary, roster: Array) -> void:
 		lockstep.started = not sync_start
 		_loaded.clear()
 		_round_msec = Time.get_ticks_msec()
-		if mode == Mode.HOSTING:
-			lockstep.lead_cap = lockstep.delay  # (its corrections go out before its frames for delay + 1 ticks on)
 		_calm = 0
 		_hinted.clear()
 		for r in _early.keys():  # (over the relay a guest's frames can beat the host's word that the round began)
@@ -1540,6 +1704,7 @@ func _to_lobby() -> void:
 
 func _goto_lobby() -> void:
 	_log_round_end()
+	_tempo_reset()
 	in_round = false
 	lockstep = null
 	get_tree().paused = false
@@ -1551,8 +1716,15 @@ func _log_round_end() -> void:
 	if lockstep != null:
 		print("Net: round %d over here: %d state hashes compared, %d desyncs so far, waited %d frames, lead %d (delay %d)" % [
 			lockstep.round_id, lockstep.hashes_checked, desyncs, lockstep.stalls, lockstep.lead, lockstep.delay])
-		print("Net: round %d smoothness: %d waits (longest %d frames), %d frames waiting for everyone to load" % [
-			lockstep.round_id, lockstep.waits, lockstep.longest, lockstep.start_wait])
+		print("Net: round %d smoothness: %d waits (longest %d frames), %d frames waiting for everyone to load, tempo %d-%d Hz" % [
+			lockstep.round_id, lockstep.waits, lockstep.longest, lockstep.start_wait, _tempo_lo, _tempo_hi])
+		if _caught_up > 0:
+			print("Net: round %d: ran up to %d ticks a frame %d times to keep up" % [lockstep.round_id, CATCH_UP_STEPS, _caught_up])
+		if lockstep.started and _go_msec > 0:
+			var secs := maxf((Time.get_ticks_msec() - _go_msec) / 1000.0, 0.001)
+			print("Net: round %d pace here: %d ticks in %.1f s (%.1f a second), %.1f frames a second" % [lockstep.round_id,
+				lockstep.simulated_last(), secs, lockstep.simulated_last() / secs, (Engine.get_frames_drawn() - _go_frames) / secs])
+		_go_msec = 0
 
 
 ## A local player's input for the lockstep: a bot's from the running scene (only the host has bots),
@@ -1644,8 +1816,8 @@ func _on_raw(from: int, b: PackedByteArray) -> void:
 		return
 	if b[0] == RAW_FRAMES:
 		_take_frames(from, b.decode_u32(1), b.decode_u32(5), b.slice(9))
-	elif b[0] == RAW_CORRECTION and from == 1:
-		_take_correction(b.decode_u32(1), b.decode_u32(5), b.slice(9).to_int32_array())
+	elif b[0] == RAW_CORRECTION and from == 1 and b.size() >= 13:
+		_take_correction(b.decode_u32(1), b.decode_u32(5), b.decode_u32(9), b.slice(13).to_int32_array())
 
 
 # --- Corrections: the host's word on where every body is ---
@@ -1657,6 +1829,10 @@ func _on_raw(from: int, b: PackedByteArray) -> void:
 # the same ordered channel). Anything further off is left alone: that's a real desync, and it shows.
 
 ## World, after each simulated tick: this machine's values for `tick` (the host sends its own).
+## The host says which tick it's to be applied on: the first one past the frames it has sent, so the
+## correction always arrives first (same ordered channel) and every guest applies it on that tick.
+## (It was `delay` ticks on, which held the host's own input lead to the round's delay: on a bad link
+## every guest waited for the host's frames all round.)
 func correction_point(tick: int, values: PackedInt32Array) -> void:
 	if lockstep == null or tick % CORR_EVERY != 0:
 		return
@@ -1664,38 +1840,45 @@ func correction_point(tick: int, values: PackedInt32Array) -> void:
 	_corr_mine.erase(tick - CORR_EVERY * 8)
 	if mode != Mode.HOSTING:
 		return
+	var at := maxi(lockstep.made, tick) + 1
 	if transport == Transport.RELAY:
-		var b := PackedByteArray([RAW_CORRECTION, 0, 0, 0, 0, 0, 0, 0, 0])
+		var b := PackedByteArray([RAW_CORRECTION, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 		b.encode_u32(1, lockstep.round_id)
 		b.encode_u32(5, tick)
+		b.encode_u32(9, at)
 		b.append_array(values.to_byte_array())
 		(multiplayer.multiplayer_peer as RelayPeer).send_raw(0, b)
 	else:
-		_correction_down.rpc(lockstep.round_id, tick, values)
+		_correction_down.rpc(lockstep.round_id, tick, at, values)
 
 
 @rpc("authority", "call_remote", "reliable")
-func _correction_down(round_id: int, tick: int, values: PackedInt32Array) -> void:
-	_take_correction(round_id, tick, values)
+func _correction_down(round_id: int, tick: int, at: int, values: PackedInt32Array) -> void:
+	_take_correction(round_id, tick, at, values)
 
 
-func _take_correction(round_id: int, tick: int, values: PackedInt32Array) -> void:
-	if lockstep != null and round_id == lockstep.round_id:
-		_corr_host[tick] = values
-		_corr_host.erase(tick - CORR_EVERY * 8)
+func _take_correction(round_id: int, tick: int, at: int, values: PackedInt32Array) -> void:
+	if lockstep != null and round_id == lockstep.round_id and at > tick:
+		_corr_host[at] = [tick, values]
 
 
 ## World, before simulating tick `now`: [this machine's values, the host's] when a correction is due
 ## now (a guest's), else [].
 func correction_for(now: int) -> Array:
-	if lockstep == null or mode != Mode.JOINED:
+	if lockstep == null or mode != Mode.JOINED or _corr_host.is_empty():
 		return []
-	var t := now - lockstep.delay - 1
-	if t <= 0 or t % CORR_EVERY != 0 or not _corr_host.has(t) or not _corr_mine.has(t):
+	for at: int in _corr_host.keys():
+		if at < now:
+			_corr_host.erase(at)  # (one for a tick already gone: none should be)
+	if not _corr_host.has(now):
 		return []
-	var out := [_corr_mine[t], _corr_host[t]]
+	var e: Array = _corr_host[now]
+	_corr_host.erase(now)
+	var t: int = e[0]
+	if not _corr_mine.has(t):
+		return []
+	var out := [_corr_mine[t], e[1]]
 	_corr_mine.erase(t)
-	_corr_host.erase(t)
 	return out
 
 

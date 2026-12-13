@@ -51,7 +51,7 @@ func _process(_d: float) -> void:
 	if points.is_empty():
 		visible = false
 		return
-	var f := world.elapsed * Engine.physics_ticks_per_second / RATE
+	var f := world.elapsed * Net.TICK_HZ / RATE
 	var i := int(f)
 	if i >= points.size() - 1:
 		position = points[points.size() - 1]

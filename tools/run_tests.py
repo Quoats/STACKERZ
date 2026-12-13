@@ -6,6 +6,10 @@
     python tools/run_tests.py --list     # show what would run, run nothing
     python tools/run_tests.py net_soak   # the online soak (every stage on two machines, ~4 min):
                                          # only when named, or with --soak (--all --soak: everything)
+    python tools/run_tests.py net_slow   # a PC with a phone-speed guest on a laggy link, in real time (~4 min):
+                                         # stalls, frame pacing, desyncs (tools/net_slow_soak.py); only when named
+    python tools/run_tests.py net_crossplay  # the browser build (headless Chrome as a slow phone) against the
+                                         # native build (tools/net_crossplay.py, ~6 min); only when named
 
 Speed: suites run with `--fixed-fps 60`, which drops real-time pacing: the
 simulation is identical (fixed 60 Hz steps), it just doesn't wait for the clock
@@ -31,11 +35,17 @@ WATCH = ("scripts", "scenes", "tests", "levels", "maps", "tools", "project.godot
 
 # Every suite, in the order they run (fastest first).
 SUITES = ["check_levels", "moveset_test", "sim_test", "editor_flow", "map_test", "style_switch_test", "world_editor_flow", "ui_nav_test", "phone_fit", "mode3d_test", "levels3d_test",
-          "net_test", "net_relay", "level_smoke", "net_soak", "net_soak24"]
+          "net_test", "net_relay", "level_smoke", "net_soak", "net_soak24", "net_slow", "net_crossplay"]
 # net_relay: net_test again over the online relay (room codes), with a relay of its own on RELAY_PORT
 RELAY_JS = os.path.normpath(os.path.join(ROOT, "..", "..", "QuoatsSite", "relay.js"))
+if not os.path.isfile(RELAY_JS):  # (a worktree: rebuild/.claude/worktrees/NAME, further down)
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    from net_slow_soak import find_relay
+    RELAY_JS = find_relay() or RELAY_JS
 RELAY_PORT = 47124
-OPT_IN = ["net_soak", "net_soak24"]  # slow: runs only when named or with --soak (net_soak24: only when named)
+OPT_IN = ["net_soak", "net_soak24", "net_slow", "net_crossplay"]
+# Suites that are a Python script of their own (they start their own relay, proxy, browser...)
+PY_SUITES = {"net_slow": "net_slow_soak.py", "net_crossplay": "net_crossplay.py"}  # slow: runs only when named or with --soak (net_soak24: only when named)
 # net_soak24: the soak again, with 24 players on two machines, on a few stages (a level, a minigame, a map)
 SOAK24 = ["--", "--players=24", "--ticks=600", "--only=w1_1,minigame coin_rush,minigame dodgeball,map world_1"]
 
@@ -122,6 +132,21 @@ def run_suite(name):
             bad = (p.stderr.strip().splitlines() or ["check_levels.py failed"])[-3:]
         return not bad, "%d levels checked%s" % (len(lines) - len(wip), ", %d in progress skipped" % len(wip) if wip else ""), \
             bad, time.time() - t0
+    if name in PY_SUITES:
+        try:
+            p = subprocess.run([sys.executable, os.path.join(ROOT, "tools", PY_SUITES[name]), "--quiet"] if name == "net_slow" else
+                               [sys.executable, os.path.join(ROOT, "tools", PY_SUITES[name])],
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=2400)
+            out, code = p.stdout + p.stderr, p.returncode
+        except subprocess.TimeoutExpired as e:
+            out, code = (e.stdout or "") + "\nTIMED OUT", -1
+        lines = out.splitlines()
+        problems = [l.strip() for l in lines if re.search(r"\bFAIL\b|SCRIPT ERROR|TIMED OUT", l)]
+        summary = next((l.strip() for l in reversed(lines) if re.search(r"\d+ passed, \d+ failed", l)), "")
+        detail = next((l.strip() for l in lines if l.startswith(("net_slow:", "crossplay:"))), "")
+        m = re.search(r"(\d+) failed", summary)
+        ok = code == 0 and m is not None and m.group(1) == "0"
+        return ok, (summary + ("  [" + detail + "]" if detail else "")) or "exit code %d" % code, problems[:15], time.time() - t0
     relay = None
     extra = SOAK24 if name == "net_soak24" else []
     if name == "net_relay":

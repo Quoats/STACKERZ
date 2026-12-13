@@ -64,6 +64,8 @@ python rebuild/tools/run_tests.py --all     # everything but the soak, about 70 
 python rebuild/tools/run_tests.py sim net   # pick suites (name prefixes)
 python rebuild/tools/run_tests.py --list    # show what would run
 python rebuild/tools/run_tests.py net_soak  # the online soak (below), about 2-4 min; or --all --soak
+python rebuild/tools/run_tests.py net_slow  # a PC with a phone-speed guest on a laggy link, in real time, ~4 min
+python rebuild/tools/run_tests.py net_crossplay  # the browser build as a slow phone against the PC build, ~6 min
 ```
 
 Which files map to which suites is the `RULES` table at the top of the runner. A
@@ -163,9 +165,34 @@ Speed-ups over the relay:
 - **Each machine's input delay follows its own connection** (`Lockstep.lead`): every second each
   machine tells the others how early their frames came (`Net._margin_hint`); a machine whose frames
   come with three ticks to spare everywhere sends one tick later (a tick less input delay), and one
-  that anyone had to wait for sends one tick sooner. Over the site's Cloudflare relay a browser
-  settles at 2-4 ticks where the round picked 5-9. (The host stays within the round's delay: its
-  corrections have to beat its frames.)
+  that anyone had to wait for sends sooner, by as many ticks as it was short (up to 4 at once).
+  Over the site's Cloudflare relay a browser settles at 2-4 ticks where the round picked 5-9. The
+  host's lead moves the same way: each correction it sends says which tick it's for (the first one
+  past the frames it has sent), so it no longer has to stay within the round's delay. (It did, and
+  on a laggy link every guest waited for the host's frames all round.) A round that starts before
+  any ping has been measured assumes a 120 ms round trip, not 0.
+- **Tempo** (`Net.pace`): a machine can only run a tick once it has everyone's frame for it, and it
+  used to run until it had none, then stand still (choppy), and the time it stood still was never
+  won back, so the next hiccup anywhere made everyone wait again. Now each machine keeps about 3
+  ticks of everyone else's frames in hand by running its ticks a little slower (down to 52 a second)
+  when it's about to run out, and faster (up to 65) to win back lost time when it's behind its own
+  clock and has the others' frames in hand. So the room as a whole never runs faster than 60. Only
+  real time changes: Godot runs `physics_ticks_per_second` = the tempo, and `Engine.time_scale` =
+  tempo / 60 keeps every physics step exactly 1/60 s (rates where that rounds exactly, checked in
+  `Net._tempo_ok`; if a step ever came out different, the tempo turns itself off). Simulation code
+  reads `Net.TICK_HZ`, never `Engine.physics_ticks_per_second`. Physics interpolation keeps the
+  picture smooth between ticks.
+- **Catching up on a slow machine:** while a machine is behind its clock with everyone's frames in
+  hand, it may run up to 6 ticks a drawn frame (`Net.CATCH_UP_STEPS`; project.godot says 3). A phone
+  drawing 15 frames a second could only manage 45 ticks a second before, and everyone waited for it.
+- Each round's log says how it went: `Net: round N smoothness: ... tempo 52-65 Hz`, `Net: round N
+  pace here: ticks a second, frames a second`, and any wait of a second or more names the tick and
+  whose frames hadn't come (`waiting a second at tick T for slots [...]`).
+- **Long loads don't drop anyone:** the host sends the next round's start (and files) at once
+  (`Net.flush_now`), before it builds the stage. Godot only sends on its once-a-frame network poll,
+  so the message sat unsent while the host built World 1's map for seconds, and a guest on a direct
+  (ENet) link heard nothing and timed out (net_soak's flaky drop going into `map world_1`). ENet's
+  own time-out is also raised from 5 s to 20 s (`Net.ENET_TIMEOUT_MIN`).
 - About to wait for a frame, the game reads the network first (`Net.pump`): Godot reads it once a
   frame, after the physics, so a frame that arrived just after would wait a frame more.
 - **Everyone starts together.** Each machine says when its stage or map has loaded and drawn its first
@@ -233,7 +260,25 @@ godot --path rebuild -- --host-online     # a room on the relay (--join-code=ABC
 godot --path rebuild -- --host-online --relay=ws://127.0.0.1:47124/relay   # another relay (node QuoatsSite/relay.js 47124)
 ```
 
-`run_tests.py` runs `net_relay` (net_test again, over a relay it starts) next to `net_test`.
+`run_tests.py` runs `net_relay` (net_test again, over a relay it starts) next to `net_test`. In
+`net_test` the guest runs with `--tempo-shake`: its tempo and ticks a frame jump about all round, and
+its state hashes still have to match the host's.
+
+**The slow-peer soak** (`python tools/net_slow_soak.py`, suite `net_slow`): `net_soak` in real time with a
+second Godot as the guest that's slow on purpose (`--slow=FRAME_MS,TICK_MS,HICCUP_MS`: a phone's frame
+cost, tick cost and garbage-collection stops) and reaches the relay through `tools/lag_proxy.js` (a
+TCP proxy that adds lag, jitter and spikes, in order). It prints each machine's stalls, desyncs and
+frame pacing (`pace round N: ... hitched, longest freeze`) and fails on a desync or on the host
+hitching in more than 8% of its frames. Measured 2026-12-13 (guest 14 ms a frame + 2 ms a tick +
+150 ms hiccups, link 60 ms + 40 jitter + 200 ms spikes): the host waited 1639 frames, ran 51.9 ticks a
+second, and stood still in 12.4% of its frames; with the lead and tempo fixes 608 frames, 58 ticks a
+second and 7.3%.
+
+**The crossplay check** (`python tools/net_crossplay.py`, suite `net_crossplay`): exports the web build
+(or `--web DIR`), serves it on 8060 and opens it in a hidden Chrome dressed as an Android phone with its
+processor slowed (`tools/web_guest.js`: DevTools CPU throttling, `--cpu 4`) behind the lag proxy; it joins
+the PC build's `net_soak --external-guest` and simulates every stage alongside. A stage that comes out
+differently in wasm and native fails as a desync.
 For a crossplay check between the browser build and the download, export both from the same code
 and play every stage online with `net_soak`:
 

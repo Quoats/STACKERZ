@@ -38,6 +38,19 @@ var _guest_log := ""
 var _jump_held: Dictionary = {}   # device -> bot held jump last tick
 var relay := ""
 var code_file := ""               # --external-guest=FILE: the room code goes here; the guest is another build
+## A phone-like guest (the slow-peer soak, tools/net_slow_soak.py): --realtime runs the guest on the clock
+## (no --fixed-fps), --guest-relay=URL has it reach the relay another way (through tools/lag_proxy.js: lag
+## and jitter), and --slow=FRAME_MS,TICK_MS,HICCUP_MS makes it a slow machine: each drawn frame costs
+## FRAME_MS, each tick TICK_MS more, and every couple of seconds it stops for HICCUP_MS (garbage collection).
+var realtime := false
+var guest_relay := ""
+var slow := ""
+var join_code := ""
+## Frame pacing on this machine, per round (what a player sees as choppy): drawn frames, frames the game stood
+## still in, the longest it stood still, ticks a second. Printed as each round ends ("pace round N ...").
+var _pace := {}
+const HITCH_MSEC := 25
+var _pace_all := {frames = 0, frozen = 0, idle = 0, worst_ms = 0, rounds = 0, ticks = 0, msec = 0}
 
 
 func _ready() -> void:
@@ -59,6 +72,14 @@ func _ready() -> void:
 			relay = arg.get_slice("=", 1)
 		elif arg.begins_with("--external-guest="):
 			code_file = arg.get_slice("=", 1)
+		elif arg == "--realtime":
+			realtime = true
+		elif arg.begins_with("--guest-relay="):
+			guest_relay = arg.get_slice("=", 1)
+		elif arg.begins_with("--slow="):
+			slow = arg.get_slice("=", 1)
+		elif arg.begins_with("--code="):
+			join_code = arg.get_slice("=", 1)
 	guest = OS.get_cmdline_user_args().has("--net-soak-guest")
 	Net.relay_url = relay
 	if code_file != "":  # (every player on this machine)
@@ -73,12 +94,71 @@ func _ready() -> void:
 	Session.levels_override.clear()
 	Session.settings["lives"] = false  # bots fall a lot: classic respawns (the host's setting goes online)
 	Net.device_reader = _read
+	if guest and slow != "":
+		_slow_down(slow)
 	get_tree().change_scene_to_file("res://scenes/lobby.tscn")
 	await get_tree().process_frame
 	if guest:
 		await _guest_main()
 	else:
 		await _host_main()
+
+
+func _process(_dt: float) -> void:
+	if name != "NetSoakRunner" or Net.lockstep == null:
+		return
+	var ls: Lockstep = Net.lockstep
+	var now := Time.get_ticks_msec()
+	if _pace.get("id", -1) != ls.round_id:
+		_pace_report()
+		_pace = {id = ls.round_id, tick = -1, frames = 0, frozen = 0, idle = 0, worst_ms = 0, last_ms = now, t0 = 0, ticks = 0}
+	if not ls.started:
+		return
+	var tick: int = _round_scene(ls.round_id)[1]
+	if tick < 0:
+		return
+	if _pace.tick < 0:
+		_pace.tick = tick
+		_pace.t0 = now
+		_pace.last_ms = now
+		return
+	_pace.frames += 1
+	if tick > _pace.tick:
+		_pace.worst_ms = maxi(_pace.worst_ms, now - _pace.last_ms - 1000 / 60)  # (a frame that took long itself: the wait before it)
+		_pace.ticks += tick - _pace.tick
+		_pace.tick = tick
+		_pace.last_ms = now
+	elif tick == _pace.tick:  # (a frame with no new tick: a hitch once it's longer than a tick and a half - at a
+		_pace.idle += 1
+		if now - int(_pace.last_ms) > HITCH_MSEC:  # tempo of 52-65 Hz, frames between ticks are normal)
+			_pace.frozen += 1
+		_pace.worst_ms = maxi(_pace.worst_ms, now - _pace.last_ms)
+	else:  # (a section's own clock, or a restart)
+		_pace.tick = tick
+
+
+func _pace_report() -> void:
+	if _pace.is_empty() or _pace.frames < 30:
+		return
+	var secs := maxf((Time.get_ticks_msec() - int(_pace.t0)) / 1000.0, 0.001)
+	print("  pace round %d: %d ticks in %.1f s (%.1f a second), %d frames drawn, %d hitched (%.1f%%), longest freeze %d ms, %d with no new tick" % [
+		_pace.id, _pace.ticks, secs, _pace.ticks / secs, _pace.frames, _pace.frozen, 100.0 * _pace.frozen / _pace.frames, _pace.worst_ms,
+		_pace.idle])
+	_pace_all.frames += _pace.frames
+	_pace_all.frozen += _pace.frozen
+	_pace_all.idle += _pace.idle
+	_pace_all.worst_ms = maxi(_pace_all.worst_ms, _pace.worst_ms)
+	_pace_all.rounds += 1
+	_pace_all.ticks += _pace.ticks
+	_pace_all.msec += int(secs * 1000.0)
+	_pace = {}
+
+
+func _pace_total() -> String:
+	_pace_report()
+	var a := _pace_all
+	return "%d rounds, %.1f ticks a second, %d of %d frames hitched (%.1f%%), longest freeze %d ms, %d with no new tick" % [a.rounds,
+		a.ticks * 1000.0 / maxf(a.msec, 1.0), a.frozen, a.frames, 100.0 * a.frozen / maxf(a.frames, 1.0), a.worst_ms, a.idle]
 
 
 func _set_players(n: int) -> void:
@@ -231,7 +311,7 @@ func _host_main() -> void:
 		print("  joined from: %s" % Net._plats.get(multiplayer.get_peers()[0], "?"))
 	else:
 		_start_guest()
-	check(await until(func() -> bool: return Net.lobby.size() == players_wanted, 60.0),
+	check(await until(func() -> bool: return Net.lobby.size() == players_wanted, 90.0),
 		"everyone joined (%d in the roster of %d)" % [Net.lobby.size(), players_wanted])
 	var colours := {}
 	for e in Net.lobby:
@@ -291,6 +371,7 @@ func _host_main() -> void:
 		if st.name == "3d chicken_3d":
 			check(seen[2], "online: up The Coop Rumble into King Clucksworth's arena fight (clucklings and all)")
 	check(clean == stages.size(), "%d of %d stages ran online with no desync" % [clean, stages.size()])
+	print("  host pacing: " + _pace_total())
 	Net.leave()
 	await until(func() -> bool: return not Net.is_closing(), 5.0)
 	if code_file != "":
@@ -304,13 +385,19 @@ func _host_main() -> void:
 
 
 func _start_guest() -> void:
-	_guest_log = OS.get_user_data_dir().path_join("net_soak_guest.log")
+	_guest_log = OS.get_user_data_dir().path_join("net_soak_guest.log" if relay == "" else "net_soak_guest_%d.log" % OS.get_process_id())
+	print("guest log: ", _guest_log)
+	var pace := PackedStringArray(["--max-fps", "60"]) if realtime else PackedStringArray(["--fixed-fps", "60"])
 	var args := PackedStringArray(["--headless", "--path", ProjectSettings.globalize_path("res://"),
-		"--log-file", _guest_log, "--fixed-fps", "60", "res://tests/net_soak.tscn", "--", "--net-soak-guest",
+		"--log-file", _guest_log]) + pace + PackedStringArray(["res://tests/net_soak.tscn", "--", "--net-soak-guest",
 		"--players=%d" % players_wanted])
 	if OS.has_feature("template"):  # the exported test build (tools/export_beta.py --verify): see Title._scene_arg
-		args = PackedStringArray(["--headless", "--log-file", _guest_log, "--fixed-fps", "60",
+		args = PackedStringArray(["--headless", "--log-file", _guest_log]) + pace + PackedStringArray([
 			"--", "--scene=res://tests/net_soak.tscn", "--net-soak-guest", "--players=%d" % players_wanted])
+	if relay != "":  # (over the relay: it joins the room by its code, through its own way to the relay if it has one)
+		args.append_array(["--relay=" + (guest_relay if guest_relay != "" else relay), "--code=" + Net.room_code])
+	if slow != "":
+		args.append("--slow=" + slow)
 	_guest_pid = OS.create_process(OS.get_executable_path(), args)
 	check(_guest_pid > 0, "started the guest process")
 
@@ -331,14 +418,51 @@ func _finish() -> void:
 func _guest_main() -> void:
 	for d in guest_pads:
 		Net.lobby_input(d, Net.JOIN)
-	Net.join("127.0.0.1", PORT)
+	if join_code != "":
+		Net.join_code(join_code)
+	else:
+		Net.join("127.0.0.1", PORT)
 	if not await until(func() -> bool: return Net.mode == Net.Mode.JOINED, 30.0):
 		print("guest: could not join")
 		get_tree().quit(1)
 		return
 	await until(func() -> bool: return Net.mode == Net.Mode.OFFLINE, 3600.0)
+	print("guest pacing: " + _pace_total())
 	print("guest: soak over, %d desyncs seen here" % Net.desyncs)
 	get_tree().quit(0)
+
+
+## The slow-peer soak's guest: a phone's costs, on purpose (see `slow`).
+func _slow_down(spec: String) -> void:
+	var v := spec.split(",")
+	var node := SlowMachine.new()
+	node.frame_usec = int(float(v[0]) * 1000.0) if v.size() > 0 else 0
+	node.tick_usec = int(float(v[1]) * 1000.0) if v.size() > 1 else 0
+	node.hiccup_usec = int(float(v[2]) * 1000.0) if v.size() > 2 else 0
+	get_tree().root.add_child.call_deferred(node)
+	print("guest: a slow machine: %s ms a frame, %s ms a tick, %s ms hiccups" % [v[0], v[1] if v.size() > 1 else "0", v[2] if v.size() > 2 else "0"])
+
+
+class SlowMachine extends Node:
+	var frame_usec := 0
+	var tick_usec := 0
+	var hiccup_usec := 0
+	var _rng := RandomNumberGenerator.new()  # (test timing only, never the game's)
+	var _next := 0
+
+	func _ready() -> void:
+		process_mode = Node.PROCESS_MODE_ALWAYS
+		_rng.seed = 7
+		_next = Time.get_ticks_msec() + 2000
+
+	func _process(_dt: float) -> void:
+		OS.delay_usec(frame_usec + _rng.randi_range(0, frame_usec / 2))  # (a phone's frames vary)
+		if hiccup_usec > 0 and Time.get_ticks_msec() > _next:
+			OS.delay_usec(hiccup_usec)
+			_next = Time.get_ticks_msec() + _rng.randi_range(1200, 3500)
+
+	func _physics_process(_dt: float) -> void:
+		OS.delay_usec(tick_usec)
 
 
 # ============================================================================

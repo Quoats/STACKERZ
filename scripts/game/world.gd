@@ -766,7 +766,7 @@ static func _trace() -> bool:
 ## (Tagged, because they're applied a few ticks later, when things may have come or gone since.)
 func _correction_values() -> PackedInt32Array:
 	var out := PackedInt32Array()
-	var vs := SNAP / Engine.physics_ticks_per_second
+	var vs := SNAP / Net.TICK_HZ
 	for p in players:
 		out.append_array([p.slot, roundi(p.position.x * SNAP), roundi(p.position.y * SNAP), roundi(p.velocity.x * vs),
 			roundi(p.velocity.y * vs), roundi(p.last_ground.x * SNAP), roundi(p.last_ground.y * SNAP)])
@@ -794,7 +794,7 @@ const ZOOM_SNAP := 65536.0
 func _apply_correction(mine: PackedInt32Array, host: PackedInt32Array) -> void:
 	if mine.size() != host.size():
 		return  # (not even the same bodies: a real desync)
-	var vs := SNAP / Engine.physics_ticks_per_second
+	var vs := SNAP / Net.TICK_HZ
 	var by_slot := {}
 	for p in players:
 		by_slot[p.slot] = p
@@ -851,7 +851,7 @@ func _corr_deltas(mine: PackedInt32Array, host: PackedInt32Array, at: int, n: in
 
 
 func _snap_bodies() -> void:
-	var vs := SNAP / Engine.physics_ticks_per_second  # (speed steps: 1/256 px a tick)
+	var vs := SNAP / Net.TICK_HZ  # (speed steps: 1/256 px a tick)
 	for p in players:
 		p.position = (p.position * SNAP).round() / SNAP
 		p.velocity = (p.velocity * vs).round() / vs
@@ -870,6 +870,7 @@ func _snap_bodies() -> void:
 ## moving platforms advance exactly once per simulated tick on every machine.
 func _lockstep_ready() -> bool:
 	lockstep.produce(tick_count)
+	Net.pace(tick_count)  # (how fast the next ticks come: a few of everyone's frames kept in hand)
 	if not lockstep.has_tick(tick_count + 1):
 		Net.pump()  # (a frame may have come in since the network was last read)
 	if not lockstep.has_tick(tick_count + 1):
@@ -1817,7 +1818,7 @@ func end_section(exit_id: String, goal_slot: int) -> void:
 	if m == null:
 		return
 	if state == State.PLAYING:  # (the level's clock ran on in there)
-		elapsed += float(maxi(int(m.get("tick")) - _section_t0, 0)) / float(Engine.physics_ticks_per_second)
+		elapsed += float(maxi(int(m.get("tick")) - _section_t0, 0)) / float(Net.TICK_HZ)
 	tick_count = int(m.get("tick"))
 	section = null
 	remove_child(m)
@@ -1890,7 +1891,7 @@ func end_section(exit_id: String, goal_slot: int) -> void:
 		if not p.dead and p.warp == Player.Warp.NONE:
 			p.enter_pipe(mouth)  # (dropped in meanwhile: they come out with everyone)
 			p.warp = Player.Warp.INSIDE
-	_come_out(mouth, 1.0 / Engine.physics_ticks_per_second, out if _is_portal(out) else null)
+	_come_out(mouth, 1.0 / Net.TICK_HZ, out if _is_portal(out) else null)
 	if goal_slot >= 0:
 		var first := _player(goal_slot)
 		if first != null:
@@ -2039,7 +2040,7 @@ func _pound_shock(p: Player) -> void:
 ## (quake(group, center)): quake slabs and the dragon count who pounded together.
 func _sync_pound(p: Player) -> void:
 	p.pound_tick = tick_count
-	var window := int(round(Tuning.SYNC_POUND_WINDOW * Engine.physics_ticks_per_second))
+	var window := int(round(Tuning.SYNC_POUND_WINDOW * Net.TICK_HZ))
 	var group: Array[Player] = [p]
 	for o in players:
 		if o != p and not o.dead and tick_count - o.pound_tick <= window \
