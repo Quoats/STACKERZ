@@ -138,6 +138,8 @@ func _ready() -> void:
 		Session.rig_fallback = false
 		if exps.has("no-interp"):
 			get_tree().physics_interpolation = false
+		if exps.has("whole-land"):  # (the island's land and path rails as one mesh each, as before v103)
+			MapBuilder.SPLIT_LAND = false
 		if exps.has("pixel"):
 			Session.settings["players_style"] = "pixel"
 		if exps.has("no-models"):

@@ -79,6 +79,7 @@ func _ready() -> void:
 	await _swim_tests()
 	_underwater_tests()
 	await _course_ground_tests()
+	_region_split_tests()
 	await _ladder_tests()
 
 	map_node.players[1].global_position += Vector3(0, 0, 3.0)  # out of the way
@@ -2287,6 +2288,59 @@ func _ladder_tests() -> void:
 
 ## The course grounds (MapGrounds): conveyors carry you, a bounce pad throws you up, molten lava knocks you out,
 ## crumble gives way under you - painted under P1 on the live map (its looks don't matter here, only its cells).
+## The island's land and path rails are drawn in regions (MapBuilder.split_regions): the same triangles, every
+## vertex as it was (so no crack or seam where regions meet), each region small enough to be culled.
+func _region_split_tests() -> void:
+	print("== island meshes cut into regions")
+	var m := MapData.load_file("res://maps/world_1.json")
+	var whole: MeshInstance3D = MapBuilder.terrain(m, false).mesh
+	var before := _mesh_sums(whole.mesh)
+	var cut := MapBuilder.split_regions(whole)
+	var after := PackedFloat64Array()
+	after.resize(before.size())
+	var small := true
+	for r in cut.get_children():
+		var part := _mesh_sums((r as MeshInstance3D).mesh)
+		for i in part.size():
+			after[i] += part[i]
+		var size := (r as MeshInstance3D).get_aabb().size
+		small = small and size.x <= MapBuilder.MERGE_REGION + 2.0 * MapData.CELL and size.z <= MapBuilder.MERGE_REGION + 2.0 * MapData.CELL
+	var same := before.size() == after.size()
+	for i in before.size():
+		same = same and absf(before[i] - after[i]) <= 1e-3 * maxf(1.0, absf(before[i]))
+	check(cut.get_child_count() > 20 and small, "World 1's land is cut into %d regions, each about a region across" % cut.get_child_count())
+	check(same, "...holding the very same triangles, every vertex's place, normal, colour and UVs as they were")
+	cut.free()
+
+
+## Order-free sums of a mesh's vertex data, all its surfaces together: [triangles, then sums of position, normal,
+## colour, uv, uv2 and their squares].
+func _mesh_sums(mesh: Mesh) -> PackedFloat64Array:
+	var sums := PackedFloat64Array()
+	sums.resize(29)
+	for surf in mesh.get_surface_count():
+		var arr := mesh.surface_get_arrays(surf)
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL] if arr[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
+		var c: PackedColorArray = arr[Mesh.ARRAY_COLOR] if arr[Mesh.ARRAY_COLOR] != null else PackedColorArray()
+		var u: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV] if arr[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
+		var u2: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV2] if arr[Mesh.ARRAY_TEX_UV2] != null else PackedVector2Array()
+		var count := idx.size() if idx.size() > 0 else v.size()
+		sums[0] += count / 3
+		for t in count:
+			var i := idx[t] if idx.size() > 0 else t
+			var vals: Array[float] = [v[i].x, v[i].y, v[i].z]
+			vals.append_array([n[i].x, n[i].y, n[i].z] if n.size() > 0 else [0.0, 0.0, 0.0])
+			vals.append_array([c[i].r, c[i].g, c[i].b, c[i].a] if c.size() > 0 else [0.0, 0.0, 0.0, 0.0])
+			vals.append_array([u[i].x, u[i].y] if u.size() > 0 else [0.0, 0.0])
+			vals.append_array([u2[i].x, u2[i].y] if u2.size() > 0 else [0.0, 0.0])
+			for k in 14:
+				sums[1 + k] += vals[k]
+				sums[15 + k] += vals[k] * vals[k]
+	return sums
+
+
 func _course_ground_tests() -> void:
 	print("== course grounds")
 	var md := MapData.new()

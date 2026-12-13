@@ -15,6 +15,8 @@ static var VCOL_SRGB := RenderingServer.get_current_rendering_method() != "gl_co
 ## for the shadows, become one draw - with see_through()'s material: trees and rocks thin out round the players
 ## the camera follows, and they're coloured the same on PC as in the browser. (Was the browser's only.)
 static var MERGE_STATICS := true
+## The island's land and path rails drawn in regions too (split_regions), not one whole-island mesh each.
+static var SPLIT_LAND := true
 
 const CELL := MapData.CELL
 const STEP := MapData.STEP
@@ -352,6 +354,9 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 		"arenas": [], "crumbles": [], "loose": []}
 	var chunked: bool = state.get("chunked", false)  # (the World Editor: terrain in chunks it rebuilds one by one)
 	var t := {"mesh": terrain_chunks(m), "body": null} if chunked else terrain(m, collide)
+	if not chunked and SPLIT_LAND:  # (drawn in regions, so what's off screen is culled; its collision stays whole)
+		t.mesh = split_regions(t.mesh as MeshInstance3D)
+		(t.mesh as Node3D).name = "TerrainMesh"
 	parent.add_child(t.mesh)
 	var occ := ground_occluder(m)
 	if occ != null:
@@ -435,10 +440,11 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 	var ink_mesh := ink.commit()
 	if ink_mesh != null and ink_mesh.get_surface_count() > 0:
 		var rims := MeshInstance3D.new()
-		rims.name = "RailRims"
 		rims.mesh = ink_mesh
 		rims.material_override = vcolor_material()
-		parent.add_child(rims)
+		var rim_regions: Node3D = split_regions(rims) if SPLIT_LAND else rims
+		rim_regions.name = "RailRims"
+		parent.add_child(rim_regions)
 
 	for n: Dictionary in m.nodes:
 		var c := m.node_cell(n)
@@ -1666,6 +1672,120 @@ static func merge_static(root: Node3D) -> void:
 		merged.material_override = m
 		merged.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		root.add_child(merged)
+
+
+## A whole-island mesh cut into MERGE_REGION squares (each triangle by its middle), one MeshInstance3D a region
+## under the Node3D returned, so the camera and each shadow split draw only the regions they see. Every vertex is
+## copied as it was - position, normal, colour, UVs - so the regions meet with no crack or seam. Each surface keeps
+## its material; `mi` (freed) gives its override, shadow setting and layers. A mesh with other vertex data: whole.
+static func split_regions(mi: MeshInstance3D) -> Node3D:
+	var root := Node3D.new()
+	root.transform = mi.transform
+	var mesh := mi.mesh
+	if mesh == null:
+		mi.free()
+		return root
+	var cuts := {}  # region -> {surface -> [arrays, old index -> new]}
+	for surf in mesh.get_surface_count():
+		var arr := mesh.surface_get_arrays(surf)
+		var plain := true
+		for kind in [Mesh.ARRAY_CUSTOM0, Mesh.ARRAY_CUSTOM1, Mesh.ARRAY_CUSTOM2, Mesh.ARRAY_CUSTOM3, Mesh.ARRAY_BONES, Mesh.ARRAY_WEIGHTS]:
+			plain = plain and arr[kind] == null
+		if not plain or mesh.surface_get_primitive_type(surf) != Mesh.PRIMITIVE_TRIANGLES:
+			mi.mesh = null
+			var keep := mi.duplicate() as MeshInstance3D
+			keep.mesh = mesh
+			root.add_child(keep)
+			mi.free()
+			return root
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+		var tris := idx.size() if idx.size() > 0 else v.size()
+		for t in range(0, tris - 2, 3):
+			var i0 := idx[t] if idx.size() > 0 else t
+			var i1 := idx[t + 1] if idx.size() > 0 else t + 1
+			var i2 := idx[t + 2] if idx.size() > 0 else t + 2
+			var mid := (v[i0] + v[i1] + v[i2]) / 3.0
+			var region := Vector2i(floori(mid.x / MERGE_REGION), floori(mid.z / MERGE_REGION))
+			if not cuts.has(region):
+				cuts[region] = {}
+			var by_surf: Dictionary = cuts[region]
+			if not by_surf.has(surf):
+				by_surf[surf] = [[], {}, PackedInt32Array()]  # [the old vertices kept, old -> new, the new indices]
+			var cut: Array = by_surf[surf]
+			var remap: Dictionary = cut[1]
+			var kept: Array = cut[0]
+			var new_idx: PackedInt32Array = cut[2]
+			cut[2] = null  # (so the appends don't copy it)
+			for old in [i0, i1, i2]:
+				if not remap.has(old):
+					remap[old] = kept.size()
+					kept.append(old)
+				new_idx.append(int(remap[old]))
+			cut[2] = new_idx
+	var regions := cuts.keys()
+	regions.sort()
+	var sources := []
+	for surf in mesh.get_surface_count():
+		sources.append(mesh.surface_get_arrays(surf))
+	for region: Vector2i in regions:
+		var by_surf: Dictionary = cuts[region]
+		var part := ArrayMesh.new()
+		var surfs := by_surf.keys()
+		surfs.sort()
+		for surf: int in surfs:
+			var src: Array = sources[surf]
+			var kept: Array = by_surf[surf][0]
+			var out := []
+			out.resize(Mesh.ARRAY_MAX)
+			out[Mesh.ARRAY_INDEX] = by_surf[surf][2]
+			var sv: PackedVector3Array = src[Mesh.ARRAY_VERTEX]
+			var dv := PackedVector3Array()
+			dv.resize(kept.size())
+			for k in kept.size():
+				dv[k] = sv[kept[k]]
+			out[Mesh.ARRAY_VERTEX] = dv
+			if src[Mesh.ARRAY_NORMAL] != null:
+				var sn: PackedVector3Array = src[Mesh.ARRAY_NORMAL]
+				var dn := PackedVector3Array()
+				dn.resize(kept.size())
+				for k in kept.size():
+					dn[k] = sn[kept[k]]
+				out[Mesh.ARRAY_NORMAL] = dn
+			if src[Mesh.ARRAY_TANGENT] != null:
+				var stg: PackedFloat32Array = src[Mesh.ARRAY_TANGENT]
+				var dtg := PackedFloat32Array()
+				dtg.resize(kept.size() * 4)
+				for k in kept.size():
+					for c in 4:
+						dtg[k * 4 + c] = stg[int(kept[k]) * 4 + c]
+				out[Mesh.ARRAY_TANGENT] = dtg
+			if src[Mesh.ARRAY_COLOR] != null:
+				var sc: PackedColorArray = src[Mesh.ARRAY_COLOR]
+				var dc := PackedColorArray()
+				dc.resize(kept.size())
+				for k in kept.size():
+					dc[k] = sc[kept[k]]
+				out[Mesh.ARRAY_COLOR] = dc
+			for uv_kind in [Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2]:
+				if src[uv_kind] != null:
+					var su: PackedVector2Array = src[uv_kind]
+					var du := PackedVector2Array()
+					du.resize(kept.size())
+					for k in kept.size():
+						du[k] = su[kept[k]]
+					out[uv_kind] = du
+			part.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
+			part.surface_set_material(part.get_surface_count() - 1, mesh.surface_get_material(surf))
+		var r := MeshInstance3D.new()
+		r.name = "R_%d_%d" % [region.x, region.y]
+		r.mesh = part
+		r.material_override = mi.material_override
+		r.cast_shadow = mi.cast_shadow
+		r.layers = mi.layers
+		root.add_child(r)
+	mi.free()
+	return root
 
 
 ## A ring portal standing on the ground (a 3D section's way in and out, as the levels' 2D ones): a dark
