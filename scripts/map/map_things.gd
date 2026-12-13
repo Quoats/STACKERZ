@@ -10,7 +10,7 @@ class_name MapThings extends RefCounted
 
 const TYPES := ["saw", "firebar", "cannon", "mover", "falling", "gate", "plate", "lever", "pswitch", "target", "helper",
 	"quake_block", "heart", "medal", "item_box", "checkpoint", "goal", "goal_interact", "secret_hat", "warp", "sign",
-	"guide", "captive", "seed", "golden_sprout", "spike_trap", "ladder"]
+	"guide", "captive", "seed", "golden_sprout", "spike_trap", "ladder", "blue_switch"]
 const LEVEL_ONLY := ["room", "portal3d"]  # (a 3D portal opens a 3D part from a side-on level)
 const ONCE := ["heart", "medal", "secret_hat", "captive", "seed", "golden_sprout"]  # gone for good once taken
 const ITEM_BOX := preload("res://scripts/entities/item_box.gd")
@@ -330,7 +330,7 @@ func tick(dt: float) -> void:
 	for th in things:
 		th.cd = maxf(float(th.cd) - dt, 0.0)
 		match str(th.type):
-			"plate", "lever", "pswitch", "target", "helper":
+			"plate", "lever", "pswitch", "target", "helper", "blue_switch":
 				_tick_switch(th, dt)
 	for th in things:
 		th.t = float(th.t) + dt
@@ -392,8 +392,44 @@ func _tick_switch(th: Dictionary, _dt: float) -> void:
 			for p: MapPlayer in world.players:
 				near += int(_flat(p.global_position, th.at) < reach)
 			th.on = near >= mini(int(e.get("need", 4)), world.players.size())
+		"blue_switch":
+			_tick_blue_switch(th)
+			return  # (it powers no channel: its blue coins are WorldMap's)
 	if th.on:
 		_power(th)
+
+
+## A blue switch (CoinKinds): stepped on, spun or Grabbed, its set's blue coins turn real (WorldMap.blue_switch) for
+## its `time` (th.cd counts it down, th.hold is 1 while it runs), ticking; time up, the ones left fade back. th.on:
+## the whole set was taken in time (WorldMap): it stays down.
+func _tick_blue_switch(th: Dictionary) -> void:
+	if th.on or not world.has_method(&"blue_switch"):
+		return
+	var e: Dictionary = th.entity
+	var s := int(e.get("set", 1))
+	if float(th.hold) > 0.0:
+		var sec := ceili(float(th.cd))
+		if float(th.cd) > 0.0 and sec != int(th.get("sec", 0)):
+			th.sec = sec
+			Sfx.play(&"lens_tick", th.at, 1.0 if float(th.cd) > 3.0 else 1.4)
+		world.hud.set_blue_timer(float(th.cd))
+		if float(th.cd) <= 0.0:
+			th.hold = 0.0
+			th.cd = 1.5  # (a moment before it can go again: not straight back on under whoever stands there)
+			world.blue_switch(s, false)
+			Sfx.play(&"lever", th.at)
+		return
+	if float(th.cd) > 0.0:
+		return
+	var stepped := false
+	for p: MapPlayer in world.players:
+		stepped = stepped or _at(p, th, PLATE_REACH)
+	if (stepped or _worked(th)) and world.blue_switch(s, true):
+		th.cd = maxf(float(e.get("time", CoinKinds.BLUE_TIME)), 1.0)
+		th.hold = 1.0
+		th.sec = ceili(float(th.cd))
+		Sfx.play(&"lever", th.at)
+		world.hud.set_blue_timer(float(th.cd))
 
 
 func _tick_thing(th: Dictionary, dt: float) -> void:

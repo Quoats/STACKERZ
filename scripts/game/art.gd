@@ -446,10 +446,10 @@ static func sprite_size(sheet: String) -> Vector2:
 	return Vector2(info.get("w", 32), info.get("h", 32))
 
 
-## A level's crown `n` (1 gold, 2 silver, 3 bronze): its art sheet. (The save, the level files and the
+## A level's crown `n` (1 gold, 2 silver, 3 bronze, 4 the green crown: CoinKinds): its art sheet. (The save, the level files and the
 ## code still call them medals: crowns replaced them.)
 static func crown_sheet(n: int) -> String:
-	var name := "medal" if n <= 1 else "medal_%d" % clampi(n, 2, 3)
+	var name := "medal" if n <= 1 else "medal_%d" % clampi(n, 2, 4)
 	return name if atlas().sprites.has(name) else "medal"
 
 

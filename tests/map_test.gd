@@ -73,6 +73,7 @@ func _ready() -> void:
 	await _bubble_tests()
 	await _live_setting_tests()
 	await _thing_tests()
+	await _coin_kinds_tests()
 	await _swim_tests()
 	_underwater_tests()
 	await _course_ground_tests()
@@ -4094,6 +4095,175 @@ func _split_tests() -> void:
 	for i in 30:
 		await get_tree().process_frame
 	check(not sp.active, "together again: one camera")
+
+
+## A coin of `kind` ("coin", "green", "blue", with `extra`: its look, n, set) put into the map's coins at `at`.
+func _map_coin(kind: String, at: Vector3, extra := {}) -> Dictionary:
+	var sp := Sprite3D.new()
+	var look := str(extra.get("look", {"green": CoinKinds.GREEN, "blue": CoinKinds.GHOST}.get(kind, "coin")))
+	sp.texture = Art.icon(look)
+	sp.set_meta(&"icon", look)
+	sp.position = at
+	map_node.add_child(sp)
+	var c := {"node": sp, "key": "", "kind": kind, "look": look, "n": 1, "set": 1, "on": false}
+	c.merge(extra, true)
+	map_node._coins.append(c)
+	return c
+
+
+## Gold / silver / bronze looks, red coins worth five, a blue switch's coins and timer, ten green coins and their
+## green crown, on the map.
+func _coin_kinds_tests() -> void:
+	print("== coin kinds on the map")
+	var p0: MapPlayer = map_node.players[0]
+	var keep_wallets: Dictionary = Session.wallets.duplicate(true)
+	var keep_lives: Dictionary = Session.lives.duplicate(true)
+	var keep_greens: Dictionary = Session.greens.duplicate(true)
+	# the looks, by cell: deterministic, all three, now and then red
+	var seen := {}
+	var reds := 0
+	for x in 40:
+		for z in 40:
+			var look := CoinKinds.ordinary(x, z)
+			seen[look] = true
+			reds += int(look == CoinKinds.RED)
+	check(seen.has("coin") and seen.has("coin_silver") and seen.has("coin_bronze") and reds > 1600 / 30 and reds < 1600 / 9,
+		"ordinary coins come gold, silver or bronze by their cell, about 1 in 15 red (%d of 1600 red)" % reds)
+	var no_red := true
+	for x in 40:
+		no_red = no_red and CoinKinds.ordinary(x, 7, false) != CoinKinds.RED
+	check(CoinKinds.ordinary(17, 23) == CoinKinds.ordinary(17, 23) and CoinKinds.cell_hash(3, 4) == CoinKinds.cell_hash(3, 4)
+		and CoinKinds.cell_hash(3, 4) != CoinKinds.cell_hash(4, 3) and no_red,
+		"...the same look for the same cell every time (and never red where red isn't allowed)")
+	var built_looks := {}
+	for c in map_node._coins:
+		if str(c.get("kind", "")) == "coin":
+			built_looks[str(c.get("look", ""))] = true
+			check(str((c.node as Sprite3D).get_meta(&"icon", "")) == str(c.get("look", "")), "a map coin's picture is its look")
+			break
+	for c in map_node._coins:
+		if str(c.get("kind", "")) == "coin":
+			built_looks[str(c.get("look", ""))] = true
+	check(built_looks.size() >= 2, "the island's coins come in more than one look (%s)" % str(built_looks.keys()))
+	for look: String in ["coin_silver", "coin_bronze", "coin_red", "coin_blue", "coin_green", "coin_ghost", "medal_4"]:
+		check(Art.has_sprite(look) and Art.icon(look) != null, "the %s sheet is drawn" % look)
+	var holder := Sprite3D.new()
+	holder.set_meta(&"icon", CoinKinds.RED)
+	map_node.add_child(holder)
+	MapBuilder.coin_model(holder, true)
+	var model := holder.get_node_or_null("Coin3D")
+	check(model != null and str(model.get_meta(&"look", "")) == CoinKinds.RED, "a red coin's 3D model is a red one")
+	holder.set_meta(&"icon", CoinKinds.GHOST)
+	MapBuilder.coin_model(holder, true)
+	check(holder.layers != 0, "a blue coin's outline has no 3D model: it shows its dashed picture")
+	holder.queue_free()
+
+	# a red coin: five in the wallet
+	var at := p0.global_position
+	var red := _map_coin("coin", at, {"look": CoinKinds.RED})
+	var w0 := Session.coins_of(0)
+	map_node._blocks_and_coins(0.0)
+	check(Session.coins_of(0) == w0 + CoinKinds.RED_VALUE and not map_node._coins.has(red), "a red coin is worth 5 (%d)" % (Session.coins_of(0) - w0))
+
+	# blue coins: outlines nobody can take, until their switch; then all of them in time: a 1-UP
+	var feet := p0.global_position - Vector3(0, MapPlayer.FEET, 0)
+	var b1 := _map_coin("blue", at, {"set": 7})
+	var b2 := _map_coin("blue", at + Vector3(0.2, 0, 0), {"set": 7})
+	map_node._blocks_and_coins(0.0)
+	check(map_node._coins.has(b1) and map_node._coins.has(b2), "blue coin outlines can't be taken before their switch")
+	var sw := _thing("blue_switch", feet, {"set": 7, "time": 5})
+	var lives0 := Session.lives_of(0)
+	map_node.things.tick(1.0 / 60.0)
+	check(bool(b1.on) and bool(b2.on) and float(sw.hold) > 0.0 and map_node.hud.blue_timer_text() != "",
+		"stepping on a blue switch turns its set's coins real and starts the countdown (%s)" % map_node.hud.blue_timer_text())
+	map_node._blocks_and_coins(0.0)
+	check(not map_node._coins.has(b1) and not map_node._coins.has(b2) and Session.lives_of(0) == lives0 + 1 and bool(sw.on),
+		"taking the whole set in time gives a 1-UP (lives %d -> %d) and the switch stays down" % [lives0, Session.lives_of(0)])
+	map_node.things.remove(sw)
+	# ...and when the time runs out, the ones left go back to outlines
+	var far := at + Vector3(6, 0, 0)
+	var b3 := _map_coin("blue", far, {"set": 8})
+	var sw2 := _thing("blue_switch", feet, {"set": 8, "time": 1})
+	map_node.things.tick(1.0 / 60.0)
+	check(bool(b3.on), "a second set switches on")
+	for i in 70:
+		map_node.things.tick(1.0 / 60.0)
+	check(not bool(b3.on) and float(sw2.hold) == 0.0 and map_node._coins.has(b3) and map_node.hud.blue_timer_text() == "",
+		"time up: the blue coins left go back to outlines and the countdown goes")
+	map_node.things.remove(sw2)
+	(b3.node as Node).queue_free()
+	map_node._coins.erase(b3)
+
+	# ten green coins: counted and saved for this island; the tenth brings out the green crown
+	var place: String = map_node.green_place()
+	Session.greens.erase(place)
+	var crowns0 := Session.crowns_total()
+	map_node._greens_total = CoinKinds.GREEN_PER_PLACE
+	map_node._greens_run = 0
+	map_node._green_crown_out = false
+	for n in range(1, CoinKinds.GREEN_PER_PLACE + 1):
+		_map_coin("green", at, {"n": n})
+		map_node._blocks_and_coins(0.0)
+		if n == 9:
+			check(Session.green_count(place) == 9 and map_node._coins.all(func(c: Dictionary) -> bool: return str(c.kind) != "green_crown"),
+				"nine green coins: counted (and saved: %d), no crown yet" % Session.green_count(place))
+	var crown: Array = map_node._coins.filter(func(c: Dictionary) -> bool: return str(c.kind) == "green_crown")
+	check(Session.green_count(place) == 10 and crown.size() == 1 and (crown[0].node as Node3D).position.distance_to(at) < 0.5,
+		"the tenth green coin brings out a green crown right where it was")
+	check(map_node.green_found() == 10 and map_node.greens_needed() == 10, "the island counts its green coins (10 / 10)")
+	map_node._blocks_and_coins(0.0)
+	check(Session.has_green_crown(place) and Session.crowns_total() == crowns0 + 1,
+		"taking the green crown adds it to the crowns (%d -> %d)" % [crowns0, Session.crowns_total()])
+	p0.cheer_t = 0.0
+	await ticks(1)
+	Session.wallets = keep_wallets
+	Session.lives = keep_lives
+	Session.greens = keep_greens
+	map_node._greens_total = 0
+	map_node._green_crown_out = false
+	_shipped_coin_tests()
+
+
+## The shipped islands and 3D levels: ten green coins each (n 1..10 once each), on open land; World 1's island
+## has a blue switch with its blue coins.
+func _shipped_coin_tests() -> void:
+	var paths: Array[String] = []
+	for name: String in ["world_1", "world_2", "world_3", "dragon_roost", "wild_west", "pirate_cove", "sunscorch_desert", "planet_zorb"]:
+		paths.append("res://maps/%s.json" % name)
+	for f in DirAccess.get_files_at("res://levels"):
+		if f.ends_with("_3d.json"):
+			paths.append("res://levels/" + f)
+	var bad: Array[String] = []
+	for path in paths:
+		var m: MapData = MapData.load_file(path) if path.begins_with("res://maps") else null
+		var ents: Array = []
+		if m != null:
+			ents = m.entities
+		else:
+			var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+			if d is Dictionary:
+				var sec: Variant = (d as Dictionary).get("sections", {}).get(str(d.get("start_section", "main")), {})
+				ents = (sec as Dictionary).get("entities", []) if sec is Dictionary else []
+				m = MapData.from_dict(sec, path) if sec is Dictionary else null
+		var ns := {}
+		for e: Variant in ents:
+			if e is Dictionary and str(e.get("type", "")) == "green_coin":
+				ns[int(e.get("n", 0))] = true
+				var c := Vector2i(int(e.cell[0]), int(e.cell[1]))
+				if m != null and not m.has_land(c.x, c.y):
+					bad.append("%s n%d not on land" % [path.get_file(), int(e.get("n", 0))])
+		if ns.size() != CoinKinds.GREEN_PER_PLACE or not range(1, 11).all(func(n: int) -> bool: return ns.has(n)):
+			bad.append("%s has %d green coins" % [path.get_file(), ns.size()])
+	check(bad.is_empty(), "every island and 3D level hides ten green coins, n 1..10, on land (%s)" % ", ".join(bad))
+	var w1 := MapData.load_file("res://maps/world_1.json")
+	var sets := {}
+	var blues := 0
+	for e: Variant in w1.entities:
+		if e is Dictionary and str(e.get("type", "")) == "blue_switch":
+			sets[int(e.get("set", 1))] = true
+		if e is Dictionary and str(e.get("type", "")) == "blue_coin":
+			blues += 1
+	check(not sets.is_empty() and blues >= 4, "World 1's island has a blue switch and its blue coins (%d)" % blues)
 
 
 func _done() -> void:

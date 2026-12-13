@@ -9,6 +9,7 @@ const POWER_KINDS := ["speed", "jump", "triple_jump", "star", "1up", "wings",
 
 var kind := ""
 var n := 1
+var look := ""                 # a coin's look (CoinKinds: gold, silver, bronze, red, green); its worth is `n`
 var reached := false
 var boing := 0.0
 var rise := 0.0
@@ -95,13 +96,23 @@ func setup() -> void:
 		"spring":
 			size = Vector2(36, 30)
 			set_sprite("spring", "idle")
-		"coin":
+		"coin", "red_coin", "green_coin":
 			if def.has("px"):
 				position = Vector2(float(def.px), float(def.py))
 			else:
 				position = Level.cell_rect(cell()).get_center() + Vector2(0, 12)
 			size = Vector2(30, 30)
-			set_sprite("coin", "spin")
+			look = _coin_look()
+			n = CoinKinds.value(look)
+			set_sprite(look, "spin")
+			if look == CoinKinds.RED:
+				sprite.scale = Vector2.ONE * 1.2  # (a bit bigger: worth five)
+			if type == "green_coin":
+				n = clampi(int(prop("n", 1)), 1, CoinKinds.GREEN_PER_PLACE)
+				world.greens_total += 1
+				sprite.scale = Vector2.ONE * 1.15
+				if world.has_green(n):
+					sprite.modulate.a = 0.45  # already found on an earlier visit
 		"seed":
 			position.y -= 8.0
 			size = Vector2(34, 34)
@@ -122,9 +133,9 @@ func setup() -> void:
 		"medal":
 			position.y -= 12.0
 			size = Vector2(44, 44)
-			n = clampi(int(prop("n", 1)), 1, 3)
+			n = clampi(int(prop("n", 1)), 1, CoinKinds.GREEN_CROWN)  # (4: the green crown, ten green coins' prize)
 			set_sprite(Art.crown_sheet(n), "spin")
-			if Session.has_medal(world.level_key, n):
+			if n < CoinKinds.GREEN_CROWN and Session.has_medal(world.level_key, n):
 				sprite.modulate.a = 0.45  # already collected on an earlier run
 		"powerup", "heart":
 			if def.has("px"):
@@ -164,7 +175,7 @@ func setup() -> void:
 
 func tick(dt: float) -> void:
 	match type:
-		"coin":
+		"coin", "red_coin", "green_coin":
 			_magnet(dt)
 		"spring":
 			boing = maxf(boing - dt, 0.0)
@@ -232,6 +243,22 @@ func _pop_move(dt: float) -> void:
 		alive = false
 
 
+## A coin's look: a red coin's red; one the level's maker gave a look keeps it; else one picked by its cell
+## (CoinKinds.ordinary: gold, silver or bronze, now and then red). One spawned mid-game (a brick's, a
+## minigame's) or any in a minigame is never red: their worth stays one.
+func _coin_look() -> String:
+	match type:
+		"red_coin":
+			return CoinKinds.RED
+		"green_coin":
+			return CoinKinds.GREEN
+	var want := str(prop("look", ""))
+	if want in CoinKinds.LOOKS or want == CoinKinds.RED:
+		return want
+	var c := Level.cell_of(position) if def.has("px") else cell()
+	return CoinKinds.ordinary(c.x, c.y, not def.has("px") and world.level != null and world.level.minigame.is_empty())
+
+
 ## Coin Magnet: a coin near someone wearing one flies to them (and is caught
 ## by touching them, as usual). The nearest one wins; ties go to the lower slot.
 func _magnet(dt: float) -> void:
@@ -259,9 +286,12 @@ func touch(p: Player) -> void:
 				p.launch(-1900.0 if pounded else (-1600.0 if p.input.is_held(InputFrame.JUMP) else -1300.0))
 				boing = 0.25
 				Sfx.play(&"spring", position)
-		"coin":
+		"coin", "red_coin":
 			alive = false
-			world.add_coins(1, position + Vector2(0, -16), p)
+			world.add_coins(n, position + Vector2(0, -16), p, look)
+		"green_coin":
+			alive = false
+			world.collect_green(n, position + Vector2(0, -16), p)
 		"medal":
 			alive = false
 			world.collect_medal(n, position + Vector2(0, -22), p)

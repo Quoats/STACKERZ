@@ -221,6 +221,7 @@ func _run() -> void:
 	await _new_worlds_tests()
 	await _spike_trap_tests()
 	await _secret_tests()
+	await _coin_kinds_tests()
 	await _minigame_tests()
 	await _lives_tests()
 	await _looks_tests()
@@ -2469,6 +2470,100 @@ func _lives_tests() -> void:
 	check(p(0).lives == 1 and not p(0).out, "with the Infinite lives rule a knock-out costs nothing, even your last life")
 	Session.new_game()
 	Session.settings["lives"] = false
+
+
+## Coin kinds in a level (CoinKinds): looks by cell, a red coin's five, a blue switch's set and its 1-UP, ten green
+## coins and the green crown they bring out; and the shipped levels' green and blue coins.
+func _coin_kinds_tests() -> void:
+	print("== coin kinds")
+	await boot(1, 3)
+	var e1: Variant = world._create({"type": "coin", "x": 11, "y": 5})
+	var e2: Variant = world._create({"type": "coin", "x": 11, "y": 5})
+	check(e1.look == e2.look and e1.look == CoinKinds.ordinary(11, 5) and e1.n == CoinKinds.value(e1.look),
+		"a level's coin takes its look from its cell, the same every time (%s)" % e1.look)
+	var dropped: Variant = world.spawn("coin", Vector2(12345, 64 * 5))
+	var red_ok := true
+	for x in 60:
+		red_ok = red_ok and CoinKinds.ordinary(x, 3, false) != CoinKinds.RED
+	check(dropped.look in CoinKinds.LOOKS and red_ok, "a coin spawned mid-game is never red")
+	for e: Variant in [e1, e2, dropped]:
+		e.alive = false
+	await ticks(1)
+	var c0 := world.coins
+	world.spawn("red_coin", p(0).position + Vector2(0, -10))
+	await ticks(3)
+	check(world.coins == c0 + CoinKinds.RED_VALUE, "a red coin adds 5 to the coin counter (%d)" % (world.coins - c0))
+
+	# blue coins: outlines until their switch; the whole set in time is a 1-UP
+	var here := p(0).position + Vector2(0, -10)
+	var b1: Variant = world.spawn("blue_coin", here, {"set": 3})
+	var b2: Variant = world.spawn("blue_coin", here, {"set": 3})
+	await ticks(3)
+	check(b1.alive and b2.alive and not b1.on, "a blue coin's outline can't be taken before its switch")
+	var sw: Variant = world.spawn("blue_switch", p(0).position + Vector2(400, 0), {"set": 3, "time": 4})
+	var lives0: int = p(0).lives
+	sw.press()
+	check(b1.on and b2.on and world.hud.blue_timer_text() != "", "pressing the blue switch turns its coins real, the countdown on the HUD")
+	await ticks(3)
+	check(not b1.alive and not b2.alive and sw.done and p(0).lives == lives0 + 1,
+		"taking them all in time: a 1-UP (lives %d -> %d)" % [lives0, p(0).lives])
+	var b3: Variant = world.spawn("blue_coin", p(0).position + Vector2(600, -200), {"set": 4})
+	var sw2: Variant = world.spawn("blue_switch", p(0).position + Vector2(800, 0), {"set": 4, "time": 1})
+	sw2.press()
+	await ticks(75)
+	check(b3.alive and not b3.on and sw2.on_t == 0.0 and not sw2.done and world.hud.blue_timer_text() == "",
+		"time up: the ones left go back to outlines and the switch pops up for another go")
+
+	# ten green coins: counted per level and saved; the tenth brings out the green crown there
+	var place := world.green_place()
+	Session.greens.erase(place)
+	var crowns0 := Session.crowns_total()
+	var greens: Array[Entity] = []
+	for n in range(1, 11):
+		greens.append(world.spawn("green_coin", p(0).position + Vector2(-900 - n * 50, -300), {"n": n}))
+	world._show_totals()
+	check(world.greens_total == 10 and world.hud.greens_text() == "0/10",
+		"a level counts its green coins, on the HUD (%d, %s)" % [world.greens_total, world.hud.greens_text()])
+	for g in greens:
+		g.position = p(0).position + Vector2(0, -10)
+		await ticks(2)
+		if g == greens[8]:
+			check(Session.green_count(place) == 9 and of_type("medal").filter(func(m: Variant) -> bool: return m.n == 4).is_empty(),
+				"nine green coins: counted and saved, no crown yet (%d)" % Session.green_count(place))
+	check(Session.green_count(place) == 10 and world.green_found() == 10, "all ten green coins found and saved")
+	await ticks(10)
+	check(Session.has_green_crown(place) and Session.crowns_total() == crowns0 + 1,
+		"the tenth brings out the green crown right there, and taking it adds to the crowns (%d -> %d)" % [crowns0, Session.crowns_total()])
+	check(Art.crown_sheet(CoinKinds.GREEN_CROWN) == "medal_4", "the green crown has its own look")
+	Session.greens.erase(place)
+	p(0).cheer_t = 0.0
+
+	# the shipped levels: ten green coins each; blue switches with their coins in World 1 and World 2
+	var bad: Array[String] = []
+	var blue_levels := 0
+	for f in DirAccess.get_files_at("res://levels"):
+		if not f.ends_with(".json") or f.ends_with("_3d.json") or f == "dev_level.json":
+			continue
+		var d: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://levels/" + f))
+		if not d is Dictionary or not (d as Dictionary).has("tiles"):
+			continue
+		var ns := {}
+		var sw_sets := {}
+		var blue_sets := {}
+		for e: Variant in d.entities:
+			match str(e.get("type", "")):
+				"green_coin":
+					ns[int(e.get("n", 0))] = true
+				"blue_switch":
+					sw_sets[int(e.get("set", 1))] = true
+				"blue_coin":
+					blue_sets[int(e.get("set", 1))] = true
+		if ns.size() != 10:
+			bad.append("%s: %d" % [f, ns.size()])
+		if not sw_sets.is_empty() and sw_sets.keys().all(func(k: int) -> bool: return blue_sets.has(k)):
+			blue_levels += 1
+	check(bad.is_empty(), "every 2D level hides ten green coins (%s)" % ", ".join(bad))
+	check(blue_levels >= 2, "blue switches with their blue coins in %d levels" % blue_levels)
 
 
 func _secret_tests() -> void:

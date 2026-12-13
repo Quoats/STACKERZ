@@ -1072,6 +1072,16 @@
     {"type": "walker", "cell": [71, 64], "src": "fill"},
     {"type": "walker", "cell": [66, 10], "dir": -1, "src": "fill"},
     {"type": "walker", "cell": [95, 84], "dir": -1, "src": "fill"},
-    {"type": "pirate", "cell": [109, 4], "dir": -1, "src": "fill"}
+    {"type": "pirate", "cell": [109, 4], "dir": -1, "src": "fill"},
+    {"type": "green_coin", "cell": [115, 7], "n": 1},
+    {"type": "green_coin", "cell": [46, 76], "n": 2},
+    {"type": "green_coin", "cell": [121, 74], "n": 3},
+    {"type": "green_coin", "cell": [20, 8], "n": 4},
+    {"type": "green_coin", "cell": [66, 30], "n": 5},
+    {"type": "green_coin", "cell": [12, 50], "n": 6},
+    {"type": "green_coin", "cell": [100, 38], "n": 7},
+    {"type": "green_coin", "cell": [85, 83], "n": 8},
+    {"type": "green_coin", "cell": [67, 58], "n": 9},
+    {"type": "green_coin", "cell": [115, 26], "n": 10}
   ]
 }

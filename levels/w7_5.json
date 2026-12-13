@@ -224,6 +224,66 @@
    "x": 143,
    "y": 12,
    "tier": "gold"
+  },
+  {
+   "type": "green_coin",
+   "x": 10,
+   "y": 12,
+   "n": 1
+  },
+  {
+   "type": "green_coin",
+   "x": 22,
+   "y": 8,
+   "n": 2
+  },
+  {
+   "type": "green_coin",
+   "x": 42,
+   "y": 12,
+   "n": 3
+  },
+  {
+   "type": "green_coin",
+   "x": 60,
+   "y": 8,
+   "n": 4
+  },
+  {
+   "type": "green_coin",
+   "x": 67,
+   "y": 5,
+   "n": 5
+  },
+  {
+   "type": "green_coin",
+   "x": 78,
+   "y": 5,
+   "n": 6
+  },
+  {
+   "type": "green_coin",
+   "x": 102,
+   "y": 11,
+   "n": 7
+  },
+  {
+   "type": "green_coin",
+   "x": 106,
+   "y": 12,
+   "n": 8
+  },
+  {
+   "type": "green_coin",
+   "x": 122,
+   "y": 12,
+   "n": 9
+  },
+  {
+   "type": "green_coin",
+   "x": 139,
+   "y": 12,
+   "n": 10
   }
  ]
 }

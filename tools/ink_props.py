@@ -327,17 +327,37 @@ def target(f):  # 28x34: idle, hit
     return s
 
 
-def coin(f):  # 12x12, spin: face, 3/4, edge, 3/4
-    s = sp(12, 12, outer_ink=0.7, inner_ink=0.4)
-    w = (4.6, 3.0, 0.9, 3.0)[f]
-    s.part(s.blob(6, 6, w, 4.8, seed=61), GOLD, depth=0.3)
-    if f != 2:
-        s.part(s.blob(6, 6, w * 0.55, 2.6, seed=62), "#f2a83a", **DET)
-        s.part(s.poly([(6, 4.0), (6 + w * 0.22, 6), (6, 8.0), (6 - w * 0.22, 6)]), "#fff1c8", **DET)
+def _coin(body=GOLD, mid="#f2a83a", shine="#fff1c8"):
+    def fn(f):  # 12x12, spin: face, 3/4, edge, 3/4
+        s = sp(12, 12, outer_ink=0.7, inner_ink=0.4)
+        w = (4.6, 3.0, 0.9, 3.0)[f]
+        s.part(s.blob(6, 6, w, 4.8, seed=61), body, depth=0.3)
+        if f != 2:
+            s.part(s.blob(6, 6, w * 0.55, 2.6, seed=62), mid, **DET)
+            s.part(s.poly([(6, 4.0), (6 + w * 0.22, 6), (6, 8.0), (6 - w * 0.22, 6)]), shine, **DET)
+        return s
+    return fn
+
+
+coin = _coin()
+# the other coin looks (make_sprites.COIN_LOOKS): body, its middle, its shine
+COIN_INK = {"coin_silver": ("#c8d2e0", "#a4b0c4", "#ffffff"), "coin_bronze": ("#c8804a", "#a8602e", "#f8d0a8"),
+            "coin_red": ("#e2453c", "#b8282a", "#ffd0c8"), "coin_blue": ("#4a96ea", "#2a6ac8", "#d8ecff"),
+            "coin_green": ("#4cc058", "#2a8a3a", "#d8ffc8")}
+
+
+def coin_ghost(f):  # a blue coin's empty outline: a pale dashed ring over a faint see-through face
+    s = sp(12, 12, outer_ink=0.0, inner_ink=0.0)
+    s.part(s.blob(6, 6, 4.4, 4.6, seed=61), "#9ad0ff", alpha=60 if f == 0 else 40, **DET)
+    for i in range(10):
+        a0 = i * math.tau / 10
+        pts = [(6 + math.cos(a0 + k * 0.1) * 4.7, 6 + math.sin(a0 + k * 0.1) * 4.9) for k in range(4)]
+        s.stroke(pts, 0.55, 0.55, "#d8ecff" if f == 0 else "#9ad0ff")
     return s
 
 
-CROWN_INK = [("#f2b632", "#fff1c8", "#d8902a"), ("#c8d2e0", "#ffffff", "#8a96aa"), ("#c8804a", "#f8d0a8", "#9a5a2a")]
+CROWN_INK = [("#f2b632", "#fff1c8", "#d8902a"), ("#c8d2e0", "#ffffff", "#8a96aa"), ("#c8804a", "#f8d0a8", "#9a5a2a"),
+             ("#4cc058", "#d8ffc8", "#2a8a3a")]  # (4: the green crown)
 CROWN_GEMS = ["#e2453c", "#3a8ae0", "#3fae49"]
 
 
@@ -1264,9 +1284,12 @@ def _sheets():
                 "saw": (saw, 2), "fan": (fan, 3), "bumper": (bumper, 2), "spring": (spring, 2), "plate": (plate, 2),
                 "lever": (lever, 2), "item_box": (item_box, 3), "gift": (gift, 2), "pswitch": (pswitch, 2),
                 "cage": (cage, 2), "sign": (sign, 1), "target": (target, 2), "coin": (coin, 4), "medal": (_crown(0), 4),
-                "medal_2": (_crown(1), 4), "medal_3": (_crown(2), 4),
+                "medal_2": (_crown(1), 4), "medal_3": (_crown(2), 4), "medal_4": (_crown(3), 4),
+                "coin_ghost": (coin_ghost, 2),
                 "checkpoint": (checkpoint, 2), "goal": (_goal("#4caf6a"), 2), "goal_red": (_goal("#c8443a"), 2),
                 "poof": (poof, 4), "sparkle": (sparkle, 3), "bubble": (bubble, 1)})
+    for name, cols in COIN_INK.items():
+        out[name] = (_coin(*cols), 4)
     for k, draw in POWERS.items():
         out[f"power_{k}"] = (_power(draw), 2)
     for name, robe in (("guide_green", "#3f8a4a"), ("guide_blue", "#3f5abf"), ("guide_purple", "#6e3a8a")):

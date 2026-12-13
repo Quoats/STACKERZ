@@ -903,6 +903,25 @@ seeds ("2/5") and the sprouts ("1/3") of the level you're in.
   cactus seed, coconut, date, glow spore: `Session.SEED_KINDS`). Every **10** found hatch a
   rare sprout (one of the shop's own nobody playing has yet) for everyone playing, named on
   the results screen. The map's tally shows the seeds found.
+- **Coin kinds** (`scripts/game/coin_kinds.gd`, the same in the levels, the 3D levels and on the islands):
+  - Every ordinary coin shows **gold, silver or bronze**. It's only a look: each one is still worth 1. The look
+    comes from a hash of the coin's cell, never from a random roll, so every machine online sees the same coins.
+  - About **1 in 15** of the coins laid out in a level or map file comes up as a **red coin** instead. A red coin is
+    worth **5**, a little bigger, with a higher ding and a bigger sparkle. The `red_coin` entity places one by hand.
+    Coins spawned during play (a brick's, a minigame's, knocked loose) are never red.
+  - **Blue coins** (`blue_coin`, `set`) are dashed see-through outlines nobody can take. Stomping, spinning or
+    Grabbing a **Blue Switch** (`blue_switch`, `set`, `time`), or stepping on it out on an island, turns its set
+    into real blue coins for `time` seconds. A clock ticks and the HUD counts down. Take the whole set in time to
+    win a **1-UP**. When time runs out, the coins left fade back to outlines and the switch pops back up for
+    another go. Coins you already took stay taken. There's a set near World 1's Start and in 1-2 and 2-1.
+  - **Green coins** (`green_coin`, `n` = 1..10): **ten hidden in every level and on every island**. The tally
+    shows how many of the place's ten you've found, and they're saved as you find them (`Session.greens`;
+    online, everyone plays with the host's). The tenth brings out a **green crown** right where it was (crown
+    `n = 4`, `medal_4`). It's taken like any crown and adds to the crowns count. A save that found all ten but
+    left before taking the crown finds it waiting next time. A level's 3D part counts toward its level's ten.
+  - The art is in `tools/make_sprites.py` (`COIN_LOOKS`, `coin_sheets`) and `tools/ink_props.py` (`COIN_INK`).
+    `python tools/make_coin_sheets.py` draws just these sheets. `python tools/place_coin_kinds.py` places the
+    green coins and the blue sets again. Running it again replaces what it placed before.
 - **Golden sprouts:** one per world, hidden much harder (high in a middle level's bonus
   room). A little bigger than the rest, with a trail of gold glitter, and it joins whoever
   finds it (and everyone playing has met it). Followers.GOLDEN_FROM; they never come in
