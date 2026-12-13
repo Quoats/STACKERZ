@@ -22,6 +22,9 @@ const TERRAIN := 2        # a box's kind: 0 solid, 1 one-way ledge, 2 a ground c
 const STEEP_NY := 0.62
 const STEEP_LIP := 0.12   # (a rise this small still steps up, steep or not: a crease between two cells)
 const SLIDE := 7.0        # how fast a rock face slides you down it (units a second, along the ground)
+## How far down the ground columns go (world y): far under the sea's floor and the deepest pond's, and clear over an
+## island's hidden cave down below (MapCave).
+const COLUMN_FLOOR := -30.0
 
 var map: Node
 var blocks: MapBlocks = null   # an arena's blocks (and its floor), or none
@@ -53,7 +56,7 @@ func _init(p_map: Node, p_blocks: MapBlocks, p_terrain: bool) -> void:
 				_corners[Vector2i(x, z)] = PackedFloat32Array([k[0] * MapData.STEP, k[1] * MapData.STEP,
 					k[2] * MapData.STEP, k[3] * MapData.STEP])
 				var c: PackedFloat32Array = _corners[Vector2i(x, z)]
-				_columns[Vector2i(x, z)] = [x * MapData.CELL, -1000.0, z * MapData.CELL, (x + 1) * MapData.CELL,
+				_columns[Vector2i(x, z)] = [x * MapData.CELL, COLUMN_FLOOR, z * MapData.CELL, (x + 1) * MapData.CELL,
 					maxf(maxf(c[0], c[1]), maxf(c[2], c[3])), (z + 1) * MapData.CELL, TERRAIN, c, minf(minf(c[0], c[1]), minf(c[2], c[3]))]
 
 
@@ -362,7 +365,7 @@ func _boxes_in(lx: float, ly: float, lz: float, hx: float, hy: float, hz: float,
 		for cz in range(maxi(floori(lz / MapData.CELL), 0), mini(floori(hz / MapData.CELL), md.depth - 1) + 1):
 			for cx in range(maxi(floori(lx / MapData.CELL), 0), mini(floori(hx / MapData.CELL), md.width - 1) + 1):
 				var col: Variant = _columns.get(Vector2i(cx, cz))
-				if col != null and float(col[4]) >= ly:  # (its corners and its lowest one ride along: _top needs no look-up, and a flat one no sums)
+				if col != null and float(col[4]) >= ly and float(col[1]) <= hy:  # (its corners and its lowest one ride along: _top needs no look-up, and a flat one no sums)
 					out.append(col)
 	_find_new()
 	if not _fixed.is_empty():  # (an island's props, by cell; one spanning cells may come twice, which does no harm)

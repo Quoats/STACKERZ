@@ -106,6 +106,7 @@ var weapons: MapWeapons    # the spin-button power-ups' shots
 var carry: MapCarry        # the loose props you can pick up and throw
 var _mini: MiniPause          # the small pause and inventory pop-ups (local play)
 var things: MapThings
+var cave: MapCave = null  # the island's hidden flooded cave, or none (MapCave)
 var props: MapProps  # the guides, the helper, caged sprouts, signs and mounts as 3D models
 var arenas: MapArenas  # boss arenas: walls up round a boss fight, with its intro
 var mounts: MapMounts  # the mounts, ridden as in the levels
@@ -454,6 +455,10 @@ func _build_world() -> void:
 	for c in _coins:
 		if str(c.get("kind", "coin")) == "coin":
 			MapBuilder.coin_model(c.node, Styles.models("items"))  # (shiny 3D coins likewise)
+	cave = MapCave.of(map)  # (an island's hidden flooded cave: its warps and its cage go in with the rest)
+	MapCave.current = cave
+	if cave != null:
+		cave.build(self, made, func(key: String) -> bool: return Session.map_taken.has(key))
 	_interactives.assign(made.interactives)
 	_portals.assign(made.portals)
 	_crowns.assign(made.crowns)
@@ -466,6 +471,8 @@ func _build_world() -> void:
 	MapPlayer.carry = carry
 	MapPlayer.weapon_hook = weapons.fire
 	MapPlayer.water_hook = func(at: Vector3) -> float:
+		if cave != null and cave.contains(at):
+			return cave.water_y  # (down in the island's cave: its own water)
 		var c := map.cell_of(at)
 		if open_sea and not map.has_ground(c.x, c.y):
 			return _sea_y  # (an open island's sea: swimmable all round)
@@ -1183,6 +1190,8 @@ func _exit_tree() -> void:
 	Styles.swap_eyes = PackedVector3Array()
 	MapPlayer.weapon_hook = Callable()  # (static: nothing may still point into this map once it's gone)
 	MapPlayer.water_hook = Callable()
+	if MapCave.current == cave:
+		MapCave.current = null
 	MapPlayer.grip_hook = Callable()
 	MapPlayer.safe_hook = Callable()
 	if Net.bot_reader == Callable(self, &"_think_for"):
@@ -1598,6 +1607,8 @@ func _tick(dt: float) -> void:
 		if dir.length() > 1.0:
 			dir = dir.normalized()
 		p.step(dt, dir)
+		if cave != null and cave.contains(p.global_position):
+			continue  # (down in the island's cave: walled in, no sea or pond floor to fall past)
 		var under := map.cell_of(p.global_position)
 		if open_sea and not map.has_ground(under.x, under.y):
 			_sea_bounds(p)
@@ -2380,6 +2391,9 @@ func _split_framed(framed: Array[MapPlayer]) -> Array[MapPlayer]:
 var _cam_lift := 0.0
 
 func _clear_of_ground(look: Vector3, cam: Vector3) -> float:
+	if cave != null and cave.contains(look):  # (down in the cave: the island's ground is all far overhead)
+		_cam_lift = 0.0
+		return cam.y
 	var need := cam.y
 	for i in range(3, 11):
 		var t := float(i) / 10.0
