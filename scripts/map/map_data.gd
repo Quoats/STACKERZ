@@ -110,6 +110,7 @@ static func blank(w := 20, d := 14, p_theme := "meadow") -> Dictionary:
 
 func load_dict(d: Dictionary) -> void:
 	_kstore = []
+	_vval = PackedFloat32Array()
 	_pools = {}
 	name = str(d.get("name", "World"))
 	theme = str(d.get("theme", "meadow"))
@@ -332,6 +333,7 @@ func relief_at(x: int, z: int) -> float:
 
 func set_relief(x: int, z: int, v: float) -> void:
 	_kstore = []
+	_vval = PackedFloat32Array()
 	_pools = {}
 	if x < 0 or z < 0 or x > width or z > depth:
 		return
@@ -552,6 +554,7 @@ func dependencies() -> Dictionary:
 
 func set_ground(x: int, z: int, g: String) -> void:
 	_kstore = []
+	_vval = PackedFloat32Array()
 	_pools = {}
 	if in_bounds(x, z) and ground[z][x] != g:
 		var row := ground[z]
@@ -560,6 +563,7 @@ func set_ground(x: int, z: int, g: String) -> void:
 
 func set_height(x: int, z: int, h: int) -> void:
 	_kstore = []
+	_vval = PackedFloat32Array()
 	_pools = {}
 	if in_bounds(x, z):
 		var row := heights[z]
@@ -578,6 +582,7 @@ func ensure_ground() -> void:
 ## Grow or crop at the right and bottom edges; new cells are water.
 func resize(w: int, d: int) -> void:
 	_kstore = []
+	_vval = PackedFloat32Array()
 	_pools = {}
 	w = clampi(w, MIN_SIZE.x, MAX_SIZE.x)
 	d = clampi(d, MIN_SIZE.y, MAX_SIZE.y)
@@ -673,6 +678,7 @@ func smooth() -> bool:
 
 func set_smooth(on: bool) -> void:
 	_kstore = []
+	_vval = PackedFloat32Array()
 	_pools = {}
 	if on:
 		extra.erase("smooth")
@@ -691,6 +697,7 @@ func shape_at(x: int, z: int) -> String:
 
 func set_shape(x: int, z: int, ch: String) -> void:
 	_kstore = []
+	_vval = PackedFloat32Array()
 	_pools = {}
 	if not in_bounds(x, z):
 		return
@@ -710,6 +717,7 @@ func set_shape(x: int, z: int, ch: String) -> void:
 ## What never slopes: the cells the nodes stand on (a level's display, a house). Call after the nodes change.
 func refresh_shape() -> void:
 	_kstore = []
+	_vval = PackedFloat32Array()
 	_pools = {}
 	_sharp.clear()
 	for n in nodes:
@@ -731,6 +739,7 @@ var _kstore: Array = []
 
 func forget_corners() -> void:
 	_kstore = []
+	_vval = PackedFloat32Array()
 	_pools = {}
 
 
@@ -810,64 +819,290 @@ func _cell_corners(x: int, z: int) -> PackedFloat32Array:
 	var s := shape_at(x, z)
 	if s == SHAPE_SHARP:
 		return out
-	if s == SHAPE_RAMP:  # down to its lowest neighbour (north, east, south, west: the first of the lowest)
-		var best := -1
-		var low := h
-		var sides: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
-		for i in 4:
-			var n: Vector2i = Vector2i(x, z) + sides[i]
-			if has_land(n.x, n.y) and float(height_at(n.x, n.y)) < low:
-				low = float(height_at(n.x, n.y))
-				best = i
-		if best >= 0:  # the two corners on that side
-			out[best] = low
-			out[(best + 1) % 4] = low
-		return out
+	if s == SHAPE_RAMP:
+		return _ramp_corners(x, z)
 	if not smooth():
 		return out
-	var vx := [x, x + 1, x + 1, x]
-	var vz := [z, z, z + 1, z + 1]
+	if _vval.is_empty():
+		_solve_corners()
 	for i in 4:
-		# The cells round this corner that round off (the sea, a pool, a node's cell, a ramp or a ledge keep their
-		# own corners and don't count), in groups split at a cliff (a rise of more than a step): this cell takes its
-		# group's average, so every cell that rounds here agrees on the corner - no wedge-shaped step between two
-		# slopes where one end of their edge rounds and the other doesn't. A group spanning more than SMOOTH_SPAN
-		# is a cliff: each keeps its own height.
-		var hs: Array[float] = []
-		for c: Vector2i in [Vector2i(vx[i] - 1, vz[i] - 1), Vector2i(vx[i], vz[i] - 1), Vector2i(vx[i] - 1, vz[i]), Vector2i(vx[i], vz[i])]:
-			if _rounds(c.x, c.y):
-				hs.append(float(height_at(c.x, c.y)))
-		hs.sort()
-		var lo := 0
-		var hi := 0
-		for j in range(1, hs.size()):  # (the group with this cell's own height in it)
-			if hs[j] - hs[j - 1] > 1.0:
-				if hs[j - 1] >= h:
-					break
-				lo = j
-			hi = j
-		var sum := 0.0
-		for j in range(lo, hi + 1):
-			sum += hs[j]
-		if hs.size() > 0 and hs[hi] - hs[lo] <= SMOOTH_SPAN:
-			out[i] = sum / float(hi - lo + 1)
-			# A node's pad or a ramp here keeps its own corner (pads flat, ramps their slope): the group meets it
-			# there instead, so no V-shaped step opens along the edge it shares with them. Every cell of the group
-			# sees the same cells and picks the same corner (the nearest to its average; a tie: the higher).
-			var pick := INF
-			for c: Vector2i in [Vector2i(vx[i] - 1, vz[i] - 1), Vector2i(vx[i], vz[i] - 1), Vector2i(vx[i] - 1, vz[i]), Vector2i(vx[i], vz[i])]:
-				if not _fixed_corner(c.x, c.y):
-					continue
-				var v: float = _cell_corners(c.x, c.y)[(vx[i] - c.x) + 3 * (vz[i] - c.y) - 2 * (vx[i] - c.x) * (vz[i] - c.y)]
-				if maxf(v, hs[hi]) - minf(v, hs[lo]) > SMOOTH_SPAN:
-					continue  # (a cliff between them: each keeps its own)
-				var dv := absf(v - out[i])
-				var dp := absf(pick - out[i])
-				if dv < dp - 0.0001 or (absf(dv - dp) <= 0.0001 and v > pick):
-					pick = v
-			if pick < INF:
-				out[i] = pick
+		out[i] = _vval[((z + K_VZ[i]) * (width + 1) + x + K_VX[i]) * 4 + K_POS[i]]
 	return out
+
+
+# A cell's corner i (NW, NE, SE, SW) is grid corner (x + K_VX[i], z + K_VZ[i]), where the cell sits at K_POS[i] of
+# the four cells round it (0 north-west, 1 north-east, 2 south-west, 3 south-east of the grid corner); the cell at
+# position p has that grid corner as its corner K_CORNER[p].
+const K_VX := [0, 1, 1, 0]
+const K_VZ := [0, 0, 1, 1]
+const K_POS := [3, 2, 0, 1]
+const K_CORNER := [2, 3, 1, 0]
+# The cell pairs round a grid corner: the four sharing an edge, then the two diagonals.
+const K_PAIRS := [[0, 1], [2, 3], [0, 2], [1, 3], [0, 3], [1, 2]]
+
+var _vval := PackedFloat32Array()  # the rounded corners: 4 per grid corner, by position (_solve_corners)
+
+
+## A ramp's corners: down to its lowest neighbour, and level with the other ramps it meets on a grid corner.
+func _ramp_corners(x: int, z: int) -> PackedFloat32Array:
+	var out := _ramp_shape(x, z)
+	# Ramps that meet on a grid corner agree on it: an L of two ramps (one down to the south, its neighbour down to
+	# the east) or a diagonal stair of them each wanted their own height there - a V-shaped step between them. Each
+	# takes the ramps' average there; the ramp still runs from its top down to its foot. (A node's pad on that
+	# corner: left as they are - the pad stays flat and the ramps meet it.)
+	for i in 4:
+		var vx: int = x + K_VX[i]
+		var vz: int = z + K_VZ[i]
+		var lo := INF
+		var hi := -INF
+		var sum := 0.0
+		var n := 0
+		var pad := false
+		for p in 4:
+			var cx := vx - 1 + (p & 1)
+			var cz := vz - 1 + (p >> 1)
+			if not has_land(cx, cz):
+				continue
+			if _sharp.has(Vector2i(cx, cz)):
+				pad = true
+				break
+			if shape_at(cx, cz) == SHAPE_RAMP:
+				var v: float = out[i] if (cx == x and cz == z) else _ramp_shape(cx, cz)[K_CORNER[p]]
+				lo = minf(lo, v)
+				hi = maxf(hi, v)
+				sum += v
+				n += 1
+		if not pad and n > 1 and hi - lo > 0.0001:
+			out[i] = sum / float(n)
+	return out
+
+
+## A ramp on its own: the two corners on the side of its lowest neighbour (north, east, south, west: the first of
+## the lowest) go down to that neighbour's height.
+func _ramp_shape(x: int, z: int) -> PackedFloat32Array:
+	var h := float(floor_height(x, z))
+	var out := PackedFloat32Array([h, h, h, h])
+	var best := -1
+	var low := h
+	var sides: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+	for i in 4:
+		var n: Vector2i = Vector2i(x, z) + sides[i]
+		if has_land(n.x, n.y) and float(height_at(n.x, n.y)) < low:
+			low = float(height_at(n.x, n.y))
+			best = i
+	if best >= 0:
+		out[best] = low
+		out[(best + 1) % 4] = low
+	return out
+
+
+## Smooth hills, the whole map at once. On each grid corner the cells that round off (the sea, a pool, a node's
+## cell, a ramp or a ledge keep their own corners) join in groups - cells a step or less apart - and each group's
+## cells share one corner height: the group's average. A group may span at most SMOOTH_SPAN steps; past that the
+## rise is a cliff. Two cells sharing an edge either meet at both ends of it or at neither: a 2-step rise that a
+## 1-step cell links up at one end rounds along that whole edge (and on along the rise while it keeps linking),
+## never a slope at one end and a cliff at the other - the V-shaped wedge step. A node's pad or a ramp on the corner
+## keeps its own corner: a group meets it there (the nearest of them to its average; a tie: the higher).
+func _solve_corners() -> void:
+	var vw := width + 1
+	var nv := vw * (depth + 1)
+	# Each cell once (a ring of sea round the map): does it round off, its height, a pad's or ramp's own corners.
+	var cw := width + 2
+	var rnd := PackedByteArray()
+	rnd.resize(cw * (depth + 2))
+	var hc := PackedFloat32Array()
+	hc.resize(cw * (depth + 2))
+	var fk := {}  # cell index -> the pad's or ramp's corners
+	var rows: Variant = extra.get("shape")
+	for z in depth:
+		var srow := str((rows as Array)[z]) if rows is Array and z < (rows as Array).size() else ""
+		for x in width:
+			var g := ground_at(x, z)
+			if g == "." or g == POOL or g == MOLTEN or g == CRUMBLE:
+				continue
+			var ci := (z + 1) * cw + x + 1
+			var s := srow[x] if x < srow.length() else SHAPE_AUTO
+			if s == SHAPE_AUTO and not _sharp.has(Vector2i(x, z)):
+				rnd[ci] = 1
+				hc[ci] = float(height_at(x, z))
+			elif s == SHAPE_RAMP or _sharp.has(Vector2i(x, z)):
+				fk[ci] = _cell_corners(x, z)
+	var hs := PackedFloat32Array()
+	hs.resize(nv * 4)
+	var lab := PackedInt32Array()  # each cell's group on the grid corner: the lowest position in it (-1: doesn't round)
+	lab.resize(nv * 4)
+	var fixed := PackedInt32Array()  # the grid corners with a pad or a ramp on them
+	for vz in depth + 1:
+		for vx in vw:
+			var b := (vz * vw + vx) * 4
+			var any := 0
+			var has_fixed := false
+			for p in 4:
+				var ci := (vz + (p >> 1)) * cw + vx + (p & 1)
+				if rnd[ci] == 1:
+					lab[b + p] = p
+					hs[b + p] = hc[ci]
+					any += 1
+				else:
+					lab[b + p] = -1
+					has_fixed = has_fixed or fk.has(ci)
+			if has_fixed:
+				fixed.append(vz * vw + vx)
+			if any < 2:
+				continue
+			var lo := INF
+			var hi := -INF
+			for p in 4:
+				if lab[b + p] >= 0:
+					lo = minf(lo, hs[b + p])
+					hi = maxf(hi, hs[b + p])
+			if hi - lo <= 1.0:  # (level ground, or a gentle step: all one group)
+				var first := -1
+				for p in 4:
+					if lab[b + p] >= 0:
+						if first < 0:
+							first = p
+						lab[b + p] = first
+				continue
+			for want in [0.0, 1.0]:  # (level neighbours first)
+				for pr: Array in K_PAIRS:
+					var p: int = pr[0]
+					var q: int = pr[1]
+					if lab[b + p] >= 0 and lab[b + q] >= 0 and absf(hs[b + p] - hs[b + q]) == want:
+						_join_slots(lab, hs, b, p, q, false)
+	var work := PackedInt32Array()
+	work.resize(nv)
+	for v in nv:
+		work[v] = nv - 1 - v
+	var queued := PackedByteArray()
+	queued.resize(nv)
+	queued.fill(1)
+	var vals := PackedFloat32Array()
+	vals.resize(nv * 4)
+	while true:
+		_spread_joins(lab, hs, work, queued, vw)
+		# Groups that meet a pad or a ramp on the same corner share its height: they've joined there.
+		var joined := false
+		for v in fixed:
+			_corner_values(lab, hs, vals, v, vw, fk, cw)
+			var b := v * 4
+			for pr: Array in K_PAIRS:
+				var p: int = pr[0]
+				var q: int = pr[1]
+				if lab[b + p] >= 0 and lab[b + q] >= 0 and lab[b + p] != lab[b + q] and absf(vals[b + p] - vals[b + q]) < 0.0001:
+					_join_slots(lab, hs, b, p, q, true)
+					joined = true
+					if queued[v] == 0:
+						queued[v] = 1
+						work.append(v)
+		if not joined:
+			break
+	# Every group's height: its average (a lone cell: its own height), or the pad's or ramp's corner it meets.
+	for v in nv:
+		var b := v * 4
+		var plain := true
+		for p in 4:
+			if lab[b + p] >= 0 and lab[b + p] != p:
+				plain = false
+				break
+		if plain:
+			for p in 4:
+				vals[b + p] = hs[b + p]
+		else:
+			_corner_values(lab, hs, vals, v, vw, {}, cw)
+	for v in fixed:
+		_corner_values(lab, hs, vals, v, vw, fk, cw)
+	_vval = vals
+
+
+## Join the groups of positions p and q on the grid corner at slot b (unless that spans more than SMOOTH_SPAN steps).
+func _join_slots(lab: PackedInt32Array, hs: PackedFloat32Array, b: int, p: int, q: int, force: bool) -> bool:
+	var a := lab[b + p]
+	var c := lab[b + q]
+	if a == c:
+		return false
+	if not force:
+		var lo := INF
+		var hi := -INF
+		for r in 4:
+			if lab[b + r] == a or lab[b + r] == c:
+				lo = minf(lo, hs[b + r])
+				hi = maxf(hi, hs[b + r])
+		if hi - lo > SMOOTH_SPAN:
+			return false
+	var keep := mini(a, c)
+	var drop := maxi(a, c)
+	for r in 4:
+		if lab[b + r] == drop:
+			lab[b + r] = keep
+	return true
+
+
+## Two cells joined at one end of the edge they share join at the other end too (and so on, along the rise).
+func _spread_joins(lab: PackedInt32Array, hs: PackedFloat32Array, work: PackedInt32Array, queued: PackedByteArray, vw: int) -> void:
+	# The edges round a grid corner: positions (p, q) here are (op, oq) on the grid corner at (dx, dz) from it.
+	const EDGES := [[0, 1, 0, -1, 2, 3], [2, 3, 0, 1, 0, 1], [0, 2, -1, 0, 1, 3], [1, 3, 1, 0, 0, 2]]
+	var nv := queued.size()
+	while not work.is_empty():
+		var v := work[work.size() - 1]
+		work.resize(work.size() - 1)
+		queued[v] = 0
+		var b := v * 4
+		var vx := v % vw
+		var vz := v / vw
+		for e: Array in EDGES:
+			var p: int = e[0]
+			var q: int = e[1]
+			if lab[b + p] < 0 or lab[b + p] != lab[b + q]:
+				continue
+			var ox: int = vx + e[2]
+			var oz: int = vz + e[3]
+			if ox < 0 or ox >= vw or oz < 0 or oz * vw >= nv:
+				continue
+			var ov := oz * vw + ox
+			var ob := ov * 4
+			if lab[ob + e[4]] != lab[ob + e[5]] and _join_slots(lab, hs, ob, e[4], e[5], false) and queued[ov] == 0:
+				queued[ov] = 1
+				work.append(ov)
+
+
+## Each rounding cell's height on the grid corner v: its group's average, or the pad's or ramp's corner it meets
+## (fk: their corners, by cell index on a grid cw wide with a ring round the map).
+func _corner_values(lab: PackedInt32Array, hs: PackedFloat32Array, vals: PackedFloat32Array, v: int, vw: int, fk: Dictionary, cw: int) -> void:
+	var b := v * 4
+	var vx := v % vw
+	var vz := v / vw
+	for g in 4:
+		if lab[b + g] != g:
+			continue
+		var lo := INF
+		var hi := -INF
+		var sum := 0.0
+		var n := 0
+		for r in 4:
+			if lab[b + r] == g:
+				lo = minf(lo, hs[b + r])
+				hi = maxf(hi, hs[b + r])
+				sum += hs[b + r]
+				n += 1
+		var avg := sum / float(n)
+		var pick := INF
+		if not fk.is_empty():
+			for p in 4:
+				var ci := (vz + (p >> 1)) * cw + vx + (p & 1)
+				if not fk.has(ci):
+					continue
+				var fv: float = fk[ci][K_CORNER[p]]
+				if maxf(fv, hi) - minf(fv, lo) > SMOOTH_SPAN:
+					continue  # (a cliff between them: each keeps its own)
+				var dv := absf(fv - avg)
+				var dp := absf(pick - avg)
+				if dv < dp - 0.0001 or (absf(dv - dp) <= 0.0001 and fv > pick):
+					pick = fv
+		var out := avg if pick == INF else pick
+		for r in 4:
+			if lab[b + r] == g:
+				vals[b + r] = out
 
 
 ## A cell whose corners are its own (a node's pad, a ramp) that the smooth ground round it meets: _cell_corners.
