@@ -402,6 +402,7 @@ class Slash3D extends Node3D:
 			_mat = StandardMaterial3D.new()
 			_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			_mat.vertex_color_use_as_albedo = true
+			_mat.vertex_color_is_srgb = MapBuilder.VCOL_SRGB  # (the colours are sRGB, as drawn: see VCOL_SRGB)
 			_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 			_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
@@ -552,6 +553,7 @@ void fragment() {
 			_trail_mat = StandardMaterial3D.new()
 			_trail_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			_trail_mat.vertex_color_use_as_albedo = true
+			_trail_mat.vertex_color_is_srgb = MapBuilder.VCOL_SRGB  # (the colours are sRGB, as drawn: see VCOL_SRGB)
 			_trail_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			_trail_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 			_trail_mat.cull_mode = BaseMaterial3D.CULL_DISABLED

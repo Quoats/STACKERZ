@@ -3066,6 +3066,14 @@ func _bridge_tests() -> void:
 		for sp: Node3D in line:
 			sizes.append(snappedf(sp.scale.x, 0.01))
 	check(sizes.all(func(x: float) -> bool: return is_equal_approx(x, MapFollowers.SIZE)), "...their pets out with them at full size (%s)" % [sizes])
+	var stuck: Array = []
+	for lp: MapPlayer in map_node.followers._lines:
+		for sp: Node3D in map_node.followers._lines[lp]:
+			var at := sp.global_position
+			var by := Vector2(at.x - lp.dive_centre.x, at.z - lp.dive_centre.z).length()
+			if by < MapFollowers.STUMP_CLEAR * 0.75 or not map_node.collide.clear_at(at.x, at.y + 0.05, at.z, 0.6):
+				stuck.append([snappedf(by, 0.1), at.snappedf(0.1)])
+	check(sizes.size() > 0 and stuck.is_empty(), "...and landed on open ground: not in the stump, a prop or the hill (%d pets, %s)" % [sizes.size(), stuck])
 	# A pet's cage: Grab at it breaks it open - the pet is theirs, joins their line, and they cheer while it flies up.
 	var cage := {}
 	for th: Dictionary in map_node.things.things:

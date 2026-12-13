@@ -613,6 +613,7 @@ static func glow_material(theme: String) -> StandardMaterial3D:
 	if not _glow_mats.has(kind):
 		var m := StandardMaterial3D.new()
 		m.vertex_color_use_as_albedo = true
+		m.vertex_color_is_srgb = MapBuilder.VCOL_SRGB  # (the colours are sRGB, as drawn: see VCOL_SRGB)
 		m.emission_enabled = true
 		m.emission = info(theme).glow
 		m.emission_energy_multiplier = 1.4
@@ -734,6 +735,7 @@ static func mote_material() -> StandardMaterial3D:
 	if _mote_mat == null:
 		_mote_mat = StandardMaterial3D.new()
 		_mote_mat.vertex_color_use_as_albedo = true
+		_mote_mat.vertex_color_is_srgb = MapBuilder.VCOL_SRGB  # (the colours are sRGB, as drawn: see VCOL_SRGB)
 		_mote_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		_mote_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return _mote_mat

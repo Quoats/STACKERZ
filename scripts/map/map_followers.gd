@@ -700,12 +700,21 @@ static func _air_at(air: Array, t: float) -> float:
 
 ## A line's first trail: straight back from the leader the way they face (the levels' line behind them), on the ground.
 func _seed_trail(p: MapPlayer, base: Vector3, count: int) -> PackedVector3Array:
+	var collide = get_parent().get("collide") if get_parent() != null else null
 	var f := Vector3(p.face_dir.x, 0.0, p.face_dir.z)
 	f = f.normalized() if f.length_squared() > 0.01 else Vector3(0, 0, 1)
 	var out := PackedVector3Array()
 	var n := (count + 1) * GAP + 1
-	for j in n:
-		out.append(on_ground(base - f * STEP * float(n - 1 - j), base))
+	out.resize(n)
+	var last := base
+	var stopped := false
+	for j in range(n - 1, -1, -1):  # (out from the leader: once it runs into something solid - a stump, a rock -
+		var at := on_ground(base - f * STEP * float(n - 1 - j), base)  # the rest wait at the last clear spot)
+		if stopped or (collide is MapCollide and not (collide as MapCollide).clear_at(at.x, at.y + 0.05, at.z, 0.6)):
+			stopped = true
+			at = last
+		last = at
+		out[j] = at
 	return out
 
 
@@ -790,6 +799,35 @@ const POP_PET_GAP := 0.1  # ...the rest this far apart
 const POP_PET_FLY := 0.45
 
 
+## A spot for a pet to land on near its leader's feet: on land (not the sea, a pool or a cliff's foot), about level
+## with them, clear of `avoid` (a stump's middle) by STUMP_CLEAR, and with nothing solid there (a prop, a rock, the
+## stump itself, the hill). `want` first, else round the leader ring by ring; with nowhere, right by their feet.
+const STUMP_CLEAR := 1.7
+
+
+func _safe_spot(want: Vector3, feet: Vector3, avoid: Vector3, i: int) -> Vector3:
+	var collide = get_parent().get("collide") if get_parent() != null else null
+	var tries: Array[Vector3] = [want]
+	var away := Vector3(feet.x - avoid.x, 0, feet.z - avoid.z)
+	var turn := atan2(away.z, away.x) if away.length_squared() > 0.01 else 0.0
+	for r: float in [1.0, 1.6, 2.2, 2.9]:
+		for k in 12:  # (starting on the side away from the stump, fanning round: each pet its own place in the fan)
+			var a := turn + (float(k) * 0.5 + float(i) * 0.37) * (1.0 if k % 2 == 0 else -1.0)
+			tries.append(feet + Vector3(cos(a), 0, sin(a)) * r)
+	for t in tries:
+		var at := on_ground(t, feet)
+		if Vector2(at.x - avoid.x, at.z - avoid.z).length() < STUMP_CLEAR:
+			continue
+		if map != null:
+			var c := map.cell_of(at)
+			if not map.has_land(c.x, c.y) or absf(at.y - feet.y) > STEP_MAX:
+				continue
+		if collide is MapCollide and not (collide as MapCollide).clear_at(at.x, at.y + 0.05, at.z, 0.6):
+			continue
+		return at
+	return feet
+
+
 func _pop_out(p: MapPlayer, delta: float) -> void:
 	var line: Array = _lines[p]
 	var c := p.dive_centre
@@ -800,13 +838,16 @@ func _pop_out(p: MapPlayer, delta: float) -> void:
 	for i in line.size():
 		var s: Sprout = line[i]
 		s.aim = Vector3.INF
-		var goal := on_ground(land + _behind(p, i), land)
 		var v := (p.pop_pets_t - POP_PET_AT - i * POP_PET_GAP) / POP_PET_FLY if p.pop_pets_t >= 0.0 else -1.0
-		if v < 0.0:  # (still inside)
+		if v < 0.0:  # (still inside: where it lands is worked out afresh as it comes out)
+			s.remove_meta(&"pop_goal")
 			s.visible = false
 			s.global_position = hole
 			continue
 		s.visible = true
+		if not s.has_meta(&"pop_goal"):  # (worked out once, on safe ground clear of the stump: _safe_spot)
+			s.set_meta(&"pop_goal", _safe_spot(land + _behind(p, i), land, c, i))
+		var goal: Vector3 = s.get_meta(&"pop_goal")
 		if v >= 1.0:
 			s.scale = Vector3.ONE * SIZE
 			s.rotation.y = 0.0
@@ -847,6 +888,7 @@ class Sprout extends Node3D:
 		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		m.vertex_color_use_as_albedo = true
+		m.vertex_color_is_srgb = MapBuilder.VCOL_SRGB  # (the colours are sRGB, as drawn: see VCOL_SRGB)
 		q.material = m
 		g.mesh = q
 		var ramp := Gradient.new()

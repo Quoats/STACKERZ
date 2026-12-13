@@ -88,8 +88,10 @@ static func start_2d(parent: Node, who: Node2D, n: int, from: Vector2, time: flo
 static func _crown_3d(hat: int) -> Node3D:
 	if Styles.models("items"):
 		var m := MapBuilder.crown_model(hat)
-		if m != null:
-			return m
+		if m != null:  # (in a holder the show moves and sizes: the model's own turn-and-bob tweens move it, and
+			var holder := Node3D.new()  # set on it they pinned it to the ground at their feet)
+			holder.add_child(m)
+			return holder
 	var s := Sprite3D.new()
 	s.texture = Hats.texture(hat)
 	s.pixel_size = 0.045

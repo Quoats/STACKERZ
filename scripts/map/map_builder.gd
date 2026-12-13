@@ -7,6 +7,10 @@ class_name MapBuilder
 
 ## In a browser the sun's shadow has two splits, not four (each split draws every shadow caster again).
 static var LITE_SHADOWS := OS.has_feature("web")
+## Vertex colours are written as sRGB (as drawn, picked by eye). The browser's renderer (Compatibility) shows them as
+## they are; Forward+ (PC) takes them for linear light unless told, and every colour came out pale - red mushroom
+## caps pink, leaves near white. So on PC they're marked sRGB (and shaders reading COLOR convert: vcol()).
+static var VCOL_SRGB := RenderingServer.get_current_rendering_method() != "gl_compatibility"
 ## The props that never move merged into one mesh (merge_static) - hundreds of little meshes, each drawn again
 ## for the shadows, become one draw - with see_through()'s material: trees and rocks thin out round the players
 ## the camera follows, and they're coloured the same on PC as in the browser. (Was the browser's only.)
@@ -84,6 +88,7 @@ static func atlas_ao_material() -> StandardMaterial3D:
 	if _atlas_ao == null or _atlas_ao_of != base:
 		_atlas_ao = base.duplicate() as StandardMaterial3D
 		_atlas_ao.vertex_color_use_as_albedo = true
+		_atlas_ao.vertex_color_is_srgb = MapBuilder.VCOL_SRGB  # (the colours are sRGB, as drawn: see VCOL_SRGB)
 		_atlas_ao_of = base
 	return _atlas_ao
 
@@ -92,6 +97,7 @@ static func vcolor_material() -> StandardMaterial3D:
 	if _vcolor_mat == null:
 		_vcolor_mat = StandardMaterial3D.new()
 		_vcolor_mat.vertex_color_use_as_albedo = true
+		_vcolor_mat.vertex_color_is_srgb = MapBuilder.VCOL_SRGB  # (the colours are sRGB, as drawn: see VCOL_SRGB)
 		_vcolor_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		_vcolor_mat.roughness = 1.0
 		_vcolor_mat.metallic_specular = 0.0
@@ -1477,7 +1483,11 @@ void vertex() {
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 void fragment() {
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 	ALBEDO = COLOR.rgb;
+#else
+	ALBEDO = mix(COLOR.rgb / 12.92, pow((COLOR.rgb + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), COLOR.rgb));  // (sRGB as drawn: VCOL_SRGB)
+#endif
 	ROUGHNESS = 0.55;  // (toon: one soft cel step, as TreeModels.material)
 	if (count > 0 && distance(CAMERA_POSITION_WORLD, eye) < 4.0) {
 		float keep = 1.0;

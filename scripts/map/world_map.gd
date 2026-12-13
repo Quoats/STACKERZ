@@ -1618,6 +1618,8 @@ func _tick(dt: float) -> void:
 	if World.laps_on:
 		World._lap("player contacts")
 	_map_entity_contacts(dt)
+	if not _spans.is_empty() and _beam == Beam.NONE:
+		_walk_bridges()
 	if World.laps_on:
 		World._lap("entity contacts")
 	enemies.tick(dt)
@@ -2479,6 +2481,54 @@ func _build_horizon() -> void:
 					var span := MapBuilder.bridge_span(a, b)
 					span.name = "BridgeSpan_" + p.get_file().get_basename()
 					root.add_child(span)
+					_bridge_deck(a, b, n)
+
+
+## A span's deck is solid (planks to walk out on, in short boxes along it: the collision is boxes square to the
+## world), and walking out along it past BRIDGE_GO crosses it, as its gate does (_spans, _walk_bridges).
+const BRIDGE_GO := 4.0
+var _spans: Array = []  # [the bridge node, its start, its way (flat, unit), its length]
+
+
+func _bridge_deck(a: Vector3, b: Vector3, n: Dictionary) -> void:
+	var flat := Vector3(b.x - a.x, 0, b.z - a.z)
+	var length := flat.length()
+	if length < 0.5:
+		return
+	var dir := flat / length
+	var y := maxf(a.y, 0.0)
+	var body := StaticBody3D.new()
+	body.name = "BridgeDeck"
+	add_child(body)  # (straight under the map: MapCollide finds its boxes there)
+	var steps := mini(ceili(length / 1.5), 40)  # (only the first stretch: past BRIDGE_GO it's crossed anyway)
+	var diag := absf(dir.x) > 0.05 and absf(dir.z) > 0.05
+	for i in steps:
+		var mid := a + dir * (1.5 * (float(i) + 0.5))
+		var cs := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		var across := 5.0 if not diag else 4.0
+		box.size = Vector3(1.6 if absf(dir.x) > 0.5 or diag else across, 0.3, 1.6 if absf(dir.z) > 0.5 or diag else across)
+		cs.shape = box
+		cs.position = Vector3(mid.x, y + 0.12 - 0.15, mid.z)
+		body.add_child(cs)
+	_spans.append([n, a, dir, length])
+
+
+func _walk_bridges() -> void:
+	if _leaving:
+		return
+	for sp: Array in _spans:
+		var a: Vector3 = sp[1]
+		var dir: Vector3 = sp[2]
+		for p in players:
+			if p.out or p.bubble:
+				continue
+			var off := p.global_position - a
+			var along := off.x * dir.x + off.z * dir.z
+			var side := absf(off.x * dir.z - off.z * dir.x)
+			if along > BRIDGE_GO and along < float(sp[3]) and side < 3.0 and p.global_position.y > a.y - 1.0:
+				_activate(sp[0], p)  # (as at its gate: over to the next island)
+				return
 
 
 func _build_hud() -> void:

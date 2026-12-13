@@ -297,6 +297,13 @@ func _overlaps(b: Array, x: float, y: float, z: float, h: float) -> bool:
 	return y < _top(b, x, z) - EPS
 
 
+## Room for a body `h` tall standing at x, y, z: nothing solid there (the ground, a prop, a stump). For placing things
+## that don't move by physics (pets landing after a stump: MapFollowers._safe_spot).
+func clear_at(x: float, y: float, z: float, h: float) -> bool:
+	var near := _boxes_in(x - R - 0.1, y - 0.1, z - R - 0.1, x + R + 0.1, y + h + 0.1, z + R + 0.1, 1)
+	return not _blocked(near, x, y, z, h)
+
+
 ## The body would be inside something solid there (ledges never block).
 func _blocked(near: Array, x: float, y: float, z: float, h: float) -> bool:
 	for b: Array in near:

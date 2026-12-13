@@ -14,6 +14,7 @@ static func material() -> StandardMaterial3D:
 	if _mat == null:
 		_mat = StandardMaterial3D.new()
 		_mat.vertex_color_use_as_albedo = true
+		_mat.vertex_color_is_srgb = MapBuilder.VCOL_SRGB  # (the colours are sRGB, as drawn: see VCOL_SRGB)
 		_mat.roughness = 0.55  # (with the toon diffuse: one soft cel step from lit to shade, as the ink sheets')
 		_mat.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
 		_mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
