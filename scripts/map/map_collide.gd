@@ -386,12 +386,23 @@ func _boxes_in(lx: float, ly: float, lz: float, hx: float, hy: float, hz: float,
 					if int(f[7]) & mask != 0 and float(f[4]) >= ly and float(f[1]) <= hy and float(f[3]) >= lx and float(f[0]) <= hx 							and float(f[5]) >= lz and float(f[2]) <= hz and not (f[8] as CollisionShape3D).disabled:
 						out.append([f[0], f[1], f[2], f[3], f[4], f[5], 0])
 	for cs: CollisionShape3D in _extras:
+		var sb: Variant = _still.get(cs)
+		if sb != null:  # (a still one well away: out without the rest of the checks, which come to the same)
+			var s: AABB = sb
+			if not (s.end.y >= ly and s.position.y <= hy and s.end.x >= lx and s.position.x <= hx and s.end.z >= lz and s.position.z <= hz):
+				continue
 		if not is_instance_valid(cs) or cs.disabled or not cs.is_inside_tree():
 			continue
 		var body := cs.get_parent() as CollisionObject3D
 		if body == null or body.process_mode == Node.PROCESS_MODE_DISABLED or body.collision_layer & mask == 0:
 			continue
-		var bb := _aabb(cs)
+		var bb: AABB
+		if cs.has_meta(&"still"):  # (one that never moves - a bridge's planks: its bounds worked out once)
+			if not _still.has(cs):
+				_still[cs] = _aabb(cs)
+			bb = _still[cs]
+		else:
+			bb = _aabb(cs)
 		if bb.end.y >= ly and bb.position.y <= hy and bb.end.x >= lx and bb.position.x <= hx and bb.end.z >= lz and bb.position.z <= hz:
 			out.append([bb.position.x, bb.position.y, bb.position.z, bb.end.x, bb.end.y, bb.end.z, 0])
 	return out
@@ -417,6 +428,9 @@ func _find_new() -> void:
 
 
 ## A box or cylinder shape's bounds in the world.
+var _still := {}  # CollisionShape3D -> its bounds, for the extras marked "still" (never moved once placed)
+
+
 static func _aabb(cs: CollisionShape3D) -> AABB:
 	if cs.shape is BoxShape3D:
 		var size := (cs.shape as BoxShape3D).size

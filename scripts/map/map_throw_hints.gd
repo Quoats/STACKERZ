@@ -17,32 +17,46 @@ func _init(p_world: Node3D) -> void:
 
 
 func _ready() -> void:
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.11
-	sphere.height = 0.22
-	sphere.radial_segments = 8
-	sphere.rings = 4
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.19
-	torus.outer_radius = 0.25
-	for player_slot in Session.MAX_PLAYERS:
-		var dots: Array[MeshInstance3D] = []
-		for i in DOT_COUNT:
-			var dot := MeshInstance3D.new()
-			dot.name = "P%dTrajectoryDot%d" % [player_slot + 1, i]
-			dot.mesh = sphere
-			dot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(dot)
-			dots.append(dot)
-		_dot_groups.append(dots)
-		var ring := MeshInstance3D.new()
-		ring.name = "P%dTrajectoryLanding" % (player_slot + 1)
-		ring.mesh = torus
-		ring.rotation.x = PI * 0.5
-		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(ring)
-		_rings.append(ring)
-	_hide_all()
+	_sphere = SphereMesh.new()
+	_sphere.radius = 0.11
+	_sphere.height = 0.22
+	_sphere.radial_segments = 8
+	_sphere.rings = 4
+	_torus = TorusMesh.new()
+	_torus.inner_radius = 0.19
+	_torus.outer_radius = 0.25
+	for player_slot in Session.MAX_PLAYERS:  # (each slot's dots are made the first time it aims: most never do)
+		_dot_groups.append([])
+		_rings.append(null)
+
+
+var _sphere: SphereMesh
+var _torus: TorusMesh
+var _shown: Array[int] = []  # the slots whose arc is showing
+
+
+## A slot's dots and landing ring, made the first time that player aims a throw.
+func _make_slot(player_slot: int) -> void:
+	if not (_dot_groups[player_slot] as Array).is_empty():
+		return
+	var dots: Array[MeshInstance3D] = []
+	for i in DOT_COUNT:
+		var dot := MeshInstance3D.new()
+		dot.name = "P%dTrajectoryDot%d" % [player_slot + 1, i]
+		dot.mesh = _sphere
+		dot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		dot.visible = false
+		add_child(dot)
+		dots.append(dot)
+	_dot_groups[player_slot] = dots
+	var ring := MeshInstance3D.new()
+	ring.name = "P%dTrajectoryLanding" % (player_slot + 1)
+	ring.mesh = _torus
+	ring.rotation.x = PI * 0.5
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring.visible = false
+	add_child(ring)
+	_rings[player_slot] = ring
 
 
 func _process(delta: float) -> void:
@@ -118,28 +132,34 @@ func _refresh() -> void:
 			else Color(1.0, 0.94, 0.68)
 		var material := _material(tint)
 		var slot_index := clampi(p.slot, 0, _dot_groups.size() - 1)
+		_make_slot(slot_index)
+		_shown.append(slot_index)
 		var dots: Array = _dot_groups[slot_index]
 		for i in dots.size():
 			var k := (float(i) + 0.5) / dots.size()
 			var point_index := mini(roundi(k * (points.size() - 1)), points.size() - 1)
 			var dot: MeshInstance3D = dots[i]
 			dot.position = points[point_index]
-			dot.material_override = material
+			if dot.material_override != material:
+				dot.material_override = material
 			dot.scale = Vector3.ONE * (1.0 - 0.35 * k)
 			dot.visible = true
 		if catcher == null:
 			var ring := _rings[slot_index]
 			ring.position = points[points.size() - 1] - Vector3(0.0, (MapPlayer.FEET if p.carried != null else 0.0) - 0.04, 0.0)
-			ring.material_override = _material(Color.WHITE)
+			var white := _material(Color.WHITE)
+			if ring.material_override != white:
+				ring.material_override = white
 			ring.visible = true
 
 
 func _hide_all() -> void:
-	for dots in _dot_groups:
-		for dot: MeshInstance3D in dots:
+	for slot in _shown:
+		for dot: MeshInstance3D in _dot_groups[slot]:
 			dot.visible = false
-	for ring in _rings:
-		ring.visible = false
+		if _rings[slot] != null:
+			_rings[slot].visible = false
+	_shown.clear()
 
 
 func _material(color: Color) -> StandardMaterial3D:

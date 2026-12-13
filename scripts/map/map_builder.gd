@@ -1589,22 +1589,35 @@ static func see_from(eye: Vector3, who: Array[Vector3]) -> void:
 	InkLines.see_from(eye, arr, mini(who.size(), SEE_MOST))
 
 
+## Merged by region (MERGE_REGION metres a side, each prop by its middle): one draw per region, not per prop, and
+## still culled - the camera and each shadow split draw only the regions they see, not the whole island's props.
+const MERGE_REGION := 24.0
+
+
 static func merge_static(root: Node3D) -> void:
-	var verts := PackedVector3Array()
-	var norms := PackedVector3Array()
-	var cols := PackedColorArray()
-	var idx := PackedInt32Array()
+	var parts := {}  # region -> [verts, norms, cols, idx]
 	var done: Array[MeshInstance3D] = []
 	for node in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		var mat := mi.material_override as StandardMaterial3D
-		if mi.mesh == null or mat == null or mat.albedo_texture != null or mat.emission_enabled 				or mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or mi.get_child_count() > 0:
+		if mi.mesh == null or mat == null or mat.albedo_texture != null or mat.emission_enabled \
+				or mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or mi.get_child_count() > 0:
 			continue
 		var t := mi.transform  # (into root's space, up through its parents)
 		var up := mi.get_parent()
 		while up != root and up is Node3D:
 			t = (up as Node3D).transform * t
 			up = up.get_parent()
+		var mid := t * mi.mesh.get_aabb().get_center()
+		var region := Vector2i(floori(mid.x / MERGE_REGION), floori(mid.z / MERGE_REGION))
+		if not parts.has(region):
+			parts[region] = [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()]
+		var part: Array = parts[region]
+		var verts: PackedVector3Array = part[0]
+		var norms: PackedVector3Array = part[1]
+		var cols: PackedColorArray = part[2]
+		var idx: PackedInt32Array = part[3]
+		part.fill(null)  # (so the appends below don't copy the arrays: they're only held here till put back)
 		var basis_n := t.basis.inverse().transposed()
 		for surf in mi.mesh.get_surface_count():
 			var arr := mi.mesh.surface_get_arrays(surf)
@@ -1624,27 +1637,35 @@ static func merge_static(root: Node3D) -> void:
 			else:
 				for k in v.size():
 					idx.append(base + k)
+		part[0] = verts  # (packed arrays are values: put back)
+		part[1] = norms
+		part[2] = cols
+		part[3] = idx
 		done.append(mi)
 	if done.size() < 2:
 		return
 	for mi in done:
 		mi.get_parent().remove_child(mi)
 		mi.queue_free()
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_NORMAL] = norms
-	arrays[Mesh.ARRAY_COLOR] = cols
-	arrays[Mesh.ARRAY_INDEX] = idx
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var m := see_through()
-	var merged := MeshInstance3D.new()
-	merged.name = "MergedStatics"
-	merged.mesh = mesh
-	merged.material_override = m
-	merged.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	root.add_child(merged)
+	var regions := parts.keys()
+	regions.sort()
+	for region: Vector2i in regions:
+		var part: Array = parts[region]
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = part[0]
+		arrays[Mesh.ARRAY_NORMAL] = part[1]
+		arrays[Mesh.ARRAY_COLOR] = part[2]
+		arrays[Mesh.ARRAY_INDEX] = part[3]
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var merged := MeshInstance3D.new()
+		merged.name = "MergedStatics_%d_%d" % [region.x, region.y]
+		merged.mesh = mesh
+		merged.material_override = m
+		merged.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		root.add_child(merged)
 
 
 ## A ring portal standing on the ground (a 3D section's way in and out, as the levels' 2D ones): a dark

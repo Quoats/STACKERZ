@@ -132,6 +132,7 @@ func pet_pickup(p: MapPlayer) -> bool:
 	it.at = feet
 	it.from = feet
 	it.state = State.LIFT
+	_changes += 1
 	it.holder = p
 	it.by = null
 	it.t = 0.0
@@ -167,6 +168,7 @@ func try_pickup(p: MapPlayer) -> bool:
 	var it := items[best]
 	it.state = State.LIFT
 	_grid_dirty = true
+	_changes += 1  # (presentation: present() looks at every prop again)
 	it.from = it.at
 	it.holder = p
 	it.t = 0.0
@@ -261,6 +263,7 @@ func throw(p: MapPlayer) -> void:
 	it.rebound = false
 	it.state = State.FLY
 	_grid_dirty = true
+	_changes += 1  # (presentation: present() looks at every prop again)
 	it.by = p
 	it.holder = null
 	it.t = 0.0
@@ -290,6 +293,7 @@ func _drop(it: Dictionary) -> void:
 	it.holder = null
 	it.state = State.FLY
 	_grid_dirty = true
+	_changes += 1  # (presentation: present() looks at every prop again)
 	it.by = null
 	it.vel = Vector3.ZERO
 
@@ -300,10 +304,23 @@ func drop_by(p: MapPlayer) -> void:
 		_drop(it)
 
 
+## The props not at rest, by index (in order): made again whenever a prop's state changes (_changes), so a tick
+## looks at the few moving, not every prop on the island. A prop only starts moving by someone's grab or a pet
+## picked up, never in tick() itself, so the list made at its start holds every one tick() has to move.
+var _moving: Array[int] = []
+var _moving_at := -1
+
+
 func tick(dt: float) -> void:
 	var players: Array[MapPlayer] = world.get("players")
 	var collide: MapCollide = world.get("collide")
-	for i in items.size():
+	if _moving_at != _changes:
+		_moving_at = _changes
+		_moving.clear()
+		for i in items.size():
+			if items[i].state != State.REST:
+				_moving.append(i)
+	for i in _moving.duplicate():
 		var it := items[i]
 		if it.state == State.REST:
 			continue  # (lying still, on the grid already: nothing to do - most of them, every tick)
@@ -323,6 +340,7 @@ func tick(dt: float) -> void:
 					if it.t >= LIFT_TIME:
 						it.state = State.HELD
 						_grid_dirty = true
+						_changes += 1  # (presentation: present() looks at every prop again)
 				else:
 					it.at = head_spot(p)
 			State.FLY:
@@ -358,6 +376,7 @@ func _fly(it: Dictionary, dt: float, players: Array[MapPlayer], collide: MapColl
 		it.vel = Vector3.ZERO
 		it.state = State.REST
 		_grid_dirty = true
+		_changes += 1  # (presentation: present() looks at every prop again)
 		it.by = null
 	var sea := float(world.get("_sea_y")) if world.get("_sea_y") != null else -30.0
 	if next.y < sea - 2.0 or next.y < -40.0:  # (into the sea or a pit: back where it grew)
@@ -367,6 +386,7 @@ func _fly(it: Dictionary, dt: float, players: Array[MapPlayer], collide: MapColl
 		it.vel = Vector3.ZERO
 		it.state = State.REST
 		_grid_dirty = true
+		_changes += 1  # (presentation: present() looks at every prop again)
 		it.by = null
 
 
@@ -434,6 +454,7 @@ func _mushroom_bounce(players: Array[MapPlayer]) -> void:
 				continue
 			p.bounce(MapGrounds.BOUNCE_HELD if p.input != null and p.input.is_held(InputFrame.JUMP) else MapGrounds.BOUNCE)
 			it.squash = SPRING_SQUASH
+			_changes += 1
 			Sfx.play(&"spring", Vector3(a.x, top, a.z))
 
 
@@ -466,6 +487,7 @@ func _catch(it: Dictionary, players: Array[MapPlayer], mid: Vector3, reach: floa
 		if Vector2(d.x, d.z).length() < reach + 0.3 + CATCH_REACH and absf(d.y) < 1.2:
 			it.state = State.HELD
 			_grid_dirty = true
+			_changes += 1  # (presentation: present() looks at every prop again)
 			it.holder = q
 			it.by = null
 			it.vel = Vector3.ZERO
@@ -502,6 +524,7 @@ func _knock_back(it: Dictionary) -> void:
 const GRID := 4.0
 var _grid: Dictionary = {}     # Vector2i -> PackedInt32Array of item indices
 var _grid_dirty := true
+var _changes := 0  # one more whenever a prop's state changes (or a mushroom's squashed): tick() and present() look again
 
 
 func _regrid() -> void:
@@ -552,36 +575,57 @@ func boxes_in(out: Array, lx: float, ly: float, lz: float, hx: float, hy: float,
 		out.append([a.x - s.x * 0.5, a.y, a.z - s.z * 0.5, a.x + s.x * 0.5, a.y + s.y, a.z + s.z * 0.5, 0])
 
 
-## Presentation: each model where its prop is, tumbling as it flies, turned with whoever holds it.
+## Presentation: each model where its prop is, tumbling as it flies, turned with whoever holds it. Only the props
+## that may have moved are looked at: all of them again after any prop's state changes (_changes), then just
+## those still flying, held or springing back - hundreds lie still on an island, and looking at each one every
+## frame cost more than anything else drawn there.
+var _seen_changes := -1
+var _live: Array[int] = []
+
+
 func present(delta: float) -> void:
-	for it in items:
-		var n: Node3D = it.node
-		if n == null or not is_instance_valid(n):
-			continue
-		var at: Vector3 = it.at
-		match it.state:
-			State.FLY:
-				it.spin = float(it.spin) + delta * 9.0 / sqrt(maxf(float(it.weight), 0.3))
-				n.position = at
-				n.rotation = Vector3(float(it.spin), float(it.yaw), float(it.spin) * 0.4)
-			State.LIFT, State.HELD:
-				var p: MapPlayer = it.holder
-				n.position = at
-				if p != null and is_instance_valid(p):
-					it.yaw = DetMath.atan2(-p.face_dir.z, p.face_dir.x) + PI * 0.5
-				n.rotation = Vector3(0.0, float(it.yaw), 0.0)
-			_:
-				it.spin = 0.0
-				it.yaw = it.yaw0  # (at rest the way it grew: its box is that way round)
-				n.position = at
-				n.rotation = Vector3(0.0, float(it.yaw), 0.0)
-		var sq := float(it.get("squash", 0.0))  # (a mushroom just bounced off: squashed flat and springing back)
-		if sq > 0.0:
-			it.squash = maxf(sq - delta, 0.0)
-			var k := DetMath.sin(sq / SPRING_SQUASH * PI) * 0.35
-			n.scale = Vector3(1.0 + k * 0.6, 1.0 - k, 1.0 + k * 0.6)
-		elif n.scale != Vector3.ONE:
-			n.scale = Vector3.ONE
+	if _seen_changes != _changes:
+		_seen_changes = _changes
+		_live.clear()
+		for i in items.size():
+			_live.append(i)
+	var keep: Array[int] = []
+	for i in _live:
+		if i < items.size() and _present_one(items[i], delta):
+			keep.append(i)
+	_live = keep
+
+
+## One prop's model placed; true while it still needs placing every frame (not lying still).
+func _present_one(it: Dictionary, delta: float) -> bool:
+	var n: Node3D = it.node
+	if n == null or not is_instance_valid(n):
+		return it.state != State.REST
+	var at: Vector3 = it.at
+	match it.state:
+		State.FLY:
+			it.spin = float(it.spin) + delta * 9.0 / sqrt(maxf(float(it.weight), 0.3))
+			n.position = at
+			n.rotation = Vector3(float(it.spin), float(it.yaw), float(it.spin) * 0.4)
+		State.LIFT, State.HELD:
+			var p: MapPlayer = it.holder
+			n.position = at
+			if p != null and is_instance_valid(p):
+				it.yaw = DetMath.atan2(-p.face_dir.z, p.face_dir.x) + PI * 0.5
+			n.rotation = Vector3(0.0, float(it.yaw), 0.0)
+		_:
+			it.spin = 0.0
+			it.yaw = it.yaw0  # (at rest the way it grew: its box is that way round)
+			n.position = at
+			n.rotation = Vector3(0.0, float(it.yaw), 0.0)
+	var sq := float(it.get("squash", 0.0))  # (a mushroom just bounced off: squashed flat and springing back)
+	if sq > 0.0:
+		it.squash = maxf(sq - delta, 0.0)
+		var k := DetMath.sin(sq / SPRING_SQUASH * PI) * 0.35
+		n.scale = Vector3(1.0 + k * 0.6, 1.0 - k, 1.0 + k * 0.6)
+	elif n.scale != Vector3.ONE:
+		n.scale = Vector3.ONE
+	return it.state != State.REST or sq > 0.0
 
 
 func state_values() -> PackedFloat64Array:
