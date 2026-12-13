@@ -2673,3 +2673,9 @@ are saved in the progress file's "achievements" section.
 - **Island seeds** count in the seed counter (each island its own, no coins); online, a guest's seeds and crowns show on their HUD at once and save to their own game too.
 - **Smooth ground everywhere**: no wedge steps left where slopes meet pads, ramps or each other.
 - **Pets walk round** boulders, rocks, stumps and boxes instead of through them.
+
+## v102 notes
+
+- **Smoother online between PC and phone**: the PC no longer stalls waiting on a slower phone every frame; each machine keeps a few frames in hand and gently speeds up or slows down instead of freezing (in tests: 38.7 vs 28.3 ticks a second, under half the stalls). Online needs v102 on every player (new network version).
+- **No more drop going into World 1** online after the last 3D minigame.
+- **Lighter islands**: trees, rocks and flowers are drawn in 72 regions, so the parts off screen are skipped (they were one huge mesh drawn in full every frame, shadows too). Island scripts cost about half as much per frame, so phones and PCs stutter less.
