@@ -285,6 +285,11 @@ Guests can't join while a round is running: they join from the lobby.
   map). Guests read game data only through `Content` (`scripts/core/content.gd`),
   which serves the host's files while joined, so a guest's own files can never make
   its game differ.
+- **Finds out on an island, online** (`Session.add_island_seed`, `add_island_crown`): every machine takes
+  them on the same tick. What's still out, the crown doors and the HUD's seed and crown counters read the
+  shared game's progress (`Session.progress()`: the host's while joined), never a guest's own save, so
+  a guest's find counts on its HUD at once. A guest also keeps it in its own save, as its levels' crowns
+  and seeds, so it counts when it plays alone.
 - **The host is authoritative** (`net.gd`, autoload `Net`) for the roster (join,
   color, ready, level, start) and for every scene change. Guests send the presses
   from their devices and show the roster the host sends back. When a guest's
