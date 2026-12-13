@@ -218,6 +218,7 @@ func _ready() -> void:
 		await _opening_tests()
 		await _bridge_tests()
 		await _dais_tests()
+		await _cave_tests()
 		_swap_fade_tests()
 		await _water_tests()
 		await _carry_tests()
@@ -2580,6 +2581,13 @@ func _swim_tests() -> void:
 	check(md.floor_height(1, 0) == 2 - MapData.POOL_STEPS and md.floor_height(0, 0) == 2
 		and is_equal_approx(md.pool_surface(Vector2i(1, 0)), 2 * MapData.STEP - MapData.POOL_SINK)
 		and md.pool_surface(Vector2i(0, 0)) == -INF, "...its floor sits POOL_STEPS under its water")
+	# deep enough to swim in: from its floor, a stroke up (and drifting on after it) never reaches the top
+	var deep := MapData.POOL_STEPS * MapData.STEP - MapData.POOL_SINK  # (water over the floor)
+	var stroke := absf(Tuning.SWIM_STROKE) * MapPlayer.MAP_SCALE
+	var rise := stroke * stroke / (2.0 * Tuning.SWIM_ACCEL * MapPlayer.MAP_SCALE)
+	var chest_deep := deep - MapPlayer.FEET - MapPlayer.CHEST  # (stood on the floor: their chest this far under)
+	check(MapData.POOL_STEPS >= 8 and chest_deep - rise > MapPlayer.SWIM_BAND * 3.0,
+		"a pond is deep: %.1f units of water, a jump off its floor rises %.1f of the %.1f to the top" % [deep, rise, chest_deep - MapPlayer.SWIM_BAND])
 	var built: Dictionary = MapBuilder.terrain(md, false)
 	var low: float = (built.mesh as MeshInstance3D).mesh.get_aabb().position.y
 	check(low <= (2 - MapData.POOL_STEPS) * MapData.STEP + 0.01, "the terrain goes down to the pool's floor (%.1f)" % low)
@@ -2631,6 +2639,166 @@ func _swim_tests() -> void:
 	MapPlayer.water_hook = keep
 	await ticks(90)
 	check(not p.in_water, "out of the water, you're out of it")
+
+
+## The ponds on a real island, deep; and World 1's and World 2's hidden flooded caves (MapCave): down at the bottom
+## of a pond, a glowing mouth that beams you down into a room under the island - water, ores, a caged pet - and a
+## pad in it that beams you back.
+func _cave_tests() -> void:
+	print("== deep ponds and the hidden caves")
+	var keep := [Session.map_path, Session.map_arrive, Session.map_return, Session.map_taken.duplicate(true),
+		Session.parade.duplicate(true), Session.owned_of(0).duplicate(true)]
+	for path: String in ["res://maps/world_1.json", "res://maps/world_2.json"]:
+		Session.map_path = path
+		Session.map_arrive = ""
+		Session.map_return = {}
+		Session.map_taken.erase(path + "#cave#pet")
+		get_tree().change_scene_to_file("res://scenes/map.tscn")
+		await get_tree().process_frame
+		await get_tree().process_frame
+		map_node = get_tree().current_scene
+		map_node.input_provider = _provider
+		cur.clear()
+		map_node._opening_t = 0.0
+		await ticks(10)
+		var cave: MapCave = map_node.cave
+		var name := path.get_file()
+		check(cave != null and MapCave.current == cave, "%s has a hidden cave" % name)
+		if cave == null:
+			continue
+		var md: MapData = map_node.map
+		var surf := md.pool_surface(cave.mouth_cell)
+		check(md.is_pool(cave.mouth_cell.x, cave.mouth_cell.y) and surf - cave.mouth.y > 4.0,
+			"...its mouth is at the bottom of a deep pond (%.1f units of water over it)" % (surf - cave.mouth.y))
+		var p: MapPlayer = map_node.players[0]
+		var p2: MapPlayer = map_node.players[1]
+		p2.global_position = map_node.map.cell_top(map_node.map.node_cell(map_node.map.node("start"))) + Vector3(0, 1.0, 0)
+		# Down at the bottom of the pond, a jump doesn't take you out: you swim up from there.
+		var bottom := cave.mouth_out + cave.out_dir() * 3.0
+		p.global_position = bottom + Vector3(0, MapPlayer.FEET + 0.6, 0)
+		p.velocity = Vector3.ZERO
+		cur[0] = Vector3(0, 0, InputFrame.CROUCH)
+		await ticks(40)
+		cur[0] = Vector3.ZERO
+		await ticks(10)
+		var floor_y := p.global_position.y
+		check(p.in_water and p.grounded() and absf(floor_y - MapPlayer.FEET - bottom.y) < 0.3,
+			"...dive down and you stand on the pond's floor (%.2f over it, grounded %s)" % [floor_y - MapPlayer.FEET - bottom.y, p.grounded()])
+		var walk_x := p.global_position
+		cur[0] = Vector3(1, 0, 0)
+		await ticks(30)
+		cur[0] = Vector3.ZERO
+		var walked := Vector2(p.global_position.x - walk_x.x, p.global_position.z - walk_x.z).length()
+		check(p.in_water and walked > 0.3 and walked < MapPlayer.WALK * 0.5 and absf(p.global_position.y - floor_y) < 0.3,
+			"...and walk slowly along the bottom (%.2f in half a second)" % walked)
+		p.global_position = bottom + Vector3(0, MapPlayer.FEET + 0.02, 0)
+		p.velocity = Vector3.ZERO
+		await ticks(5)
+		var top := p.global_position.y
+		var surfaced := false
+		cur[0] = Vector3(0, 0, InputFrame.JUMP)
+		await ticks(2)
+		cur[0] = Vector3.ZERO
+		for i in 90:
+			await ticks(1)
+			top = maxf(top, p.global_position.y)
+			surfaced = surfaced or p.surfaced or not p.in_water
+		check(not surfaced and p.in_water and surf - (top + MapPlayer.CHEST) > MapPlayer.SWIM_BAND,
+			"...a jump off the bottom of the pond doesn't pop you out the top (it rose %.2f, still %.2f under)" % [top - floor_y, surf - top - MapPlayer.CHEST])
+		cur[0] = Vector3(0, 0, InputFrame.JUMP)  # (holding Jump: you swim all the way up)
+		for i in 240:
+			await ticks(1)
+			if p.surfaced:
+				break
+		cur[0] = Vector3.ZERO
+		check(p.surfaced, "...hold Jump and you swim up to the top")
+		# Swim into the glowing mouth: beamed down into the cave.
+		p.global_position = cave.mouth_out + cave.out_dir() * 0.4 + Vector3(0, MapPlayer.FEET + 0.3, 0)
+		p.velocity = Vector3.ZERO
+		await ticks(3)
+		check(map_node.things._warping.has(p), "...swim into the glowing mouth at the pond's bottom and you're beamed in")
+		await ticks(80)
+		check(cave.contains(p.global_position) and not map_node.things._warping.has(p) and p.in_water,
+			"...down in the flooded cave, swimming (%s)" % p.global_position.snappedf(0.1))
+		check(is_equal_approx(float(MapPlayer.water_hook.call(p.global_position)), cave.water_y)
+			and cave.water_y < cave.box.end.y and cave.water_y > cave.box.position.y + 4.0,
+			"...its water fills the room, up to just under its ceiling")
+		var ores: MeshInstance3D = map_node.find_child("CaveOres", true, false)
+		check(ores != null and ores.mesh != null and ores.mesh.get_faces().size() > 300 and ores.material_override is ShaderMaterial,
+			"...glowing ores grow on its rock")
+		var rock: MeshInstance3D = map_node.find_child("CaveRock", true, false)
+		check(rock != null and (rock.material_override as StandardMaterial3D).cull_mode == BaseMaterial3D.CULL_BACK,
+			"...its walls drawn from inside only, so the camera sees in")
+		check(map_node.find_children("*", "OmniLight3D", true, false).filter(func(l: Node) -> bool: return cave.contains((l as Node3D).global_position)).size() >= 1,
+			"...and it's softly lit")
+		# The walls hold you in: swim hard at one and you stay in the room, under the island.
+		cur[0] = Vector3(-1, 0, 0)
+		await ticks(120)
+		cur[0] = Vector3.ZERO
+		check(cave.contains(p.global_position) and p.global_position.x - MapCollide.R >= cave.box.position.x - 0.01,
+			"...its walls hold you in (%.2f from the west wall)" % (p.global_position.x - cave.box.position.x))
+		cur[0] = Vector3(0, 0, InputFrame.CROUCH)
+		await ticks(60)
+		cur[0] = Vector3.ZERO
+		check(absf(p.global_position.y - MapPlayer.FEET - cave.box.position.y) < 0.1 and p.grounded(),
+			"...and its floor holds you up (%.2f over it)" % (p.global_position.y - MapPlayer.FEET - cave.box.position.y))
+		var pets: Array = map_node.followers._lines.get(p, [])
+		await ticks(20)
+		check(pets.all(func(s: Node3D) -> bool: return cave.contains(s.global_position)),
+			"...their pets come down with them (%d)" % pets.size())
+		# The caged pet.
+		var cage := {}
+		for th: Dictionary in map_node.things.things:
+			if str(th.type) == "captive" and str(th.key) == MapCave.cage_key(md):
+				cage = th
+		check(not cage.is_empty() and cave.contains(cage.at), "...a caged pet waits down there (%s)" % MapCave.cage_key(md))
+		if not cage.is_empty():
+			var v := int(cage.entity.get("sprout", -1))
+			var o: Dictionary = Session.owned_of(p.slot).duplicate(true)
+			o.pets = (o.get("pets", []) as Array).filter(func(x: Variant) -> bool: return int(x) != v)
+			Session.set_owned(p.slot, o)
+			p.global_position = (cage.at as Vector3) + Vector3(-1.0, MapPlayer.FEET + 0.05, 0)
+			await ticks(4)
+			await _press(p.slot, InputFrame.GRAB)
+			check(cage.on and Session.pets_of(p.slot).has(v) and Session.map_taken.has(MapCave.cage_key(md)),
+				"...Grab at its cage underwater: %s is theirs, for good" % Followers.NAMES[v])
+			await ticks(int(60 * (MapPlayer.CHEER_TIME + 0.7)))
+		# The pad inside beams you back up to the pond.
+		var pad := {}
+		for th: Dictionary in map_node.things.things:
+			if str(th.type) == "warp" and str(th.entity.get("id", "")) == MapCave.OUT_ID:
+				pad = th
+		check(not pad.is_empty() and cave.contains(pad.at), "...a warp pad inside is the way out")
+		if pad.is_empty():
+			continue
+		pad.cd = 0.0
+		p.global_position = (pad.at as Vector3) + Vector3(0, MapPlayer.FEET + 0.3, 0)
+		p.velocity = Vector3.ZERO
+		cur[0] = Vector3(0, 0, InputFrame.CROUCH)
+		for i in 60:
+			await ticks(1)
+			if map_node.things._warping.has(p):
+				break
+		cur[0] = Vector3.ZERO
+		check(map_node.things._warping.has(p), "...Crouch on it and you're beamed out")
+		await ticks(80)
+		var back := p.global_position
+		check(not cave.contains(back) and md.is_pool(md.cell_of(back).x, md.cell_of(back).y) and p.in_water
+			and Vector2(back.x - cave.mouth.x, back.z - cave.mouth.z).length() > MapCave.MOUTH_REACH + MapCave.MOUTH_OUT,
+			"...back in the pond by the mouth, not drawn straight back in (%s)" % back.snappedf(0.1))
+		await ticks(30)
+		check(not cave.contains(p.global_position) and not map_node.things._warping.has(p), "...and it stays that way")
+	check(MapCave.of(MapData.load_file("res://maps/world_3.json")) == null, "World 3 keeps its ponds' secret (no cave)")
+	var bad := MapData.new()
+	bad.load_dict({"format": 1, "size": [3, 1], "ground": ["gwg"], "height": ["222"], "nodes": [], "paths": [],
+		"cave": {"mouth": [0, 0], "side": "n"}})
+	check(MapCave.of(bad) == null, "a cave whose mouth isn't in a pond's wall isn't built")
+	Session.map_path = keep[0]
+	Session.map_arrive = keep[1]
+	Session.map_return = keep[2]
+	Session.map_taken = keep[3]
+	Session.parade = keep[4]
+	Session.set_owned(0, keep[5])
 
 
 func _thing(type: String, at: Vector3, entity := {}) -> Dictionary:

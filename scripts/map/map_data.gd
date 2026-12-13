@@ -46,7 +46,7 @@ const CONVEYORS := {"e": Vector3(1, 0, 0), "u": Vector3(-1, 0, 0), "j": Vector3(
 ## A Pool ("w"): swimmable water you can dive into, unlike the sea ("."), which sends you back to land.
 ## Its height is the water's surface (level with its rim); its floor is POOL_STEPS lower.
 const POOL := "w"
-const POOL_STEPS := 4
+const POOL_STEPS := 9  # (deep enough to swim in: a jump off its floor never reaches the top)
 const NODE_TYPES := ["start", "level", "house", "minigame", "pipe"]
 const PROP_TYPES := ["tree", "pine", "palm", "bush", "rock", "hedge", "cactus", "mushroom", "crystal", "flower",
 	"snowman", "fence", "lamp", "grave", "sign", "block", "coin", "decor", "hay", "coop", "banner", "world_tree", "grove_tree"]

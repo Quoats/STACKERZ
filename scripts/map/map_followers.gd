@@ -81,6 +81,9 @@ const STEP_MAX := 1.1  # (world units: how far up or down from the leader's feet
 func on_ground(goal: Vector3, feet: Vector3) -> Vector3:
 	if map == null:
 		return goal
+	var cave := MapCave.current
+	if cave != null and cave.contains(feet):  # (down in the island's cave: in the room with them, swum to)
+		return cave.keep_in(Vector3(goal.x, maxf(feet.y, cave.box.position.y), goal.z), PET_R + 0.1)
 	var gc := map.cell_of(goal)
 	if not map.has_land(gc.x, gc.y) and MapPlayer.water_hook.is_valid() and float(MapPlayer.water_hook.call(goal)) > -INF:
 		return Vector3(goal.x, feet.y, goal.z)  # (the water: its spot is right there on the trail, swum to, not pulled in)
@@ -110,6 +113,8 @@ func _ground_ref(feet: Vector3) -> Vector3:
 func _ground_y(at: Vector3) -> float:
 	if map == null:
 		return -INF
+	if MapCave.current != null and MapCave.current.contains(at):
+		return MapCave.current.box.position.y  # (the cave's floor, far under the island)
 	var c := map.cell_of(at)
 	return map.surface_y(at) if map.has_land(c.x, c.y) else -INF
 
@@ -377,6 +382,18 @@ func _process(delta: float) -> void:
 		_pet_grab(p, delta)
 		var feet := _feet(p)
 		var line: Array = _lines[p]
+		if MapCave.current != null and p.beam_k < 0.5:  # (beamed into the island's cave, or back out: they come too)
+			var lead_in := MapCave.current.contains(feet)
+			var moved := false
+			for i in line.size():
+				var s: Sprout = line[i]
+				if not s.held and not s.flying and MapCave.current.contains(s.global_position) != lead_in:
+					s.global_position = MapCave.current.keep_in(feet + _huddle(i), PET_R + 0.1) if lead_in else feet + _huddle(i)
+					s.aim = Vector3.INF
+					s.rest_y = -INF
+					moved = true
+			if moved:
+				_trails.erase(p)
 		var base := _ground_ref(feet)  # (the ground under the leader: the pets' spots are on the ground...)
 		var air: Array = _air.get(p, [])  # (...and their height over it, a pet's a moment after the one ahead's)
 		air.append(Vector2(_clock, maxf(feet.y - base.y, 0.0)))

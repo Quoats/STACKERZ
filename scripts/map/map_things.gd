@@ -622,15 +622,20 @@ func _tick_warp(th: Dictionary) -> void:
 	var to := str(th.entity.get("to", ""))
 	if to == "" or th.cd > 0.0:
 		return
+	var swim := bool(th.entity.get("swim", false))  # (a cave's mouth: swum into, not crouched on - MapCave)
+	var reach := float(th.entity.get("reach", WARP_REACH))
 	for p: MapPlayer in world.players:
 		if _warping.has(p):
 			continue
-		if _at(p, th, WARP_REACH) and p.grounded() and p.input.is_held(InputFrame.CROUCH):
+		if _at(p, th, reach) and (p.in_water and p.carrier == null if swim else p.grounded() and p.input.is_held(InputFrame.CROUCH)):
 			for o in things:
 				if o.type == "warp" and str(o.entity.get("id", "")) == to:
 					th.cd = WARP_WAIT
 					o.cd = WARP_WAIT
-					_warping[p] = {"to": (o.at as Vector3) + Vector3(0, 1.2, 0), "t": 0.0, "landed": false}
+					var land: Variant = o.entity.get("land")  # (where it puts you down, from it: beside it, not on it)
+					var off := Vector3(float(land[0]), float(land[1]), float(land[2])) if land is Array and (land as Array).size() == 3 \
+						else Vector3(0, 1.2, 0)
+					_warping[p] = {"to": (o.at as Vector3) + off, "t": 0.0, "landed": false}
 					p.warp_t = 0.2
 					p.velocity = Vector3.ZERO
 					var feet := p.global_position - Vector3(0, MapPlayer.FEET, 0)  # (fast travel's beam, for one)
