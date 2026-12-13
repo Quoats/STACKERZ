@@ -1479,7 +1479,9 @@ island with hills lays a winding road (`TerrainTools.road`). **M** on an island 
 **Slopes and hills** (islands and 3D levels alike; `MapData.corners`, `MapBuilder.terrain`): each cell's top
 is four corner heights. With **smooth hills** (every map, unless its Terrain says **Blocky**) a corner where
 the four cells round it differ by at most 2 steps sits at their average, so gentle rises roll into slopes;
-taller cliffs, coasts, pools and the cells nodes stand on stay sharp. The Island Editor's Height row adds
+taller cliffs, coasts, pools and the cells nodes stand on stay sharp. A node's pad and a ramp keep their own
+corners, and the smooth ground round them meets those corners (no V-shaped wedge step beside a pad or a ramp;
+`godot --headless --path . res://tools/wedge_count.tscn` counts what's left per island). The Island Editor's Height row adds
 **Ramp** (a slope down to the cell's lowest neighbour, however far), **Sharp** (always a flat-topped block,
 a ledge to jump) and **Auto** (the map's rule) - saved as `"shape"` rows (`.` auto, `r` ramp, `x` sharp)
 and `"smooth": false` for blocky. The 2D map shows them too: sloped cells shaded light on their high corners

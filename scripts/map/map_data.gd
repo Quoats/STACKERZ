@@ -851,7 +851,28 @@ func _cell_corners(x: int, z: int) -> PackedFloat32Array:
 			sum += hs[j]
 		if hs.size() > 0 and hs[hi] - hs[lo] <= SMOOTH_SPAN:
 			out[i] = sum / float(hi - lo + 1)
+			# A node's pad or a ramp here keeps its own corner (pads flat, ramps their slope): the group meets it
+			# there instead, so no V-shaped step opens along the edge it shares with them. Every cell of the group
+			# sees the same cells and picks the same corner (the nearest to its average; a tie: the higher).
+			var pick := INF
+			for c: Vector2i in [Vector2i(vx[i] - 1, vz[i] - 1), Vector2i(vx[i], vz[i] - 1), Vector2i(vx[i] - 1, vz[i]), Vector2i(vx[i], vz[i])]:
+				if not _fixed_corner(c.x, c.y):
+					continue
+				var v: float = _cell_corners(c.x, c.y)[(vx[i] - c.x) + 3 * (vz[i] - c.y) - 2 * (vx[i] - c.x) * (vz[i] - c.y)]
+				if maxf(v, hs[hi]) - minf(v, hs[lo]) > SMOOTH_SPAN:
+					continue  # (a cliff between them: each keeps its own)
+				var dv := absf(v - out[i])
+				var dp := absf(pick - out[i])
+				if dv < dp - 0.0001 or (absf(dv - dp) <= 0.0001 and v > pick):
+					pick = v
+			if pick < INF:
+				out[i] = pick
 	return out
+
+
+## A cell whose corners are its own (a node's pad, a ramp) that the smooth ground round it meets: _cell_corners.
+func _fixed_corner(x: int, z: int) -> bool:
+	return has_land(x, z) and (_sharp.has(Vector2i(x, z)) or shape_at(x, z) == SHAPE_RAMP)
 
 
 ## The ground's height (world y) at a point, on the slope it's on (MapEnemies, things placed on a cell).
