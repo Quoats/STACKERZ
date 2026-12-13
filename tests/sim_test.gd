@@ -2505,7 +2505,7 @@ func _coin_kinds_tests() -> void:
 	sw.press()
 	check(b1.on and b2.on and world.hud.blue_timer_text() != "", "pressing the blue switch turns its coins real, the countdown on the HUD")
 	await ticks(3)
-	check(not b1.alive and not b2.alive and sw.done and p(0).lives == lives0 + 1,
+	check((not is_instance_valid(b1) or not b1.alive) and (not is_instance_valid(b2) or not b2.alive) and sw.done and p(0).lives == lives0 + 1,
 		"taking them all in time: a 1-UP (lives %d -> %d)" % [lives0, p(0).lives])
 	var b3: Variant = world.spawn("blue_coin", p(0).position + Vector2(600, -200), {"set": 4})
 	var sw2: Variant = world.spawn("blue_switch", p(0).position + Vector2(800, 0), {"set": 4, "time": 1})
@@ -2515,6 +2515,9 @@ func _coin_kinds_tests() -> void:
 		"time up: the ones left go back to outlines and the switch pops up for another go")
 
 	# ten green coins: counted per level and saved; the tenth brings out the green crown there
+	for own: Variant in of_type("green_coin"):  # (the level's own hidden ten: out of the way, so only these count)
+		own.alive = false  # (as a taken pickup: the world clears it)
+	await ticks(1)
 	var place := world.green_place()
 	Session.greens.erase(place)
 	var crowns0 := Session.crowns_total()

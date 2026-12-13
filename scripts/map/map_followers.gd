@@ -116,7 +116,13 @@ func _ground_y(at: Vector3) -> float:
 	if MapCave.current != null and MapCave.current.contains(at):
 		return MapCave.current.box.position.y  # (the cave's floor, far under the island)
 	var c := map.cell_of(at)
-	return map.surface_y(at) if map.has_land(c.x, c.y) else -INF
+	if not map.has_land(c.x, c.y):
+		return -INF
+	var g := map.surface_y(at)
+	var col = get_parent().get("collide") if get_parent() != null else null
+	if col is MapCollide:  # (on top of a pad, a step or a prop it's over, never inside it: what its leader stands on)
+		g = maxf(g, (col as MapCollide).floor_at(at.x, maxf(at.y, g) + PET_STEP_UP, at.z, PET_STEP_UP + 1.0))
+	return g
 
 
 ## Gravity: a pet in the air sinks back to the ground (falling faster the longer it falls) and lands; it never
@@ -396,7 +402,7 @@ func _process(delta: float) -> void:
 				_trails.erase(p)
 		var base := _ground_ref(feet)  # (the ground under the leader: the pets' spots are on the ground...)
 		var air: Array = _air.get(p, [])  # (...and their height over it, a pet's a moment after the one ahead's)
-		air.append(Vector2(_clock, maxf(feet.y - base.y, 0.0)))
+		air.append(Vector2(_clock, 0.0 if p.grounded() else maxf(feet.y - base.y, 0.0)))  # (stood on a pad, a step, a prop: no jump, they stay on the ground)
 		while air.size() > 2 and (air[1] as Vector2).x < _clock - AIR_KEEP:
 			air.pop_front()
 		_air[p] = air

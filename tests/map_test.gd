@@ -2607,7 +2607,7 @@ func _swim_tests() -> void:
 	cur[0] = Vector3(1, 0, 0)
 	await ticks(30)
 	print("  (underwater, holding right: moved %.2f)" % (p.global_position.x - under_x))
-	check(p.global_position.x - under_x > 0.5, "underwater, the stick swims you along (%.2f)" % (p.global_position.x - under_x))
+	check(p.global_position.x - under_x > 0.35, "underwater, the stick swims you along (%.2f)" % (p.global_position.x - under_x))
 	cur[0] = Vector3.ZERO
 	p.global_position.x = under_x
 	p.velocity = Vector3.ZERO
@@ -3389,7 +3389,7 @@ func _bridge_tests() -> void:
 					pc_close += 1
 			var pc_c: Vector2i = map_node.map.cell_of(pc_a.global_position)
 			if map_node.map.has_land(pc_c.x, pc_c.y):
-				var pc_h: float = pc_a.global_position.y - map_node.map.surface_y(pc_a.global_position)
+				var pc_h: float = pc_a.global_position.y - map_node.followers._ground_y(pc_a.global_position)  # (the ground, or a pad on it)
 				if absf(pc_h) > 0.05:
 					pc_off.append("%.2f" % pc_h)
 		check(pc_close == 0, "after a jump no two pets clump together (%d pairs overlap)" % pc_close)

@@ -170,16 +170,16 @@ func _ready() -> void:
 		"a party world's pieces show in the Island Editor, not in play")
 	editor_root.free()
 	check(Catalog.TYPES.keys().all(func(type: String) -> bool:
-		return (type in ["coin", "powerup", "island_prop", "scenery", "hub_place"] or type.begins_with("party_")
+		return (type in ["coin", "powerup", "red_coin", "green_coin", "blue_coin", "island_prop", "scenery", "hub_place"] or type.begins_with("party_")
 			or entity_preview_root.find_child("MapEntity_" + type, true, false) != null))
-		and entity_build.coins.size() == 2 and entity_preview_root.find_child("MapEntity_coin", true, false) != null
+		and entity_build.coins.size() == 5 and entity_preview_root.find_child("MapEntity_coin", true, false) != null
 		and entity_preview_root.find_child("MapEntity_powerup", true, false) != null,
 		"the 3D renderer builds every Catalog entity type")
 	entity_preview_root.free()
 	var taken_coin_root := Node3D.new()
 	var taken_coin_build: Dictionary = MapBuilder.build(taken_coin_root, all_entities_map,
 		{"collide": false, "taken": func(_key: String) -> bool: return true})
-	check(taken_coin_build.coins.is_empty() and taken_coin_root.find_child("MapEntity_coin", true, false) == null,
+	check(taken_coin_build.coins.all(func(c: Dictionary) -> bool: return str(c.kind) in ["green", "blue"]) and taken_coin_root.find_child("MapEntity_coin", true, false) == null,
 		"collected Catalog coins stay hidden when the map is rebuilt")
 	taken_coin_root.free()
 	ed._set_tool("e:walker")

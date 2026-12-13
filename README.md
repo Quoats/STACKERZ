@@ -2570,3 +2570,12 @@ are saved in the progress file's "achievements" section.
 - **Metal ? boxes**: the ? and used boxes, 2D and 3D, are bolted metal plates with the eye in black and white; opened boxes keep their rainbow rim, and every 2D rainbow piece turns in sync (`Rainbow.mix_2d_material`).
 - **Shops**: fronts face land, solid to walk into, glowing rainbow roof rims with a sharp eye plate on top, and each shop has its own keeper (sat on a stool, seen over the counter) and its own wares.
 - **Pets keep up** with you at any speed and jump up after you as in 2D. **Triple jump** has its own 3D icon. **2D 1-UPs** are the crystal hearts. **The HUD heart** is smooth, in your colour, with the rainbow outline round its outside.
+
+## v100 notes
+
+- **Coins**: every coin shows gold, silver or bronze (all worth 1); **red coins** are worth 5; **blue coins** are outlines until their Blue Switch is pressed, then a ticking countdown - take the whole set in time for a 1-UP; **10 hidden green coins** in every level and island, and finding all ten summons a new **green crown** that counts toward your crowns. 3D enemies pop coins when beaten (bosses a shower of them).
+- **Deeper ponds** you really swim in (walk slowly on the bottom, Jump to stroke up), and a **hidden flooded cave** on World 1 and World 2: a glowing mouth at a pond's floor beams you down to a room of glowing ores with a caged pet to rescue.
+- **Pets**: they swim after you (floating, bobbing, one shared wake), sea pets dive after you underwater and winged pets fly after you, each in their own lane. **Throwing a pet** now shows the aim arc, locks on like any prop and knocks enemies out. Pets land on open ground after a stump trip, stay on the ground or the pad you're on, and don't scramble when you change a cosmetic. Spin on the Pets tab sends them all home.
+- **Seeds are 3D**: every island's seed (acorns, pinecones and the rest) has its own model and the crown-style "you got it" show.
+- **Warp pads** are little spacey START pads with the fast-travel beam. **Bridges** between islands are solid to walk out on. **Lock-on** picks the nearest foe even behind you when only one or two are around, and you turn to face it; a thrown prop can't bounce back into you.
+- **Fixes**: no more zooming up hills (uphill slows you), crowns held up in your hands in the find show, the notice card fades after 10 s, smoother coastlines and ground borders (no blocky staircase edges or V notches), PC colours as rich as the browser's, a single-row HUD card, and zoomed costume previews in the inventory.
