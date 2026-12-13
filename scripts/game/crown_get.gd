@@ -73,6 +73,34 @@ static func start_pet_3d(parent: Node, who: Node3D, v: int, from: Vector3, time:
 	parent.add_child(show)
 
 
+## A seed found (an island's, a level's 3D part's): like a crown, it flies up into `who`'s hands over their head and
+## hangs there smiling in the light while they cheer, then shrinks into them; `done` then (the count ticks up).
+const SEED_ACROSS := 0.55  # (its model's size as it lies: SeedModels.holder)
+
+
+static func start_seed_3d(parent: Node, who: Node3D, kind: String, from: Vector3, time: float, done := Callable()) -> Show3D:
+	if parent == null or who == null:
+		return null
+	var show := Show3D.new()
+	show.who = who
+	show.from = from
+	show.time = time
+	show.done = done
+	show.seed = true
+	if Styles.models("items") and SeedModels.has("seed_" + kind):
+		show.crown = SeedModels.holder(kind, SEED_ACROSS)  # (in a holder: the show moves and sizes that, never the model)
+	else:
+		var sp := Sprite3D.new()
+		sp.texture = Art.icon("seed_" + kind) if Art.has_sprite("seed_" + kind) else Art.icon("seed_acorn")
+		sp.pixel_size = 0.03
+		sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+		show.crown = sp
+	parent.add_child(show)
+	return show
+
+
 ## In a 2D level: `who` (a Player) found crown `n` (1 gold, 2 silver, 3 bronze) at `from`, shown for `time` s.
 static func start_2d(parent: Node, who: Node2D, n: int, from: Vector2, time: float) -> void:
 	if parent == null or who == null:
@@ -116,6 +144,7 @@ class Show3D extends Node3D:
 	var time := 1.7
 	var crown: Node3D
 	var pet := false        # a freed pet (start_pet_3d): bounces first, and lands beside them at the end
+	var seed := false       # a seed (start_seed_3d): its model smiles while it's held up
 	var base := 1.0         # its own size (a pet model: as big as it follows you, MapFollowers.SIZE)
 	var done := Callable()
 	var _hops_heard := 0
@@ -147,7 +176,9 @@ class Show3D extends Node3D:
 		var u := _t / maxf(time, 0.1)
 		var head := _head()
 		var size := 1.0
-		var model: BossModel = (crown.get_child(0) as BossModel) if pet and crown.get_child_count() > 0 else null
+		var model: BossModel = (crown.get_child(0) as BossModel) if (pet or seed) and crown.get_child_count() > 0 else null
+		if seed and model != null:
+			model.play("happy" if u >= LIFT else "idle", delta)
 		if pet:
 			if model != null:
 				model.play("hop" if u < CrownGet.PET_HOPS else "happy", delta)
@@ -204,6 +235,8 @@ class Show3D extends Node3D:
 				else:
 					Vfx.spawn("sparkle_pop", head - Vector3(0, 0.6, 0))
 					Sfx.play(&"pop", head)
+					if done.is_valid():
+						done.call()
 			queue_free()
 
 

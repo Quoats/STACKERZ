@@ -20,7 +20,13 @@ uniform float steep_from = 0.78;  // the up part of a normal where rock starts..
 uniform float steep_full = 0.6;   // ...and where it's all rock
 uniform float cap_from = 1000.0;  // world height where the cap (snow) starts
 uniform float vary = 0.07;        // how strong the broad light/dark variation is
-uniform vec3 ao_tint = vec3(1.0, 1.12, 0.78);  // the baked shade's lean (MapBuilder.AO_TINT: plum, as the ink sheets')
+uniform vec3 ao_tint = vec3(1.0, 1.12, 0.78);
+// The layers as smooth textures over the island (MapBuilder.blend_field: a texel a cell, one cell of edge round it,
+// scaled up smoothly): grounds meet in curves, not the saw-teeth the corner weights make across the triangles.
+uniform bool use_field = false;
+uniform sampler2D field_a : filter_linear, repeat_disable;  // layers 1-4
+uniform sampler2D field_b : filter_linear, repeat_disable;  // layers 5-6
+uniform vec2 field_cells = vec2(1.0);  // the baked shade's lean (MapBuilder.AO_TINT: plum, as the ink sheets')
 
 varying vec3 wpos;
 varying vec3 wnorm;
@@ -108,6 +114,13 @@ void fragment() {
 	float w[7];
 	w[1] = COLOR.r; w[2] = COLOR.g; w[3] = COLOR.b; w[4] = COLOR.a;
 	w[5] = UV2.x; w[6] = UV2.y;
+	if (use_field) {
+		vec2 fu = (wpos.xz / cell + 1.0) / field_cells;
+		vec4 fa = texture(field_a, fu);
+		vec2 fb = texture(field_b, fu).rg;
+		w[1] = fa.r; w[2] = fa.g; w[3] = fa.b; w[4] = fa.a;
+		w[5] = fb.r; w[6] = fb.g;
+	}
 	// rock on the steep, cap up high (ragged, by noise)
 	float steep = smoothstep(steep_from, steep_full, wnorm.y);
 	w[5] = max(w[5], steep * (1.0 - w[3]));

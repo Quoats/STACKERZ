@@ -7,7 +7,7 @@ class_name MapProps extends Node3D
 ## helping, being rescued) and nothing here touches the simulation.
 
 const TYPES := ["guide", "helper", "captive", "sign", "mount", "spring", "bumper", "fan", "geyser", "checkpoint", "goal",
-	"goal_interact", "saw", "cannon", "spike_trap", "item_box"]
+	"goal_interact", "saw", "cannon", "spike_trap", "item_box", "seed"]
 ## The level pieces among them: Graphics' "Everything else" (3D: these models; ink / pixel: the billboards).
 const PIECES := ["spring", "bumper", "fan", "geyser", "checkpoint", "goal", "goal_interact", "saw", "cannon", "spike_trap"]
 ## Pieces that are a row of cells (`w` east from their cell): a model on each.
@@ -18,6 +18,7 @@ const MOUNT_KINDS := {"meadow": "lizard", "cave": "lizard", "snow": "yak", "cast
 const MODEL_FAR := 34.0          # past this far from the camera, the billboard (MapEnemies.MODEL_FAR)
 const NOTICE := 3.0              # a guide, the helper, a mount or a caged sprout turns to look at a player this close
 const SPRITE_UP := 0.65          # (MapBuilder stands the billboards this far above the ground)
+const SEED_HOVER := 0.22         # a seed's model floats this far over the ground (its billboard: SPRITE_UP)
 const ITEM_SIZE := 0.75          # an item box's power-up model: this big across its longest side (world units)
 
 var world: Node
@@ -70,6 +71,8 @@ static func model_key(type: String, entity: Dictionary, theme: String) -> String
 			return "cage"
 		"goal_interact":
 			return "goal"
+		"seed":  # (its island's own: SeedModels)
+			return "seed_" + SeedModels.kind_for_theme(theme)  # (MapBuilder's pick, by island, wins: add_from)
 	return type
 
 
@@ -86,7 +89,10 @@ func add_from(built: Array, theme: String, things: MapThings) -> void:
 			inter_by_node[it.node] = it
 	for b: Dictionary in built:
 		var e: Dictionary = b.entity
-		var pr := {"node": b.node, "type": str(b.type), "top": b.top, "key": model_key(str(b.type), e, theme),
+		var key := model_key(str(b.type), e, theme)
+		if (b.node as Node).has_meta(&"seed_kind"):
+			key = "seed_" + str((b.node as Node).get_meta(&"seed_kind"))
+		var pr := {"node": b.node, "type": str(b.type), "top": b.top, "key": key,
 			"pet": captive_variant(e, b.cell) if b.type == "captive" else -1, "model": null, "pet_model": null,
 			"thing": by_node.get(b.node, {}), "inter": inter_by_node.get(b.node, {}), "entity": e, "extra": [], "last": b.top}
 		props.append(pr)
@@ -114,6 +120,8 @@ static func wants_model(pr: Dictionary) -> bool:
 		return false  # (its crystal is built with it: Rainbow.heart)
 	if str(pr.type) == "item_box":
 		return Styles.models("items") and _item_key(pr) != ""
+	if str(pr.type) == "seed":
+		return Styles.models("items")
 	if str(pr.type) in PIECES:
 		return Styles.models("everything")  # (not a part: Everything else's style)
 	return Styles.models("pets") if str(pr.type) == "mount" else true
@@ -320,6 +328,12 @@ func present(delta: float) -> void:
 					spin.position = node.position
 					spin.rotation.y = wrapf(spin.rotation.y + delta * 1.6, -PI, PI)
 					spin.visible = m.visible
+				m.play("idle", delta)
+			"seed":  # (hovering over its spot, turning slowly and bobbing, as an island's crown does)
+				var t := float(pr.get("spin", 0.0)) + delta
+				pr["spin"] = t
+				m.position = (pr.top as Vector3) + Vector3(0, SEED_HOVER + sin(t * 3.5) * 0.07, 0)
+				m.rotation.y = wrapf(m.rotation.y + delta * 1.9, -PI, PI)
 				m.play("idle", delta)
 			"saw":
 				m.position = (th.get("at", pr.top) as Vector3) + Vector3(0, 0.25, 0)  # (along its path, face on to you)

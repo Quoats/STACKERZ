@@ -2772,6 +2772,28 @@ func _thing_tests() -> void:
 	Session.stats.erase(Session.ISLE + "test#medal")
 	Session.map_taken.erase("test#medal")
 	clean.call()
+	# a seed: held up overhead in the light, then into its finder (CrownGet.start_seed_3d); the coins count up
+	var coins_was: int = Session.coins_of(p.slot)
+	var seed_th := _thing("seed", at.call(Vector3.ZERO))
+	(seed_th.node as Node).set_meta(&"seed_kind", "pinecone")
+	await ticks(2)
+	var seed_show: Node = null
+	for s: Node in map_node.get_children():
+		if s is CrownGet.Show3D and bool(s.get("seed")):
+			seed_show = s
+	check(seed_show != null and Session.map_taken.has("test#seed") and not seed_th.node.visible and p.cheer_t > 0.0
+		and Session.coins_of(p.slot) > coins_was, "a seed found: taken once, its finder cheers and holds it up, and the count goes up")
+	var held_model: bool = seed_show != null and (seed_show.get("crown") as Node).get_child_count() > 0 \
+		and (seed_show.get("crown") as Node).get_child(0) is BossModel \
+		and ((seed_show.get("crown") as Node).get_child(0) as BossModel).type == "seed_pinecone"
+	check(held_model or not Styles.models("items"), "...as its island's own seed's 3D model, in a holder the show moves")
+	var popped := [false]
+	var s2 := CrownGet.start_seed_3d(map_node, p, "acorn", at.call(Vector3.ZERO), 0.3, func() -> void: popped[0] = true)
+	await ticks(int(MapPlayer.CHEER_TIME * 60.0) + 4)
+	check(popped[0] and not is_instance_valid(s2) and (seed_show == null or not is_instance_valid(seed_show)),
+		"...then it shrinks into them and the show ends (its done called)")
+	Session.map_taken.erase("test#seed")
+	clean.call()
 	var cp := _thing("checkpoint", at.call(Vector3.ZERO))
 	await ticks(2)
 	check(cp.on and map_node.checkpoints.has(cp.at), "a checkpoint marks where you land when hurt")
@@ -3069,10 +3091,10 @@ func _bridge_tests() -> void:
 	var stuck: Array = []
 	for lp: MapPlayer in map_node.followers._lines:
 		for sp: Node3D in map_node.followers._lines[lp]:
-			var at := sp.global_position
-			var by := Vector2(at.x - lp.dive_centre.x, at.z - lp.dive_centre.z).length()
-			if by < MapFollowers.STUMP_CLEAR * 0.75 or not map_node.collide.clear_at(at.x, at.y + 0.05, at.z, 0.6):
-				stuck.append([snappedf(by, 0.1), at.snappedf(0.1)])
+			var spot := sp.global_position
+			var by := Vector2(spot.x - lp.dive_centre.x, spot.z - lp.dive_centre.z).length()
+			if by < MapFollowers.STUMP_CLEAR * 0.75 or map_node.collide != null and not map_node.collide.clear_at(spot.x, spot.y + 0.05, spot.z, 0.6):
+				stuck.append([snappedf(by, 0.1), spot.snappedf(0.1)])
 	check(sizes.size() > 0 and stuck.is_empty(), "...and landed on open ground: not in the stump, a prop or the hill (%d pets, %s)" % [sizes.size(), stuck])
 	# A pet's cage: Grab at it breaks it open - the pet is theirs, joins their line, and they cheer while it flies up.
 	var cage := {}
@@ -3915,6 +3937,36 @@ func _prop_model_tests() -> void:
 	check(bad.is_empty(), "all %d pets, the mounts, guides, helper, cage and sign build as 3D models %s" % [Followers.VARIANTS, str(bad)])
 	for kind: String in ["lizard", "yak", "bat", "horse", "turtle", "camel", "saucer"]:
 		check(BossModel.has_model("mount_" + kind), "the %s mount has a 3D model" % kind)
+	print("== the islands' seeds as 3D models")
+	var seed_bad: Array = []
+	for kind: String in Session.SEED_KINDS:
+		var key := "seed_" + str(kind)
+		if not BossModel.has_model(key):
+			seed_bad.append(key + " (none)")
+			continue
+		var m := BossModel.new(key)
+		add_child(m)
+		for a in m.anims():
+			m.play(str(a), 0.1)
+		var b := MapProps._bounds(m)
+		var tall := b.size.y * m.scale.y
+		if m.mesh_count() < 10 or tall < 0.3 or tall > 1.0:
+			seed_bad.append("%s %d parts, %.2f tall" % [key, m.mesh_count(), tall])
+		for part: Dictionary in BossModel.def_of(key).get("parts", []):  # (no flat one-colour parts: each has its pattern)
+			var big := float((part.size as Array)[0]) * float((part.size as Array)[1]) > 6.0
+			if big and not part.has("pattern"):
+				seed_bad.append("%s.%s plain" % [key, part.name])
+		m.free()
+		var h := SeedModels.holder(str(kind), CrownGet.SEED_ACROSS)
+		if h.get_child_count() != 1 or not (h.get_child(0) is BossModel):
+			seed_bad.append(key + " (no holder)")
+		h.free()
+	check(seed_bad.is_empty(), "every island's seed (%d kinds) builds as its own 3D model, patterned all over %s" % [Session.SEED_KINDS.size(), str(seed_bad)])
+	check(SeedModels.kind_for_theme("snow") == "pinecone" and SeedModels.kind_for_theme("meadow") == "acorn"
+		and SeedModels.kind_for_theme("alien") == "spore", "each island's seed is its own world's kind")
+	var seed_pr := {"type": "seed", "thing": {}}
+	check(MapProps.wants_model(seed_pr) == Styles.models("items") and MapProps.model_key("seed", {}, "desert") == "seed_date",
+		"a seed's model follows the Items 3D style, its billboard the fallback")
 	# on the map: the guides, mounts... as models in place of their billboards, and back (the setting)
 	var props: MapProps = map_node.props
 	props.set_models(true)

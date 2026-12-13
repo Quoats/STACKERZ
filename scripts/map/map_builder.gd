@@ -692,6 +692,9 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 			crown = crown_hat >= 0
 		if type == "powerup":
 			texture = PowerLooks.icon(str(entity.get("kind", "speed")))
+		var seed_kind: String = SeedModels.kind_for(m) if type == "seed" else ""
+		if seed_kind != "" and Art.has_sprite("seed_" + seed_kind):
+			texture = Art.icon("seed_" + seed_kind)  # (its island's own seed: the acorn, the pinecone...)
 		if type == "guide" and Art.has_sprite("guide_" + str(entity.get("skin", "green"))):
 			texture = Art.icon("guide_" + str(entity.get("skin", "green")))  # (each guide in its own skin)
 		if type == "mount":
@@ -751,6 +754,8 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 		sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 		sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 		sprite.position = top + Vector3(0, 0.65, 0)
+		if seed_kind != "":
+			sprite.set_meta(&"seed_kind", seed_kind)  # (MapProps' model of it, MapThings' show when it's found)
 		parent.add_child(sprite)
 		if type == "warp":  # (a warp pad: a little Start pad, its picture hidden - warp_pad)
 			sprite.layers = 0
@@ -2406,7 +2411,68 @@ static func terrain_material(m: MapData, layers: Dictionary) -> ShaderMaterial:
 	var rock_cols: Array = ROCK_COLOURS.get(m.theme, ROCK_COLOURS["meadow"])
 	mat.set_shader_parameter("rock_light", rock_cols[0])
 	mat.set_shader_parameter("rock_dark", rock_cols[1])
+	var field := blend_field(m, layers)
+	mat.set_shader_parameter("field_a", field[0])
+	mat.set_shader_parameter("field_b", field[1])
+	mat.set_shader_parameter("field_cells", Vector2(m.width + 2, m.depth + 2))
+	mat.set_shader_parameter("use_field", true)
 	return mat
+
+
+## The blended grounds' layers as two smooth textures over the whole island (layers 1-4, then 5-6), so where two
+## grounds meet is a curve that wanders, not the 45-degree saw-teeth that weights at the grid's corners make
+## across its triangles. Each cell is its layer (sea and other grounds take their neighbours', so a coast isn't
+## thinned), a cell a texel with a cell round the edge, then scaled up FIELD_RES times smoothly (cubic), and drawn
+## filtered. The vertex weights stay as they were (the shader's use_field off: those). Presentation only.
+const FIELD_RES := 4
+
+
+static func blend_field(m: MapData, layers: Dictionary) -> Array[ImageTexture]:
+	var w := m.width + 2
+	var d := m.depth + 2
+	var lay := PackedInt32Array()
+	lay.resize(w * d)
+	lay.fill(-1)
+	for z in m.depth:
+		for x in m.width:
+			var g := m.ground_at(x, z)
+			if layers.has(g):
+				lay[(z + 1) * w + x + 1] = int(layers[g])
+	var vals := PackedFloat32Array()
+	vals.resize(w * d * 7)
+	for i in w * d:
+		if lay[i] >= 0:
+			vals[i * 7 + lay[i]] = 1.0
+	for i in w * d:  # (not a layer of its own: its neighbours', so the edge of the land keeps its ground)
+		if lay[i] >= 0:
+			continue
+		var x := i % w
+		var z := i / w
+		var n := 0
+		for oz in range(maxi(z - 1, 0), mini(z + 2, d)):
+			for ox in range(maxi(x - 1, 0), mini(x + 2, w)):
+				var j := oz * w + ox
+				if lay[j] >= 0:
+					vals[i * 7 + lay[j]] += 1.0
+					n += 1
+		if n > 0:
+			for k in 7:
+				vals[i * 7 + k] /= n
+	var a := PackedByteArray()
+	var b := PackedByteArray()
+	a.resize(w * d * 4)
+	b.resize(w * d * 4)
+	for i in w * d:
+		for k in 4:
+			a[i * 4 + k] = int(clampf(vals[i * 7 + 1 + k], 0.0, 1.0) * 255.0)
+		b[i * 4] = int(clampf(vals[i * 7 + 5], 0.0, 1.0) * 255.0)
+		b[i * 4 + 1] = int(clampf(vals[i * 7 + 6], 0.0, 1.0) * 255.0)
+	var out: Array[ImageTexture] = []
+	for bytes in [a, b]:
+		var img := Image.create_from_data(w, d, false, Image.FORMAT_RGBA8, bytes)
+		img.resize(w * FIELD_RES, d * FIELD_RES, Image.INTERPOLATE_CUBIC)
+		out.append(ImageTexture.create_from_image(img))
+	return out
 
 
 ## Relief: each top corner's normal, the average of the tops that meet there at that height (a step's two

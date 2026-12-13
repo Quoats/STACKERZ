@@ -701,6 +701,23 @@ func _crown_get(p: MapPlayer, hat: int, th: Dictionary) -> void:
 	CrownGet.start_3d(world, p, hat, (th.at as Vector3) + Vector3(0, 0.65, 0), MapPlayer.CHEER_TIME)
 
 
+## A seed found: its finder holds it up overhead while they cheer (their cheer_t: the game holds them still, as for a
+## crown), then it shrinks into them (CrownGet.start_seed_3d: presentation).
+func _seed_get(p: MapPlayer, th: Dictionary, kind: String) -> void:
+	if p == null:
+		return
+	p.cheer_t = MapPlayer.CHEER_TIME
+	CrownGet.start_seed_3d(world, p, kind, (th.at as Vector3) + Vector3(0, 0.45, 0), MapPlayer.CHEER_TIME)
+
+
+## Which seed a seed thing is (MapBuilder's pick: its island's kind).
+static func seed_kind(th: Dictionary) -> String:
+	var node: Variant = th.get("node")
+	if node is Node and (node as Node).has_meta(&"seed_kind"):
+		return str((node as Node).get_meta(&"seed_kind"))
+	return str(Session.SEED_KINDS[0])
+
+
 func _take(th: Dictionary, p: MapPlayer) -> void:
 	_gone(th)
 	var lw := _level()
@@ -714,6 +731,7 @@ func _take(th: Dictionary, p: MapPlayer) -> void:
 			"seed":
 				Sfx.play(&"coin", th.at, 1.45)
 				_tell(lw.section_got("seed", n, p.slot), Art.icon(Session.seed_sheet(lw.level_key)))
+				_seed_get(p, th, Session.seed_sheet(lw.level_key).substr(5))
 			"golden_sprout":
 				Sfx.play(&"star", th.at)
 				var w := int(th.entity.get("world", maxi(Session.world_index_of(lw.level_key), 0)))
@@ -724,6 +742,8 @@ func _take(th: Dictionary, p: MapPlayer) -> void:
 			Session.add_coins(p.slot, MEDAL_COINS)
 			Session.save_economy()
 			Sfx.play(&"coin", th.at)
+			if str(th.type) == "seed":
+				_seed_get(p, th, seed_kind(th))
 		"heart":
 			Session.lives[p.slot] = Session.lives_of(p.slot) + HEART_LIVES
 			Sfx.play(&"one_up", th.at)

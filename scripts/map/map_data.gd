@@ -746,6 +746,17 @@ func corners(x: int, z: int) -> PackedFloat32Array:
 
 
 func _corners_now(x: int, z: int) -> PackedFloat32Array:
+	var out := _relief_corners(x, z)
+	if not relief.is_empty() and has_land(x, z):  # (the coast: never a notch down into the sea - _coast_floor)
+		var vx := [x, x + 1, x + 1, x]
+		var vz := [z, z, z + 1, z + 1]
+		for i in 4:
+			if _coast_corner(vx[i], vz[i]):
+				out[i] = maxf(out[i], _coast_floor(vx[i], vz[i]))
+	return out
+
+
+func _relief_corners(x: int, z: int) -> PackedFloat32Array:
 	var out := _cell_corners(x, z)
 	if not relief.is_empty():
 		out[0] += relief_at(x, z)
@@ -753,6 +764,42 @@ func _corners_now(x: int, z: int) -> PackedFloat32Array:
 		out[2] += relief_at(x + 1, z + 1)
 		out[3] += relief_at(x, z + 1)
 	return out
+
+
+## The open islands' coast: the relief dips each grid corner on the sea a step under, so a beach runs down into
+## the water - but on land higher than the beach that made a sharp V notch (one corner far under the other three).
+## A corner where land meets the sea goes no lower than COAST_DROP steps under the lowest inland corner of the
+## land beside it (the same for every cell sharing it: no seams). A low beach still slopes under the water.
+const COAST_DROP := 1.0
+
+
+## A grid corner with land on one side of it and the sea (no ground) on another.
+func _coast_corner(vx: int, vz: int) -> bool:
+	var land := false
+	var sea := false
+	for c: Vector2i in [Vector2i(vx - 1, vz - 1), Vector2i(vx, vz - 1), Vector2i(vx - 1, vz), Vector2i(vx, vz)]:
+		if not has_ground(c.x, c.y):
+			sea = true
+		elif has_land(c.x, c.y):
+			land = true
+	return land and sea
+
+
+func _coast_floor(vx: int, vz: int) -> float:
+	var f := -INF
+	for c: Vector2i in [Vector2i(vx - 1, vz - 1), Vector2i(vx, vz - 1), Vector2i(vx - 1, vz), Vector2i(vx, vz)]:
+		if not has_land(c.x, c.y):
+			continue
+		var k := _relief_corners(c.x, c.y)
+		var cx := [c.x, c.x + 1, c.x + 1, c.x]
+		var cz := [c.y, c.y, c.y + 1, c.y + 1]
+		var lo := INF
+		for j in 4:
+			if not _coast_corner(cx[j], cz[j]):
+				lo = minf(lo, k[j])
+		if lo < INF:
+			f = maxf(f, lo - COAST_DROP)
+	return f
 
 
 func _cell_corners(x: int, z: int) -> PackedFloat32Array:
@@ -781,20 +828,29 @@ func _cell_corners(x: int, z: int) -> PackedFloat32Array:
 	var vx := [x, x + 1, x + 1, x]
 	var vz := [z, z, z + 1, z + 1]
 	for i in 4:
-		var mn := INF
-		var mx := -INF
-		var sum := 0.0
-		var ok := true
+		# The cells round this corner that round off (the sea, a pool, a node's cell, a ramp or a ledge keep their
+		# own corners and don't count), in groups split at a cliff (a rise of more than a step): this cell takes its
+		# group's average, so every cell that rounds here agrees on the corner - no wedge-shaped step between two
+		# slopes where one end of their edge rounds and the other doesn't. A group spanning more than SMOOTH_SPAN
+		# is a cliff: each keeps its own height.
+		var hs: Array[float] = []
 		for c: Vector2i in [Vector2i(vx[i] - 1, vz[i] - 1), Vector2i(vx[i], vz[i] - 1), Vector2i(vx[i] - 1, vz[i]), Vector2i(vx[i], vz[i])]:
-			if not _rounds(c.x, c.y):
-				ok = false
-				break
-			var ch := float(height_at(c.x, c.y))
-			mn = minf(mn, ch)
-			mx = maxf(mx, ch)
-			sum += ch
-		if ok and mx - mn <= SMOOTH_SPAN:
-			out[i] = sum / 4.0
+			if _rounds(c.x, c.y):
+				hs.append(float(height_at(c.x, c.y)))
+		hs.sort()
+		var lo := 0
+		var hi := 0
+		for j in range(1, hs.size()):  # (the group with this cell's own height in it)
+			if hs[j] - hs[j - 1] > 1.0:
+				if hs[j - 1] >= h:
+					break
+				lo = j
+			hi = j
+		var sum := 0.0
+		for j in range(lo, hi + 1):
+			sum += hs[j]
+		if hs.size() > 0 and hs[hi] - hs[lo] <= SMOOTH_SPAN:
+			out[i] = sum / float(hi - lo + 1)
 	return out
 
 

@@ -890,6 +890,8 @@ static var _pets := {}
 
 
 static func has(key: String) -> bool:
+	if key.begins_with("seed_"):  # (the islands' seeds: SeedModels)
+		return SeedModels.has(key)
 	if key.begins_with("pet_"):
 		var v := key.substr(4)
 		return v.is_valid_int() and int(v) >= 0 and int(v) < PETS.size()
@@ -898,6 +900,8 @@ static func has(key: String) -> bool:
 
 ## A model's raw definition (BossModel.def_of works its shortcuts out).
 static func raw(key: String) -> Dictionary:
+	if key.begins_with("seed_"):
+		return SeedModels.raw(key)
 	if key.begins_with("pet_"):
 		return pet(int(key.substr(4))) if has(key) else {}
 	var d: Dictionary = MODELS.get(key, {})
