@@ -90,7 +90,7 @@ void fragment() {
 	float d = min(min(ring, tick), r - 0.085);
 	float aa = fwidth(d) * 0.75;
 	const float BLACK = 0.055;
-	const float WHITE = 0.09;
+	const float WHITE = 0.077;  // (a thin white edge round the black)
 	float fill = smoothstep(aa, -aa, d);
 	float black = smoothstep(BLACK + aa, BLACK - aa, d);
 	float white = smoothstep(WHITE + aa, WHITE - aa, d);
@@ -98,6 +98,6 @@ void fragment() {
 	col = mix(col, tint.rgb, fill);
 	if (white < 0.02) discard;
 	ALBEDO = col;
-	ALPHA = white * 0.97;
+	ALPHA = white * 0.72;  // (a little see-through: the ground shows under it)
 }
 """
