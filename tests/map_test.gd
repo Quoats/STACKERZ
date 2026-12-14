@@ -4448,6 +4448,24 @@ func _split_tests() -> void:
 	check(absf(wrapf(map_node.yaw_of(a.slot) - yaw_a, -PI, PI)) < 0.001 and absf(wrapf(map_node.yaw_of(b.slot) - yaw_b + 0.9, -PI, PI)) < 0.001,
 		"P2 turning turns only P2's camera")
 	check(sp.active and sp.sites[0].x < sp.sites[1].x and (sp.groups[0][0] as MapPlayer) == a, "...and nobody changes side")
+	if map_node.compass != null:  # each player's own small compass on their card; the big one along the top steps aside
+		for i in 6:
+			await get_tree().process_frame
+		var cc: Dictionary = map_node._card_compass
+		check(cc.has(a.slot) and cc.has(b.slot) and (cc[a.slot] as MapCompass).visible and (cc[b.slot] as MapCompass).visible
+			and not (map_node.compass as MapCompass).visible, "split: each player has a small compass on their card, the top one hides")
+		if cc.has(a.slot) and cc.has(b.slot):
+			var ha: float = (cc[a.slot] as MapCompass).heading
+			var hb: float = (cc[b.slot] as MapCompass).heading
+			check(absf(wrapf(ha - hb, -180.0, 180.0)) > 5.0, "...each turned its own player's way (%.0f, %.0f)" % [ha, hb])
+			var chip: Control = (map_node.hud as Hud)._chips_by_slot.get(a.slot)
+			var c_at: Control = (cc[a.slot] as MapCompass).get_meta(&"cache") if (cc[a.slot] as MapCompass).has_meta(&"cache") else cc[a.slot]
+			if chip != null:
+				var r: Rect2 = chip.get_global_rect()
+				check(absf(c_at.position.x + (cc[a.slot] as MapCompass).wide * 0.5 - r.get_center().x) < 2.0
+					and (c_at.position.y + (cc[a.slot] as MapCompass).high + (cc[a.slot] as MapCompass).lane <= r.position.y + 0.5
+					or c_at.position.y > r.end.y),
+					"...sat on its card, centred (%s, card %s)" % [c_at.position, r])
 	var p0: float = map_node.cam_pitch
 	var view_b: Transform3D = sp.camera_of(1).global_transform
 	map_node._tilt(a.slot, 0.2)
@@ -5021,15 +5039,15 @@ func _full_map_tests() -> void:
 	await ticks(2)
 	check(map_node.get_node_or_null("MapScreen") == null and not InputHub.map_open, "...and it closes")
 	var cp: MapCompass = map_node.compass
-	if cp != null and cp.coins != null:
+	if cp != null:
 		await ticks(3)
 		var view: Vector2 = map_node.get_viewport().get_visible_rect().size
-		var plate := Rect2(cp.coins.position, cp.coins.get_combined_minimum_size())
+		var plate := Rect2(cp.coins.position, cp.coins.get_combined_minimum_size()) if cp.coins != null else Rect2()
 		var cpos: Vector2 = (cp.get_meta(&"cache") as Control).position if cp.has_meta(&"cache") else cp.position  # (CachedCanvas takes its place)
 		check(absf(cpos.x + cp.size.x * 0.5 - view.x * 0.5) < 2.0,
 			"the compass stays in the middle of the top (%.0f of %.0f)" % [cpos.x + cp.size.x * 0.5, view.x])
-		check(plate.end.x <= cpos.x and plate.end.x > cpos.x - 30.0 and absf(plate.get_center().y - (cpos.y + 25.0)) < 12.0,
-			"the team's coins sit just left of it (%s, compass at %s)" % [plate, cpos])
+		check(cp.coins == null or plate.end.x <= cpos.x and plate.end.x > cpos.x - 30.0 and absf(plate.get_center().y - (cpos.y + MapCompass.HIGH * 0.5)) < 8.0,
+			"the green coins sit just left of it (%s, compass at %s)" % [plate, cpos])
 		var clear := true
 		for c: Control in (map_node.hud as Hud).avoid_top:
 			if c.visible and Rect2(c.global_position, c.get_combined_minimum_size().max(c.size)).intersects(plate):
@@ -5038,6 +5056,44 @@ func _full_map_tests() -> void:
 		if info != null and info.visible and info.get_global_rect().intersects(plate):
 			clear = false
 		check(clear, "...clear of the title and the tally")
+		# the top bar's moving icons (HudGlint): the globe, the team's coins, the crowns, each over its still slot
+		var hud: Hud = map_node.hud
+		var glints: Array = hud._glints.get_children().filter(func(g: Node) -> bool: return g is HudGlint)
+		check(glints.size() >= 3, "the top bar has its moving icons (%d)" % glints.size())
+		var over := true
+		for g: HudGlint in glints:
+			var want: Rect2 = g.slot.get_global_rect()
+			want = want.grow_individual(want.size.x * (g.grow - 1.0) * 0.5, want.size.y * (g.grow - 1.0) * 0.5,
+				want.size.x * (g.grow - 1.0) * 0.5, want.size.y * (g.grow - 1.0) * 0.5)
+			if g.visible and not g.get_global_rect().is_equal_approx(want):
+				over = false
+		check(over, "...each drawn just over its slot")
+		check(hud._title.text.begins_with("WORLD 1 : "), "the title reads WORLD 1 : <island> (%s)" % hud._title.text)
+		check(hud._title_icon.get_child(0) != hud._title, "...with the island's globe in front")
+		var words: Array = hud.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
+		check(not ("Team coins" in words or "Crowns" in words or "Green" in words),
+			"the team's coins, crowns and green coins have no words, just their icons")
+		var bar := Rect2()
+		for g: HudGlint in glints:
+			bar = g.slot.get_global_rect() if bar.size == Vector2.ZERO else bar
+		var travel: Control = map_node._travel_plate
+		var hints: Control = map_node._hint_plate
+		if travel != null and hints != null and travel.visible and hints.visible:
+			check(absf(travel.get_global_rect().end.y - hints.get_global_rect().end.y) < 2.0,
+				"the fast-travel tip sits level with the button hints (%.0f, %.0f)" % [travel.get_global_rect().end.y,
+				hints.get_global_rect().end.y])
+		var title_was: String = hud._title.text
+		hud.set_title(title_was + " - a very long place name indeed, longer than any")
+		await ticks(4)
+		cpos = (cp.get_meta(&"cache") as Control).position if cp.has_meta(&"cache") else cp.position
+		check(absf(cpos.x + cp.size.x * 0.5 - view.x * 0.5) < 2.0,
+			"a long title doesn't push the compass off the middle (%.0f of %.0f)" % [cpos.x + cp.size.x * 0.5, view.x])
+		var cc: Node = cp.get_meta(&"cache") if cp.has_meta(&"cache") else cp
+		var top_of: Node = cc
+		while top_of != null and top_of.get_parent() != hud:
+			top_of = top_of.get_parent()
+		check(top_of != null and top_of.get_index() < hud._live.get_index(), "the compass and minimap draw under the menus")
+		hud.set_title(title_was)
 
 
 ## LB / Q bubbles you on purpose; everyone bubbled pops back at a stop.

@@ -1,0 +1,307 @@
+class_name HudGlint extends Control
+
+## A moving icon on the top bar (the island's globe, the team's coins, the crowns, the green coins): drawn live,
+## over a still slot of the same size inside a cached plate (UiCache only makes its picture again when something
+## changes, so anything that moves every frame stays out of it). Each frame it sits where its slot is, shows when
+## the slot shows and fades with it. All of it is a shader on the clock the rest of the game's colours run on
+## (Rainbow): presentation only.
+
+const SHINE_GLSL := """
+shader_type canvas_item;
+uniform float rainbow = 0.0;    // 1: the picture's light parts take the rainbow's colour of the moment (Rainbow)
+uniform float shine = 1.0;      // how bright the shimmer that sweeps across is
+uniform float period = 3.2;     // seconds between sweeps
+uniform float phase = 0.0;
+
+vec3 hsv_rgb(vec3 c) {
+	vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+	return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
+}
+
+void fragment() {
+	vec4 t = texture(TEXTURE, UV);
+	vec3 c = t.rgb;
+	if (rainbow > 0.5) {
+		float v = max(c.r, max(c.g, c.b));
+		c = hsv_rgb(vec3(fract(0.55 + TIME / 14.0), 0.62, v));  // (Rainbow.CYCLE, BASE_HUE: the ? boxes' colour)
+	}
+	float at = fract((TIME + phase) / period) * 2.6 - 0.8;   // the band's place along the diagonal
+	float d = (UV.x + UV.y) * 0.5 - at;
+	float band = exp(-d * d / 0.003) * shine;
+	float lit = max(max(c.r, c.g), c.b);
+	c += vec3(band * 0.8 * smoothstep(0.08, 0.3, lit));       // (the ink outline stays dark)
+	COLOR = vec4(c, t.a) * COLOR;
+}
+"""
+
+const GLOBE_GLSL := """
+shader_type canvas_item;
+uniform vec3 sea : source_color = vec3(0.2, 0.5, 0.95);
+uniform vec3 land : source_color = vec3(0.35, 0.8, 0.35);
+uniform vec3 high : source_color = vec3(0.95, 0.95, 0.9);   // tops of the land (snow, sand, glow)
+uniform vec3 ink : source_color = vec3(0.09, 0.07, 0.14);
+uniform float land_amt = 0.5;    // how much is land
+uniform float high_amt = 0.25;   // how much of the land is its tops
+uniform float clouds = 0.3;
+uniform float glow = 0.0;        // the tops glow (lava, spores)
+uniform float ring = 0.0;        // a ring round it (Planet Zorb)
+uniform vec3 ring_col : source_color = vec3(1.0, 0.8, 0.4);
+uniform float seed = 0.0;
+uniform float spin = 0.06;       // turns a second
+
+float h3(vec3 p) {
+	p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3));
+	p *= 17.0;
+	return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+float n3(vec3 x) {
+	vec3 i = floor(x);
+	vec3 f = fract(x);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
+		mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float fbm(vec3 p) {
+	return n3(p) * 0.55 + n3(p * 2.1) * 0.3 + n3(p * 4.3) * 0.15;
+}
+
+void fragment() {
+	vec2 q = (UV - 0.5) * 2.0;
+	float ringk = ring;
+	float r = 0.84 - ringk * 0.14;           // (smaller with a ring, so the ring fits)
+	vec2 p = q / r;
+	float d = length(p);
+	float px = fwidth(d);
+	vec4 col = vec4(0.0);
+	// the ring's back half, behind the ball
+	vec2 rq = vec2(q.x, (q.y + q.x * 0.28) * 3.4);
+	float rd = abs(length(rq) - 0.9);
+	float ring_a = ringk * (1.0 - smoothstep(0.07, 0.07 + fwidth(rd) * 1.5, rd));
+	float ring_ink = ringk * (1.0 - smoothstep(0.13, 0.13 + fwidth(rd) * 1.5, rd));
+	if (rq.y < 0.0) {
+		col = mix(col, vec4(ink, 1.0), ring_ink);
+		col = mix(col, vec4(ring_col * 0.8, 1.0), ring_a);
+	}
+	if (d < 1.0 + px * 2.0) {
+		float z = sqrt(max(1.0 - d * d, 0.0));
+		vec3 n = vec3(p.x, -p.y, z);
+		float a = TIME * spin * 6.2831853 + seed * 7.0;
+		vec3 s = vec3(n.x * cos(a) + n.z * sin(a), n.y, -n.x * sin(a) + n.z * cos(a));
+		float h = fbm(s * 2.2 + vec3(seed * 3.1, seed * 1.7, 0.0));
+		float cut = 1.0 - land_amt;
+		float is_land = smoothstep(cut - 0.02, cut + 0.02, h);
+		float is_high = smoothstep(cut + (1.0 - cut) * (1.0 - high_amt) - 0.02, cut + (1.0 - cut) * (1.0 - high_amt) + 0.02, h);
+		vec3 c = mix(sea * (0.85 + 0.3 * h), land, is_land);
+		c = mix(c, high, is_high * is_land);
+		// the globe's lines (🌐): a few meridians and parallels, faint
+		float lon = atan(s.x, s.z) / 6.2831853 * 6.0;
+		float lat = asin(clamp(s.y, -1.0, 1.0)) / 3.14159265 * 6.0;
+		float gl = min(abs(fract(lon) - 0.5), abs(fract(lat) - 0.5));
+		float gw = fwidth(lon) + fwidth(lat);
+		c = mix(c, c * 1.3 + 0.08, 0.35 * (1.0 - smoothstep(0.5 - gw * 1.2, 0.5 - gw * 0.2, 0.5 - gl)) * z);
+		// clouds drift a little faster than the land
+		float ca = a * 1.4;
+		vec3 cs = vec3(n.x * cos(ca) + n.z * sin(ca), n.y, -n.x * sin(ca) + n.z * cos(ca));
+		float cl = smoothstep(0.62, 0.72, fbm(cs * 3.0 + vec3(9.0 + seed, 2.0, 5.0))) * clouds;
+		c = mix(c, vec3(1.0), cl * 0.85);
+		// lit from the top left, a soft rim, the tops glowing on a dark side
+		float light = clamp(dot(n, normalize(vec3(-0.5, 0.6, 0.65))), 0.0, 1.0);
+		c *= 0.45 + 0.7 * light;
+		c += high * is_high * is_land * glow * 0.6;
+		c += vec3(0.25, 0.35, 0.5) * pow(1.0 - z, 3.0) * 0.6;
+		// the ink edge, smooth
+		float inside = 1.0 - smoothstep(1.0 - px, 1.0 + px, d);
+		float edge = smoothstep(0.86 - px, 0.86 + px, d);
+		vec4 ball = vec4(mix(c, ink, edge * smoothstep(0.86, 0.9, d)), 1.0);
+		ball.rgb = mix(ball.rgb, ink, smoothstep(0.88, 0.92, d));
+		col = mix(col, ball, inside);
+	}
+	// the ring's front half, over the ball
+	if (rq.y >= 0.0) {
+		col = mix(col, vec4(ink, 1.0), ring_ink);
+		col = mix(col, vec4(ring_col, 1.0), ring_a);
+	}
+	COLOR = vec4(col.rgb, col.a) * COLOR;
+}
+"""
+
+## Each island's globe (Session.WORLDS order): sea, land, tops, how much land, tops, clouds, glow, ring.
+const GLOBES := [
+	{"sea": "#3a8ff0", "land": "#5ccf55", "high": "#f4f1dc", "land_amt": 0.5, "high_amt": 0.12, "clouds": 0.5},   # Sunny Meadows
+	{"sea": "#5fc4e8", "land": "#dceefa", "high": "#ffffff", "land_amt": 0.6, "high_amt": 0.5, "clouds": 0.35},   # Frost Peaks
+	{"sea": "#3a2458", "land": "#4a5a48", "high": "#b48cff", "land_amt": 0.55, "high_amt": 0.25, "clouds": 0.4, "glow": 0.6},   # Spooky Hollow
+	{"sea": "#e0531e", "land": "#3a2a2a", "high": "#ffb030", "land_amt": 0.62, "high_amt": 0.18, "clouds": 0.15, "glow": 0.9},   # Dragon's Roost
+	{"sea": "#3aa0c8", "land": "#d8873e", "high": "#a8502a", "land_amt": 0.66, "high_amt": 0.3, "clouds": 0.2},   # Wild West
+	{"sea": "#22c4c0", "land": "#f0d890", "high": "#4cc25a", "land_amt": 0.32, "high_amt": 0.45, "clouds": 0.4},   # Pirate Cove
+	{"sea": "#3a9ad8", "land": "#f2c860", "high": "#e08a3a", "land_amt": 0.78, "high_amt": 0.2, "clouds": 0.1},   # Sunscorch Desert
+	{"sea": "#b04ae0", "land": "#9cf04a", "high": "#ffe85a", "land_amt": 0.45, "high_amt": 0.2, "clouds": 0.25, "glow": 0.4, "ring": 1.0, "ring_col": "#ffd27a"},   # Planet Zorb
+]
+
+static var _shine: Shader
+static var _globe: Shader
+static var _person: Texture2D
+
+var slot: Control   # the still place in the plate it draws over
+var grow := 1.0     # drawn this much bigger than its slot, round its middle (a big icon in a slim plate)
+
+
+## The slot to put in a plate (its size) and the live glint over it, kept on the HUD's glint layer.
+static func make(hud: Hud, px: Vector2) -> HudGlint:
+	var g := HudGlint.new()
+	g.slot = Control.new()
+	g.slot.custom_minimum_size = px
+	g.slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	g.size = px
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_glint(g)
+	return g
+
+
+static func shine_material(rainbow: bool, phase := 0.0, shine := 1.0) -> ShaderMaterial:
+	if _shine == null:
+		_shine = Shader.new()
+		_shine.code = SHINE_GLSL
+	var m := ShaderMaterial.new()
+	m.shader = _shine
+	m.set_shader_parameter("rainbow", 1.0 if rainbow else 0.0)
+	m.set_shader_parameter("phase", phase)
+	m.set_shader_parameter("shine", shine)
+	return m
+
+
+func _pic(tex: Texture2D, mat: Material, rect: Rect2) -> TextureRect:
+	var t := TextureRect.new()
+	t.texture = tex
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	t.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	t.material = mat
+	t.anchor_left = rect.position.x
+	t.anchor_top = rect.position.y
+	t.anchor_right = rect.end.x
+	t.anchor_bottom = rect.end.y
+	add_child(t)
+	return t
+
+
+## The island's globe (🌐), coloured and patterned as island `w` is; -1: a meadow one.
+static func globe(hud: Hud, w: int, px := 34.0) -> HudGlint:
+	var g := make(hud, Vector2(px, px))
+	if _globe == null:
+		_globe = Shader.new()
+		_globe.code = GLOBE_GLSL
+	var look: Dictionary = GLOBES[clampi(w, 0, GLOBES.size() - 1)]
+	var m := ShaderMaterial.new()
+	m.shader = _globe
+	for k: String in look:
+		var v: Variant = look[k]
+		m.set_shader_parameter(k, Color(v) if v is String else v)
+	m.set_shader_parameter("seed", float(maxi(w, 0)) * 1.37 + 0.4)
+	var r := ColorRect.new()
+	r.set_anchors_preset(Control.PRESET_FULL_RECT)
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.material = m
+	g.add_child(r)
+	return g
+
+
+## The team's coins: a player's outline in the rainbow's colour of the moment with a coin peeking out behind it,
+## both shimmering (everyone's coins, together).
+static func team(hud: Hud, px := 44.0) -> HudGlint:
+	var g := make(hud, Vector2(px * 1.1, px))
+	g._pic(Hud.coin_icon(), shine_material(false, 0.0), Rect2(0.44, 0.0, 0.56, 0.62))
+	g._pic(person(), shine_material(true, 0.25), Rect2(0.0, 0.08, 0.8, 0.92))
+	return g
+
+
+## The crowns: gold, silver and bronze fading one into the next, shimmering.
+static func crowns(hud: Hud, px := 46.0) -> HudGlint:
+	var g := make(hud, Vector2(px, px))
+	for n in 3:
+		var t := g._pic(Hud.sprite_icon(Art.crown_sheet(n + 1)), shine_material(false, 0.1), Rect2(0, 0, 1, 1))
+		t.name = "Crown%d" % (n + 1)
+	g.set_process(true)
+	g.set_meta(&"crowns", true)
+	return g
+
+
+## A coin kind's icon (the green coins), shimmering.
+static func coin(hud: Hud, sheet: String, px := 40.0) -> HudGlint:
+	var g := make(hud, Vector2(px, px))
+	g._pic(Hud.sprite_icon(sheet), shine_material(false, 0.5), Rect2(0, 0, 1, 1))
+	return g
+
+
+## A player's outline, smooth (the team coins' icon): a round head over rounded shoulders, the arms down its
+## front, an ink edge; lit from the top left. Greys only, so the rainbow tints it (SHINE_GLSL).
+static func person() -> Texture2D:
+	if _person != null:
+		return _person
+	var n := 128
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var ink := Color(0.09, 0.07, 0.14)
+	var head := Vector2(64, 37)
+	var hr := 25.0
+	var line := 6.0
+	for y in n:
+		for x in n:
+			var p := Vector2(x + 0.5, y + 0.5)
+			var dh := p.distance_to(head) - hr
+			# the body: a box with round shoulders, cut off at the bottom
+			var bc := Vector2(64, 104)
+			var bh := Vector2(44, 40)
+			var q := (p - bc).abs() - bh + Vector2(24, 24)
+			var db := Vector2(maxf(q.x, 0.0), maxf(q.y, 0.0)).length() + minf(maxf(q.x, q.y), 0.0) - 24.0
+			db = maxf(db, p.y - 125.0)
+			var d := minf(dh, db)
+			var a := clampf(0.5 - d, 0.0, 1.0)
+			if a <= 0.0:
+				continue
+			var shade := clampf(0.78 + (64.0 - p.x) * 0.0025 + (64.0 - p.y) * 0.0016, 0.55, 1.0)
+			var c := Color(shade, shade, shade)
+			var edge := clampf(d + line + 0.5, 0.0, 1.0)  # (the outline's band inside the edge)
+			if db < 0.0:  # the head's own outline, over the shoulders
+				edge = maxf(edge, clampf(line * 0.5 - absf(dh + line * 0.5) + 0.5, 0.0, 1.0))
+			# the arms: two strokes down the front, a little apart, with round hands
+			for side in [-1.0, 1.0]:
+				var a0 := Vector2(64 + side * 24, 84)
+				var a1 := Vector2(64 + side * 20, 114)
+				var t := clampf((p - a0).dot(a1 - a0) / (a1 - a0).length_squared(), 0.0, 1.0)
+				var da := p.distance_to(a0.lerp(a1, t)) - 3.2
+				edge = maxf(edge, clampf(0.5 - da, 0.0, 1.0) * (1.0 if db < 0.0 else 0.0))
+			img.set_pixel(x, y, Color(c.lerp(ink, edge), a))
+	img.generate_mipmaps()
+	_person = ImageTexture.create_from_image(img)
+	return _person
+
+
+func _process(_dt: float) -> void:
+	if slot == null or not is_instance_valid(slot):
+		queue_free()
+		return
+	var on := slot.is_visible_in_tree()
+	var a := 1.0
+	var n: Node = slot
+	while n is CanvasItem:
+		a *= (n as CanvasItem).modulate.a
+		n = n.get_parent()
+	visible = on and a > 0.01
+	if not visible:
+		return
+	var r := slot.get_global_rect()
+	r = r.grow_individual(r.size.x * (grow - 1.0) * 0.5, r.size.y * (grow - 1.0) * 0.5,
+		r.size.x * (grow - 1.0) * 0.5, r.size.y * (grow - 1.0) * 0.5)
+	position = r.position
+	size = r.size
+	modulate.a = a
+	if has_meta(&"crowns"):  # gold, silver, bronze: each held a while, then fading into the next
+		var t := fmod(Time.get_ticks_msec() / 1000.0, 7.5) / 2.5
+		var i := int(t)
+		var f := smoothstep(0.6, 1.0, t - float(i))
+		var nxt := get_node("Crown%d" % ((i + 1) % 3 + 1)) as CanvasItem
+		for k in 3:
+			var c := get_node("Crown%d" % (k + 1)) as CanvasItem
+			c.modulate.a = 1.0 if k == i else (f if c == nxt else 0.0)
+		if f > 0.0 and nxt.get_index() != get_child_count() - 1:  # (the one fading in goes on top)
+			move_child(nxt, -1)

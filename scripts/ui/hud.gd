@@ -74,6 +74,9 @@ var _panel_selected := -1         # its picked row (a tap measures from it)
 var _chips_by_slot: Dictionary = {}  # slot -> Chip
 var _root: Control
 var _cache: UiCache               # everything but the menu drawn as one picture, made again only on a change
+var _glints: Control             # the top bar's moving icons, drawn live over their slots (HudGlint)
+var _title_icon: HBoxContainer
+var _under_title: Control
 var _live: Control                # what stays drawn live over it: the menu (it takes taps) and its blur (reads the screen)
 var _coins: Label
 var _medal_icons: Array[TextureRect] = []
@@ -102,6 +105,11 @@ func _ready() -> void:
 	_cache = UiCache.new()
 	add_child(_cache)
 	_cache.holder.add_child(root)
+	_glints = Control.new()  # (moving icons over the cached picture's still plates: HudGlint)
+	_glints.name = "Glints"
+	_glints.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_glints.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_glints)
 	_live = Control.new()
 	_live.name = "Live"
 	_live.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -115,8 +123,12 @@ func _ready() -> void:
 	var info_box := VBoxContainer.new()
 	info_box.add_theme_constant_override("separation", 0)
 	info.add_child(info_box)
+	var title_row := HBoxContainer.new()
+	title_row.add_theme_constant_override("separation", 8)
+	info_box.add_child(title_row)
+	_title_icon = title_row  # (an island's globe goes in front of its name: set_title_icon)
 	_title = pixel_label(28)
-	info_box.add_child(_title)
+	title_row.add_child(_title)
 	var trow := HBoxContainer.new()
 	trow.add_theme_constant_override("separation", 8)
 	trow.visible = false  # until there's a time to show (the map has none)
@@ -401,6 +413,10 @@ func _process(delta: float) -> void:
 	var sig := "%s %s %d %d %s %s %d" % [str(_root.size), str(_top_span()), _chips.get_child_count(), _chips_top.get_child_count(),
 		str(_chips.get_combined_minimum_size()), str(_chips_top.get_combined_minimum_size()), roundi(_top_plates_bottom())]
 	_glide_cards(delta)
+	if _under_title != null and is_instance_valid(_under_title):
+		var at := Vector2(_info_plate.position.x, _info_plate.position.y + _info_plate.size.y + 6.0)
+		if _under_title.position != at:  # (only on a change: a move makes the HUD's picture again)
+			_under_title.position = at
 	if sig != _layout_sig:  # (a plate changed size, the window did, a card came or went)
 		_layout_sig = sig
 		_layout_player_chips()
@@ -413,6 +429,32 @@ func _process(delta: float) -> void:
 
 func set_title(text: String) -> void:
 	_title.text = text
+
+
+## A moving icon in front of the title (an island's globe: HudGlint.globe).
+func set_title_icon(g: HudGlint) -> void:
+	for c in _title_icon.get_children():
+		if c != _title:
+			c.queue_free()
+	_title_icon.add_child(g.slot)
+	_title_icon.move_child(g.slot, 0)
+	g.slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+
+## A piece drawn live but under the menus and their blur (the island's compass and minimap).
+func add_under_menus(c: Node) -> void:
+	add_child(c)
+	move_child(c, _live.get_index())
+
+
+## A plate kept just under the title's, lined up with its left edge (an island's green coins).
+func set_under_title(c: Control) -> void:
+	_under_title = c
+	_root.add_child(c)
+
+
+func add_glint(g: HudGlint) -> void:
+	_glints.add_child(g)
 
 
 func set_time(seconds: float) -> void:

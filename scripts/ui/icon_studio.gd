@@ -119,6 +119,8 @@ func _process(_delta: float) -> void:
 				img = _side(img, _busy.ends_with("|pixel"))
 			else:
 				img = _trim(img, _busy.begins_with("player|") and _busy.ends_with("|1"))
+				if _busy.begins_with("model|seed_"):  # (the islands' seeds: a thin white edge, to read on any ground)
+					img = _outline(img, 3, Color.WHITE)
 			_cache[_busy] = ImageTexture.create_from_image(img)
 		if is_instance_valid(_subject):
 			_subject.queue_free()
@@ -147,7 +149,7 @@ func _process(_delta: float) -> void:
 		_side_camera()
 	else:
 		_cam.projection = Camera3D.PROJECTION_PERSPECTIVE
-		_frame(_subject, key.begins_with("player|") and key.ends_with("|1"))
+		_frame(_subject, key.begins_with("player|") and key.ends_with("|1"), key.begins_with("model|seed_"))
 	_busy = key
 	_wait = FRAMES
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -198,6 +200,26 @@ static func _trim(img: Image, head: bool) -> Image:
 	out.blit_rect(img, used, Vector2i((side - used.size.x) / 2, side - used.size.y - (side - used.size.y) / 2 if not head else side - used.size.y))
 	if side > 128:
 		out.resize(128, 128, Image.INTERPOLATE_LANCZOS)
+	return out
+
+
+## `img` with an edge `px` wide round what's drawn, in `col`, smooth (its alpha spread out, under the picture).
+static func _outline(img: Image, px: int, col: Color) -> Image:
+	var w := img.get_width()
+	var h := img.get_height()
+	var shape := Image.create(w, h, false, Image.FORMAT_RGBA8)  # (its silhouette in `col`)
+	for y in h:
+		for x in w:
+			var v := img.get_pixel(x, y).a
+			if v > 0.0:
+				shape.set_pixel(x, y, Color(col, v))
+	var out := Image.create(w + px * 2, h + px * 2, false, Image.FORMAT_RGBA8)
+	out.fill(Color(0, 0, 0, 0))
+	for dy in range(-px, px + 1):  # (stamped round a disc: native blits, quick)
+		for dx in range(-px, px + 1):
+			if dx * dx + dy * dy <= px * px + 1:
+				out.blend_rect(shape, Rect2i(0, 0, w, h), Vector2i(px + dx, px + dy))
+	out.blend_rect(img, Rect2i(0, 0, w, h), Vector2i(px, px))
 	return out
 
 
@@ -257,7 +279,7 @@ func _make(key: String) -> Node3D:
 
 ## The camera on the subject: from its front and a little to the side and above; `head`: just the head and
 ## shoulders (a card's portrait), else all of it.
-func _frame(subject: Node3D, head: bool) -> void:
+func _frame(subject: Node3D, head: bool, left := false) -> void:
 	var box := AABB()
 	var first := true
 	for mi in subject.find_children("*", "MeshInstance3D", true, false):
@@ -284,6 +306,8 @@ func _frame(subject: Node3D, head: bool) -> void:
 	var radius := maxf(box.size.length() * 0.5, 0.01)
 	var dist := radius / tan(deg_to_rad(_cam.fov * 0.5)) * 1.05
 	var dir := Vector3(0.85, 0.28, 0.45).normalized()  # (a three-quarter view: the models face +x)
+	if left:  # (from its other side: it faces the left of the picture, front still showing)
+		dir.z = -dir.z
 	_cam.position = centre + dir * dist
 	_cam.look_at(centre, Vector3.UP)
 	_cam.near = maxf(dist - radius * 2.0, 0.01)

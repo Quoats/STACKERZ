@@ -534,6 +534,7 @@ func apply_settings() -> void:
 ## resolution follows the frame rate (lower when it's slow, back up when there's room); a PC
 ## keeps 100%. The 2D levels' camera makes up for the UI size (StageCamera), so a level shows
 ## the same either way.
+const PC_UI := 1.2   # (a PC's own size: everything a fifth bigger than drawn; a phone's fits its screen)
 const UI_SIZES := {"ui_100": 1.0, "ui_115": 1.15, "ui_130": 1.3, "ui_145": 1.45}
 const RES_SCALES := {"res_100": 1.0, "res_85": 0.85, "res_70": 0.7, "res_50": 0.5}
 var _ui_scale := 1.0
@@ -777,7 +778,7 @@ func _wanted_ui_scale() -> float:
 	if UI_SIZES.has(mode):
 		return UI_SIZES[mode]
 	if not phone_web():
-		return 1.0
+		return PC_UI
 	var css = JavaScriptBridge.eval("Math.min(window.innerWidth, window.innerHeight)", true)
 	var short := float(css) if css != null else 0.0
 	if short <= 0.0 or short >= 700.0:

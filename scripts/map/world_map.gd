@@ -94,6 +94,7 @@ var _grab_buf: Dictionary = {}         # slot -> ticks left
 var _coins: Array[Dictionary] = []    # {node, key, kind, power}
 var grounds: MapGrounds  # the course grounds: crumble slabs, bounce pads, conveyors, molten lava
 var _crowns: Array[Dictionary] = []  # the island crowns' sprites (MapBuilder.crown_look: 3D or the picture, live)
+var _travel_plate: Control       # the bottom-right fast-travel hold (lifted over the cards as the hints are)
 var _hint_plate: Control         # the bottom-left button hints (hidden on a phone held upright: they'd run under the P1 card)
 var _hint_lift := 0.0           # how far they're lifted above the player cards (_place_hints)
 var _portals: Array[Node3D] = []  # a 3D section's ring portals (MapBuilder.portal): out to the level, and the way in
@@ -159,6 +160,7 @@ var _card_medals: Array[TextureRect] = []
 var _card_for := ""
 var _card_slot := -1  # whose the level card is: the first to step on, until they step off
 var _bank_label: Label
+var _seed_icon: TextureRect   # the top bar's seed: its sprite till its 3D model's picture is ready (IconStudio)
 var _level_tally := Callable()  # a level's 3D part: refreshes the HUD's count of its crowns, seeds, sprouts
 var _fade: ColorRect
 var _t := 0.0
@@ -794,28 +796,93 @@ func team_coins() -> int:
 	return n
 
 
-## The bottom-left button hints: hidden on a phone held upright, and lifted above the player cards when
-## they'd run under them (a phone's narrow screen with a few players, or lots of players on a PC).
-func _place_hints() -> void:
-	if _hint_plate == null or hud == null:
+## Splitscreen: a small compass on top of each of this machine's players' cards, turned as that player's own view
+## is (the big one along the top only follows the first view's camera). Below the card when it's in the top row.
+func _card_compasses(on: bool, dt: float) -> void:
+	for slot: int in _card_compass.keys():
+		var gone: bool = not players.any(func(p: MapPlayer) -> bool: return p.slot == slot)
+		if gone:
+			var c: MapCompass = _card_compass[slot]
+			var cc: Variant = c.get_meta(&"cache", null)
+			(cc if cc != null else c).queue_free()
+			_card_compass.erase(slot)
+	if not on and _card_compass.is_empty():
 		return
-	if Session.phone_web():
+	var view := get_viewport().get_visible_rect().size
+	for p in players:
+		if not _is_mine(p.slot) or BotBrain.is_bot(int(_devices.get(p.slot, 0))):
+			continue
+		var chip := hud._chips_by_slot.get(p.slot) as Control
+		if chip == null or not is_instance_valid(chip):
+			continue
+		var c: MapCompass = _card_compass.get(p.slot)
+		if c == null:
+			if not on:
+				continue
+			c = MapCompass.new(self)
+			c.name = "Compass%d" % p.slot
+			c.gather(map)
+			hud.add_under_menus(CachedCanvas.new(c))
+			_card_compass[p.slot] = c
+		var cam := camera
+		if split != null:
+			for i in split.groups.size():
+				if p in (split.groups[i] as Array):
+					cam = split.camera_of(i)
+		var r := chip.get_global_rect()
+		c.set_small(clampf(r.size.x - 16.0, 140.0, 320.0), CARD_COMPASS_H)
+		var below := r.get_center().y < view.y * 0.5  # (a card in the top row: under it)
+		c.position = Vector2(r.get_center().x - c.wide * 0.5,
+			r.end.y + 4.0 if below else r.position.y - c.high - c.lane - 2.0).round()
+		var shown := on and chip.is_visible_in_tree() and cam != null and is_instance_valid(cam)
+		if cam != null and is_instance_valid(cam):
+			var fwd := -cam.global_basis.z
+			c.follow(atan2(-fwd.x, -fwd.z), cam.global_position, shown, dt)
+		else:
+			c.follow(0.0, Vector3.ZERO, false, dt)
+
+
+## How far over a bottom-row card its small compass reaches (splitscreen), so the tips sit over that too.
+func _card_compass_top(chip: Control) -> float:
+	var r := chip.get_global_rect()
+	for slot: int in _card_compass:
+		if hud._chips_by_slot.get(slot) == chip:
+			var c: MapCompass = _card_compass[slot]
+			var cc: Variant = c.get_meta(&"cache", null)  # (CachedCanvas holds where it is)
+			var at: Vector2 = (cc as Control).position if cc != null else c.position
+			if c.visible and at.y < r.position.y:
+				return at.y
+	return r.position.y
+
+
+## The bottom tips (the button hints on the left, the fast-travel hold on the right): the hints hidden on a phone
+## held upright; both sit just above the bottom row of player cards when there is one, the same on both sides
+## (and in splitscreen), else down in the corners.
+func _place_hints() -> void:
+	if hud == null:
+		return
+	if _hint_plate != null and Session.phone_web():
 		var vs := get_viewport().get_visible_rect().size
 		_hint_plate.visible = vs.x > vs.y
-	var r := _hint_plate.get_global_rect()
-	var bottom := r.end.y + _hint_lift  # (where it sits unlifted)
+	var view := get_viewport().get_visible_rect().size
 	var top := INF
 	for c: Variant in hud._chips_by_slot.values():
 		var chip := c as Control
 		if chip != null and is_instance_valid(chip) and chip.is_visible_in_tree():
 			var cr := chip.get_global_rect()
-			if cr.get_center().y > bottom * 0.5 and cr.position.x < r.end.x and cr.end.x > r.position.x:  # (the bottom row's)
-				top = minf(top, cr.position.y)
-	var lift := maxf(bottom - top + 6.0, 0.0) if top < INF else 0.0
-	if absf(lift - _hint_lift) > 0.5:
-		_hint_lift = lift
-		_hint_plate.offset_top = -38.0 - lift
-		_hint_plate.offset_bottom = -8.0 - lift
+			if cr.get_center().y > view.y * 0.5:  # (the bottom row's, and any small compass on top of one)
+				top = minf(top, _card_compass_top(chip))
+	for plate: Control in [_hint_plate, _travel_plate]:
+		if plate == null or not is_instance_valid(plate):
+			continue
+		var was := float(plate.get_meta(&"lift", 0.0))
+		var bottom := plate.get_global_rect().end.y + was  # (where it sits unlifted)
+		var lift := maxf(bottom - top + 6.0, 0.0) if top < INF else 0.0
+		if absf(lift - was) > 0.5:
+			plate.set_meta(&"lift", lift)
+			plate.offset_top = -38.0 - lift
+			plate.offset_bottom = -8.0 - lift
+	_hint_lift = float(_hint_plate.get_meta(&"lift", 0.0)) if _hint_plate != null else 0.0
 
 
 ## Where the minimap goes in splitscreen: where the views meet - of the corners where three or more views' borders
@@ -900,8 +967,12 @@ func _process(delta: float) -> void:
 	_place_hints()
 	if compass != null and camera != null:  # (an island's compass: not in a level's part, a party game, a cinematic, nor over a menu)
 		var fwd := -camera.global_basis.z
-		compass.follow(atan2(-fwd.x, -fwd.z), camera.global_position, _opening_t <= 0.0 and not InputHub.map_open
-			and _menu == null and not _paused and not in_section() and game == null and _beam == Beam.NONE, delta)
+		var compass_on := _opening_t <= 0.0 and not InputHub.map_open and _menu == null and not _paused \
+			and game == null and _beam == Beam.NONE
+		var parted := split != null and split.active  # (splitscreen: each player's own small one over their card instead)
+		compass.split_off = parted and compass_on
+		compass.follow(atan2(-fwd.x, -fwd.z), camera.global_position, compass_on and not parted, delta)
+		_card_compasses(compass_on and parted, delta)
 	if minimap != null and camera != null:
 		var mine: Array = players.filter(func(p: MapPlayer) -> bool: return _is_mine(p.slot))
 		minimap.follow(-camera.global_basis.z, mine, _minimap_spot(), bool(Session.settings.get("minimap", true))
@@ -948,6 +1019,13 @@ func _process(delta: float) -> void:
 		_green_label.text = "%d/%d" % [green_found(), greens_needed()]
 	if _level_tally.is_valid():  # (a level's 3D part: what's been found in this level)
 		_level_tally.call()
+	if _seed_icon != null and _seed_icon.has_meta(&"key") and Engine.get_process_frames() % 20 == 0:
+		var key := str(_seed_icon.get_meta(&"key"))  # (the seed's 3D model picture, once IconStudio has drawn it)
+		var t := Hud.model_icon(key, key)
+		if t != _seed_icon.texture:
+			_seed_icon.texture = t
+		if not Styles.models("hud") or IconStudio.icon("model|" + key) != null:
+			_seed_icon.remove_meta(&"key")
 	for c in _chests:  # an opened chest's lid pops up, tips and fades, then the chest pops away (presentation)
 		if float(c.lid_t) < 0.0:
 			continue
@@ -2483,6 +2561,8 @@ func _clear_of_ground(look: Vector3, cam: Vector3) -> float:
 ## island's "areas": [name, x, z, radius in cells] - the nearest whose circle they're inside). Presentation only.
 var _title_base := ""
 var compass: MapCompass
+var _card_compass := {}     # slot -> its small compass over the player's card (splitscreen: each view's own way)
+const CARD_COMPASS_H := 30.0
 var _crown_label: Label  # the tally's crown count (an island crown found bumps it)
 var minimap: MapMinimap   # the live minimap (top right; where the views meet in splitscreen)
 var split: MapSplit       # splitscreen for this machine's players far apart (an island)
@@ -2522,7 +2602,7 @@ func _area_title(delta: float) -> void:
 			best = str(a[0])
 	if best != _area:
 		_area = best
-		hud.set_title(_title_base + ("   -   " + best if best != "" else ""))
+		hud.set_title(_title_base + (" - " + best if best != "" else ""))
 
 
 ## The rest of the sea from an open island (MapScreen.LAYOUT): every other island as a low, simple shape where it
@@ -2613,6 +2693,25 @@ func _walk_bridges() -> void:
 				return
 
 
+## Which island a level's 3D part belongs to (Session.WORLDS): by the island's own level list, else by the
+## level's number (the 3D levels are numbered after the campaign's); -1 for none.
+func _section_island() -> int:
+	var key := str(section.get("path", "")).get_slice("#", 0)
+	var w := Session.world_index_of(key)
+	if w < 0:
+		var i := Session.index_of_path(key)
+		if i >= 0:
+			w = Session.world_of_level(i)
+	return w
+
+
+## The " : " between a top-bar icon and its number.
+static func _colon() -> Label:
+	var c := UiKit.text(26, UiKit.SUB_COLOR)
+	c.text = ":"
+	return c
+
+
 func _build_hud() -> void:
 	hud = Hud.new()
 	_mini = MiniPause.new(self)
@@ -2624,15 +2723,23 @@ func _build_hud() -> void:
 			for n in map.nodes:
 				if str(n.get("level", "")) == lp:
 					world_no = w + 1
-	_title_base = "WORLD %d   %s" % [world_no, map.name] if world_no > 0 else map.name
+	var isle := Session.island_of_map(map.path, map.name) if map != null else -1
+	_title_base = "WORLD %d : %s" % [world_no, map.name] if world_no > 0 else map.name
+	if in_section():  # a level's 3D part: as its island's, "WORLD 2 : Frost Peaks - Icicle Ascent"
+		isle = _section_island()
+		if isle >= 0 and isle < Session.WORLDS.size():
+			_title_base = "WORLD %d : %s - %s" % [isle + 1, str(Session.WORLDS[isle].name), map.name]
 	hud.set_title(_title_base)
-	if not in_section() and game == null:  # the compass along the top (and the notices drop in under it)
+	if game == null:  # the island's globe in front of its name, its own colours (HudGlint)
+		hud.set_title_icon(HudGlint.globe(hud, isle if isle >= 0 else world_no - 1))
+	if game == null:  # the compass along the top (and the notices drop in under it); a level's 3D part has one too
 		compass = MapCompass.new(self)
 		compass.gather(map)
-		hud.add_child(CachedCanvas.new(compass))  # (each drawn into its own picture, made every other frame)
+		hud.add_under_menus(CachedCanvas.new(compass))  # (each drawn into its own picture, made every other frame)
+	if not in_section() and game == null:
 		minimap = MapMinimap.new(self)
 		minimap.gather(map)
-		hud.add_child(CachedCanvas.new(minimap))
+		hud.add_under_menus(CachedCanvas.new(minimap))
 	var tally_panel := Hud._plate()
 	tally_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	tally_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -2646,78 +2753,73 @@ func _build_hud() -> void:
 	var tally := HBoxContainer.new()
 	tally.add_theme_constant_override("separation", 8)
 	tally_panel.add_child(tally)
-	# the team's coins (every wallet on the map, added up): a plate of their own just left of the compass, so the
-	# compass stays in the middle of the screen (MapCompass.coins); in the tally where there's no compass
-	var bank_row := tally
-	if compass != null:
-		var coins_plate := Hud._plate()
-		coins_plate.name = "TeamCoins"
-		hud.add_cached(coins_plate)
-		bank_row = HBoxContainer.new()
-		bank_row.add_theme_constant_override("separation", 8)
-		coins_plate.add_child(bank_row)
-		compass.coins = coins_plate
-	var team := UiKit.text(22, UiKit.SUB_COLOR)
-	team.text = "Team coins"
-	bank_row.add_child(team)
-	var bank_coin := Hud._icon(Hud.coin_icon(), 32)
-	HudArt.smooth(bank_coin)
-	bank_row.add_child(bank_coin)
+	# the team's coins (every wallet on the map, added up), first in the tally
+	tally.add_child(HudGlint.team(hud, 40).slot)  # (a player's outline with a coin behind: everyone's coins)
+	tally.add_child(_colon())
 	_bank_label = UiKit.text(28)
 	_bank_label.text = "%d" % team_coins()
-	bank_row.add_child(_bank_label)
-	if compass == null:
-		var gap := Control.new()
-		gap.custom_minimum_size = Vector2(10, 0)
-		tally.add_child(gap)
+	tally.add_child(_bank_label)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(10, 0)
+	tally.add_child(gap)
 	# and the medals found on this save
 	var medal_total := Session.crowns_total()  # (the levels', the islands' and the green crowns)
-	var ml_name := UiKit.text(22, UiKit.SUB_COLOR)
-	ml_name.text = "Crowns"
-	tally.add_child(ml_name)
-	tally.add_child(Hud._icon(Hud.sprite_icon("medal"), 36))
+	var crowns := HudGlint.crowns(hud, 40)
+	crowns.grow = 1.5  # (bigger than the plate's height: the crown sits level with its number)
+	tally.add_child(crowns.slot)
+	tally.add_child(_colon())
 	var ml := UiKit.text(28)
 	ml.text = "%d" % medal_total
 	_crown_label = ml
 	tally.add_child(ml)
-	if _greens_total > 0:  # this place's green coins, found of its ten
-		var gg := Control.new()
-		gg.custom_minimum_size = Vector2(10, 0)
-		tally.add_child(gg)
-		var gn := UiKit.text(22, UiKit.SUB_COLOR)
-		gn.text = "Green"
-		tally.add_child(gn)
-		var gi := Hud._icon(Hud.sprite_icon(CoinKinds.GREEN), 30)
-		HudArt.smooth(gi)
-		tally.add_child(gi)
+	# this place's green coins, found of its ten: a plate of their own just under the title, on the left
+	if _greens_total > 0:
+		var greens_plate := Hud._plate()
+		greens_plate.name = "GreenCoins"
+		hud.set_under_title(greens_plate)
+		greens_plate.visible = game == null
+		var green_row := HBoxContainer.new()
+		green_row.add_theme_constant_override("separation", 8)
+		greens_plate.add_child(green_row)
+		green_row.add_child(HudGlint.coin(hud, CoinKinds.GREEN, 38).slot)
+		green_row.add_child(_colon())
 		_green_label = UiKit.text(28)
 		_green_label.text = "%d/%d" % [green_found(), greens_needed()]
-		tally.add_child(_green_label)
+		green_row.add_child(_green_label)
 	var level_w: Node = section.get("world") if in_section() else null
 	var gap2 := Control.new()
 	gap2.custom_minimum_size = Vector2(10, 0)
 	tally.add_child(gap2)
-	var sd_name := UiKit.text(22, UiKit.SUB_COLOR)
-	sd_name.text = "Seeds"
-	tally.add_child(sd_name)
 	var w := Session.island_of_map(map.path, map.name) if map != null else -1
 	if in_section():  # (a level's 3D section: its level's island)
-		w = Session.world_index_of(str(section.get("path", "")).get_slice("#", 0))
-	sd_name.text = MapMenus.seed_name(w) + "s"  # (this island's own seeds: what its shop takes)
-	tally.add_child(Hud._icon(Hud.sprite_icon("seed_" + str(Session.SEED_KINDS[maxi(w, 0)])), 32))
-	var sl := UiKit.text(28)
+		w = _section_island()
+	var sl := UiKit.text(28)  # "20 Pinecones" and the seed: its count, this island's own seeds (what its shop takes)
 	sl.text = "%d" % Session.island_seeds(w)
 	_seed_label = sl
 	_seed_island = w
 	tally.add_child(sl)
+	var sd_name := UiKit.text(22, UiKit.SUB_COLOR)
+	sd_name.text = MapMenus.seed_name(w) + "s"
+	tally.add_child(sd_name)
+	var seed_key := "seed_" + str(Session.SEED_KINDS[maxi(w, 0)])
+	_seed_icon = Hud._icon(Hud.model_icon(seed_key, seed_key), 42)  # (its 3D model once that's drawn: _hud_tick)
+	_seed_icon.set_meta(&"key", seed_key)
+	HudArt.smooth(_seed_icon)
+	tally.add_child(_seed_icon)
 	if level_w != null:  # a level's 3D part: its crowns, seeds and sprouts, as the level's own screen counts them
 		_seed_label = null
 		var sp_name := UiKit.text(22, UiKit.SUB_COLOR)
 		sp_name.text = "Sprouts"
 		var sp := UiKit.text(28)
 		if int(level_w.get("rescue_total")) > 0:
-			tally.add_child(sp_name)
+			var sg := Control.new()
+			sg.custom_minimum_size = Vector2(10, 0)
+			tally.add_child(sg)
 			tally.add_child(sp)
+			tally.add_child(sp_name)
+			var sprout := Hud._icon(Hud.sprite_icon("sprout_v0"), 40)
+			HudArt.smooth(sprout)
+			tally.add_child(sprout)
 		_level_tally = func() -> void:
 			if not is_instance_valid(level_w):
 				return
@@ -2756,6 +2858,7 @@ func _build_hud() -> void:
 	travel_panel.offset_bottom = -8
 	travel_panel.add_to_group(&"pad_hints")
 	hud.add_cached(travel_panel)
+	_travel_plate = travel_panel
 	var travel_row := HBoxContainer.new()
 	travel_row.add_theme_constant_override("separation", 4)
 	travel_panel.add_child(travel_row)

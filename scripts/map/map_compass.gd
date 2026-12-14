@@ -6,10 +6,10 @@ class_name MapCompass extends Control
 ## narrower when that's tight, and drops in under them when there's no room. Presentation only: it reads the map and
 ## this machine's camera, never the game.
 
-const WIDE := 640.0       # the strip's widest (it shows SPAN degrees then; fewer when it's narrower)
+const WIDE := 607.0       # the strip's widest (it shows SPAN degrees then; fewer when it's narrower)
 const SLIM := 300.0       # narrower than this between the plates: it goes under them instead
 const PAD := 14.0         # clear of the plates either side
-const HIGH := 50.0
+const HIGH := 67.0        # (taller than the plates either side: the bar's centrepiece)
 const LANE := 30.0        # the pins' lane under the strip
 const SPAN := 180.0
 const REACH := 170.0      # places further than this (world units) don't show
@@ -36,6 +36,10 @@ var _show := 0.0         # fades in and out
 var accent := Color(1, 0.86, 0.3)
 var wide := WIDE         # this frame's width
 var span := SPAN         # and how many degrees that shows
+var mini := false       # a small one over a player's card (splitscreen): its owner places it, no plates beside it
+var high := HIGH         # the strip's height (a small one's less; everything on it scales with it)
+var lane := LANE
+var split_off := false   # hidden for the splitscreen's own small ones: the plate beside it stays
 var coins: Control       # the team's coins plate (WorldMap): kept just left of the strip, the strip still centred
 const COINS_GAP := 10.0
 
@@ -71,37 +75,36 @@ func follow(yaw: float, from: Vector3, on: bool, dt: float) -> void:
 	_show = move_toward(_show, 1.0 if on else 0.0, dt * 4.0)
 	visible = _show > 0.0
 	modulate.a = _show
-	_fit()
+	if not mini:
+		_fit()
 	if CachedCanvas.due(self, PackedInt32Array([roundi(heading * 4.0), roundi(from.x * 2.0), roundi(from.z * 2.0), roundi(size.x),
 			roundi(size.y), roundi(position.y)])):  # (a new picture every few frames, when it turns or moves: CachedCanvas)
 		queue_redraw()
 
 
-## Into the gap between the top plates: as wide as it can be there (up to WIDE), as near the middle of the screen as
-## the gap lets it; under the plates (and any top row of player cards) when the gap's too narrow. The notices drop in
-## under wherever it ends up.
+## Always in the middle of the screen, whatever the plates either side say: as wide as the room either side of the
+## middle lets it be (up to WIDE); under the plates (and any top row of player cards) when that's too narrow. The
+## team's coins sit just left of it. The notices drop in under wherever it ends up.
 func _fit() -> void:
 	var hud: Hud = host.hud
 	if hud == null:
 		return
 	var view := host.get_viewport().get_visible_rect().size  # (the screen: it may draw inside a CachedCanvas)
 	var free := hud.top_free()
-	var left := free.x + PAD
-	var right := free.y - PAD
+	var mid := view.x * 0.5
 	var cw := 0.0  # (room for the coins plate on the strip's left)
 	if coins != null and is_instance_valid(coins):
 		cw = coins.get_combined_minimum_size().x + COINS_GAP
-		left += cw
-	var top := hud.top_edge() + 12.0
-	if right - left < SLIM:  # (no room up there: a row of its own under the plates)
-		left = PAD + cw
-		right = view.x - PAD
+	var top := hud.top_edge() + 6.0
+	var half := minf(mid - (free.x + PAD + cw), free.y - PAD - mid)  # (the same either side: it stays centred)
+	if half * 2.0 < SLIM:  # (no room up there: a row of its own under the plates, still in the middle)
+		half = minf(WIDE * 0.5, mid - PAD - cw)
 		top = free.z + 8.0
 	if hud.top_inset() > 0.0:
 		top = maxf(top, hud.top_inset() + 4.0)
-	wide = minf(WIDE, right - left)
+	wide = minf(WIDE, half * 2.0)
 	span = SPAN * clampf(wide / WIDE, 0.6, 1.0)
-	var x := clampf(view.x * 0.5 - wide * 0.5, left, right - wide)
+	var x := mid - wide * 0.5
 	position = Vector2(x, top).round()
 	size = Vector2(wide, HIGH + LANE)
 	if cw > 0.0:
@@ -109,10 +112,21 @@ func _fit() -> void:
 		var at := Vector2(x - cw, top + (HIGH - cs.y) * 0.5).round()
 		if coins.position != at:  # (only on a change: a move makes the HUD's picture again)
 			coins.position = at
-		coins.visible = visible
-		if not is_equal_approx(coins.modulate.a, modulate.a):
-			coins.modulate.a = modulate.a
+		coins.visible = visible or split_off
+		var ca := 1.0 if split_off else modulate.a
+		if not is_equal_approx(coins.modulate.a, ca):
+			coins.modulate.a = ca
 	hud.toast_drop = (top + HIGH + LANE + 6.0 - Hud.TOAST_TOP) if visible else 0.0
+
+
+## A small one (mini): `w` wide and `h` high (its pins' lane under it scaled to match).
+func set_small(w: float, h: float) -> void:
+	mini = true
+	wide = w
+	high = h
+	lane = LANE * h / HIGH
+	span = SPAN * clampf(w / WIDE, 0.6, 1.0)
+	size = Vector2(wide, high + lane)
 
 
 func _x_of(bearing: float) -> float:  # (where a bearing lies on the strip; NAN off it)
@@ -124,13 +138,14 @@ func _x_of(bearing: float) -> float:  # (where a bearing lies on the strip; NAN 
 
 func _draw() -> void:
 	var font := get_theme_font("font", "Label")
+	var k := high / 62.0  # (what its sizes below were drawn for)
 	# the strip: dark glass with the island's colour along its edges, faded out at both ends
-	var bar := Rect2(0, 0, wide, HIGH)
+	var bar := Rect2(0, 0, wide, high)
 	var st := StyleBoxFlat.new()
 	st.bg_color = Color(0.03, 0.04, 0.09, 0.74)
 	st.border_color = Color(accent, 0.45)
 	st.set_border_width_all(2)
-	st.set_corner_radius_all(12)
+	st.set_corner_radius_all(int(12 * k))
 	draw_style_box(st, bar)
 	# ticks: every 5 degrees a short one, every 15 a longer one with its bearing, the eight names
 	var texts: Array = []  # [at, words, size, outline, colour]: drawn after all the shapes (Batch2D: they share a draw call)
@@ -145,20 +160,20 @@ func _draw() -> void:
 				var nm: String = NAMES[b]
 				var big := nm.length() == 1
 				var col := Color(1.0, 0.86, 0.3) if b == 0 else Color(1, 1, 1)
-				var fs := 24 if big else 16
+				var fs := maxi(roundi((30 if big else 19) * k), 9)
 				var w := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-				texts.append([Vector2(x - w * 0.5, HIGH - 9), nm, fs, 5, Color(0, 0, 0, 0.8 * edge)])
-				texts.append([Vector2(x - w * 0.5, HIGH - 9), nm, fs, 0, Color(col, edge)])
+				texts.append([Vector2(x - w * 0.5, high - 11 * k), nm, fs, maxi(roundi(6 * k), 3), Color(0, 0, 0, 0.8 * edge)])
+				texts.append([Vector2(x - w * 0.5, high - 11 * k), nm, fs, 0, Color(col, edge)])
 			elif b % 15 == 0:
-				Batch2D.line(self, Vector2(x, HIGH - 14), Vector2(x, HIGH - 4), Color(1, 1, 1, 0.75 * edge), 2.0)
-				if absf(x - wide * 0.5) < 34.0:  # (the bearing's there)
+				Batch2D.line(self, Vector2(x, high - 18 * k), Vector2(x, high - 5 * k), Color(1, 1, 1, 0.75 * edge), 2.5 * k)
+				if absf(x - wide * 0.5) < 34.0 * k or mini:  # (the bearing's there; a small one has no numbers)
 					deg += 5.0
 					continue
 				var t := str(b)
-				var tw := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-				texts.append([Vector2(x - tw * 0.5, 15), t, 12, 0, Color(1, 1, 1, 0.5 * edge)])
+				var tw := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+				texts.append([Vector2(x - tw * 0.5, 18), t, 14, 0, Color(1, 1, 1, 0.5 * edge)])
 			else:
-				Batch2D.line(self, Vector2(x, HIGH - 9), Vector2(x, HIGH - 4), Color(1, 1, 1, 0.4 * edge), 1.5)
+				Batch2D.line(self, Vector2(x, high - 11 * k), Vector2(x, high - 5 * k), Color(1, 1, 1, 0.4 * edge), 2.0 * k)
 		deg += 5.0
 	# the places: a pin each, further ones first (the nearest on top)
 	var shown: Array = []
@@ -173,16 +188,18 @@ func _draw() -> void:
 		shown.append([dist, x2, p[1]])
 	shown.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
 	for s: Array in shown:
-		var k := clampf(1.0 - float(s[0]) / REACH, 0.0, 1.0)
+		var near := clampf(1.0 - float(s[0]) / REACH, 0.0, 1.0)
 		var edge2 := 1.0 - pow(absf(float(s[1]) - wide * 0.5) / (wide * 0.5), 3.0)
-		_pin(Vector2(float(s[1]), HIGH + 1.0), str(s[2]), lerpf(0.62, 1.0, k), edge2 * lerpf(0.55, 1.0, k))
+		_pin(Vector2(float(s[1]), high + 1.0), str(s[2]), lerpf(0.62, 1.0, near) * k, edge2 * lerpf(0.55, 1.0, near))
 	# the middle: the bearing along the top, a caret up from the bottom edge
 	var mid := wide * 0.5
-	Batch2D.tri(self, Vector2(mid - 7, HIGH + 1), Vector2(mid + 7, HIGH + 1), Vector2(mid, HIGH - 7), accent)
+	Batch2D.tri(self, Vector2(mid - 9 * k, high + 1), Vector2(mid + 9 * k, high + 1), Vector2(mid, high - 9 * k), accent)
 	var hb := str(int(round(heading)) % 360)
-	var hw := font.get_string_size(hb, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-	texts.append([Vector2(mid - hw * 0.5, 17), hb, 15, 5, Color(0, 0, 0, 0.8)])
-	texts.append([Vector2(mid - hw * 0.5, 17), hb, 15, 0, accent])
+	var hs := maxi(roundi(18 * k), 10)
+	var hw := font.get_string_size(hb, HORIZONTAL_ALIGNMENT_LEFT, -1, hs).x
+	if not mini:  # (a small one: just the strip and its names)
+		texts.append([Vector2(mid - hw * 0.5, 20 * k), hb, hs, 5, Color(0, 0, 0, 0.8)])
+		texts.append([Vector2(mid - hw * 0.5, 20 * k), hb, hs, 0, accent])
 	# the words, outlines first, each size together (each size and outline is its own glyph texture)
 	texts.sort_custom(func(a: Array, b: Array) -> bool:
 		return int(a[3]) > int(b[3]) or (int(a[3]) == int(b[3]) and int(a[2]) < int(b[2])))
@@ -200,7 +217,7 @@ func _pin(at: Vector2, kind: String, s: float, a: float) -> void:
 	var col: Color = look[0]
 	var r := 8.0 * s
 	var tip := at
-	var head := at + Vector2(0, 7.0 + 9.0 * s)
+	var head := at + Vector2(0, (7.0 + 9.0 * s) * minf(high / HIGH * 1.4, 1.0))
 	var ink := Color(0.05, 0.05, 0.1, a)
 	Batch2D.poly(self, PackedVector2Array([head + Vector2(-r * 0.75 - 1.5, -2), head + Vector2(r * 0.75 + 1.5, -2), tip + Vector2(0, -2)]), ink)
 	Batch2D.circle(self, head, r + 2.0, ink)

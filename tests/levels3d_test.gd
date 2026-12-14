@@ -33,6 +33,7 @@ func _ready() -> void:
 	_speedrun_order()
 	_party_pieces()
 	await _race()
+	await _hud_bar()
 	print("LEVELS3D %d passed, %d failed" % [passed, failed])
 	get_tree().quit(1 if failed > 0 else 0)
 
@@ -108,6 +109,30 @@ func _party_pieces() -> void:
 		"a placed spawn starts someone there, a placed block sits its height over the ground under it")
 	var back := MapData.from_dict(md.to_dict(), "")
 	check(back.entities.size() == md.entities.size() and back.extra.has("game"), "...and saving keeps every piece and the game's own settings")
+
+
+## A 3D level played as itself: its top bar as an island's (the globe, "WORLD 1 : <island> - <level>", the compass).
+func _hud_bar() -> void:
+	Session.roster.clear()
+	Session.roster.append({slot = 0, device = 100, color = 0})
+	Session.race = false
+	Session.play_path = ""
+	Session.from_map = false
+	Session.level_index = Session.index_of_path("res://levels/blob_3d.json")
+	var world: World = load("res://scenes/world.tscn").instantiate()
+	get_tree().root.add_child(world)
+	for i in 12:
+		await get_tree().physics_frame
+	var sec: Node = world.section
+	var hud: Hud = sec.get("hud") if sec != null else null
+	check(hud != null and hud._title.text.begins_with("WORLD 1 : %s - " % str(Session.WORLDS[0].name)),
+		"a 3D level's title reads as an island's: WORLD 1 : <island> - <level> (%s)" % (hud._title.text if hud != null else "-"))
+	check(hud != null and hud._title_icon.get_child(0) is Control and hud._title_icon.get_child(0) != hud._title,
+		"...with its island's globe in front")
+	check(sec != null and sec.get("compass") != null, "...and the compass along the top")
+	world.queue_free()
+	Session.level_index = 0
+	await get_tree().process_frame
 
 
 func _race() -> void:
