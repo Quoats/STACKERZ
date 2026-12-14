@@ -2679,3 +2679,11 @@ are saved in the progress file's "achievements" section.
 - **Smoother online between PC and phone**: the PC no longer stalls waiting on a slower phone every frame; each machine keeps a few frames in hand and gently speeds up or slows down instead of freezing (in tests: 38.7 vs 28.3 ticks a second, under half the stalls). Online needs v102 on every player (new network version).
 - **No more drop going into World 1** online after the last 3D minigame.
 - **Lighter islands**: trees, rocks and flowers are drawn in 72 regions, so the parts off screen are skipped (they were one huge mesh drawn in full every frame, shadows too). Island scripts cost about half as much per frame, so phones and PCs stutter less.
+
+## v103 notes
+
+- **New top bar**: the island's own spinning globe before "WORLD 1 : Sunny Meadows - Acorn Grove"; the compass always in the middle and bigger; team coins as a rainbow player with a coin behind, crowns fading gold, silver and bronze, both shimmering; green coins under the title; "20 Acorns" with the seed's 3D model. 3D levels read the same, compass and all.
+- **Bigger UI on PC**: everything a fifth bigger (Settings still has the sizes).
+- **Splitscreen compasses**: each player gets a small compass on their card, turned their own way.
+- **Tidier tips**: the fast-travel tip sits above the player cards like the button hints; the minimap no longer covers the shop and other menus.
+- **Smoother islands**: the ground and path rails are drawn in regions too, so off-screen parts are skipped.
