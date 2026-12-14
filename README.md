@@ -2687,3 +2687,9 @@ are saved in the progress file's "achievements" section.
 - **Splitscreen compasses**: each player gets a small compass on their card, turned their own way.
 - **Tidier tips**: the fast-travel tip sits above the player cards like the button hints; the minimap no longer covers the shop and other menus.
 - **Smoother islands**: the ground and path rails are drawn in regions too, so off-screen parts are skipped.
+
+## v104 notes
+
+- **Achievements belong to the save**: start a fresh save and earn them all again; join a friend online and you play their save's achievements, earning any it hasn't got (your own save is untouched, and your hats stay yours).
+- **Shimmering coins** on every player card.
+- **Tidier top bar**: thin dividers between the coins, crowns and seeds.
