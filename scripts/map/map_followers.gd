@@ -158,6 +158,7 @@ func _fall(s: Sprout, delta: float) -> void:
 	var wet := float(MapPlayer.water_hook.call(at)) if MapPlayer.water_hook.is_valid() else -INF
 	var afloat := wet > -INF and (g == -INF or g < wet - FLOAT_SINK)
 	s.diving = false
+	s.slope_up = Vector3.UP  # (upright unless it's sat on the ground: the end of this)
 	if s.lane == Lane.SKY:  # (a winged pet: flying along over the others, the ground's or the water's height under
 		s.swimming = false    # it, and up after its leader's big jumps and flights)
 		var floor_y := maxf(g, wet) if maxf(g, wet) > -INF else s.lead_y
@@ -208,6 +209,18 @@ func _fall(s: Sprout, delta: float) -> void:
 	else:
 		s.vy = 0.0
 		s.global_position.y = g
+		if absf(g - map.surface_y(at)) < 0.05:  # (sat on the island's slope, not a pad or a prop: leaning with it)
+			s.slope_up = MapPlayer.lean_toward(_ground_normal(at))
+
+
+## The island's ground's slope under a point (its normal); straight up in the cave or off the island.
+func _ground_normal(at: Vector3) -> Vector3:
+	if map == null or MapCave.current != null and MapCave.current.contains(at):
+		return Vector3.UP
+	const E := 0.25
+	var dx := map.surface_y(at - Vector3(E, 0, 0)) - map.surface_y(at + Vector3(E, 0, 0))
+	var dz := map.surface_y(at - Vector3(0, 0, E)) - map.surface_y(at + Vector3(0, 0, E))
+	return Vector3(dx, 2.0 * E, dz).normalized()
 
 
 ## Bodies: pets push each other apart (and step round the players), each line and every line on the map; a pet
@@ -798,6 +811,7 @@ func _fly(p: MapPlayer, s: Sprout, delta: float) -> void:
 		s.fly_v.z = 0.0
 		g = _ground_y(to)
 	var spin := s.fly_t * TAU * 1.6
+	s.upright()
 	s.sprite.rotation.z = spin
 	if s.model != null:
 		s.model.rotation.x = spin
@@ -1116,6 +1130,8 @@ class Sprout extends Node3D:
 	var rest_y := -INF    # over water, the height it floats at (MapFollowers._fall)
 	var lift := 0.0       # how high over the ground it hovers: its leader's jump, a moment later (MapFollowers._air_at)
 	var pace := 0.0       # its leader's speed: it keeps up, however fast they go
+	var slope_up := Vector3.UP  # the up it leans to: the ground's under it, sat on a slope (MapFollowers._fall)
+	var _up := Vector3.UP
 	var blend := 0.0      # how far through the swap to its billboard (Styles.model_blend)
 	var sea := false      # a sea pet: dives after its leader (MapFollowers.SEA_KINDS)
 	var flier := false    # a winged pet: flies up after its leader (MapFollowers.FLY_KINDS)
@@ -1138,8 +1154,22 @@ class Sprout extends Node3D:
 	var detour_t := 0.0           # ...for this much longer
 
 	## In its leader's arms: facing the way they face, legs tucked (its idle), kept with them.
+	## Leaning with the ground it sits on (MapPlayer.lean_toward), turned about where it touches it (its origin): a
+	## round pet then rests against a slope instead of half in it. Presentation only.
+	func lean(delta: float) -> void:
+		_up = _up.slerp(slope_up, 1.0 - exp(-10.0 * delta)).normalized()
+		var b := Basis(Quaternion(Vector3.UP, _up)) if _up.angle_to(Vector3.UP) > 0.001 else Basis.IDENTITY
+		basis = b.scaled(Vector3.ONE * basis.get_scale().x)  # (keeping its size: a pipe's shrink, popping in)
+
+	func upright() -> void:
+		slope_up = Vector3.UP
+		_up = Vector3.UP
+		basis = Basis.from_scale(Vector3.ONE * basis.get_scale().x)
+
 	func carried_pose(p: MapPlayer, delta: float) -> void:
 		_t += delta
+		if _up != Vector3.UP:
+			upright()
 		sprite.position.y = 0.0
 		if sprite.animation != &"idle":
 			sprite.play(&"idle")
@@ -1225,6 +1255,7 @@ class Sprout extends Node3D:
 			sprite.play(anim)
 		sprite.position.y = absf(sin(_t * 11.0)) * 0.22 if moving and not wet else 0.0
 		shadow.visible = not wet  # (no shadow on the water: its wake instead)
+		lean(delta)
 		var rock := sin(_t * (4.5 if moving else 2.2) + float(variant)) * (0.16 if moving else 0.08) if swimming else 0.0
 		sprite.rotation.z = rock  # (rocking side to side as it paddles)
 		if model != null:  # its model hops and turns with it, in step with the billboard's frames

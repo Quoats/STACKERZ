@@ -220,6 +220,7 @@ var stack_name_labels: Array[Label3D] = []
 var stack_name_signature := ""
 var stack_name_anchor_y := 1.8
 var ray: RayCast3D
+var _sink := 0.0  # how far the picture sits below the body: down onto the ground under it (a slope; presentation only)
 var _lean_up := Vector3.UP  # the 3D figure's up, leaning with the slope it stands on (presentation only: lean_toward)
 var shape: CollisionShape3D
 var box_world: Object = null   # a 3D arena's MapBlocks: moves this body by plain box sums (no physics contacts)
@@ -1594,6 +1595,8 @@ func _process(_delta: float) -> void:
 	sprite.position.y = -FEET + (FEET_ROW - 42.0) * PX * STRETCH * k.y  # squashed from the feet
 	if mount != "":
 		sprite.position.y += _sit_height()  # sat up on its back
+	_fit_ground(_delta)
+	sprite.position.y -= _sink
 	_show_mount(_delta, hs)
 	_place_hat(dir_name)
 	if rig != null:
@@ -1655,12 +1658,29 @@ func _process(_delta: float) -> void:
 ## eased, and swings back upright off the ground, riding, climbing or diving. Presentation only (the body and the
 ## simulation never lean): online play stays in step.
 const LEAN_K := 0.85     # how much of the slope's angle the figure leans
-const LEAN_MAX := 0.6    # radians: the most it ever leans
-const LEAN_WALL := 1.0   # radians: ground steeper than this (a cliff) isn't leaned against
+const LEAN_MAX := 0.9    # radians: the most it ever leans (as the levels' GroundTilt)
+const LEAN_WALL := 1.45  # radians: only a sheer face (never stood on) isn't leaned against
+const SINK_MAX := 3.0    # world units: a gap under the feet bigger than this (stood on something else) isn't closed
+
+var _ground_on := false  # stood on the ground this frame, the ray under them on it (_fit_ground)
+
+
+## The body stands on a slope by its box's downhill edge, so its feet would hover over the ground under its middle:
+## the picture is lowered onto that ground (as the levels' GroundTilt does), however steep. Presentation only.
+func _fit_ground(dt: float) -> void:
+	_ground_on = false
+	var want := 0.0
+	if grounded() and mount == "" and ladder.is_empty() and dive_pose == "" and carrier == null and ray.is_colliding():
+		var gap := global_position.y - FEET - ray.get_collision_point().y
+		if gap > -0.05 and gap < SINK_MAX:
+			_ground_on = true
+			want = maxf(gap, 0.0)
+	# (on the ground: right on it, every step; leaving it, eased back so the picture doesn't jump)
+	_sink = want if _ground_on else move_toward(_sink, 0.0, dt * 6.0)
+
 
 func _lean_rig(dt: float) -> void:
-	var on := grounded() and mount == "" and ladder.is_empty() and dive_pose == "" and carrier == null \
-		and ray.is_colliding() and global_position.y - FEET - ray.get_collision_point().y < 0.5
+	var on := _ground_on
 	var want := lean_toward(ray.get_collision_normal()) if on else Vector3.UP
 	_lean_up = _lean_up.slerp(want, 1.0 - exp(-(12.0 if on else 6.0) * dt)).normalized()
 	var local := Basis(Vector3.UP, rig.rotation.y).inverse() * _lean_up  # (in the figure's own turn)
@@ -1668,7 +1688,7 @@ func _lean_rig(dt: float) -> void:
 	rig.rotation.z = -asin(clampf(local.x, -1.0, 1.0))
 
 
-## The up a figure leans to on ground with normal `n`: part way to it, at most LEAN_MAX; upright on a cliff.
+## The up a figure leans to on ground with normal `n`: part way to it, at most LEAN_MAX; upright by a sheer face.
 static func lean_toward(n: Vector3) -> Vector3:
 	if n.length_squared() < 0.5:
 		return Vector3.UP

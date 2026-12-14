@@ -5083,9 +5083,13 @@ func _full_map_tests() -> void:
 		var slope := Vector3(0.5, 1.0, 0.0).normalized()  # (about 27 degrees)
 		var lean_a := MapPlayer.lean_toward(slope).angle_to(Vector3.UP)
 		check(lean_a > 0.15 and lean_a < slope.angle_to(Vector3.UP) + 0.001
-			and MapPlayer.lean_toward(Vector3(1, 0.3, 0)).is_equal_approx(Vector3.UP)
+			and MapPlayer.lean_toward(Vector3(1, 0.05, 0)).is_equal_approx(Vector3.UP)
+			and MapPlayer.lean_toward(Vector3(1, 0.4, 0)).angle_to(Vector3.UP) > 0.8  # (a steep mountain: still leaning)
 			and MapPlayer.lean_toward(Vector3.UP).is_equal_approx(Vector3.UP),
-			"a player leans with a slope (%.2f rad on a 0.46 one), stands up straight on flat ground and by a cliff" % lean_a)
+			"a player leans with a slope (%.2f rad on a 0.46 one), steep mountains too; upright on flat ground and by a sheer face" % lean_a)
+		var stander: MapPlayer = map_node.players[0]
+		check(not stander.grounded() or (stander._sink >= 0.0 and stander._sink < 0.15),
+			"standing on level ground, a player's picture isn't pushed into it (%.2f)" % stander._sink)
 		var keep_zoom: Variant = Session.settings.get("cam_zoom", 0.0)
 		Session.settings["cam_zoom"] = -1.0
 		var far_k := StageCamera.extra_zoom()
