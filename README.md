@@ -2693,3 +2693,9 @@ are saved in the progress file's "achievements" section.
 - **Achievements belong to the save**: start a fresh save and earn them all again; join a friend online and you play their save's achievements, earning any it hasn't got (your own save is untouched, and your hats stay yours).
 - **Shimmering coins** on every player card.
 - **Tidier top bar**: thin dividers between the coins, crowns and seeds.
+
+## v105 notes
+
+- **Sprout counters everywhere**: every island now shows its sprouts freed out of its cages, and in 3D levels the sprout icon fades through each sprout you can find there, as 3D models.
+- **Card coins**: a little bigger, going gold, silver and bronze in step with the crowns at the top; the coin count shimmers and has a thicker outline.
+- **Clearer top bar dividers** between the coins, crowns, seeds and sprouts.
