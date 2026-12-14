@@ -2699,3 +2699,13 @@ are saved in the progress file's "achievements" section.
 - **Sprout counters everywhere**: every island now shows its sprouts freed out of its cages, and in 3D levels the sprout icon fades through each sprout you can find there, as 3D models.
 - **Card coins**: a little bigger, going gold, silver and bronze in step with the crowns at the top; the coin count shimmers and has a thicker outline.
 - **Clearer top bar dividers** between the coins, crowns, seeds and sprouts.
+
+## v106 notes
+
+- **Players lean with the hills** on the islands and in 3D levels, steep mountains included, and stand right on the ground instead of floating over slopes.
+- **Sprouts sit snugly on slopes** too, leaning with the ground.
+- **Sprouts counter moved** under the title, next to the green coins: "Sprouts : 1/5 | 9/10", every island always shows it, and the icons fade through each sprout there (white outline).
+- **Compass always stays along the top**, growing or shrinking to fit between the other boxes (fullscreen too).
+- **Card coins**: the count is bigger and drawn as big as the rest of the card.
+- **Camera zoom from -100% to 100%** (settings and the - / + keys): below 0% zooms out up to 4x further.
+- **Clearer top bar dividers.**
