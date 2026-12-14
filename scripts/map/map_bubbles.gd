@@ -20,6 +20,11 @@ const POP_REACH := 1.45  # (the bubble round you and a friend's head touching)
 const MIN_TIME := 0.6     # can't be popped straight away
 const POP_HOP := 7.0
 const CLEAR := 1.05       # a bubble's middle stays this far over the ground round it (its ball: 0.8 round)
+const BALL := 0.8         # the bubble's ball against solid things (rocks, stumps, boxes, walls): this round, as a box...
+const MID := 0.15         # ...its middle this far over the player's origin
+const LIFT := 2.0         # a solid whose top is no more than this over the ball's bottom: it floats up onto it
+const CLIMB := 6.0        # ...this fast (units a second); a taller one (a wall, a house, a trunk): it slides along its side
+const EPS := 0.002
 const WIPE_TIME := 1.6    # everyone bubbled: "Too bad!", then back at the last checkpoint
 const TAP := 0.3          # LB / Q held shorter than this: a tap (a bubble), not a hold
 
@@ -172,9 +177,84 @@ func _fly(p: MapPlayer, dt: float) -> void:
 	at.z = clampf(at.z, 0.5, d - 0.5)
 	# never into a hillside or the water: over the highest ground round it (and the water's top), by its size
 	var wet := float(MapPlayer.water_hook.call(at)) if MapPlayer.water_hook.is_valid() else -INF
-	at.y = maxf(at.y, maxf(_ground_near(at), wet) + CLEAR)
-	p.global_position = at
+	var low := maxf(_ground_near(at), wet) + CLEAR
+	at.y = maxf(at.y, low)
+	p.global_position = _keep_out(p.global_position, at, low, dt)  # (and never into a rock, a box, a wall)
 	p.velocity = Vector3.ZERO
+
+
+## The bubble going from `from` to `at` (its origin) among the solid things round it (MapCollide.solids_near: rocks,
+## boulders, stumps, trunks, boxes, bridges, walls, houses), its ball as a box: out of one it's already in the shortest
+## way (off a side, up on top, or under one overhead while that keeps it over `low`, the ground's and water's clearance),
+## then along x and z in turn, stopped at a side it runs into - one low enough (LIFT) it floats up over, a taller one it
+## slides along. Plain sums on the same boxes the players move by, so the same on every machine.
+func _keep_out(from: Vector3, at: Vector3, low: float, dt: float) -> Vector3:
+	var col = map.get("collide")
+	if not (col is MapCollide):
+		return at
+	var r := maxf(absf(at.x - from.x), absf(at.z - from.z)) * 0.5 + BALL + 0.2
+	var near: Array = (col as MapCollide).solids_near((from.x + at.x) * 0.5, (from.z + at.z) * 0.5, r,
+		minf(from.y, at.y) + MID - BALL - 0.1, maxf(from.y, at.y) + MID + BALL + 0.1)
+	if near.is_empty():
+		return at
+	var x := from.x
+	var y := at.y
+	var z := from.z
+	for k in 4:  # (a few goes, for corners)
+		var hit: Array = []
+		for b: Array in near:
+			if _in_ball(b, x, y, z):
+				hit = b
+				break
+		if hit.is_empty():
+			break
+		var ways := [float(hit[0]) - BALL - EPS - x, float(hit[3]) + BALL + EPS - x, float(hit[2]) - BALL - EPS - z,
+			float(hit[5]) + BALL + EPS - z, float(hit[4]) + BALL - MID + EPS - y]  # -x, +x, -z, +z, up
+		var under := float(hit[1]) - BALL - MID - EPS
+		ways.append(under - y if under >= low else INF)  # (down: under a bridge, never into the ground)
+		var best := 0
+		for i in range(1, 6):
+			if absf(float(ways[i])) < absf(float(ways[best])):
+				best = i
+		if best < 2:
+			x += float(ways[best])
+		elif best < 4:
+			z += float(ways[best])
+		else:
+			y += float(ways[best])
+	var climb := 0.0
+	for axis in 2:  # x, then z
+		var m := (at.x - x) if axis == 0 else (at.z - z)
+		if m == 0.0:
+			continue
+		var nx := x + m if axis == 0 else x
+		var nz := z + m if axis == 1 else z
+		var stop := INF if m > 0.0 else -INF  # the nearest side it runs into
+		for b: Array in near:
+			if not _in_ball(b, nx, y, nz):
+				continue
+			var face: float = (float(b[0]) - BALL - EPS if m > 0.0 else float(b[3]) + BALL + EPS) if axis == 0 \
+				else (float(b[2]) - BALL - EPS if m > 0.0 else float(b[5]) + BALL + EPS)
+			stop = minf(stop, face) if m > 0.0 else maxf(stop, face)
+			var over := float(b[4]) - (y + MID - BALL)  # (how far up its top is over the ball's bottom)
+			if over <= LIFT:
+				climb = maxf(climb, over + EPS)
+		if stop == INF or stop == -INF:
+			x = nx
+			z = nz
+		elif axis == 0:
+			x = maxf(stop, x) if m > 0.0 else minf(stop, x)  # (never back past where it was)
+		else:
+			z = maxf(stop, z) if m > 0.0 else minf(stop, z)
+	if climb > 0.0:
+		y += minf(climb, CLIMB * dt)  # (up over a low one, then on across)
+	return Vector3(x, y, z)
+
+
+## A solid box overlaps the bubble's ball (as a box) with its origin at x, y, z.
+static func _in_ball(b: Array, x: float, y: float, z: float) -> bool:
+	return x + BALL > float(b[0]) + EPS and x - BALL < float(b[3]) - EPS and z + BALL > float(b[2]) + EPS \
+		and z - BALL < float(b[5]) - EPS and y + MID + BALL > float(b[1]) + EPS and y + MID - BALL < float(b[4]) - EPS
 
 
 ## The highest ground in the cells round a point (world y; -INF over none): the bubble keeps clear of all of it.
