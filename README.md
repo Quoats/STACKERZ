@@ -2708,3 +2708,11 @@ are saved in the progress file's "achievements" section.
 - **Compass always stays along the top**, growing or shrinking to fit between the other boxes (fullscreen too).
 - **Card coins**: the count is bigger and drawn as big as the rest of the card.
 - **Camera zoom from -100% to 100%** (settings and the - / + keys): below 0% zooms out up to 4x further.
+
+## v107 notes
+
+- **Counts with an x**: team coins, crowns and green coins read like an old 3D platformer's HUD (coin x 103850), and seeds read "Acorns : 21".
+- **Every HUD box has a player-coloured border** (player 1's colour, matching their card), the compass too; each split-screen card compass in its own player's colour.
+- **Inventory opens any time**: running, jumping or crouched (Tab / the inventory button), not just standing still.
+- **Crown icon centred** with the other icons on the top bar.
+- **Sharp coin count** on the player cards (no more blurry, stretched digits).
