@@ -37,6 +37,7 @@ var accent := Color(1, 0.86, 0.3)
 var slot := -1  # a card's small one: its player (its rim their colour); -1: the top one, player 1's (Hud.plate_rim)
 var wide := WIDE         # this frame's width
 var span := SPAN         # and how many degrees that shows
+var flip := false       # a small one sat on top of its card: the strip at the bottom, its ticks and pins up from it
 var mini := false       # a small one over a player's card (splitscreen): its owner places it, no plates beside it
 var high := HIGH         # the strip's height (a small one's less; everything on it scales with it)
 var lane := LANE
@@ -79,7 +80,7 @@ func follow(yaw: float, from: Vector3, on: bool, dt: float) -> void:
 	if not mini:
 		_fit()
 	if CachedCanvas.due(self, PackedInt32Array([roundi(heading * 4.0), roundi(from.x * 2.0), roundi(from.z * 2.0), roundi(size.x),
-			roundi(size.y), roundi(position.y), _rim().to_rgba32() & 0x7fffffff])):  # (a new picture every few frames, when it turns or moves: CachedCanvas)
+			roundi(size.y), roundi(position.y), _rim().to_rgba32() & 0x7fffffff, int(flip)])):  # (a new picture every few frames, when it turns or moves: CachedCanvas)
 		queue_redraw()
 
 
@@ -142,14 +143,25 @@ func _x_of(bearing: float) -> float:  # (where a bearing lies on the strip; NAN 
 
 ## Its rim: its player's colour (a card's), else player 1's, as every HUD plate's.
 func _rim() -> Color:
-	return Session.look_color(Session.color_index_of(slot)) if slot >= 0 else Hud.plate_rim()
+	if slot >= 0:
+		return Session.look_color(Session.color_index_of(slot))
+	var cc: Variant = get_meta(&"cache", null)  # (where it is: its CachedCanvas)
+	var at: Vector2 = ((cc as Control).position if cc != null else position) + Vector2(wide, high) * 0.5
+	var hud: Hud = host.hud if host != null else null
+	var v: Variant = hud.rim_at.call(at) if hud != null and hud.rim_at.is_valid() else null
+	return v if v is Color else Hud.plate_rim()
+
+
+## A height on the strip (as drawn the usual way up: 0 its top) to where it's drawn: flipped, upside down under the pins.
+func _y(v: float) -> float:
+	return lane + high - v if flip else v
 
 
 func _draw() -> void:
 	var font := get_theme_font("font", "Label")
 	var k := high / 62.0  # (what its sizes below were drawn for)
 	# the strip: dark glass with the island's colour along its edges, faded out at both ends
-	var bar := Rect2(0, 0, wide, high)
+	var bar := Rect2(0, lane if flip else 0.0, wide, high)
 	var st := StyleBoxFlat.new()
 	st.bg_color = Color(0.03, 0.04, 0.09, 0.74)
 	st.border_color = _rim()  # (as the HUD's plates: the player's colour)
@@ -169,12 +181,13 @@ func _draw() -> void:
 				var nm: String = NAMES[b]
 				var big := nm.length() == 1
 				var col := Color(1.0, 0.86, 0.3) if b == 0 else Color(1, 1, 1)
-				var fs := maxi(roundi((30 if big else 19) * k), 9)
+				var fs := maxi(roundi((30 if big else 19) * k * (1.4 if mini else 1.0)), 11 if mini else 9)  # (a small one's: bigger, to read)
 				var w := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-				texts.append([Vector2(x - w * 0.5, high - 11 * k), nm, fs, maxi(roundi(6 * k), 3), Color(0, 0, 0, 0.8 * edge)])
-				texts.append([Vector2(x - w * 0.5, high - 11 * k), nm, fs, 0, Color(col, edge)])
+				var ty := lane + (high + fs * 0.68) * 0.5 + 2 * k if flip else high - 11 * k  # (flipped: mid-strip, under the ticks)
+				texts.append([Vector2(x - w * 0.5, ty), nm, fs, maxi(roundi(6 * k), 3), Color(0, 0, 0, 0.8 * edge)])
+				texts.append([Vector2(x - w * 0.5, ty), nm, fs, 0, Color(col, edge)])
 			elif b % 15 == 0:
-				Batch2D.line(self, Vector2(x, high - 18 * k), Vector2(x, high - 5 * k), Color(1, 1, 1, 0.75 * edge), 2.5 * k)
+				Batch2D.line(self, Vector2(x, _y(high - 18 * k)), Vector2(x, _y(high - 5 * k)), Color(1, 1, 1, 0.75 * edge), 2.5 * k)
 				if absf(x - wide * 0.5) < 34.0 * k or mini:  # (the bearing's there; a small one has no numbers)
 					deg += 5.0
 					continue
@@ -182,7 +195,7 @@ func _draw() -> void:
 				var tw := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 				texts.append([Vector2(x - tw * 0.5, 18), t, 14, 0, Color(1, 1, 1, 0.5 * edge)])
 			else:
-				Batch2D.line(self, Vector2(x, high - 11 * k), Vector2(x, high - 5 * k), Color(1, 1, 1, 0.4 * edge), 2.0 * k)
+				Batch2D.line(self, Vector2(x, _y(high - 11 * k)), Vector2(x, _y(high - 5 * k)), Color(1, 1, 1, 0.4 * edge), 2.0 * k)
 		deg += 5.0
 	# the places: a pin each, further ones first (the nearest on top)
 	var shown: Array = []
@@ -199,10 +212,10 @@ func _draw() -> void:
 	for s: Array in shown:
 		var near := clampf(1.0 - float(s[0]) / REACH, 0.0, 1.0)
 		var edge2 := 1.0 - pow(absf(float(s[1]) - wide * 0.5) / (wide * 0.5), 3.0)
-		_pin(Vector2(float(s[1]), high + 1.0), str(s[2]), lerpf(0.62, 1.0, near) * k, edge2 * lerpf(0.55, 1.0, near))
+		_pin(Vector2(float(s[1]), _y(high + 1.0)), str(s[2]), lerpf(0.62, 1.0, near) * k, edge2 * lerpf(0.55, 1.0, near))
 	# the middle: the bearing along the top, a caret up from the bottom edge
 	var mid := wide * 0.5
-	Batch2D.tri(self, Vector2(mid - 9 * k, high + 1), Vector2(mid + 9 * k, high + 1), Vector2(mid, high - 9 * k), accent)
+	Batch2D.tri(self, Vector2(mid - 9 * k, _y(high + 1)), Vector2(mid + 9 * k, _y(high + 1)), Vector2(mid, _y(high - 9 * k)), accent)
 	var hb := str(int(round(heading)) % 360)
 	var hs := maxi(roundi(18 * k), 10)
 	var hw := font.get_string_size(hb, HORIZONTAL_ALIGNMENT_LEFT, -1, hs).x
@@ -226,11 +239,12 @@ func _pin(at: Vector2, kind: String, s: float, a: float) -> void:
 	var col: Color = look[0]
 	var r := 8.0 * s
 	var tip := at
-	var head := at + Vector2(0, (7.0 + 9.0 * s) * minf(high / HIGH * 1.4, 1.0))
+	var dn := -1.0 if flip else 1.0  # (flipped: hanging up from the strip, its point down)
+	var head := at + Vector2(0, dn * (7.0 + 9.0 * s) * minf(high / HIGH * 1.4, 1.0))
 	var ink := Color(0.05, 0.05, 0.1, a)
-	Batch2D.poly(self, PackedVector2Array([head + Vector2(-r * 0.75 - 1.5, -2), head + Vector2(r * 0.75 + 1.5, -2), tip + Vector2(0, -2)]), ink)
+	Batch2D.poly(self, PackedVector2Array([head + Vector2(-r * 0.75 - 1.5, -2 * dn), head + Vector2(r * 0.75 + 1.5, -2 * dn), tip + Vector2(0, -2 * dn)]), ink)
 	Batch2D.circle(self, head, r + 2.0, ink)
-	Batch2D.poly(self, PackedVector2Array([head + Vector2(-r * 0.75, -2), head + Vector2(r * 0.75, -2), tip]), Color(col.darkened(0.15), a))
+	Batch2D.poly(self, PackedVector2Array([head + Vector2(-r * 0.75, -2 * dn), head + Vector2(r * 0.75, -2 * dn), tip]), Color(col.darkened(0.15), a))
 	Batch2D.circle(self, head, r, Color(col, a))
 	var w := Color(1, 1, 1, a)
 	match look[1]:

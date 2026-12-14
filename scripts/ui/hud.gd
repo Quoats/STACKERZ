@@ -281,24 +281,35 @@ static func plate_rim() -> Color:
 	return Session.look_color(Session.color_index_of(int(Session.roster[0].slot)))
 
 
-var _rim_shown := Color(0, 0, 0, 0)
+## Splitscreen (set by the map): a point on the screen -> the colour of the player whose part of the screen it's in
+## (null: not split). Each plate's rim is the colour of the part it sits in.
+var rim_at := Callable()
 
 
-## Player 1 changed colour (or joined): every plate's rim to match (a check every so often; the picture's made again).
+## Every plate's rim to match: player 1's colour, or (splitscreen) the player's whose part of the screen it's in (a
+## check every few frames; the picture's made again only on a change).
 func _tint_plates() -> void:
-	if Engine.get_process_frames() % 15 != 0:
+	if Engine.get_process_frames() % 6 != 0:
 		return
-	var c := plate_rim()
-	if c == _rim_shown:
-		return
-	_rim_shown = c
+	var base := plate_rim()
+	var changed := false
 	var keep: Array = []
 	for e: Array in _plates:
-		if (e[0] as WeakRef).get_ref() != null:
-			(e[1] as StyleBoxFlat).border_color = c
-			keep.append(e)
+		var p := (e[0] as WeakRef).get_ref() as Control
+		if p == null:
+			continue
+		keep.append(e)
+		var c := base
+		if rim_at.is_valid() and p.is_visible_in_tree():
+			var v: Variant = rim_at.call(p.get_global_rect().get_center())
+			if v is Color:
+				c = v
+		var st := e[1] as StyleBoxFlat
+		if st.border_color != c:
+			st.border_color = c
+			changed = true
 	_plates = keep
-	if _cache != null:
+	if changed and _cache != null:
 		_cache.mark()
 
 

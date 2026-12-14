@@ -834,15 +834,39 @@ func _card_compasses(on: bool, dt: float) -> void:
 					cam = split.camera_of(i)
 		var r := chip.get_global_rect()
 		c.set_small(clampf(r.size.x - 16.0, 140.0, 320.0), CARD_COMPASS_H)
-		var below := r.get_center().y < view.y * 0.5  # (a card in the top row: under it)
-		c.position = Vector2(r.get_center().x - c.wide * 0.5,
-			r.end.y + 4.0 if below else r.position.y - c.high - c.lane - 2.0).round()
+		# flush on top of the card, its pins above it (flipped) - or under it, pins below, where the top would cross
+		# into another player's part of the screen (or off it)
+		var tall := c.high + c.lane
+		var x0 := r.get_center().x - c.wide * 0.5
+		var vi := split.view_at(r.get_center()) if split != null and split.active else 0
+		var fits := func(y: float) -> bool:
+			if y < 0.0 or y + tall > view.y:
+				return false
+			if split == null or not split.active:
+				return true
+			for pt: Vector2 in [Vector2(x0, y), Vector2(x0 + c.wide, y), Vector2(x0, y + tall), Vector2(x0 + c.wide, y + tall)]:
+				if split.view_at(pt) != vi:
+					return false
+			return true
+		var up: bool = fits.call(r.position.y - tall) or not fits.call(r.end.y)
+		c.flip = up
+		c.position = Vector2(x0, r.position.y - tall if up else r.end.y).round()
 		var shown := on and chip.is_visible_in_tree() and cam != null and is_instance_valid(cam)
 		if cam != null and is_instance_valid(cam):
 			var fwd := -cam.global_basis.z
 			c.follow(atan2(-fwd.x, -fwd.z), cam.global_position, shown, dt)
 		else:
 			c.follow(0.0, Vector3.ZERO, false, dt)
+
+
+## Splitscreen: the colour of the player whose part of the screen `at` is in (the HUD plates' rims); null unsplit.
+func _rim_at(at: Vector2) -> Variant:
+	if split == null or not split.active:
+		return null
+	var i := split.view_at(at)
+	if i < 0 or i >= split.groups.size() or (split.groups[i] as Array).is_empty():
+		return null
+	return Session.look_color(int((split.groups[i][0] as MapPlayer).color))
 
 
 ## How far over a bottom-row card its small compass reaches (splitscreen), so the tips sit over that too.
@@ -2771,6 +2795,7 @@ static func _times() -> Label:
 
 func _build_hud() -> void:
 	hud = Hud.new()
+	hud.rim_at = _rim_at
 	_mini = MiniPause.new(self)
 	add_child(hud)
 	hud.show_tally(false)
