@@ -2708,4 +2708,3 @@ are saved in the progress file's "achievements" section.
 - **Compass always stays along the top**, growing or shrinking to fit between the other boxes (fullscreen too).
 - **Card coins**: the count is bigger and drawn as big as the rest of the card.
 - **Camera zoom from -100% to 100%** (settings and the - / + keys): below 0% zooms out up to 4x further.
-- **Clearer top bar dividers.**
