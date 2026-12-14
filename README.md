@@ -2716,3 +2716,8 @@ are saved in the progress file's "achievements" section.
 - **Inventory opens any time**: running, jumping or crouched (Tab / the inventory button), not just standing still.
 - **Crown icon centred** with the other icons on the top bar.
 - **Sharp coin count** on the player cards (no more blurry, stretched digits).
+
+## v108 notes
+
+- **Crosshairs easier to see**: each player's crosshair keeps their colour, now with a black outline and a thinner white one round it.
+- **Pets no longer get stuck behind trees**: a pet caught straight behind a trunk walks round it instead of swaying in place.
