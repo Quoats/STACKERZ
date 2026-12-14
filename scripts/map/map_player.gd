@@ -128,6 +128,7 @@ var bubble := false         # floating in a bubble (MapBubbles): a friend's touc
 var bubble_t := 0.0
 var bubble_idle := 0.0
 var bubble_vel := Vector3.ZERO
+var pop_spring := 0.0  # just popped out of a bubble: springing up (presentation: its pose)
 var out := false             # out of lives in a level's 3D part: sitting out till the level's over
 var _bubble_ball: MeshInstance3D
 var _bubble_warm := 3  # (its first frames: drawn tiny, so its shader's made at the start - not when someone's first bubbled)
@@ -1510,7 +1511,12 @@ func _process(_delta: float) -> void:
 		rig.fade(beam_k)
 	var hs := Vector2(velocity.x, velocity.z).length()
 	var state := "idle"
-	if dive_pose != "":
+	pop_spring = maxf(pop_spring - _delta, 0.0)
+	if bubble:
+		state = "crouch"  # (the sprite's nearest; the figure curls up: its own "bubble", below)
+	elif pop_spring > 0.0 and not grounded():
+		state = "double_jump"  # (popped: springing up out of it)
+	elif dive_pose != "":
 		state = dive_pose if dive_pose in ["run", "crouch", "jump", "land", "fall"] else "idle"
 	elif not ladder.is_empty():
 		state = "wall_slide"  # (the sprite's nearest pose; the figure climbs: its own "climb", below)
@@ -1606,7 +1612,11 @@ func _process(_delta: float) -> void:
 		var host := get_parent()  # (a crowd: no figure casts its own shadow - the blob under each stays)
 		rig.set_cast_shadow(host == null or not host.has_method(&"view_cameras") or (host.get("players") as Array).size() <= CROWD)
 		rig.grip = []
-		if dive_pose != "":
+		if bubble:  # curled up in it like a newborn, breathing slowly (RigModel._add_bubble)
+			var ba: Array = RigModel.data().anims.get("bubble", [0, 1, 3, true])
+			var bf := bubble_t * float(ba[2])
+			rig.pose("bubble", int(bf) % maxi(int(ba[1]), 1), bf - floorf(bf))
+		elif dive_pose != "":
 			_dive_rig()
 		elif held_item >= 0 and _hold_pose(_delta, hs):
 			pass
@@ -1639,6 +1649,9 @@ func _process(_delta: float) -> void:
 			rig.rotation.y = atan2(-to.z, to.x)
 		rig.rotation.y += dive_spin
 		_lean_rig(_delta)
+		if bubble:  # (turning slowly over as it floats)
+			rig.rotation.z += sin(bubble_t * 1.6) * 0.2
+			rig.rotation.x += sin(bubble_t * 1.1 + 1.0) * 0.12
 		if cam != null:
 			rig.face_camera((rig.global_basis.inverse() * (cam.global_position - rig.global_position)).normalized())
 	_idle_dance(_delta, state)
@@ -1670,7 +1683,7 @@ var _ground_on := false  # stood on the ground this frame, the ray under them on
 func _fit_ground(dt: float) -> void:
 	_ground_on = false
 	var want := 0.0
-	if grounded() and mount == "" and ladder.is_empty() and dive_pose == "" and carrier == null and ray.is_colliding():
+	if grounded() and not bubble and mount == "" and ladder.is_empty() and dive_pose == "" and carrier == null and ray.is_colliding():
 		var gap := global_position.y - FEET - ray.get_collision_point().y
 		if gap > -0.05 and gap < SINK_MAX:
 			_ground_on = true

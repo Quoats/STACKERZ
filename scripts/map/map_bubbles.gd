@@ -19,6 +19,7 @@ const FLOAT := 1.3        # it floats this high over the friend (or the ground)
 const POP_REACH := 1.45  # (the bubble round you and a friend's head touching)
 const MIN_TIME := 0.6     # can't be popped straight away
 const POP_HOP := 7.0
+const CLEAR := 1.05       # a bubble's middle stays this far over the ground round it (its ball: 0.8 round)
 const WIPE_TIME := 1.6    # everyone bubbled: "Too bad!", then back at the last checkpoint
 const TAP := 0.3          # LB / Q held shorter than this: a tap (a bubble), not a hold
 
@@ -93,6 +94,7 @@ func pop(p: MapPlayer, by: MapPlayer = null) -> void:
 		map.map.cell_of(p.global_position).y) else near, p.slot, 0.6)
 	p.last_safe = p.global_position
 	p.velocity = Vector3(0, POP_HOP, 0)
+	p.pop_spring = 0.5
 	p.invuln = maxf(p.invuln, 1.2)
 	p.splashed = false
 	Sfx.play(&"pop", p.global_position)
@@ -168,8 +170,25 @@ func _fly(p: MapPlayer, dt: float) -> void:
 	var d := float(map.map.depth * MapData.CELL)
 	at.x = clampf(at.x, 0.5, w - 0.5)
 	at.z = clampf(at.z, 0.5, d - 0.5)
+	# never into a hillside or the water: over the highest ground round it (and the water's top), by its size
+	var wet := float(MapPlayer.water_hook.call(at)) if MapPlayer.water_hook.is_valid() else -INF
+	at.y = maxf(at.y, maxf(_ground_near(at), wet) + CLEAR)
 	p.global_position = at
 	p.velocity = Vector3.ZERO
+
+
+## The highest ground in the cells round a point (world y; -INF over none): the bubble keeps clear of all of it.
+func _ground_near(at: Vector3) -> float:
+	var c: Vector2i = map.map.cell_of(at)
+	var top := -INF
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var x := c.x + dx
+			var z := c.y + dz
+			if x < 0 or z < 0 or x >= map.map.width or z >= map.map.depth or not map.map.has_ground(x, z):
+				continue
+			top = maxf(top, (float(map.map.floor_height(x, z)) + map.map.cell_relief(x, z)) * MapData.STEP)
+	return top
 
 
 func _nearest_free(p: MapPlayer) -> MapPlayer:
