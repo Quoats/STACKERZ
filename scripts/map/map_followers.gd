@@ -403,14 +403,19 @@ func _steer(s: Sprout, was: Vector3, delta: float) -> void:
 	var tries: Array[Vector3] = []  # (along its side, at the same pace: the way it was mostly going first)
 	var slide_x := Vector3(was.x + signf(d.x) * len, to.y, was.z)
 	var slide_z := Vector3(was.x, to.y, was.z + signf(d.y) * len)
-	for t: Array in ([[d.x, slide_x], [d.y, slide_z]] if absf(d.x) >= absf(d.y) else [[d.y, slide_z], [d.x, slide_x]]):
-		if absf(float(t[0])) >= len * 0.3:
-			tries.append(t[1])
 	var n := Vector2(-d.y, d.x)  # (square to the way it was going, the same length; the side its spot's on first)
 	var side := s.detour
-	if s.detour_t <= 0.0 or side == 0.0:
+	var going_round := s.detour_t > 0.0 and side != 0.0
+	if not going_round:
 		var lean := n.dot(Vector2(s.goal.x - was.x, s.goal.z - was.z))
 		side = (1.0 if s.get_instance_id() % 2 == 0 else -1.0) if absf(lean) < 0.0001 else signf(lean)
+	for t: Array in ([[d.x, slide_x], [d.y, slide_z]] if absf(d.x) >= absf(d.y) else [[d.y, slide_z], [d.x, slide_x]]):
+		if absf(float(t[0])) < len * 0.3:
+			continue
+		var slide: Vector3 = t[1]
+		if going_round and Vector2(slide.x - was.x, slide.z - was.z).dot(n * side) < -0.0001:
+			continue  # (going round one side: never slid back the other way, to the middle - it'd sway there for ever)
+		tries.append(slide)
 	for sd: float in [side, -side]:  # (straight at it: round it, one side or the other)
 		tries.append(Vector3(was.x + n.x * sd, to.y, was.z + n.y * sd))
 	for i in tries.size():

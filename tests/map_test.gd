@@ -2681,7 +2681,10 @@ func _pet_rock_tests(q: MapPlayer) -> void:
 			break
 		put.call(lead_x, 0.0)
 		await ticks(1)
-	check(t_far < 2.0, "...and catch up with their leader past it (the furthest %.2f past its place in line)" % t_far)
+	var t_where := []
+	for i in line.size():
+		t_where.append("%d:%s" % [i, ((line[i] as Node3D).global_position - lead).snapped(Vector3.ONE * 0.01)])
+	check(t_far < 2.0, "...and catch up with their leader past it (the furthest %.2f past its place in line; trunk at %s; %s)" % [t_far, (mid - lead).snapped(Vector3.ONE * 0.01), t_where])
 	trunk.queue_free()
 	await ticks(2)
 	Session.map_powers = keep_got[0]

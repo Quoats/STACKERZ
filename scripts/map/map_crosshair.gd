@@ -4,7 +4,7 @@ class_name MapCrosshair extends Node3D
 ## ahead of them where the shot goes, snapping onto the enemy it would help itself toward (turning red).
 ## Presentation only: it reads the sim, never changes it.
 
-const SIZE := 0.7
+const SIZE := 0.84  # (its mark fills less of the square now: room round it for the outlines)
 const EASE := 18.0
 
 var world: Node3D
@@ -76,18 +76,28 @@ void vertex() {
 	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
 	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(length(MODEL_MATRIX[0].xyz), 0, 0, 0), vec4(0, length(MODEL_MATRIX[1].xyz), 0, 0), vec4(0, 0, 1, 0), vec4(0, 0, 0, 1));
 }
+// the mark drawn from its distance: the player's colour, then a black outline, then a thinner white one round that
+float box(vec2 p, vec2 h) {
+	vec2 d = abs(p) - h;
+	return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+}
 void fragment() {
 	vec2 q = UV * 2.0 - 1.0;
 	float r = length(q);
-	float ring = smoothstep(0.08, 0.0, abs(r - 0.72));
-	float gap = step(0.22, min(abs(q.x), abs(q.y)));  // the ring broken at the four ticks
-	ring *= mix(gap, 1.0, locked);
-	float tick = step(abs(q.x), 0.06) * step(0.35, abs(q.y)) * step(abs(q.y), 0.95)
-		+ step(abs(q.y), 0.06) * step(0.35, abs(q.x)) * step(abs(q.x), 0.95);
-	float dot_ = smoothstep(0.13, 0.08, r);
-	float a = clamp(ring + tick + dot_, 0.0, 1.0);
-	if (a < 0.05) discard;
-	ALBEDO = tint.rgb;
-	ALPHA = a * 0.95;
+	float ring = abs(r - 0.6) - 0.045;
+	ring = max(ring, (0.2 - min(abs(q.x), abs(q.y))) * (1.0 - locked));  // the ring broken at the four ticks
+	float tick = min(box(vec2(q.x, abs(q.y) - 0.55), vec2(0.045, 0.24)), box(vec2(abs(q.x) - 0.55, q.y), vec2(0.24, 0.045)));
+	float d = min(min(ring, tick), r - 0.085);
+	float aa = fwidth(d) * 0.75;
+	const float BLACK = 0.055;
+	const float WHITE = 0.09;
+	float fill = smoothstep(aa, -aa, d);
+	float black = smoothstep(BLACK + aa, BLACK - aa, d);
+	float white = smoothstep(WHITE + aa, WHITE - aa, d);
+	vec3 col = mix(vec3(1.0), vec3(0.0), black);
+	col = mix(col, tint.rgb, fill);
+	if (white < 0.02) discard;
+	ALBEDO = col;
+	ALPHA = white * 0.97;
 }
 """
