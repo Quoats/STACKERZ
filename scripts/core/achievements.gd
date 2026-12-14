@@ -4,7 +4,9 @@ extends Node
 ## happened (Achievements.add("stomps"), .reach("party", 8)) the way it plays a
 ## sound: presentation only, nothing in the simulation ever reads it back, so it
 ## can't touch online sync. Counts and unlocks are saved with the progress
-## (Session.save_path, section "achievements"). Every achievement unlocks a hat
+## (Session.save_path, section "achievements"): each save has its own, so a fresh save earns them all again.
+## Joined online, a guest plays the host's save, its achievements too (use_host): earned again there if that save
+## hasn't them, nothing written to the guest's own save; leaving puts its own back (reload). Every achievement unlocks a hat
 ## (Hats); unlocking one pops a card up in the bottom-right corner over any screen.
 
 signal unlocked(id: String)
@@ -86,6 +88,8 @@ var _queue: Array[String] = []
 var _layer: CanvasLayer
 var _card: Control
 var _card_t := 0.0
+var borrowed := false    # joined online: the host's save's achievements (use_host), never written here
+var _own_done: Dictionary = {}   # this machine's own save's, while borrowed (its hats stay on)
 var _dirty := false      # counts changed since the last write (written every couple of seconds)
 var _flush_t := 0.0
 
@@ -103,6 +107,8 @@ func reload() -> void:
 	stats = {}
 	done = {}
 	_dirty = false
+	borrowed = false
+	_own_done = {}
 	var cfg := ConfigFile.new()
 	if cfg.load(Session.save_path) == OK:
 		stats = cfg.get_value("achievements", "stats", {})
@@ -116,6 +122,19 @@ func reload() -> void:
 		if w.has("key") and Session.stats.has((w.levels as Array).back()) and float(stats.get(stat, 0.0)) < 1.0:
 			stats[stat] = 1.0
 			_check(stat)
+
+
+## Joined online: the host's save's achievements from now on (its counts and unlocks, as the round's start
+## carries them). Every machine counts the same things in a round (they all run it), so a guest's copy keeps
+## up with the host's; it's never written to this machine's own save.
+func use_host(host_stats: Dictionary, host_done: Dictionary) -> void:
+	if not borrowed:
+		_flush()  # (this machine's own counts, written before they're set aside)
+		_own_done = done.duplicate()
+	borrowed = true
+	_dirty = false
+	stats = host_stats.duplicate()
+	done = host_done.duplicate()
 
 
 ## The slot in play was wiped: start the achievements over too (nothing written).
@@ -156,7 +175,7 @@ func _check(stat: String) -> void:
 
 
 func _save(now := false) -> void:
-	if not Session.persist:
+	if not Session.persist or borrowed:
 		return
 	_dirty = true
 	if now:
@@ -165,7 +184,7 @@ func _save(now := false) -> void:
 
 
 func _flush() -> void:
-	if not _dirty or not Session.persist:
+	if not _dirty or not Session.persist or borrowed:
 		return
 	_dirty = false
 	var cfg := ConfigFile.new()
@@ -204,7 +223,7 @@ func progress(id: String) -> Vector2:
 func unlocked_hats() -> Array[int]:
 	var out: Array[int] = []
 	for a in LIST:
-		if done.has(a[0]):
+		if done.has(a[0]) or _own_done.has(a[0]):  # (on a friend's save: your own hats still yours)
 			var i := Hats.index_of(a[5])
 			if i >= 0 and not out.has(i):
 				out.append(i)

@@ -798,6 +798,15 @@ func _world4_tests() -> void:
 	var hat_at: Vector2 = p(0)._hat_sprite.global_position
 	check(p(0)._hat_sprite.visible and absf(hat_at.x - p(0).position.x) < 20.0 and hat_at.y < p(0).position.y - 25.0
 		and hat_at.y > p(0).position.y - 90.0, "a hat sits on the player's head (%.0f, %.0f from the feet)" % [hat_at.x - p(0).position.x, hat_at.y - p(0).position.y])
+	# joined on a friend's save: its achievements, earned again there; your own hats stay; leaving gives yours back
+	Achievements.done["sync_1"] = true
+	Achievements.use_host({}, {})
+	check(Achievements.borrowed and not Achievements.is_done("sync_1") and Achievements.unlocked_hats().has(party),
+		"on a friend's save: its achievements (not yours), your hats still on")
+	Achievements.add("syncs")
+	check(Achievements.is_done("sync_1"), "...and you can earn one again there")
+	Achievements.reload()
+	check(not Achievements.borrowed, "...and leaving puts your own back")
 	Achievements.stats = keep_stats
 	Achievements.done = keep_done
 

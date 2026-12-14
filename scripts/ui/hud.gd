@@ -666,6 +666,7 @@ func update_chips(players: Array[Player], scores: Minigame = null, followers: Fo
 			c = Chip.new(p.slot, p.color)
 			_chips_by_slot[p.slot] = c
 			_chip_row(p.slot).add_child(c)
+			HudGlint.over(self, c._coin_icon)  # (each card's coin shimmering)
 			layout_changed = true
 		var old_size := c.get_combined_minimum_size()
 		c.show_player(p, scores.score_text(p.slot) if scores != null else "",
@@ -943,6 +944,7 @@ func add_roster_card(e: Dictionary) -> void:
 	_set_total(maxi(_total, int(e.slot) + 1))
 	var c := Chip.new(int(e.slot), int(e.color))
 	_chip_row(int(e.slot)).add_child(c)
+	HudGlint.over(self, c._coin_icon)
 	var lives := Session.lives_of(int(e.slot)) if Session.lives_enabled() else -1
 	c.show_static(lives, (Session.parade.get(int(e.slot), []) as Array).size(), Session.coins_of(int(e.slot)),
 		Session.map_powers_for(int(e.slot)))

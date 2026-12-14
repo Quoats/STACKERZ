@@ -331,6 +331,8 @@ func leave(reason := "") -> void:
 	_my_ping = 0
 	_close_router_port()
 	Session.host_stats = null  # our own progress and files again
+	if Achievements.borrowed:
+		Achievements.reload()  # (and our own achievements)
 	Session.host_rules = null
 	Session.round_rules = null
 	Session.restore_own_economy()
@@ -1540,7 +1542,8 @@ func _start_round(roster: Array[Dictionary], info: Dictionary) -> void:
 			"lives": Session.lives,
 			"wallets": Session.wallets, "storage": Session.storage, "owned": Session.owned, "seen_maps": Session.seen_maps,
 			"coin_meter": Session.coin_meter, "retry": Session.retry, "rules": Session.rules(),
-			"parade": Session.parade, "seeds_spent": Session.seeds_spent, "greens": Session.greens}
+			"parade": Session.parade, "seeds_spent": Session.seeds_spent, "greens": Session.greens,
+			"achievements": {"stats": Achievements.stats, "done": Achievements.done}}  # (the save's own: guests earn them on it)
 		if info.scene == "level" and str(info.get("play_path", "")) == "" and int(info.level_index) >= Session.LEVELS.size():
 			var k := int(info.level_index) - Session.LEVELS.size()  # (an island level past the campaign's: by name)
 			if k < Session.island_levels().size():
@@ -1588,6 +1591,8 @@ func _round_start(id: int, info: Dictionary, roster: Array) -> void:
 	Session.parade = pr.get("parade", {})
 	Session.seeds_spent = pr.get("seeds_spent", {})  # (the host's: the shop's sprouts cost the same everywhere)
 	Session.use_host_greens(pr.get("greens", {}))  # (the host's green coins: the same ones out everywhere)
+	var ach: Dictionary = pr.get("achievements", {})
+	Achievements.use_host(ach.get("stats", {}), ach.get("done", {}))  # (the host's save's achievements: earned on it)
 	Session.use_host_economy(pr.get("wallets", {}), pr.get("storage", {}), pr.get("owned", {}))
 	Session.seen_maps = pr.get("seen_maps", {})  # (so every machine plays the same arrival cutscene)
 	Content.remote.merge(info.get("files", {}), true)

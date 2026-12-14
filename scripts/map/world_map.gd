@@ -2705,6 +2705,21 @@ func _section_island() -> int:
 	return w
 
 
+## A thin line between the tally's groups (coins | crowns | seeds), as the player cards' (with room either side).
+static func _divider() -> Control:
+	var box := MarginContainer.new()
+	box.add_theme_constant_override("margin_left", 6)
+	box.add_theme_constant_override("margin_right", 6)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var line := ColorRect.new()
+	line.custom_minimum_size = Vector2(2, 30)
+	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.color = Color(1, 1, 1, 0.28)
+	box.add_child(line)
+	return box
+
+
 ## The " : " between a top-bar icon and its number.
 static func _colon() -> Label:
 	var c := UiKit.text(26, UiKit.SUB_COLOR)
@@ -2759,9 +2774,7 @@ func _build_hud() -> void:
 	_bank_label = UiKit.text(28)
 	_bank_label.text = "%d" % team_coins()
 	tally.add_child(_bank_label)
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(10, 0)
-	tally.add_child(gap)
+	tally.add_child(_divider())
 	# and the medals found on this save
 	var medal_total := Session.crowns_total()  # (the levels', the islands' and the green crowns)
 	var crowns := HudGlint.crowns(hud, 40)
@@ -2787,9 +2800,7 @@ func _build_hud() -> void:
 		_green_label.text = "%d/%d" % [green_found(), greens_needed()]
 		green_row.add_child(_green_label)
 	var level_w: Node = section.get("world") if in_section() else null
-	var gap2 := Control.new()
-	gap2.custom_minimum_size = Vector2(10, 0)
-	tally.add_child(gap2)
+	tally.add_child(_divider())
 	var w := Session.island_of_map(map.path, map.name) if map != null else -1
 	if in_section():  # (a level's 3D section: its level's island)
 		w = _section_island()

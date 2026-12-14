@@ -140,6 +140,7 @@ const GLOBES := [
 static var _shine: Shader
 static var _globe: Shader
 static var _person: Texture2D
+static var _shared: ShaderMaterial
 
 var slot: Control   # the still place in the plate it draws over
 var grow := 1.0     # drawn this much bigger than its slot, round its middle (a big icon in a slim plate)
@@ -203,6 +204,23 @@ static func globe(hud: Hud, w: int, px := 34.0) -> HudGlint:
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	r.material = m
 	g.add_child(r)
+	return g
+
+
+## A shimmer over a picture already in a plate (a player card's coin): the still one turns see-through, this draws
+## it live in its place, the same picture, shimmering.
+static func over(hud: Hud, icon: TextureRect, phase := 0.0) -> HudGlint:
+	var g := HudGlint.new()
+	g.slot = icon
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_glint(g)
+	if _shared == null:  # (one material for them all: every card's coin is drawn in one go)
+		_shared = shine_material(false, 0.0)
+	var t := g._pic(icon.texture, _shared if phase == 0.0 else shine_material(false, phase), Rect2(0, 0, 1, 1))
+	t.texture_filter = icon.texture_filter if icon.texture_filter != CanvasItem.TEXTURE_FILTER_PARENT_NODE \
+		else CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	icon.self_modulate.a = 0.0
+	g.set_meta(&"copy", t)
 	return g
 
 
@@ -295,6 +313,11 @@ func _process(_dt: float) -> void:
 	position = r.position
 	size = r.size
 	modulate.a = a
+	if has_meta(&"copy"):  # (the picture it stands in for may change: a new HUD style)
+		var t := get_meta(&"copy") as TextureRect
+		var src := (slot as TextureRect).texture
+		if t.texture != src:
+			t.texture = src
 	if has_meta(&"crowns"):  # gold, silver, bronze: each held a while, then fading into the next
 		var t := fmod(Time.get_ticks_msec() / 1000.0, 7.5) / 2.5
 		var i := int(t)

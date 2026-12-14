@@ -5060,6 +5060,14 @@ func _full_map_tests() -> void:
 		var hud: Hud = map_node.hud
 		var glints: Array = hud._glints.get_children().filter(func(g: Node) -> bool: return g is HudGlint)
 		check(glints.size() >= 3, "the top bar has its moving icons (%d)" % glints.size())
+		var card_coins: Array = []
+		var hidden := true
+		for g: HudGlint in glints:
+			if g.has_meta(&"copy"):
+				card_coins.append(g)
+				hidden = hidden and is_zero_approx(g.slot.self_modulate.a)
+		check(card_coins.size() >= 1 and hidden,
+			"each player card's coin shimmers (%d)" % card_coins.size())
 		var over := true
 		for g: HudGlint in glints:
 			var want: Rect2 = g.slot.get_global_rect()
