@@ -160,6 +160,8 @@ var _card_medals: Array[TextureRect] = []
 var _card_for := ""
 var _card_slot := -1  # whose the level card is: the first to step on, until they step off
 var _bank_label: Label
+var _sprout_label: Label     # an island's sprouts freed, of its cages (the top bar)
+var _island_cages: Array = []  # their keys in Session.map_taken
 var _seed_icon: TextureRect   # the top bar's seed: its sprite till its 3D model's picture is ready (IconStudio)
 var _level_tally := Callable()  # a level's 3D part: refreshes the HUD's count of its crowns, seeds, sprouts
 var _fade: ColorRect
@@ -1017,6 +1019,8 @@ func _process(delta: float) -> void:
 		_seed_label.text = "%d" % Session.island_seeds(_seed_island)
 	if _green_label != null:
 		_green_label.text = "%d/%d" % [green_found(), greens_needed()]
+	if _sprout_label != null:
+		_sprout_label.text = "%d / %d" % [island_sprouts_found(), _island_cages.size()]
 	if _level_tally.is_valid():  # (a level's 3D part: what's been found in this level)
 		_level_tally.call()
 	if _seed_icon != null and _seed_icon.has_meta(&"key") and Engine.get_process_frames() % 20 == 0:
@@ -2706,16 +2710,48 @@ func _section_island() -> int:
 
 
 ## A thin line between the tally's groups (coins | crowns | seeds), as the player cards' (with room either side).
+## The island's caged sprouts (its map's cages and its cave's): {"kinds": [the sprout in each], "keys": [each
+## cage's key in Session.map_taken]}.
+func island_sprouts() -> Dictionary:
+	var kinds: Array = []
+	var keys: Array = []
+	if map != null:
+		for i in map.entities.size():
+			var e: Dictionary = map.entities[i]
+			if str(e.get("type", "")) == "captive":
+				kinds.append(MapProps.captive_variant(e, map.node_cell(e)))
+				keys.append("%s#entity#%d" % [map.path, i])
+	if cave != null:
+		kinds.append(cave.pet)
+		keys.append(MapCave.cage_key(map))
+	return {"kinds": kinds, "keys": keys}
+
+
+## How many of the island's cages are open.
+func island_sprouts_found() -> int:
+	var n := 0
+	for k: Variant in _island_cages:
+		n += int(Session.map_taken.has(str(k)))
+	return n
+
+
 static func _divider() -> Control:
 	var box := MarginContainer.new()
-	box.add_theme_constant_override("margin_left", 6)
-	box.add_theme_constant_override("margin_right", 6)
+	box.add_theme_constant_override("margin_left", 10)
+	box.add_theme_constant_override("margin_right", 10)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var line := ColorRect.new()
-	line.custom_minimum_size = Vector2(2, 30)
+	# a light bar with a dark ink edge, so it reads over any plate colour
+	var line := Panel.new()
+	line.custom_minimum_size = Vector2(5, 38)
 	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	line.color = Color(1, 1, 1, 0.28)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(1.0, 0.95, 0.84, 0.9)
+	sb.border_color = Color(0.08, 0.06, 0.1, 0.75)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(3)
+	sb.anti_aliasing = true
+	line.add_theme_stylebox_override("panel", sb)
 	box.add_child(line)
 	return box
 
@@ -2817,20 +2853,27 @@ func _build_hud() -> void:
 	_seed_icon.set_meta(&"key", seed_key)
 	HudArt.smooth(_seed_icon)
 	tally.add_child(_seed_icon)
-	if level_w != null:  # a level's 3D part: its crowns, seeds and sprouts, as the level's own screen counts them
-		_seed_label = null
+	var sp := UiKit.text(28)  # "0 / 3 Sprouts" and each of them, fading one into the next
+	var sprout_kinds: Array = []
+	if level_w != null:
+		sprout_kinds = Array(level_w.get("rescue_kinds"))
+	elif not in_section() and game == null:  # an island: its own cages (and its cave's)
+		var cages := island_sprouts()
+		_island_cages = cages.keys
+		sprout_kinds = cages.kinds
+		_sprout_label = sp
+		sp.text = "%d / %d" % [island_sprouts_found(), _island_cages.size()]
+	if (level_w != null and int(level_w.get("rescue_total")) > 0) or (level_w == null and _sprout_label != null):
+		tally.add_child(_divider())
+		tally.add_child(sp)
 		var sp_name := UiKit.text(22, UiKit.SUB_COLOR)
 		sp_name.text = "Sprouts"
-		var sp := UiKit.text(28)
-		if int(level_w.get("rescue_total")) > 0:
-			var sg := Control.new()
-			sg.custom_minimum_size = Vector2(10, 0)
-			tally.add_child(sg)
-			tally.add_child(sp)
-			tally.add_child(sp_name)
-			var sprout := Hud._icon(Hud.sprite_icon("sprout_v0"), 40)
-			HudArt.smooth(sprout)
-			tally.add_child(sprout)
+		tally.add_child(sp_name)
+		var sprouts := HudGlint.sprouts(hud, sprout_kinds, 44)
+		sprouts.slot.name = "Sprouts"
+		tally.add_child(sprouts.slot)
+	if level_w != null:  # a level's 3D part: its crowns, seeds and sprouts, as the level's own screen counts them
+		_seed_label = null
 		_level_tally = func() -> void:
 			if not is_instance_valid(level_w):
 				return

@@ -130,6 +130,7 @@ func _hud_bar() -> void:
 	check(hud != null and hud._title_icon.get_child(0) is Control and hud._title_icon.get_child(0) != hud._title,
 		"...with its island's globe in front")
 	check(sec != null and sec.get("compass") != null, "...and the compass along the top")
+	check(world.rescue_kinds.size() == world.rescue_total, "the level knows which sprout is in each of its cages (%d)" % world.rescue_total)
 	world.queue_free()
 	Session.level_index = 0
 	await get_tree().process_frame

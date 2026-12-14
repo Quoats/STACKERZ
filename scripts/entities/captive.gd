@@ -26,6 +26,7 @@ func setup() -> void:
 	cage = Art.sprite("cage", "closed")
 	add_child(cage)
 	world.rescue_total += 1
+	world.rescue_kinds.append(variant)
 
 
 func tick(_dt: float) -> void:

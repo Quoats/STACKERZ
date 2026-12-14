@@ -244,6 +244,25 @@ static func crowns(hud: Hud, px := 46.0) -> HudGlint:
 	return g
 
 
+## Sprouts (Followers kinds `kinds`, each once): their 3D models' pictures (once IconStudio has drawn them), one
+## fading into the next.
+static func sprouts(hud: Hud, kinds: Array, px := 42.0) -> HudGlint:
+	var g := make(hud, Vector2(px, px))
+	var list: Array = []
+	for k: Variant in kinds:
+		if not list.has(int(k)):
+			list.append(int(k))
+	if list.is_empty():
+		list.append(0)
+	for i in list.size():
+		var t := g._pic(Hud.pet_icon(int(list[i])), null, Rect2(0, 0, 1, 1))
+		t.name = "Kind%d" % i
+		t.set_meta(&"kind", int(list[i]))
+	g.set_meta(&"cycle", list.size())
+	g.set_process(true)
+	return g
+
+
 ## A coin kind's icon (the green coins), shimmering.
 static func coin(hud: Hud, sheet: String, px := 40.0) -> HudGlint:
 	var g := make(hud, Vector2(px, px))
@@ -319,12 +338,27 @@ func _process(_dt: float) -> void:
 		if t.texture != src:
 			t.texture = src
 	if has_meta(&"crowns"):  # gold, silver, bronze: each held a while, then fading into the next
-		var t := fmod(Time.get_ticks_msec() / 1000.0, 7.5) / 2.5
-		var i := int(t)
-		var f := smoothstep(0.6, 1.0, t - float(i))
-		var nxt := get_node("Crown%d" % ((i + 1) % 3 + 1)) as CanvasItem
-		for k in 3:
-			var c := get_node("Crown%d" % (k + 1)) as CanvasItem
-			c.modulate.a = 1.0 if k == i else (f if c == nxt else 0.0)
-		if f > 0.0 and nxt.get_index() != get_child_count() - 1:  # (the one fading in goes on top)
-			move_child(nxt, -1)
+		_fade("Crown%d", 1, 3, 2.5)
+	if has_meta(&"cycle"):  # the sprouts, the same way
+		if Engine.get_process_frames() % 20 == 0:  # (each its 3D model's picture once that's drawn)
+			for c: Node in get_children():
+				if c.has_meta(&"kind"):
+					var tex := Hud.pet_icon(int(c.get_meta(&"kind")))
+					if (c as TextureRect).texture != tex:
+						(c as TextureRect).texture = tex
+		_fade("Kind%d", 0, int(get_meta(&"cycle")), 2.0)
+
+
+## `n` children named `fmt` % (base..base+n-1): each held `hold` seconds, then fading into the next.
+func _fade(fmt: String, base: int, n: int, hold: float) -> void:
+	if n <= 1:
+		return
+	var t := fmod(Time.get_ticks_msec() / 1000.0, hold * n) / hold
+	var i := int(t)
+	var f := smoothstep(0.6, 1.0, t - float(i))
+	var nxt := get_node(fmt % ((i + 1) % n + base)) as CanvasItem
+	for k in n:
+		var c := get_node(fmt % (k + base)) as CanvasItem
+		c.modulate.a = 1.0 if k == i else (f if c == nxt else 0.0)
+	if f > 0.0 and nxt.get_index() != get_child_count() - 1:  # (the one fading in goes on top)
+		move_child(nxt, -1)

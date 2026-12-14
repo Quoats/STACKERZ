@@ -5081,6 +5081,16 @@ func _full_map_tests() -> void:
 		var words: Array = hud.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
 		check(not ("Team coins" in words or "Crowns" in words or "Green" in words),
 			"the team's coins, crowns and green coins have no words, just their icons")
+		var cages: Dictionary = map_node.island_sprouts()
+		var sprout_label: Label = map_node._sprout_label
+		check(sprout_label != null and sprout_label.text == "%d / %d" % [map_node.island_sprouts_found(), (cages.keys as Array).size()]
+			and "Sprouts" in words, "the island counts its sprouts: freed / its cages (%s)" % (sprout_label.text if sprout_label != null else "-"))
+		var kinds := {}
+		for k: Variant in cages.kinds:
+			kinds[int(k)] = true
+		var cyclers: Array = glints.filter(func(g: HudGlint) -> bool: return g.has_meta(&"cycle"))
+		check(cyclers.size() == 1 and int((cyclers[0] as HudGlint).get_meta(&"cycle")) == maxi(kinds.size(), 1),
+			"...its icon fading through each sprout caged there (%d kinds)" % kinds.size())
 		var bar := Rect2()
 		for g: HudGlint in glints:
 			bar = g.slot.get_global_rect() if bar.size == Vector2.ZERO else bar

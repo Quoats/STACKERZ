@@ -108,6 +108,7 @@ var _ghost_rec := PackedVector2Array()  # P1's path this run (GhostRunner), save
 var medals := [false, false, false]
 var rescued := 0
 var rescue_total := 0
+var rescue_kinds: Array[int] = []  # which sprout is in each of the level's cages (presentation: the HUD's icon)
 var room := Rect2()               # the bonus room the group is in (empty: the main level)
 var minigame: Minigame = null     # versus rules when the level is a minigame
 var minigame3d := false           # ...played in its 3D section (MapGame runs the rules; minigame keeps the scores)
@@ -2196,6 +2197,11 @@ func _count_section_finds() -> void:
 					greens_total += 1
 				"captive":
 					rescue_total += 1
+					var v := int((e as Dictionary).get("sprout", -1))
+					if v < 0 or v >= Followers.CAGE_VARIANTS:
+						var c: Variant = (e as Dictionary).get("cell", [0, 0])
+						v = posmod(int(c[0]) * 7 + int(c[1]) * 3, Followers.CAGE_VARIANTS) if c is Array and (c as Array).size() >= 2 else 0
+					rescue_kinds.append(v)
 				"seed":
 					seeds_total += 1
 
