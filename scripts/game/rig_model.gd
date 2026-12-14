@@ -230,11 +230,14 @@ static func _add_ride_map(d: Dictionary) -> void:
 ## round the shins, the head tucked down to them - breathing slowly. Made from "idle" (the same capsules, the same
 ## lengths: only where each points changes). Rig space: +x ahead, +y up, the feet at 0.
 const CURL_HIP := Vector3(-3.0, 20.0, 0.0)
-const CURL_SPINE: Array[Vector2] = [Vector2(-0.25, 1.0), Vector2(0.2, 1.0), Vector2(0.55, 0.85), Vector2(0.75, 0.65)]
-const CURL_HEAD := -0.95   # radians the head's turned down onto the knees (about the neck)
-const CURL_THIGH := Vector3(0.77, 0.64, 0.06)  # hip to knee: up to the chest
-const CURL_SHIN := Vector3(-0.55, -0.83, 0.03) # knee to ankle: folded back under
+const CURL_SPINE: Array[Vector2] = [Vector2(-0.35, 1.0), Vector2(0.15, 1.0), Vector2(0.7, 0.7), Vector2(1.0, 0.1)]
+const CURL_HEAD := -1.6   # radians the head's turned down onto the knees (about the neck)
+const CURL_THIGH := Vector3(0.9, 0.42, 0.08)  # hip to knee: up to the chest
+const CURL_SHIN := Vector3(-0.45, -0.89, 0.02) # knee to ankle: folded back under
 const CURL_FOOT := Vector3(0.9, -0.4, 0.0)
+const CURL_SHOULDER := Vector3(-0.8, -2.3, 4.6)  # from the upper chest's top (z: out to its side)
+const CURL_HAND := Vector3(0.45, 2.2, 2.6)  # down the shin (0 knee, 1 ankle), then ahead of it and out to its side
+const CURL_ELBOW := Vector3(0.1, -1.0, 0.3)  # the elbows down along the legs, a little out
 const CURL_FRAMES := 6
 
 
@@ -262,6 +265,7 @@ static func _add_bubble(d: Dictionary) -> void:
 		f[10] = at + tuck * (src[10] - src[9])
 		f[11] = at + tuck * (src[11] - src[9])
 		var knees: Array[Vector3] = []
+		var ankles: Array[Vector3] = []
 		for leg: Array in LEGS:
 			var zs := 1.0 if src[int(leg[0]) * 2 + 1].z >= 0.0 else -1.0
 			var hip := CURL_HIP + Vector3(0.0, 0.5, 2.9 * zs)
@@ -274,16 +278,18 @@ static func _add_bubble(d: Dictionary) -> void:
 			f[int(leg[2]) * 2] = ankle
 			f[int(leg[2]) * 2 + 1] = ankle + CURL_FOOT.normalized() * float(ln.call(int(leg[2])))
 			knees.append(knee)
+			ankles.append(ankle)
 		var top: Vector3 = f[7]  # (the upper chest's top: the shoulders hang from just under it, as idle's)
 		for side in 2:
 			var zs := 1.0 if side == 0 else -1.0
 			var arm: Array = ARMS[side]
-			var shift: Vector3 = top + Vector3(-0.3, -2.3, 5.0 * zs) - src[int(arm[0]) * 2]
+			var shift: Vector3 = top + Vector3(CURL_SHOULDER.x, CURL_SHOULDER.y, CURL_SHOULDER.z * zs) - src[int(arm[0]) * 2]
 			for c: int in arm:
 				f[c * 2] = src[c * 2] + shift
 				f[c * 2 + 1] = src[c * 2 + 1] + shift
-			var knee: Vector3 = knees[0] if (knees[0] as Vector3).z * zs > 0.0 else knees[1]
-			grip_arm(f, side, knee + Vector3(-1.2, -3.6, 2.4 * zs), Vector3(-0.2, -0.4, zs))  # (hugging the shins)
+			var li := 0 if (knees[0] as Vector3).z * zs > 0.0 else 1
+			var hand: Vector3 = knees[li].lerp(ankles[li], CURL_HAND.x) + Vector3(CURL_HAND.y, 0.0, CURL_HAND.z * zs)
+			grip_arm(f, side, hand, Vector3(CURL_ELBOW.x, CURL_ELBOW.y, CURL_ELBOW.z * zs))  # (hugging the shins)
 		frames.append(f)
 	d.anims["bubble"] = [start, CURL_FRAMES, 3, true]
 

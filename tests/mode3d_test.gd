@@ -30,6 +30,7 @@ func _ready() -> void:
 		get_tree().root.add_child.call_deferred(runner)
 		return
 	Session.persist = false
+	_bubble_pose_tests()
 	Session.skip_intros = true
 	Session.settings = Session.DEFAULT_SETTINGS.duplicate()
 	_switch()
@@ -464,3 +465,31 @@ func _hold_still(sec: Node) -> void:
 		if q.carrier != null or q.carried != null:
 			MapStacking.dismount(q.carried if q.carried != null else q, Vector3.ZERO)
 		q.velocity = Vector3.ZERO
+
+
+## The bubble's curled-up pose (RigModel._add_bubble): there, every capsule its idle length, and curled - the knees
+## up by the chest, the head down level with them, the whole figure about half its standing height.
+func _bubble_pose_tests() -> void:
+	var d := RigModel.data()
+	if d.is_empty():
+		return
+	var b: Array = d.anims.get("bubble", [])
+	check(b.size() == 4 and int(b[1]) == RigModel.CURL_FRAMES, "a curled-up bubble pose is made for the figures")
+	if b.is_empty():
+		return
+	var idle: PackedVector3Array = d.frames[int(d.anims.idle[0])]
+	var worst := 0.0
+	var tall := -INF
+	var low := INF
+	for k in int(b[1]):
+		var f: PackedVector3Array = d.frames[int(b[0]) + k]
+		for i in range(0, f.size(), 2):
+			worst = maxf(worst, absf(f[i].distance_to(f[i + 1]) - idle[i].distance_to(idle[i + 1])))
+			tall = maxf(tall, maxf(f[i].y, f[i + 1].y))
+			low = minf(low, minf(f[i].y, f[i + 1].y))
+	check(worst < 0.01, "...every capsule keeps its length (off by %.3f at most)" % worst)
+	var f0: PackedVector3Array = d.frames[int(b[0])]
+	var stand := idle[11].y - minf(idle[15].y, idle[21].y)
+	check(tall - low < stand * 0.6, "...a ball about half as tall as standing (%.1f of %.1f)" % [tall - low, stand])
+	check(f0[13].y > f0[0].y + 3.0 and f0[13].x > f0[0].x + 6.0, "...the knees pulled up ahead of the hips (%s)" % f0[13])
+	check(f0[11].y < f0[7].y + 4.0, "...the head tucked down, not up over the shoulders (%s)" % f0[11])
