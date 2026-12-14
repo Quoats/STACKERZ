@@ -265,12 +265,8 @@ static func text_over(hud: Hud, label: Label) -> HudGlint:
 	var l := label.duplicate() as Label
 	l.material = ShaderMaterial.new()
 	(l.material as ShaderMaterial).shader = _text_shader()
-	l.anchor_right = 1.0
-	l.anchor_bottom = 1.0
-	l.offset_left = 0
-	l.offset_top = 0
-	l.offset_right = 0
-	l.offset_bottom = 0
+	l.set_anchors_preset(Control.PRESET_TOP_LEFT)  # (sized and scaled as the label is drawn: _process)
+	l.position = Vector2.ZERO
 	l.z_index = 0
 	g.add_child(l)
 	label.self_modulate.a = 0.0
@@ -411,9 +407,11 @@ func _process(_dt: float) -> void:
 		var src := slot as Label
 		if l.text != src.text:
 			l.text = src.text
+		l.size = src.size  # (its own size, scaled as the card is: the same glyphs, not just the same box)
+		l.scale = src.get_global_transform().get_scale()
 		var m := l.material as ShaderMaterial
-		if m.get_shader_parameter("box") != size:
-			m.set_shader_parameter("box", size)
+		if m.get_shader_parameter("box") != src.size:
+			m.set_shader_parameter("box", src.size)
 	if has_meta(&"crowns"):  # gold, silver, bronze: each held a while, then fading into the next
 		_fade("Crown%d", 1, 3, 2.5)
 	if has_meta(&"cycle"):  # the sprouts, the same way

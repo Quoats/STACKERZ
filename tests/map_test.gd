@@ -5076,6 +5076,8 @@ func _full_map_tests() -> void:
 		var same := counts.size() == card_coins.size()
 		for g: HudGlint in counts:
 			same = same and (g.get_meta(&"text") as Label).text == (g.slot as Label).text and is_zero_approx(g.slot.self_modulate.a)
+			var copy := g.get_meta(&"text") as Label
+			same = same and copy.get_global_rect().is_equal_approx(g.slot.get_global_rect())  # (drawn as big as it)
 		check(same, "...and its count shimmers too, kept in step (%d)" % counts.size())
 		var over := true
 		for g: HudGlint in glints:

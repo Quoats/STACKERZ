@@ -1062,7 +1062,7 @@ class Chip extends PanelContainer:
 		_coin_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		HudArt.smooth(_coin_icon)
 		coins.add_child(_coin_icon)
-		_coins = Hud.number_label(22, Color(1.0, 0.88, 0.45))
+		_coins = Hud.number_label(25, Color(1.0, 0.88, 0.45))
 		_coins.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.11))
 		_coins.add_theme_constant_override("outline_size", 9 if Styles.of("hud") == "3d" else 6)  # (a bit thicker)
 		coins.add_child(_coins)
