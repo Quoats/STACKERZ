@@ -50,14 +50,29 @@ static func smooth(c: CanvasItem) -> void:
 
 
 ## A gold coin seen face-on, a little turned: the ink edge, a darker rim, a raised face with a star.
+## The coin in silver (2) or bronze (3), as coin() is gold (1).
+static func coin_tier(n: int) -> Texture2D:
+	if n <= 1:
+		return coin()
+	if not _tiers.has(n):
+		_tiers[n] = _paint(_coin_tinted.bind(Color(0.8, 0.84, 0.92) if n == 2 else Color(0.84, 0.5, 0.24)))
+	return _tiers[n]
+
+
+static var _tiers := {}
+
+
 static func _coin_at(u: float, v: float) -> Color:
+	return _coin_tinted(u, v, Color(1.0, 0.78, 0.18))
+
+
+static func _coin_tinted(u: float, v: float, gold: Color) -> Color:
 	var p := Vector2(u / 0.8, v / 0.92)  # (a touch narrower: turned to the light)
 	var r := p.length()
 	if r > 1.0:
 		return Color(0, 0, 0, 0)
 	if r > 0.9:
 		return INK
-	var gold := Color(1.0, 0.78, 0.18)
 	var lit := clampf(0.55 - p.x * 0.35 - p.y * 0.45, 0.0, 1.0)  # (lit from the top left)
 	var c: Color
 	if r > 0.72:  # the rim: rounded, its own light

@@ -5068,6 +5068,15 @@ func _full_map_tests() -> void:
 				hidden = hidden and is_zero_approx(g.slot.self_modulate.a)
 		check(card_coins.size() >= 1 and hidden,
 			"each player card's coin shimmers (%d)" % card_coins.size())
+		var tiered := not card_coins.is_empty()
+		for g: HudGlint in card_coins:
+			tiered = tiered and g.has_meta(&"tiers") and g.has_node("Coin2") and g.has_node("Coin3")
+		check(tiered, "...going gold, silver, bronze with the crowns")
+		var counts: Array = glints.filter(func(g: HudGlint) -> bool: return g.has_meta(&"text"))
+		var same := counts.size() == card_coins.size()
+		for g: HudGlint in counts:
+			same = same and (g.get_meta(&"text") as Label).text == (g.slot as Label).text and is_zero_approx(g.slot.self_modulate.a)
+		check(same, "...and its count shimmers too, kept in step (%d)" % counts.size())
 		var over := true
 		for g: HudGlint in glints:
 			var want: Rect2 = g.slot.get_global_rect()

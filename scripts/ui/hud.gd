@@ -666,7 +666,8 @@ func update_chips(players: Array[Player], scores: Minigame = null, followers: Fo
 			c = Chip.new(p.slot, p.color)
 			_chips_by_slot[p.slot] = c
 			_chip_row(p.slot).add_child(c)
-			HudGlint.over(self, c._coin_icon)  # (each card's coin shimmering)
+			HudGlint.over(self, c._coin_icon, 0.0, true)  # (each card's coin shimmering, gold, silver, bronze)
+			HudGlint.text_over(self, c._coins)  # (...and its count)
 			layout_changed = true
 		var old_size := c.get_combined_minimum_size()
 		c.show_player(p, scores.score_text(p.slot) if scores != null else "",
@@ -944,7 +945,8 @@ func add_roster_card(e: Dictionary) -> void:
 	_set_total(maxi(_total, int(e.slot) + 1))
 	var c := Chip.new(int(e.slot), int(e.color))
 	_chip_row(int(e.slot)).add_child(c)
-	HudGlint.over(self, c._coin_icon)
+	HudGlint.over(self, c._coin_icon, 0.0, true)
+	HudGlint.text_over(self, c._coins)
 	var lives := Session.lives_of(int(e.slot)) if Session.lives_enabled() else -1
 	c.show_static(lives, (Session.parade.get(int(e.slot), []) as Array).size(), Session.coins_of(int(e.slot)),
 		Session.map_powers_for(int(e.slot)))
@@ -1056,11 +1058,13 @@ class Chip extends PanelContainer:
 		_lives = Hud.number_label(26)
 		hearts.add_child(_lives)
 		var coins := _section(row)
-		_coin_icon = Hud._icon(Hud.coin_icon(), 24 if Styles.of("hud") == "3d" else 20)
+		_coin_icon = Hud._icon(Hud.coin_icon(), 30 if Styles.of("hud") == "3d" else 24)
 		_coin_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		HudArt.smooth(_coin_icon)
 		coins.add_child(_coin_icon)
 		_coins = Hud.number_label(22, Color(1.0, 0.88, 0.45))
+		_coins.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.11))
+		_coins.add_theme_constant_override("outline_size", 9 if Styles.of("hud") == "3d" else 6)  # (a bit thicker)
 		coins.add_child(_coins)
 		var pets := _section(row)
 		_pal_icon = Hud._icon(Hud.pet_icon(0), 34)
@@ -1339,6 +1343,13 @@ static func model_icon(model: String, sheet: String, part := "hud") -> Texture2D
 ## The HUD's coin: drawn smooth and sharp (HudArt) with the HUD set to 3D, else its sprite.
 static func coin_icon() -> Texture2D:
 	return HudArt.coin() if Styles.of("hud") == "3d" else sprite_icon("coin")
+
+
+## The coin as gold (1), silver (2) or bronze (3): the players' cards' coins go round them with the crowns.
+static func coin_tier_icon(n: int) -> Texture2D:
+	if Styles.of("hud") == "3d":
+		return HudArt.coin_tier(n)
+	return sprite_icon(CoinKinds.LOOKS[clampi(n - 1, 0, 2)])
 
 
 ## A number on the HUD (coins, lives): with the HUD set to 3D a smooth bold face with an ink outline, sharp at

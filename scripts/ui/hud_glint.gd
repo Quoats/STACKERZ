@@ -34,6 +34,31 @@ void fragment() {
 }
 """
 
+## A shimmer across a label (a card's coin count): the same sweep as SHINE_GLSL's, by where on the label each
+## glyph is; the ink outline stays dark.
+const TEXT_GLSL := """
+shader_type canvas_item;
+uniform float shine = 1.0;
+uniform float period = 3.2;
+uniform float phase = 0.0;
+uniform vec2 box = vec2(100.0, 30.0);
+varying vec2 at;
+
+void vertex() {
+	at = VERTEX / max(box, vec2(1.0));
+}
+
+void fragment() {
+	vec4 c = COLOR;
+	float pos = fract((TIME + phase) / period) * 2.6 - 0.8;
+	float d = (at.x + at.y) * 0.5 - pos;
+	float band = exp(-d * d / 0.006) * shine;
+	float lit = max(max(c.r, c.g), c.b);
+	c.rgb += vec3(band * 0.75 * smoothstep(0.3, 0.6, lit));
+	COLOR = c;
+}
+"""
+
 const GLOBE_GLSL := """
 shader_type canvas_item;
 uniform vec3 sea : source_color = vec3(0.2, 0.5, 0.95);
@@ -209,7 +234,7 @@ static func globe(hud: Hud, w: int, px := 34.0) -> HudGlint:
 
 ## A shimmer over a picture already in a plate (a player card's coin): the still one turns see-through, this draws
 ## it live in its place, the same picture, shimmering.
-static func over(hud: Hud, icon: TextureRect, phase := 0.0) -> HudGlint:
+static func over(hud: Hud, icon: TextureRect, phase := 0.0, tiers := false) -> HudGlint:
 	var g := HudGlint.new()
 	g.slot = icon
 	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -221,7 +246,46 @@ static func over(hud: Hud, icon: TextureRect, phase := 0.0) -> HudGlint:
 		else CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	icon.self_modulate.a = 0.0
 	g.set_meta(&"copy", t)
+	if tiers:  # gold, silver, bronze, in step with the top bar's crowns
+		t.name = "Coin1"
+		for n in [2, 3]:
+			var o := g._pic(Hud.coin_tier_icon(n), t.material, Rect2(0, 0, 1, 1))
+			o.texture_filter = t.texture_filter
+			o.name = "Coin%d" % n
+		g.set_meta(&"tiers", true)
 	return g
+
+
+## A label drawn again over itself with a shimmer sweeping across (the cards' coin counts): its text kept in step.
+static func text_over(hud: Hud, label: Label) -> HudGlint:
+	var g := HudGlint.new()
+	g.slot = label
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_glint(g)
+	var l := label.duplicate() as Label
+	l.material = ShaderMaterial.new()
+	(l.material as ShaderMaterial).shader = _text_shader()
+	l.anchor_right = 1.0
+	l.anchor_bottom = 1.0
+	l.offset_left = 0
+	l.offset_top = 0
+	l.offset_right = 0
+	l.offset_bottom = 0
+	l.z_index = 0
+	g.add_child(l)
+	label.self_modulate.a = 0.0
+	g.set_meta(&"text", l)
+	return g
+
+
+static var _text: Shader
+
+
+static func _text_shader() -> Shader:
+	if _text == null:
+		_text = Shader.new()
+		_text.code = TEXT_GLSL
+	return _text
 
 
 ## The team's coins: a player's outline in the rainbow's colour of the moment with a coin peeking out behind it,
@@ -337,6 +401,19 @@ func _process(_dt: float) -> void:
 		var src := (slot as TextureRect).texture
 		if t.texture != src:
 			t.texture = src
+			if has_meta(&"tiers"):  # (a new HUD style: its silver and bronze too)
+				for tier in [2, 3]:
+					(get_node("Coin%d" % tier) as TextureRect).texture = Hud.coin_tier_icon(tier)
+	if has_meta(&"tiers"):
+		_fade("Coin%d", 1, 3, 2.5)  # (the crowns' own clock: the same coin as the crown at the top)
+	if has_meta(&"text"):
+		var l := get_meta(&"text") as Label
+		var src := slot as Label
+		if l.text != src.text:
+			l.text = src.text
+		var m := l.material as ShaderMaterial
+		if m.get_shader_parameter("box") != size:
+			m.set_shader_parameter("box", size)
 	if has_meta(&"crowns"):  # gold, silver, bronze: each held a while, then fading into the next
 		_fade("Crown%d", 1, 3, 2.5)
 	if has_meta(&"cycle"):  # the sprouts, the same way
