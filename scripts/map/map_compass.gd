@@ -34,6 +34,7 @@ var _places: Array = []  # [world position, kind, label]
 var _from := Vector3.ZERO
 var _show := 0.0         # fades in and out
 var accent := Color(1, 0.86, 0.3)
+var slot := -1  # a card's small one: its player (its rim their colour); -1: the top one, player 1's (Hud.plate_rim)
 var wide := WIDE         # this frame's width
 var span := SPAN         # and how many degrees that shows
 var mini := false       # a small one over a player's card (splitscreen): its owner places it, no plates beside it
@@ -78,7 +79,7 @@ func follow(yaw: float, from: Vector3, on: bool, dt: float) -> void:
 	if not mini:
 		_fit()
 	if CachedCanvas.due(self, PackedInt32Array([roundi(heading * 4.0), roundi(from.x * 2.0), roundi(from.z * 2.0), roundi(size.x),
-			roundi(size.y), roundi(position.y)])):  # (a new picture every few frames, when it turns or moves: CachedCanvas)
+			roundi(size.y), roundi(position.y), _rim().to_rgba32() & 0x7fffffff])):  # (a new picture every few frames, when it turns or moves: CachedCanvas)
 		queue_redraw()
 
 
@@ -139,6 +140,11 @@ func _x_of(bearing: float) -> float:  # (where a bearing lies on the strip; NAN 
 	return wide * 0.5 + rel / span * wide
 
 
+## Its rim: its player's colour (a card's), else player 1's, as every HUD plate's.
+func _rim() -> Color:
+	return Session.look_color(Session.color_index_of(slot)) if slot >= 0 else Hud.plate_rim()
+
+
 func _draw() -> void:
 	var font := get_theme_font("font", "Label")
 	var k := high / 62.0  # (what its sizes below were drawn for)
@@ -146,8 +152,8 @@ func _draw() -> void:
 	var bar := Rect2(0, 0, wide, high)
 	var st := StyleBoxFlat.new()
 	st.bg_color = Color(0.03, 0.04, 0.09, 0.74)
-	st.border_color = Color(accent, 0.45)
-	st.set_border_width_all(2)
+	st.border_color = _rim()  # (as the HUD's plates: the player's colour)
+	st.set_border_width_all(3)
 	st.set_corner_radius_all(int(12 * k))
 	draw_style_box(st, bar)
 	# ticks: every 5 degrees a short one, every 15 a longer one with its bearing, the eight names

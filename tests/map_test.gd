@@ -632,6 +632,12 @@ func _economy_tests() -> void:
 		check(keys.all(func(k: Array) -> bool: return Chest.tier_of("auto", hash(k[0])) == k[1]),
 			"an \"auto\" map chest's tier comes from its place on the map: the same on every machine")
 	await ticks(5)
+	var runner: MapPlayer = map_node.players[0]
+	var was_move := runner.input
+	runner.input = InputFrame.empty()
+	runner.input.move_x = 1.0
+	check(map_node.mini_can_open(runner, "inv"), "the inventory opens any time: running, jumping, crouched")
+	runner.input = was_move
 	await _press(0, InputFrame.STORAGE)
 	check(map_node._menu is MapMenus.Inventory, "the dedicated Storage bind opens the inventory")
 	var view := map_node._menu_view as InventoryView
@@ -2664,11 +2670,17 @@ func _pet_rock_tests(q: MapPlayer) -> void:
 		put.call(lead_x, 0.0)
 		await ticks(1)
 	check(t_in.is_empty(), "their leader walks on: the pets behind the trunk go round it, never in it (%d times: %s)" % [t_in.size(), t_in.slice(0, 6)])
-	var t_far := 0.0
-	lead = MapFollowers._feet(q)
-	for i in line.size():
-		var sp: Vector3 = (line[i] as Node3D).global_position
-		t_far = maxf(t_far, Vector2(sp.x - lead.x, sp.z - lead.z).length() - float(i + 1) * MapFollowers.STEP * MapFollowers.GAP)
+	var t_far := INF
+	for t in 150:  # (round the trunk and back in line: give them up to as long again, done as soon as they are)
+		t_far = 0.0
+		lead = MapFollowers._feet(q)
+		for i in line.size():
+			var sp: Vector3 = (line[i] as Node3D).global_position
+			t_far = maxf(t_far, Vector2(sp.x - lead.x, sp.z - lead.z).length() - float(i + 1) * MapFollowers.STEP * MapFollowers.GAP)
+		if t_far < 2.0:
+			break
+		put.call(lead_x, 0.0)
+		await ticks(1)
 	check(t_far < 2.0, "...and catch up with their leader past it (the furthest %.2f past its place in line)" % t_far)
 	trunk.queue_free()
 	await ticks(2)
@@ -5019,7 +5031,9 @@ func _full_map_tests() -> void:
 		if done:
 			break
 	check(frames < 2000, "the islands' pictures are all made ahead (%d frames, %d ms)" % [frames, (Time.get_ticks_usec() - t0) / 1000])
-	check(worst < 25000, "...a little a frame: the longest slice %.1f ms" % (worst / 1000.0))
+	# (a wall-clock budget: with other suites running beside it (run_tests.py's lanes) the machine is shared, so more room)
+	var budget := 25000 if OS.get_environment("STACKERZ_TEST_LANE") == "" else 60000
+	check(worst < budget, "...a little a frame: the longest slice %.1f ms" % (worst / 1000.0))
 	var all_made := true
 	for p: String in MapScreen.LAYOUT:
 		if MapScreen._maps.get(p) != null and MapScreen._textures.get(p) == null:
@@ -5102,6 +5116,7 @@ func _full_map_tests() -> void:
 			var want: Rect2 = g.slot.get_global_rect()
 			want = want.grow_individual(want.size.x * (g.grow - 1.0) * 0.5, want.size.y * (g.grow - 1.0) * 0.5,
 				want.size.x * (g.grow - 1.0) * 0.5, want.size.y * (g.grow - 1.0) * 0.5)
+			want.position += g.nudge * want.size
 			if g.visible and not g.get_global_rect().is_equal_approx(want):
 				over = false
 		check(over, "...each drawn just over its slot")

@@ -169,6 +169,7 @@ static var _shared: ShaderMaterial
 
 var slot: Control   # the still place in the plate it draws over
 var grow := 1.0     # drawn this much bigger than its slot, round its middle (a big icon in a slim plate)
+var nudge := Vector2.ZERO  # moved by this much of its size (a picture that sits low in its frame: up)
 
 
 ## The slot to put in a plate (its size) and the live glint over it, kept on the HUD's glint layer.
@@ -389,7 +390,7 @@ func _process(_dt: float) -> void:
 	var r := slot.get_global_rect()
 	r = r.grow_individual(r.size.x * (grow - 1.0) * 0.5, r.size.y * (grow - 1.0) * 0.5,
 		r.size.x * (grow - 1.0) * 0.5, r.size.y * (grow - 1.0) * 0.5)
-	position = r.position
+	position = r.position + nudge * r.size
 	size = r.size
 	modulate.a = a
 	if has_meta(&"copy"):  # (the picture it stands in for may change: a new HUD style)

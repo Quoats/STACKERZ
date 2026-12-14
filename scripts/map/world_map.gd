@@ -823,6 +823,7 @@ func _card_compasses(on: bool, dt: float) -> void:
 				continue
 			c = MapCompass.new(self)
 			c.name = "Compass%d" % p.slot
+			c.slot = p.slot  # (its rim in their colour)
 			c.gather(map)
 			hud.add_under_menus(CachedCanvas.new(c))
 			_card_compass[p.slot] = c
@@ -1633,9 +1634,7 @@ func _tick(dt: float) -> void:
 			return
 
 	for p in players:
-		if game == null and p.input.just(InputFrame.STORAGE) and p.grounded() \
-				and p.carrier == null and Vector2(p.input.move_x, p.input.move_y).length() < 0.2 \
-				and p.mode == MapPlayer.Mode.NORMAL:
+		if game == null and p.input.just(InputFrame.STORAGE) and mini_can_open(p, "inv"):  # (any time: running, jumping)
 			_open_menu(MapMenus.Inventory.new(self, p.slot))
 			return
 
@@ -2822,6 +2821,7 @@ func _build_hud() -> void:
 	var medal_total := Session.crowns_total()  # (the levels', the islands' and the green crowns)
 	var crowns := HudGlint.crowns(hud, 40)
 	crowns.grow = 1.5  # (bigger than the plate's height: the crown sits level with its number)
+	crowns.nudge = Vector2(0, -0.1)  # (its picture sits low in its frame: up, level with the other icons)
 	tally.add_child(crowns.slot)
 	tally.add_child(_times())
 	var ml := UiKit.text(28)
@@ -3185,8 +3185,7 @@ func mini_options() -> Array[String]:
 func mini_can_open(p: MapPlayer, kind: String) -> bool:
 	if kind == "pause":
 		return true
-	return p.grounded() and p.carrier == null and Vector2(p.input.move_x, p.input.move_y).length() < 0.2 \
-		and p.mode == MapPlayer.Mode.NORMAL
+	return p.carrier == null  # (the inventory any time - running, in the air, crouched - but not while carried)
 
 
 func mini_has_full_inventory() -> bool:

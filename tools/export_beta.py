@@ -28,6 +28,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import zipfile
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -78,9 +79,14 @@ def export(preset, exe):
     return ok, problems if problems or ok else out[-20:]
 
 
-def verify(test_exe):
+verified: list = []      # (the online check's result, from its thread)
+verify_lines: list = []  # (what it printed: shown once it's done)
+
+
+def verify(test_exe, quiet=False):
     """The online tests, run by the exported release binary itself (host and guest)."""
     all_ok = True
+    say = verify_lines.append if quiet else print
     for suite in ("net_test", "net_soak"):
         p = subprocess.run([test_exe, "--headless", "--fixed-fps", "60", "--", "--scene=res://tests/%s.tscn" % suite],
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1500)
@@ -88,9 +94,9 @@ def verify(test_exe):
         summary = next((l.strip() for l in reversed(lines) if re.search(r"\d+ passed, \d+ failed", l)), "no result")
         ok = p.returncode == 0 and summary.endswith(" 0 failed") and not any("SCRIPT ERROR" in l for l in lines)
         all_ok = all_ok and ok
-        print("    %s %-9s %s" % ("ok  " if ok else "FAIL", suite, summary))
+        say("    %s %-9s %s" % ("ok  " if ok else "FAIL", suite, summary))
         for l in [l for l in lines if re.search(r"\bFAIL\b|SCRIPT ERROR", l)][:10]:
-            print("        " + l.strip())
+            say("        " + l.strip())
     return all_ok
 
 
@@ -108,6 +114,7 @@ def main():
     args = ap.parse_args()
     version = args.version.replace('"', "'")
     bid = build_id()
+    checking = None
     exe = os.path.join(DIST, "STACKERZ.exe")
     test_exe = os.path.join(DIST, "verify", "STACKERZ_tests.exe")
 
@@ -117,6 +124,10 @@ def main():
         print("exporting %s (build %s)..." % (version, bid))
         ok, problems = export("Windows Desktop", exe)
         test_ok, test_problems = export("Windows Desktop (tests)", test_exe) if ok and args.verify else (True, [])
+        # the online check (the exported test build: no project files) runs while the browser build exports
+        if ok and test_ok and args.verify:
+            checking = threading.Thread(target=lambda: verified.append(verify(test_exe, quiet=True)))
+            checking.start()
         web_ok, web_problems = export("Web", os.path.join(DIST, "web", "index.html")) if ok and args.web else (True, [])
         if web_ok and args.web:
             brand_web(os.path.join(DIST, "web"))
@@ -164,7 +175,10 @@ def main():
         print("    note: " + l)
     if args.verify:
         print("verifying the exported build online (two processes, a few minutes)...")
-        if not verify(test_exe):
+        if checking is not None:
+            checking.join()
+        print("\n".join(verify_lines))
+        if not (verified and verified[0]):
             print("VERIFY FAILED: don't share this build")
             return 1
         print("verified")

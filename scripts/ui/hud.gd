@@ -257,8 +257,8 @@ static func _plate() -> PanelContainer:
 	var p := PanelContainer.new()
 	var st := StyleBoxFlat.new()
 	st.bg_color = Color(0.03, 0.04, 0.09, 0.5)
-	st.border_color = Color(1, 1, 1, 0.14)  # still reads on the dark themes
-	st.set_border_width_all(2)
+	st.border_color = plate_rim()  # (player 1's colour, as their card's rim: kept in step by _tint_plates)
+	st.set_border_width_all(3)
 	st.set_corner_radius_all(14)
 	st.content_margin_left = 14
 	st.content_margin_right = 14
@@ -267,7 +267,39 @@ static func _plate() -> PanelContainer:
 	p.add_theme_stylebox_override("panel", st)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UiDodge.solid(p)  # (a fixed HUD piece: floating cards and popups keep off it)
+	_plates.append([weakref(p), st])
 	return p
+
+
+static var _plates: Array = []  # [weakref to a plate, its style]: their rims follow player 1's colour
+
+
+## The HUD plates' rim: player 1's colour (the first on the roster), as the players' cards have theirs.
+static func plate_rim() -> Color:
+	if Session.roster.is_empty():
+		return Color(1, 1, 1, 0.5)
+	return Session.look_color(Session.color_index_of(int(Session.roster[0].slot)))
+
+
+var _rim_shown := Color(0, 0, 0, 0)
+
+
+## Player 1 changed colour (or joined): every plate's rim to match (a check every so often; the picture's made again).
+func _tint_plates() -> void:
+	if Engine.get_process_frames() % 15 != 0:
+		return
+	var c := plate_rim()
+	if c == _rim_shown:
+		return
+	_rim_shown = c
+	var keep: Array = []
+	for e: Array in _plates:
+		if (e[0] as WeakRef).get_ref() != null:
+			(e[1] as StyleBoxFlat).border_color = c
+			keep.append(e)
+	_plates = keep
+	if _cache != null:
+		_cache.mark()
 
 
 static func _clock_icon() -> Control:
@@ -395,6 +427,7 @@ static func pixel_label(size: int, color := Color.WHITE) -> Label:
 
 
 func _process(delta: float) -> void:
+	_tint_plates()
 	if OS.has_feature("web"):  # (a phone: the HUD keeps clear of the notch, the corners and the home bar)
 		var s := Session.safe_insets()
 		_root.offset_left = s.x
@@ -1009,8 +1042,6 @@ class Chip extends PanelContainer:
 		_style.border_color = _color
 		_face.texture = Hud.portrait(color, _slot)
 		_name.add_theme_color_override("font_color", _color.lightened(0.25))
-		for sep in _seps:
-			sep.color = Color(_color, 0.55)
 		_tint_heart()
 
 	## The 3D HUD's heart in this player's colour.
@@ -1098,15 +1129,16 @@ class Chip extends PanelContainer:
 
 	var _sections: Array[HBoxContainer] = []
 	var _seps: Array[ColorRect] = []
+	const SEP_COLOUR := Color(1.0, 0.95, 0.84, 0.9)
 
 	## A section of the card's line (after a divider, if it's not the first).
 	func _section(row: HBoxContainer) -> HBoxContainer:
 		if not _sections.is_empty():
 			var sep := ColorRect.new()
-			sep.custom_minimum_size = Vector2(3, 34)
+			sep.custom_minimum_size = Vector2(4, 34)
 			sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			sep.color = Color(_color, 0.55)
+			sep.color = SEP_COLOUR  # (light, as the top bar's dividers)
 			sep.z_index = 1
 			row.add_child(sep)
 			_seps.append(sep)
