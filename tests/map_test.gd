@@ -5092,7 +5092,7 @@ func _full_map_tests() -> void:
 		Session.settings["cam_zoom"] = 1.0
 		var near_k := StageCamera.extra_zoom()
 		Session.settings["cam_zoom"] = keep_zoom
-		check(is_equal_approx(far_k, 0.25) and is_equal_approx(near_k, 2.0), "the camera zoom setting goes from -100%% (4x out) to 100%% (2x in)")
+		check(is_equal_approx(far_k, 0.25) and is_equal_approx(near_k, 2.0), "the camera zoom setting goes from -100% (4x out) to 100% (2x in)")
 		var over := true
 		for g: HudGlint in glints:
 			var want: Rect2 = g.slot.get_global_rect()
@@ -5108,8 +5108,9 @@ func _full_map_tests() -> void:
 			"the team's coins, crowns and green coins have no words, just their icons")
 		var cages: Dictionary = map_node.island_sprouts()
 		var sprout_label: Label = map_node._sprout_label
-		check(sprout_label != null and sprout_label.text == "%d / %d" % [map_node.island_sprouts_found(), (cages.keys as Array).size()]
-			and "Sprouts" in words, "the island counts its sprouts: freed / its cages (%s)" % (sprout_label.text if sprout_label != null else "-"))
+		check(sprout_label != null and sprout_label.text == "%d/%d" % [map_node.island_sprouts_found(), (cages.keys as Array).size()]
+			and "Sprouts" in words and hud._under_title != null and hud._under_title.is_ancestor_of(sprout_label),
+			"the island counts its sprouts under the title, by its green coins: freed / its cages (%s)" % (sprout_label.text if sprout_label != null else "-"))
 		var kinds := {}
 		for k: Variant in cages.kinds:
 			kinds[int(k)] = true
@@ -5125,6 +5126,9 @@ func _full_map_tests() -> void:
 			check(absf(travel.get_global_rect().end.y - hints.get_global_rect().end.y) < 2.0,
 				"the fast-travel tip sits level with the button hints (%.0f, %.0f)" % [travel.get_global_rect().end.y,
 				hints.get_global_rect().end.y])
+		cpos = (cp.get_meta(&"cache") as Control).position if cp.has_meta(&"cache") else cp.position
+		check(cpos.y <= hud.top_edge() + 8.0 and cp.wide >= MapCompass.SLIM,
+			"the compass keeps to the very top, narrower if it must (%.0f wide at y %.0f)" % [cp.wide, cpos.y])
 		var title_was: String = hud._title.text
 		hud.set_title(title_was + " - a very long place name indeed, longer than any")
 		await ticks(4)

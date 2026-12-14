@@ -7,7 +7,7 @@ class_name MapCompass extends Control
 ## this machine's camera, never the game.
 
 const WIDE := 607.0       # the strip's widest (it shows SPAN degrees then; fewer when it's narrower)
-const SLIM := 300.0       # narrower than this between the plates: it goes under them instead
+const SLIM := 150.0       # narrower than this between the plates (only a phone held upright): it goes under them
 const PAD := 14.0         # clear of the plates either side
 const HIGH := 67.0        # (taller than the plates either side: the bar's centrepiece)
 const LANE := 30.0        # the pins' lane under the strip
@@ -97,26 +97,29 @@ func _fit() -> void:
 		cw = coins.get_combined_minimum_size().x + COINS_GAP
 	var top := hud.top_edge() + 6.0
 	var half := minf(mid - (free.x + PAD + cw), free.y - PAD - mid)  # (the same either side: it stays centred)
-	if half * 2.0 < SLIM:  # (no room up there: a row of its own under the plates, still in the middle)
+	if half * 2.0 < SLIM:  # (no room up there at all: a row of its own under the plates, still in the middle;
+		# else it stays along the top, as narrow as the room between the plates)
 		half = minf(WIDE * 0.5, mid - PAD - cw)
 		top = free.z + 8.0
 	if hud.top_inset() > 0.0:
 		top = maxf(top, hud.top_inset() + 4.0)
-	wide = minf(WIDE, half * 2.0)
+	wide = minf(WIDE, half * 2.0)  # (as wide as the room between the plates lets it, up to its full size)
 	span = SPAN * clampf(wide / WIDE, 0.6, 1.0)
+	high = HIGH * clampf(wide / WIDE, 0.7, 1.0)  # (narrower: a little shorter too, so it keeps its look)
+	lane = LANE * high / HIGH
 	var x := mid - wide * 0.5
 	position = Vector2(x, top).round()
-	size = Vector2(wide, HIGH + LANE)
+	size = Vector2(wide, high + lane)
 	if cw > 0.0:
 		var cs := coins.get_combined_minimum_size()
-		var at := Vector2(x - cw, top + (HIGH - cs.y) * 0.5).round()
+		var at := Vector2(x - cw, top + (high - cs.y) * 0.5).round()
 		if coins.position != at:  # (only on a change: a move makes the HUD's picture again)
 			coins.position = at
 		coins.visible = visible or split_off
 		var ca := 1.0 if split_off else modulate.a
 		if not is_equal_approx(coins.modulate.a, ca):
 			coins.modulate.a = ca
-	hud.toast_drop = (top + HIGH + LANE + 6.0 - Hud.TOAST_TOP) if visible else 0.0
+	hud.toast_drop = (top + high + lane + 6.0 - Hud.TOAST_TOP) if visible else 0.0
 
 
 ## A small one (mini): `w` wide and `h` high (its pins' lane under it scaled to match).

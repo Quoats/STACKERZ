@@ -1020,7 +1020,7 @@ func _process(delta: float) -> void:
 	if _green_label != null:
 		_green_label.text = "%d/%d" % [green_found(), greens_needed()]
 	if _sprout_label != null:
-		_sprout_label.text = "%d / %d" % [island_sprouts_found(), _island_cages.size()]
+		_sprout_label.text = "%d/%d" % [island_sprouts_found(), _island_cages.size()]
 	if _level_tally.is_valid():  # (a level's 3D part: what's been found in this level)
 		_level_tally.call()
 	if _seed_icon != null and _seed_icon.has_meta(&"key") and Engine.get_process_frames() % 20 == 0:
@@ -2821,21 +2821,47 @@ func _build_hud() -> void:
 	ml.text = "%d" % medal_total
 	_crown_label = ml
 	tally.add_child(ml)
-	# this place's green coins, found of its ten: a plate of their own just under the title, on the left
-	if _greens_total > 0:
-		var greens_plate := Hud._plate()
-		greens_plate.name = "GreenCoins"
-		hud.set_under_title(greens_plate)
-		greens_plate.visible = game == null
-		var green_row := HBoxContainer.new()
-		green_row.add_theme_constant_override("separation", 8)
-		greens_plate.add_child(green_row)
-		green_row.add_child(HudGlint.coin(hud, CoinKinds.GREEN, 38).slot)
-		green_row.add_child(_colon())
-		_green_label = UiKit.text(28)
-		_green_label.text = "%d/%d" % [green_found(), greens_needed()]
-		green_row.add_child(_green_label)
 	var level_w: Node = section.get("world") if in_section() else null
+	# this place's sprouts and green coins: a plate of their own just under the title, on the left -
+	# "<sprout> Sprouts : 1/5 | <green coin> : 9/10"
+	var sp := UiKit.text(28)  # (its sprouts freed, of how many)
+	var sprout_kinds: Array = []
+	var sprouts_on := false
+	if level_w != null:
+		sprout_kinds = Array(level_w.get("rescue_kinds"))
+		sprouts_on = int(level_w.get("rescue_total")) > 0
+	elif not in_section() and game == null:  # an island: its own cages (and its cave's)
+		var cages := island_sprouts()
+		_island_cages = cages.keys
+		sprout_kinds = cages.kinds
+		_sprout_label = sp
+		sp.text = "%d/%d" % [island_sprouts_found(), _island_cages.size()]
+		sprouts_on = true
+	if _greens_total > 0 or sprouts_on:
+		var under_plate := Hud._plate()
+		under_plate.name = "GreenCoins"
+		hud.set_under_title(under_plate)
+		under_plate.visible = game == null
+		var under_row := HBoxContainer.new()
+		under_row.add_theme_constant_override("separation", 8)
+		under_plate.add_child(under_row)
+		if sprouts_on:
+			var sprouts := HudGlint.sprouts(hud, sprout_kinds, 40)  # (each sprout caged here, fading in turn)
+			sprouts.slot.name = "Sprouts"
+			under_row.add_child(sprouts.slot)
+			var sp_name := UiKit.text(22, UiKit.SUB_COLOR)
+			sp_name.text = "Sprouts"
+			under_row.add_child(sp_name)
+			under_row.add_child(_colon())
+			under_row.add_child(sp)
+		if _greens_total > 0:
+			if sprouts_on:
+				under_row.add_child(_divider())
+			under_row.add_child(HudGlint.coin(hud, CoinKinds.GREEN, 38).slot)
+			under_row.add_child(_colon())
+			_green_label = UiKit.text(28)
+			_green_label.text = "%d/%d" % [green_found(), greens_needed()]
+			under_row.add_child(_green_label)
 	tally.add_child(_divider())
 	var w := Session.island_of_map(map.path, map.name) if map != null else -1
 	if in_section():  # (a level's 3D section: its level's island)
@@ -2853,25 +2879,6 @@ func _build_hud() -> void:
 	_seed_icon.set_meta(&"key", seed_key)
 	HudArt.smooth(_seed_icon)
 	tally.add_child(_seed_icon)
-	var sp := UiKit.text(28)  # "0 / 3 Sprouts" and each of them, fading one into the next
-	var sprout_kinds: Array = []
-	if level_w != null:
-		sprout_kinds = Array(level_w.get("rescue_kinds"))
-	elif not in_section() and game == null:  # an island: its own cages (and its cave's)
-		var cages := island_sprouts()
-		_island_cages = cages.keys
-		sprout_kinds = cages.kinds
-		_sprout_label = sp
-		sp.text = "%d / %d" % [island_sprouts_found(), _island_cages.size()]
-	if (level_w != null and int(level_w.get("rescue_total")) > 0) or (level_w == null and _sprout_label != null):
-		tally.add_child(_divider())
-		tally.add_child(sp)
-		var sp_name := UiKit.text(22, UiKit.SUB_COLOR)
-		sp_name.text = "Sprouts"
-		tally.add_child(sp_name)
-		var sprouts := HudGlint.sprouts(hud, sprout_kinds, 44)
-		sprouts.slot.name = "Sprouts"
-		tally.add_child(sprouts.slot)
 	if level_w != null:  # a level's 3D part: its crowns, seeds and sprouts, as the level's own screen counts them
 		_seed_label = null
 		_level_tally = func() -> void:
@@ -2882,7 +2889,7 @@ func _build_hud() -> void:
 				found += int(bool(got))
 			ml.text = "%d / 3" % found
 			sl.text = "%d / %d" % [int(level_w.call(&"_seed_bits_count")), int(level_w.get("seeds_total"))]
-			sp.text = "%d / %d" % [int(level_w.get("rescued")), int(level_w.get("rescue_total"))]
+			sp.text = "%d/%d" % [int(level_w.get("rescued")), int(level_w.get("rescue_total"))]
 		_level_tally.call()
 	hud.roster_cards(Session.roster)
 	for p in players:
