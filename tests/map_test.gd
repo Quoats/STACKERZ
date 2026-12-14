@@ -5110,6 +5110,10 @@ func _full_map_tests() -> void:
 		var words: Array = hud.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
 		check(not ("Team coins" in words or "Crowns" in words or "Green" in words),
 			"the team's coins, crowns and green coins have no words, just their icons")
+		check(words.count("x") >= 2, "the team's coins and the crowns count with an x, as an old 3D platformer's (%d)" % words.count("x"))
+		var seed_at := words.find(MapMenus.seed_name(maxi(Session.island_of_map(map_node.map.path, map_node.map.name), 0)) + "s")
+		check(seed_at >= 0 and seed_at + 2 < words.size() and words[seed_at + 1] == ":",
+			"the seeds read <name> : <count> (%s)" % str(words.slice(maxi(seed_at, 0), seed_at + 3)))
 		var cages: Dictionary = map_node.island_sprouts()
 		var sprout_label: Label = map_node._sprout_label
 		check(sprout_label != null and sprout_label.text == "%d/%d" % [map_node.island_sprouts_found(), (cages.keys as Array).size()]

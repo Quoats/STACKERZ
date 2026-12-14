@@ -2763,6 +2763,13 @@ static func _colon() -> Label:
 	return c
 
 
+## A count's "x" (as an old 3D platformer's HUD: the coin, x, how many): a little smaller than the number, bright.
+static func _times() -> Label:
+	var c := UiKit.text(22)
+	c.text = "x"
+	return c
+
+
 func _build_hud() -> void:
 	hud = Hud.new()
 	_mini = MiniPause.new(self)
@@ -2806,7 +2813,7 @@ func _build_hud() -> void:
 	tally_panel.add_child(tally)
 	# the team's coins (every wallet on the map, added up), first in the tally
 	tally.add_child(HudGlint.team(hud, 40).slot)  # (a player's outline with a coin behind: everyone's coins)
-	tally.add_child(_colon())
+	tally.add_child(_times())
 	_bank_label = UiKit.text(28)
 	_bank_label.text = "%d" % team_coins()
 	tally.add_child(_bank_label)
@@ -2816,7 +2823,7 @@ func _build_hud() -> void:
 	var crowns := HudGlint.crowns(hud, 40)
 	crowns.grow = 1.5  # (bigger than the plate's height: the crown sits level with its number)
 	tally.add_child(crowns.slot)
-	tally.add_child(_colon())
+	tally.add_child(_times())
 	var ml := UiKit.text(28)
 	ml.text = "%d" % medal_total
 	_crown_label = ml
@@ -2858,7 +2865,7 @@ func _build_hud() -> void:
 			if sprouts_on:
 				under_row.add_child(_divider())
 			under_row.add_child(HudGlint.coin(hud, CoinKinds.GREEN, 38).slot)
-			under_row.add_child(_colon())
+			under_row.add_child(_times())
 			_green_label = UiKit.text(28)
 			_green_label.text = "%d/%d" % [green_found(), greens_needed()]
 			under_row.add_child(_green_label)
@@ -2866,14 +2873,15 @@ func _build_hud() -> void:
 	var w := Session.island_of_map(map.path, map.name) if map != null else -1
 	if in_section():  # (a level's 3D section: its level's island)
 		w = _section_island()
-	var sl := UiKit.text(28)  # "20 Pinecones" and the seed: its count, this island's own seeds (what its shop takes)
+	var sd_name := UiKit.text(22, UiKit.SUB_COLOR)  # "Pinecones : 20" and the seed: this island's own seeds (its shop's)
+	sd_name.text = MapMenus.seed_name(w) + "s"
+	tally.add_child(sd_name)
+	tally.add_child(_colon())
+	var sl := UiKit.text(28)
 	sl.text = "%d" % Session.island_seeds(w)
 	_seed_label = sl
 	_seed_island = w
 	tally.add_child(sl)
-	var sd_name := UiKit.text(22, UiKit.SUB_COLOR)
-	sd_name.text = MapMenus.seed_name(w) + "s"
-	tally.add_child(sd_name)
 	var seed_key := "seed_" + str(Session.SEED_KINDS[maxi(w, 0)])
 	_seed_icon = Hud._icon(Hud.model_icon(seed_key, seed_key), 42)  # (its 3D model once that's drawn: _hud_tick)
 	_seed_icon.set_meta(&"key", seed_key)

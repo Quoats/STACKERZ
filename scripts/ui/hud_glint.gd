@@ -407,11 +407,18 @@ func _process(_dt: float) -> void:
 		var src := slot as Label
 		if l.text != src.text:
 			l.text = src.text
-		l.size = src.size  # (its own size, scaled as the card is: the same glyphs, not just the same box)
-		l.scale = src.get_global_transform().get_scale()
+		# (as big as the card draws it: its font made that size, so the letters stay sharp - scaling the label
+		# would stretch small letters up, blurred)
+		var k := src.get_global_transform().get_scale().x
+		if not is_equal_approx(float(get_meta(&"k", 0.0)), k):
+			set_meta(&"k", k)
+			l.add_theme_font_size_override("font_size", maxi(roundi(src.get_theme_font_size("font_size") * k), 1))
+			l.add_theme_constant_override("outline_size", roundi(src.get_theme_constant("outline_size") * k))
+		l.scale = Vector2.ONE
+		l.size = src.size * k
 		var m := l.material as ShaderMaterial
-		if m.get_shader_parameter("box") != src.size:
-			m.set_shader_parameter("box", src.size)
+		if m.get_shader_parameter("box") != l.size:
+			m.set_shader_parameter("box", l.size)
 	if has_meta(&"crowns"):  # gold, silver, bronze: each held a while, then fading into the next
 		_fade("Crown%d", 1, 3, 2.5)
 	if has_meta(&"cycle"):  # the sprouts, the same way
