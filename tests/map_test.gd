@@ -5169,6 +5169,120 @@ func _full_map_tests() -> void:
 		hud.set_title(title_was)
 
 
+## A bubble's ball (MapBubbles.BALL round, MID over the origin) never sinks into a hillside, the water, or a solid
+## thing: it floats up onto a low box and slides along a tall one. Flown by hand, tick by tick (_fly), steered.
+func _bubble_solid_tests(b: MapBubbles, p: MapPlayer, q: MapPlayer) -> void:
+	var md: MapData = map_node.map
+	var dt := 1.0 / 60.0
+	var keep_p := p.global_position
+	var keep_q := q.global_position
+	var fly := func(from: Vector3, stick: Vector2, n: int, each: Callable) -> void:
+		p.bubble = true
+		p.bubble_t = 1.0
+		p.bubble_idle = 0.0
+		p.bubble_vel = Vector3.ZERO
+		p.global_position = from
+		p.input = InputFrame.make(0, stick.x, stick.y, 0, 0.0)
+		for i in n:
+			b._fly(p, dt)
+			each.call()
+	var bottom := func() -> float: return p.global_position.y + MapBubbles.MID - MapBubbles.BALL
+	# a hillside: the steepest rise from one land cell to the next (+x), flown into from the low side
+	var best := Vector2i(-1, -1)
+	var rise := 0.0
+	for z in md.depth:
+		for x in md.width - 1:
+			if md.has_land(x, z) and md.has_land(x + 1, z):
+				var r := float(md.floor_height(x + 1, z) - md.floor_height(x, z))
+				if r > rise:
+					rise = r
+					best = Vector2i(x, z)
+	if best.x >= 0:
+		var lo := Vector3((best.x + 0.5) * MapData.CELL, 0.0, (best.y + 0.5) * MapData.CELL)
+		lo.y = md.surface_y(lo) + MapPlayer.FEET + MapBubbles.FLOAT
+		q.global_position = Vector3(lo.x - 2.0, md.surface_y(lo) + MapPlayer.FEET, lo.z)  # (its friend down below: pulls it low)
+		var worst := [INF]
+		var hill_each := func() -> void:
+			var at := p.global_position
+			for o: Vector2 in [Vector2.ZERO, Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+				var pt := at + Vector3(o.x, 0.0, o.y) * MapBubbles.BALL
+				var c := md.cell_of(pt)
+				if md.in_bounds(c.x, c.y) and md.has_ground(c.x, c.y):
+					worst[0] = minf(float(worst[0]), float(bottom.call()) - md.surface_y(pt))
+		fly.call(lo, Vector2(1, 0), 90, hill_each)
+		check(float(worst[0]) > 0.0, "a bubble pushed into a hillside (a rise of %d) stays clear of the ground under its ball (%.2f)" % [int(rise), float(worst[0])])
+	else:
+		print("   (no hillside on this island: skipped)")
+	# the water: one let go in a pond or the sea comes up over its top
+	var wet_at := Vector3.INF
+	if MapPlayer.water_hook.is_valid():
+		for z in range(0, md.depth, 2):
+			for x in range(0, md.width, 2):
+				var pt := Vector3((x + 0.5) * MapData.CELL, 0.0, (z + 0.5) * MapData.CELL)
+				var wy := float(MapPlayer.water_hook.call(pt))
+				if wy > -INF and (not md.has_ground(x, z) or wy > md.surface_y(pt)):
+					wet_at = Vector3(pt.x, wy, pt.z)
+					break
+			if wet_at != Vector3.INF:
+				break
+	if wet_at != Vector3.INF:
+		var wy := wet_at.y
+		q.global_position = keep_q
+		var low_w := [INF]
+		var wet_each := func() -> void:
+			low_w[0] = minf(float(low_w[0]), float(bottom.call()) - float(MapPlayer.water_hook.call(p.global_position)))
+		fly.call(wet_at - Vector3(0, 1.0, 0), Vector2.ZERO, 40, wet_each)
+		check(float(low_w[0]) >= 0.0 and float(bottom.call()) >= wy, "a bubble over the water stays above its top (%.2f)" % float(low_w[0]))
+	else:
+		print("   (no water on this island: skipped)")
+	# solid things: a tall pillar it slides along, a low crate it floats up onto and over
+	var g := md.surface_y(keep_p)
+	var body := StaticBody3D.new()
+	var tall := CollisionShape3D.new()
+	tall.shape = BoxShape3D.new()
+	(tall.shape as BoxShape3D).size = Vector3(1.2, 8.0, 1.2)
+	body.add_child(tall)
+	map_node.add_child(body)
+	tall.global_position = keep_p + Vector3(3.0, 0.0, 0.0)
+	tall.global_position.y = g + 4.0
+	var tb := AABB(tall.global_position - Vector3(0.6, 4.0, 0.6), Vector3(1.2, 8.0, 1.2))
+	var ball_in := func(box: AABB) -> bool:
+		var c := p.global_position + Vector3(0, MapBubbles.MID, 0)
+		var r := MapBubbles.BALL - 0.01
+		return c.x + r > box.position.x and c.x - r < box.end.x and c.z + r > box.position.z and c.z - r < box.end.z \
+			and c.y + r > box.position.y and c.y - r < box.end.y
+	q.global_position = keep_p + Vector3(-2.0, 0.0, 0.0)
+	var inside := [0]
+	var start := keep_p + Vector3(0, MapBubbles.FLOAT, 0)
+	var tall_each := func() -> void:
+		if ball_in.call(tb):
+			inside[0] += 1
+	fly.call(start, Vector2(1, 0), 120, tall_each)
+	check(int(inside[0]) == 0 and p.global_position.x < tb.position.x,
+		"a bubble steered into a tall solid never gets inside it (%d ticks in; stopped at x %.2f, its side %.2f)" % [int(inside[0]), p.global_position.x, tb.position.x])
+	fly.call(start + Vector3(0, 0, 0.4), Vector2(1, 0.3), 60, tall_each)
+	check(int(inside[0]) == 0, "...nor steered at it slantwise: it slides along its side (z %.2f)" % (p.global_position.z - keep_p.z))
+	(tall.shape as BoxShape3D).size = Vector3(1.6, 0.9, 1.6)  # (now a low crate on the ground)
+	tall.global_position.y = g + 0.45
+	var cb := AABB(Vector3(tall.global_position.x - 0.8, g, tall.global_position.z - 0.8), Vector3(1.6, 0.9, 1.6))
+	var on_top := [false]
+	start.y = g + MapPlayer.FEET + 0.2  # (low: its ball's bottom under the crate's top)
+	var crate_each := func() -> void:
+		if ball_in.call(cb):
+			inside[0] += 1
+		if absf(p.global_position.x - (cb.position.x + 0.8)) < 0.8 and float(bottom.call()) >= cb.end.y - 0.01:
+			on_top[0] = true
+	fly.call(start, Vector2(1, 0), 150, crate_each)
+	check(int(inside[0]) == 0 and bool(on_top[0]), "a bubble steered into a low crate floats up onto it, never into it (%d ticks in)" % int(inside[0]))
+	map_node.remove_child(body)
+	body.free()
+	p.bubble = false
+	p.input = InputFrame.empty()
+	p.global_position = keep_p
+	q.global_position = keep_q
+
+
+## NSMBW bubbles on an island (MapBubbles): knocked out, you float in a bubble a friend pops; a tap of
 ## LB / Q bubbles you on purpose; everyone bubbled pops back at a stop.
 func _bubble_tests() -> void:
 	print("== bubbles on the islands")
@@ -5216,6 +5330,8 @@ func _bubble_tests() -> void:
 	await until.call(func() -> bool: return not p.bubble and not q.bubble, 160)
 	check(not p.bubble and not q.bubble and p.is_inside_tree(), "everyone in bubbles: \"Too bad!\", then back at a stop")
 	check(map_node.bubbles.state_values().size() >= 3, "the bubbles are in the lockstep state")
+	await ticks(10)
+	_bubble_solid_tests(b, p, q)
 	await ticks(20)
 	Session.map_powers[0] = keep_powers
 	p.set_powers(keep_powers)
