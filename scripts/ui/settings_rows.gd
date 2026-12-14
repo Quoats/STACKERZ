@@ -39,7 +39,7 @@ static func keys() -> Array[String]:
 static func title() -> String:
 	return TITLES.get(group, "Settings")
 const LABELS := {"volume": "Volume (everything)", "music": "Music", "sfx": "Sound effects", "ambience": "Ambience",
-	"cam_zoom": "Camera zoom: closer on your own player (keys: - and +)",
+	"cam_zoom": "Camera zoom: closer on your own player, or below 0% further out (keys: - and +)",
 	"ui_size": "UI size: menus and HUD (Auto: bigger on phones)",
 	"render_scale": "3D resolution (Auto: lower when it's slow, in a browser)",
 	"shake": "Screen shake", "rumble": "Controller rumble", "lighting": "Lighting effects (next level)",
@@ -179,7 +179,7 @@ static func change(index: int, dir: int, colour_slot := -1) -> bool:
 		var options: Array = CHOICES[k]
 		nv = options[wrapi(options.find(v) + dir, 0, options.size())]
 	else:
-		nv = clampf(snappedf(float(v) + 0.1 * dir, 0.1), 0.0, 1.0)
+		nv = clampf(snappedf(float(v) + 0.1 * dir, 0.1), StageCamera.ZOOM_LOW if k == "cam_zoom" else 0.0, 1.0)
 	if Session.RULES.has(k):
 		Net.set_rule(k, nv)  # (online: the room's rule, for everyone)
 	else:

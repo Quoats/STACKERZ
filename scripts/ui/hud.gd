@@ -1378,6 +1378,17 @@ static func pet_icon(v: int, part := "hud") -> Texture2D:
 	return model_icon("pet_%d" % maxi(v, 0), "sprout_v%d" % maxi(v, 0), part)
 
 
+## The sprout `v` with a thin white edge, as the top bar's seed is (its sprouts counter): its 3D model's picture
+## once drawn, else its sprite.
+static func pet_icon_edged(v: int) -> Texture2D:
+	var m := "pet_%d" % maxi(v, 0)
+	if Styles.models("hud") and BossModel.has_model(m):
+		var t := IconStudio.icon("model|%s|edge" % m)
+		if t != null:
+			return t
+	return sprite_icon("sprout_v%d" % maxi(v, 0), "hud")
+
+
 static func mount_icon(kind: String) -> Texture2D:
 	return model_icon("mount_" + kind, "mount_" + kind)
 

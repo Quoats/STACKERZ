@@ -5079,6 +5079,20 @@ func _full_map_tests() -> void:
 			var copy := g.get_meta(&"text") as Label
 			same = same and copy.get_global_rect().is_equal_approx(g.slot.get_global_rect())  # (drawn as big as it)
 		check(same, "...and its count shimmers too, kept in step (%d)" % counts.size())
+		# the 3D figures lean with the slope they stand on (presentation only), never against a cliff
+		var slope := Vector3(0.5, 1.0, 0.0).normalized()  # (about 27 degrees)
+		var lean_a := MapPlayer.lean_toward(slope).angle_to(Vector3.UP)
+		check(lean_a > 0.15 and lean_a < slope.angle_to(Vector3.UP) + 0.001
+			and MapPlayer.lean_toward(Vector3(1, 0.3, 0)).is_equal_approx(Vector3.UP)
+			and MapPlayer.lean_toward(Vector3.UP).is_equal_approx(Vector3.UP),
+			"a player leans with a slope (%.2f rad on a 0.46 one), stands up straight on flat ground and by a cliff" % lean_a)
+		var keep_zoom: Variant = Session.settings.get("cam_zoom", 0.0)
+		Session.settings["cam_zoom"] = -1.0
+		var far_k := StageCamera.extra_zoom()
+		Session.settings["cam_zoom"] = 1.0
+		var near_k := StageCamera.extra_zoom()
+		Session.settings["cam_zoom"] = keep_zoom
+		check(is_equal_approx(far_k, 0.25) and is_equal_approx(near_k, 2.0), "the camera zoom setting goes from -100%% (4x out) to 100%% (2x in)")
 		var over := true
 		for g: HudGlint in glints:
 			var want: Rect2 = g.slot.get_global_rect()

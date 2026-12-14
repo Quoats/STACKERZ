@@ -315,7 +315,7 @@ static func sprouts(hud: Hud, kinds: Array, px := 42.0) -> HudGlint:
 	if list.is_empty():
 		list.append(0)
 	for i in list.size():
-		var t := g._pic(Hud.pet_icon(int(list[i])), null, Rect2(0, 0, 1, 1))
+		var t := g._pic(Hud.pet_icon_edged(int(list[i])), null, Rect2(0, 0, 1, 1))
 		t.name = "Kind%d" % i
 		t.set_meta(&"kind", int(list[i]))
 	g.set_meta(&"cycle", list.size())
@@ -418,7 +418,7 @@ func _process(_dt: float) -> void:
 		if Engine.get_process_frames() % 20 == 0:  # (each its 3D model's picture once that's drawn)
 			for c: Node in get_children():
 				if c.has_meta(&"kind"):
-					var tex := Hud.pet_icon(int(c.get_meta(&"kind")))
+					var tex := Hud.pet_icon_edged(int(c.get_meta(&"kind")))
 					if (c as TextureRect).texture != tex:
 						(c as TextureRect).texture = tex
 		_fade("Kind%d", 0, int(get_meta(&"cycle")), 2.0)

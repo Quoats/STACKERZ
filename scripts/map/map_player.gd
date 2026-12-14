@@ -220,6 +220,7 @@ var stack_name_labels: Array[Label3D] = []
 var stack_name_signature := ""
 var stack_name_anchor_y := 1.8
 var ray: RayCast3D
+var _lean_up := Vector3.UP  # the 3D figure's up, leaning with the slope it stands on (presentation only: lean_toward)
 var shape: CollisionShape3D
 var box_world: Object = null   # a 3D arena's MapBlocks: moves this body by plain box sums (no physics contacts)
 var box_hits := 0              # (box_world) what the last move met: 1 floor, 2 wall, 4 ceiling
@@ -1634,6 +1635,7 @@ func _process(_delta: float) -> void:
 			var to := cam.global_position - global_position
 			rig.rotation.y = atan2(-to.z, to.x)
 		rig.rotation.y += dive_spin
+		_lean_rig(_delta)
 		if cam != null:
 			rig.face_camera((rig.global_basis.inverse() * (cam.global_position - rig.global_position)).normalized())
 	_idle_dance(_delta, state)
@@ -1647,6 +1649,34 @@ func _process(_delta: float) -> void:
 		shadow.visible = carrier == null and portal_k < 0.5
 	else:
 		shadow.visible = false
+
+
+## Leaning with the ground, as the levels' players do (GroundTilt): the figure tilts toward the slope it stands on,
+## eased, and swings back upright off the ground, riding, climbing or diving. Presentation only (the body and the
+## simulation never lean): online play stays in step.
+const LEAN_K := 0.85     # how much of the slope's angle the figure leans
+const LEAN_MAX := 0.6    # radians: the most it ever leans
+const LEAN_WALL := 1.0   # radians: ground steeper than this (a cliff) isn't leaned against
+
+func _lean_rig(dt: float) -> void:
+	var on := grounded() and mount == "" and ladder.is_empty() and dive_pose == "" and carrier == null \
+		and ray.is_colliding() and global_position.y - FEET - ray.get_collision_point().y < 0.5
+	var want := lean_toward(ray.get_collision_normal()) if on else Vector3.UP
+	_lean_up = _lean_up.slerp(want, 1.0 - exp(-(12.0 if on else 6.0) * dt)).normalized()
+	var local := Basis(Vector3.UP, rig.rotation.y).inverse() * _lean_up  # (in the figure's own turn)
+	rig.rotation.x = atan2(local.z, local.y)
+	rig.rotation.z = -asin(clampf(local.x, -1.0, 1.0))
+
+
+## The up a figure leans to on ground with normal `n`: part way to it, at most LEAN_MAX; upright on a cliff.
+static func lean_toward(n: Vector3) -> Vector3:
+	if n.length_squared() < 0.5:
+		return Vector3.UP
+	n = n.normalized()
+	var a := n.angle_to(Vector3.UP)
+	if a < 0.01 or a > LEAN_WALL:
+		return Vector3.UP
+	return Vector3.UP.slerp(n, minf(a * LEAN_K, LEAN_MAX) / a).normalized()
 
 
 ## Whether the 3D figure is posed this frame (presentation only): never while it's out of every view; far off, every

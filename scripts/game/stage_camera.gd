@@ -60,9 +60,14 @@ func show_view() -> void:
 	_update_view(0.0, true)
 
 
-## The extra zoom from the setting: 1 (off) to 2.
+## The extra zoom from the setting (-100% to 100%): 1 (off) up to 2 (in), down to 1/4 (out: the camera four times
+## as far, mostly for looking round while making things).
 static func extra_zoom() -> float:
-	return 1.0 + clampf(float(Session.settings.get("cam_zoom", 0.0)), 0.0, 1.0)
+	var v := clampf(float(Session.settings.get("cam_zoom", 0.0)), ZOOM_LOW, 1.0)
+	return 1.0 + v if v >= 0.0 else 1.0 / (1.0 - 3.0 * v)
+
+
+const ZOOM_LOW := -1.0  # (the setting's lowest: -100%)
 
 
 const ZOOM_STEP := 0.1
@@ -80,8 +85,8 @@ static func zoom_key(event: InputEvent, where: Node) -> bool:
 		KEY_PLUS, KEY_KP_ADD, KEY_EQUAL: step = 1  # (= is the + key without Shift)
 	if step == 0 or where.get_viewport().gui_get_focus_owner() is LineEdit:
 		return false
-	var was := clampf(float(Session.settings.get("cam_zoom", 0.0)), 0.0, 1.0)
-	var now := clampf(snappedf(was + step * ZOOM_STEP, ZOOM_STEP), 0.0, 1.0)
+	var was := clampf(float(Session.settings.get("cam_zoom", 0.0)), ZOOM_LOW, 1.0)
+	var now := clampf(snappedf(was + step * ZOOM_STEP, ZOOM_STEP), ZOOM_LOW, 1.0)
 	if now != was:
 		Session.set_setting("cam_zoom", now)
 	_zoom_note(where, now)
@@ -105,7 +110,7 @@ static func _zoom_note(where: Node, v: float) -> void:
 		layer.add_child(label)
 		tree.root.add_child(layer)
 	var l := layer.get_node("Label") as Label
-	l.text = "Zoom %d%%   (- / +)" % roundi(v * 100.0) if v > 0.0 else "Zoom off   (- / +)"
+	l.text = "Zoom %d%%   (- / +)" % roundi(v * 100.0) if not is_zero_approx(v) else "Zoom off   (- / +)"
 	l.modulate.a = 1.0
 	var tw := l.create_tween()
 	tw.tween_interval(1.0)

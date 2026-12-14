@@ -119,7 +119,8 @@ func _process(_delta: float) -> void:
 				img = _side(img, _busy.ends_with("|pixel"))
 			else:
 				img = _trim(img, _busy.begins_with("player|") and _busy.ends_with("|1"))
-				if _busy.begins_with("model|seed_"):  # (the islands' seeds: a thin white edge, to read on any ground)
+				if _busy.begins_with("model|seed_") or _busy.ends_with("|edge"):  # (the islands' seeds, the top bar's
+					# sprouts: a thin white edge, to read on any ground)
 					img = _outline(img, 3, Color.WHITE)
 			_cache[_busy] = ImageTexture.create_from_image(img)
 		if is_instance_valid(_subject):
