@@ -2759,3 +2759,7 @@ are saved in the progress file's "achievements" section.
 - **Power rings stay on you**: the coloured ring and icons from power-ups now sit on your character as it leans on slopes and hills.
 - **Standing on slopes**: players now stand on the ground right under their feet on hills, instead of floating a little above it.
 - **Pixel style fix**: switching to the Pixel style now changes the island ground too.
+
+## v114 notes
+
+- **Coasts match where you can stand**: the dry sand along island shores now ends where swimming starts, so you no longer walk onto beach that turns out to be water. Past the edge the shore slopes down just under the surface as shallow water.
