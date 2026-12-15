@@ -353,7 +353,7 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 	var out := {"blocks": [], "coins": [], "interactives": [], "medals": {}, "chests": [], "enemies": [], "things": [], "props": [], "portals": [], "crowns": [],
 		"arenas": [], "crumbles": [], "loose": []}
 	var chunked: bool = state.get("chunked", false)  # (the World Editor: terrain in chunks it rebuilds one by one)
-	var t := {"mesh": terrain_chunks(m), "body": null} if chunked else terrain(m, collide)
+	var t := {"mesh": terrain_chunks(m), "body": null} if chunked else terrain(m, collide, Rect2i(), true, SHORES)
 	if not chunked and SPLIT_LAND:  # (drawn in regions, so what's off screen is culled; its collision stays whole)
 		t.mesh = split_regions(t.mesh as MeshInstance3D)
 		(t.mesh as Node3D).name = "TerrainMesh"
@@ -375,6 +375,11 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 	var pools := pool_water(m)
 	if pools != null:
 		parent.add_child(pools)
+	if SHORES and not chunked:  # (the coast and the pools' banks, smooth: MapShores)
+		var shores := MapShores.build(m, _chunk_sea[2] if not _chunk_sea.is_empty() and _chunk_sea[0] == m else null)
+		if shores != null:
+			parent.add_child(shores)
+	elif pools != null:
 		var shore := pool_shore(m)
 		if shore != null:
 			parent.add_child(shore)
@@ -2284,7 +2289,9 @@ static func flat(c: Color) -> StandardMaterial3D:
 # ============================================================================
 
 ## Returns {mesh: MeshInstance3D, body: StaticBody3D (null without `with_body`)}.
-static func terrain(m: MapData, with_body := true, rect := Rect2i(), fresh := true) -> Dictionary:
+## `shores`: MapShores draws the water's edges (the sea's coast, the pools' banks), so the square walls down into the
+## water and the pools' floors are left out of the picture (kept in the body: rays still find them).
+static func terrain(m: MapData, with_body := true, rect := Rect2i(), fresh := true, shores := false) -> Dictionary:
 	if fresh or _chunk_sea.is_empty() or _chunk_sea[0] != m:  # (chunks after the first: the island's shape as it was)
 		m.refresh_shape()
 		_chunk_sea = [m, m.sea_y() - 0.85, null]
@@ -2302,6 +2309,10 @@ static func terrain(m: MapData, with_body := true, rect := Rect2i(), fresh := tr
 	if not layers.is_empty():
 		stb = SurfaceTool.new()
 		stb.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hid: SurfaceTool = null  # (shores: what's left out of the picture, for the body)
+	if shores and with_body:
+		hid = SurfaceTool.new()
+		hid.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for z in range(area.position.y, area.end.y):
 		for x in range(area.position.x, area.end.x):
 			var g := m.ground_at(x, z)
@@ -2316,7 +2327,11 @@ static func terrain(m: MapData, with_body := true, rect := Rect2i(), fresh := tr
 			var n_top := ((pts[3] - pts[0]).cross(pts[1] - pts[0])).normalized()
 			if n_top.y < 0.0:
 				n_top = -n_top
-			if smooth_n.is_empty():
+			var pool := m.is_pool(x, z)
+			if shores and pool:  # (its bowl is MapShores')
+				if hid != null:
+					quad(hid, pts[0], pts[1], pts[2], pts[3], Vector3.UP, "grass_top", 1.0)
+			elif smooth_n.is_empty():
 				quad(st, pts[0], pts[1], pts[2], pts[3], n_top if n_top != Vector3.ZERO else Vector3.UP, TOP.get(g, "grass_top"), 1.0,
 					int(CONVEYOR_TURN.get(g, 0)))
 			else:  # (relief: shaded smooth over the hills, and a slope too steep to walk is rock)
@@ -2343,6 +2358,11 @@ static func terrain(m: MapData, with_body := true, rect := Rect2i(), fresh := tr
 				var tb := k[e[1]]
 				var ba: float
 				var bb: float
+				# (shores: the walls down into the sea and into a pool, and a pool's own, are the shore's skirt and bowl)
+				var into := shores and (pool or not m.has_ground(nx, nz) or m.is_pool(nx, nz))
+				var out := st if not into else hid
+				if into and hid == null:
+					continue
 				if m.has_ground(nx, nz) and not m.is_crumble(nx, nz):  # (beside a crumble slab: the drop under it shows)
 					var nk := m.corners(nx, nz)
 					ba = nk[e[2]]
@@ -2367,7 +2387,7 @@ static func terrain(m: MapData, with_body := true, rect := Rect2i(), fresh := tr
 						bbot = minf(bbot, bt_top)
 						var tile: String = SIDE.get(g, "dirt_side") if lvl == top_k else SIDE_PLAIN.get(g, SIDE.get(g, "dirt_side"))
 						var span := maxf(at_top - ab, bt_top - bbot) * STEP
-						quad(st, Vector3(a.x, at_top * STEP, a.z), Vector3(b.x, bt_top * STEP, b.z), Vector3(b.x, bbot * STEP, b.z),
+						quad(out, Vector3(a.x, at_top * STEP, a.z), Vector3(b.x, bt_top * STEP, b.z), Vector3(b.x, bbot * STEP, b.z),
 							Vector3(a.x, ab * STEP, a.z), Vector3(dir.x, 0, dir.y), tile, span / CELL * 3.3)
 					lvl -= 1.0
 	var mi := MeshInstance3D.new()
@@ -2400,7 +2420,13 @@ static func terrain(m: MapData, with_body := true, rect := Rect2i(), fresh := tr
 	if with_body and mesh != null:
 		body = StaticBody3D.new()
 		var cs := CollisionShape3D.new()
-		cs.shape = mesh.create_trimesh_shape()
+		var whole := mesh
+		if hid != null:
+			var left := hid.commit_to_arrays()
+			if _has_verts(left):
+				whole = mesh.duplicate() as ArrayMesh
+				whole.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, left)
+		cs.shape = whole.create_trimesh_shape()
 		body.add_child(cs)
 	return {"mesh": mi, "body": body}
 
@@ -2518,6 +2544,9 @@ static func _has_verts(arrays: Array) -> bool:
 static var _chunk_sea: Array = []  # [map, the sea's bottom, the blended ground's material]: shared by one go's chunks
 
 
+const SHORES := true  # the water's edges drawn smooth (MapShores); off: the cells' square walls and pool corners
+
+
 static func terrain_chunks(m: MapData) -> Node3D:
 	var root := Node3D.new()
 	root.name = "TerrainChunks"
@@ -2574,13 +2603,31 @@ const ROCK_COLOURS := {"meadow": [Color(0.64, 0.6, 0.55), Color(0.36, 0.33, 0.31
 	"alien": [Color(0.56, 0.44, 0.68), Color(0.26, 0.2, 0.36)]}
 
 
+## The blended ground's material in the art style now (its tiles from the style's atlas): made so, and again when the
+## style changes (WorldMap: the terrain's surfaces and the shores).
+static func restyle_terrain_material(mat: ShaderMaterial) -> void:
+	var rects: Array[Vector4] = []
+	for tile: String in mat.get_meta(&"tiles", []):
+		var r := uv_rect(tile)
+		rects.append(Vector4(r.position.x, r.position.y, r.size.x, r.size.y))
+	mat.set_shader_parameter("rects", rects)
+	var tex: Texture2D = load(Art.map_path())
+	mat.set_shader_parameter("atlas_px", tex)
+	mat.set_shader_parameter("atlas_ink", tex)
+	mat.set_shader_parameter("ink", Art.ink_on())
+	mat.set_shader_parameter("tile_px", float(Art.atlas().map.px))
+
+
+static func is_terrain_material(mat: Material) -> bool:
+	return mat is ShaderMaterial and mat.has_meta(&"tiles")
+
+
 static func terrain_material(m: MapData, layers: Dictionary) -> ShaderMaterial:
 	if _terrain_shader == null:
 		_terrain_shader = load("res://shaders/terrain.gdshader")
 	var mat := ShaderMaterial.new()
 	mat.shader = _terrain_shader
-	var rects: Array[Vector4] = []
-	rects.resize(7)
+	var tiles: Array[String] = []
 	var by_layer := {}
 	for g: String in layers:
 		by_layer[int(layers[g])] = g
@@ -2591,14 +2638,9 @@ static func terrain_material(m: MapData, layers: Dictionary) -> ShaderMaterial:
 			tile = TOP.get(by_layer[i], main_tile)
 		if i == 5:
 			tile = "rock_top" if not by_layer.has(5) or by_layer[5] == "r" else TOP.get(by_layer[5], "rock_top")
-		var r := uv_rect(tile)
-		rects[i] = Vector4(r.position.x, r.position.y, r.size.x, r.size.y)
-	mat.set_shader_parameter("rects", rects)
-	var tex: Texture2D = load(Art.map_path())
-	mat.set_shader_parameter("atlas_px", tex)
-	mat.set_shader_parameter("atlas_ink", tex)
-	mat.set_shader_parameter("ink", Art.ink_on())
-	mat.set_shader_parameter("tile_px", float(Art.atlas().map.px))
+		tiles.append(tile)
+	mat.set_meta(&"tiles", tiles)
+	restyle_terrain_material(mat)
 	mat.set_shader_parameter("cell", CELL)
 	mat.set_shader_parameter("cap_from", float((m.extra.get("blend") as Dictionary).get("cap", 1000.0)))
 	var rock_cols: Array = ROCK_COLOURS.get(m.theme, ROCK_COLOURS["meadow"])
@@ -2636,6 +2678,7 @@ static func blend_field(m: MapData, layers: Dictionary) -> Array[ImageTexture]:
 	for i in w * d:
 		if lay[i] >= 0:
 			vals[i * 7 + lay[i]] = 1.0
+	var has_coast := 4 in layers.values()
 	for i in w * d:  # (not a layer of its own: its neighbours', so the edge of the land keeps its ground)
 		if lay[i] >= 0:
 			continue
@@ -2651,6 +2694,10 @@ static func blend_field(m: MapData, layers: Dictionary) -> Array[ImageTexture]:
 		if n > 0:
 			for k in 7:
 				vals[i * 7 + k] /= n
+		if has_coast:  # (the shore's skirt out over it: half its neighbours', half the coast; past them, all coast)
+			for k in 7:
+				vals[i * 7 + k] *= 0.5 if n > 0 else 0.0
+			vals[i * 7 + 4] += 0.5 if n > 0 else 1.0
 	var a := PackedByteArray()
 	var b := PackedByteArray()
 	a.resize(w * d * 4)
@@ -2822,6 +2869,24 @@ vec2 wave_slope(vec2 p, float t) {
 }
 """
 
+## How deep the water is (straight down, world units) over whatever's drawn under it at this pixel, from the depth
+## buffer: the water clears in the shallows and turns solid with depth, so nothing deep shows through (the shelf's
+## edge, the floor of a pool). Both renderers' depth conventions.
+const DEPTH_GLSL := """
+uniform sampler2D under_depth : hint_depth_texture, filter_nearest, repeat_disable;
+float water_depth(vec2 suv, float d_here, mat4 inv_proj, vec3 view, mat4 inv_view) {
+	float d = texture(under_depth, suv).r;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	vec4 v = inv_proj * vec4(vec3(suv, d) * 2.0 - 1.0, 1.0);
+#else
+	vec4 v = inv_proj * vec4(suv * 2.0 - 1.0, d, 1.0);
+#endif
+	float behind = -v.z / v.w - d_here;  // (along the view, past the surface)
+	float down = abs((inv_view * vec4(view, 0.0)).y);
+	return max(behind, 0.0) * max(down, 0.15);
+}
+"""
+
 const SEA_SHADER := """
 shader_type spatial;
 render_mode cull_disabled, specular_schlick_ggx;
@@ -2835,8 +2900,10 @@ uniform vec2 land_origin = vec2(0.0);
 uniform vec2 land_size = vec2(1.0);
 uniform float see_through = 0.0;  // (how much of what's under it shows: legs wading, the sea floor)
 uniform float shore_on = 1.0;
+uniform float clear_to = 2.2;  // (how deep the water is still a little clear)
 varying vec3 wpos;
 //WAVES
+//DEPTH
 void vertex() {
 	VERTEX.y += sin(VERTEX.x * 0.6 + TIME * 1.4) * 0.05 + cos(VERTEX.z * 0.5 + TIME * 1.1) * 0.05;
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -2872,7 +2939,8 @@ void fragment() {
 		ROUGHNESS = mix(0.06, 0.5, foam);
 		SPECULAR = 0.65;
 		EMISSION = c * 0.06;
-		ALPHA = clamp(mix(1.0 - see_through * (1.0 - shore * 0.6), 1.0, max(fres, foam)), 0.0, 1.0);
+		float deep = smoothstep(0.15, clear_to, water_depth(SCREEN_UV, -VERTEX.z, INV_PROJECTION_MATRIX, VIEW, INV_VIEW_MATRIX));
+		ALPHA = clamp(mix(1.0 - see_through * (1.0 - shore * 0.6) * (1.0 - deep), 1.0, max(fres, foam)), 0.0, 1.0);
 	} else {  // seen from under the water (MapUnderwater): a bright, rippling ceiling of light
 		vec2 w = wpos.xz * 0.35;
 		float a = sin(w.x * 2.3 + sin(w.y * 1.9 + t * 1.2) * 1.6 + t * 0.9);
@@ -2892,7 +2960,7 @@ static var _sea_shader: Shader
 static func sea_material(m: MapData) -> ShaderMaterial:
 	if _sea_shader == null:
 		_sea_shader = Shader.new()
-		_sea_shader.code = SEA_SHADER.replace("//WAVES", WAVES_GLSL)
+		_sea_shader.code = SEA_SHADER.replace("//WAVES", WAVES_GLSL).replace("//DEPTH", DEPTH_GLSL)
 	var mat := ShaderMaterial.new()
 	mat.shader = _sea_shader
 	var t := water_tint(m.theme)
@@ -2972,6 +3040,7 @@ render_mode cull_disabled, specular_schlick_ggx, depth_draw_never;
 uniform vec4 tint : source_color = vec4(0.25, 0.6, 0.95, 1.0);
 varying vec3 wpos;
 //WAVES
+//DEPTH
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
@@ -2982,12 +3051,13 @@ void fragment() {
 		NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	}
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
-	ALBEDO = mix(tint.rgb * (0.88 + 0.25 * g.x), vec3(0.85, 0.95, 1.0), fres * 0.6);
-	ALPHA = mix(0.5, 0.9, fres);
+	float deep = FRONT_FACING ? smoothstep(0.1, 2.4, water_depth(SCREEN_UV, -VERTEX.z, INV_PROJECTION_MATRIX, VIEW, INV_VIEW_MATRIX)) : 0.0;
+	ALBEDO = mix(tint.rgb * (0.88 + 0.25 * g.x) * (1.0 - 0.3 * deep), vec3(0.85, 0.95, 1.0), fres * 0.6);
+	ALPHA = mix(mix(0.5, 0.97, deep), 1.0, fres * 0.4);
 	ROUGHNESS = 0.08;
 	SPECULAR = 0.65;
 }
-""".replace("//WAVES", WAVES_GLSL)
+""".replace("//WAVES", WAVES_GLSL).replace("//DEPTH", DEPTH_GLSL)
 	var mat := ShaderMaterial.new()
 	mat.shader = sh
 	mat.set_shader_parameter("tint", water_tint(m.theme).lightened(0.15))

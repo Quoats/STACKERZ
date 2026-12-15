@@ -1111,6 +1111,7 @@ func _on_setting_changed(key: String) -> void:
 			var fresh := MapBuilder.atlas_material()
 			var fresh_ao := MapBuilder.atlas_ao_material()
 			var stack: Array[Node] = [self]
+			var restyled := {}
 			while not stack.is_empty():
 				var n: Node = stack.pop_back()
 				stack.append_array(n.get_children())
@@ -1118,6 +1119,16 @@ func _on_setting_changed(key: String) -> void:
 					(n as MeshInstance3D).material_override = fresh
 				elif n is MeshInstance3D and old_ao != null and (n as MeshInstance3D).material_override == old_ao:
 					(n as MeshInstance3D).material_override = fresh_ao
+				if n is MeshInstance3D:  # (the blended ground's: its tiles from the new style's atlas)
+					var mi := n as MeshInstance3D
+					var mats: Array[Material] = [mi.material_override]
+					if mi.mesh != null:
+						for k in mi.mesh.get_surface_count():
+							mats.append(mi.mesh.surface_get_material(k))
+					for mt in mats:
+						if MapBuilder.is_terrain_material(mt) and not restyled.has(mt):
+							restyled[mt] = true
+							MapBuilder.restyle_terrain_material(mt as ShaderMaterial)
 			Art.refresh_tree(self)
 			for p in players:
 				if p.rig == null:

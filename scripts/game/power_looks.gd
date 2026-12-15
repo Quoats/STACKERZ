@@ -300,6 +300,7 @@ class Looks3D extends Node3D:
 				"back": sp.position = -fwd * 0.22 + Vector3.UP * up
 				"shoulder": sp.position = -fwd * 0.05 + Vector3.UP * (up + sin(_t * 3.0) * 0.03)
 				_: sp.position = fwd * 0.08 + Vector3.UP * up
+			sp.global_position = p.drawn_point(p.global_position + sp.position)  # (on the figure as drawn, on a slope)
 		for s: String in _sprites:
 			if not seen.has(s):
 				(_sprites[s] as Sprite3D).visible = false
@@ -334,7 +335,10 @@ class Looks3D extends Node3D:
 				var gold := aura == "ankh"
 				(_aura.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.82, 0.3, 0.45) if gold \
 					else Color.from_hsv(fmod(_t * 2.5, 1.0), 0.55, 1.0, 0.55) if aura == "star" else Color(0.8, 0.6, 1.0, 0.5)
-				_aura.position = Vector3.UP * ((0.1 + 0.25 * (sin(_t * 2.2) * 0.5 + 0.5)) if gold else -0.42) + Vector3.UP * sit
-				_aura.rotation.y = _t * 1.5
+				var local := Vector3.UP * ((0.1 + 0.25 * (sin(_t * 2.2) * 0.5 + 0.5)) if gold else -0.42) + Vector3.UP * sit
 				var sc := 1.0 + 0.06 * sin(_t * 5.0)
-				_aura.scale = Vector3(sc, 1.0, sc) * (1.0 if gold else 0.7)
+				# (on the figure as it's drawn: lowered onto a slope and leaning with it - MapPlayer.drawn_point)
+				var lean := Basis(Quaternion(Vector3.UP, player._lean_up.normalized())) if player._lean_up.length_squared() > 0.5 \
+					else Basis.IDENTITY
+				_aura.global_transform = Transform3D(lean * Basis(Vector3.UP, _t * 1.5).scaled(Vector3(sc, 1.0, sc) * (1.0 if gold else 0.7)),
+					player.drawn_point(player.global_position + local))

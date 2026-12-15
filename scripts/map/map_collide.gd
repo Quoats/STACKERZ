@@ -255,28 +255,24 @@ static func _height(p: MapPlayer) -> float:
 	return cap.height if cap != null else MapPlayer.BODY_HEIGHT
 
 
-## Box b's top over the body's footprint at x, z (a ground column's: the highest of its slope under it).
+## Box b's top for a body at x, z (a ground column's: its slope under the body's middle - see below).
 func _top(b: Array, x: float, z: float) -> float:
 	if b[6] != TERRAIN or float(b[8]) == float(b[4]):  # (a box, or flat ground: its top is its top)
 		return float(b[4])
+	# A slope is stood on at the body's middle (where its figure's feet are), not its uphill corner. A cell the
+	# body's middle is in: its surface there. A cell beside it the footprint reaches into: its slope carried on to the
+	# middle, but never over its own edge nearest the middle - so ground that runs smoothly on from cell to cell is
+	# stood on where it is, and a step up (a higher cell, a wall) still stops the body at its side.
 	var k: PackedFloat32Array = b[7]
-	var x0 := float(b[0])
-	var z0 := float(b[2])
-	var ua := clampf((x - R - x0) / MapData.CELL, 0.0, 1.0)
-	var ub := clampf((x + R - x0) / MapData.CELL, 0.0, 1.0)
-	var va := clampf((z - R - z0) / MapData.CELL, 0.0, 1.0)
-	var vb := clampf((z + R - z0) / MapData.CELL, 0.0, 1.0)
-	var best := maxf(maxf(_surface(k, ua, va), _surface(k, ub, va)), maxf(_surface(k, ub, vb), _surface(k, ua, vb)))
-	# (where the two triangles' diagonal crosses the footprint's edge)
-	if ua >= va and ua <= vb:
-		best = maxf(best, _surface(k, ua, ua))
-	if ub >= va and ub <= vb:
-		best = maxf(best, _surface(k, ub, ub))
-	if va >= ua and va <= ub:
-		best = maxf(best, _surface(k, va, va))
-	if vb >= ua and vb <= ub:
-		best = maxf(best, _surface(k, vb, vb))
-	return best
+	var u := (x - float(b[0])) / MapData.CELL
+	var v := (z - float(b[2])) / MapData.CELL
+	var uc := clampf(u, 0.0, 1.0)
+	var vc := clampf(v, 0.0, 1.0)
+	var at_edge := _surface(k, uc, vc)
+	if uc == u and vc == v:
+		return at_edge
+	var on := k[0] + u * (k[1] - k[0]) + v * (k[2] - k[1]) if uc >= vc else k[0] + v * (k[3] - k[0]) + u * (k[2] - k[3])
+	return minf(on, at_edge)
 
 
 ## A cell's top at (u, v) across it (0..1), on its two triangles (as MapData.surface_y and the mesh).
@@ -292,11 +288,9 @@ func _overlaps(b: Array, x: float, y: float, z: float, h: float) -> bool:
 		return false
 	if not y + h > float(b[1]) + EPS:
 		return false
-	if b[6] == TERRAIN:  # (over its highest corner: clear of it; under its lowest: in it - no slope sums either way)
+	if b[6] == TERRAIN:  # (over its highest corner: clear of it - no slope sums)
 		if y >= float(b[4]) - EPS:
 			return false
-		if y < float(b[8]) - EPS:
-			return true
 	return y < _top(b, x, z) - EPS
 
 

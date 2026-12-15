@@ -4111,11 +4111,14 @@ func _water_tests() -> void:
 		cur[wp.slot] = leg[1]
 		for i in 70:
 			await ticks(1)
+			# (the feet on the ground under the body's middle, where the figure stands - never sunk into it; over it
+			# only where a step's edge under the footprint holds them up)
+			var mid: float = wp.global_position.y - MapPlayer.FEET - map_node.map.surface_y(wp.global_position)
 			var gap := _ground_gap(wp)
-			if wp.grounded() and absf(gap) > 0.06 and bad.size() < 6:
-				bad.append("%s %.2f" % [map_node.map.cell_of(wp.global_position), gap])
+			if wp.grounded() and (mid < -0.06 or gap > 0.06) and bad.size() < 6:
+				bad.append("%s %.2f %.2f" % [map_node.map.cell_of(wp.global_position), mid, gap])
 		cur[wp.slot] = Vector3.ZERO
-	check(bad.is_empty(), "walking a rounded rise and ramps: standing on the ground drawn (%s)" % str(bad))
+	check(bad.is_empty(), "walking a rounded rise and ramps: standing on the ground under the middle (%s)" % str(bad))
 
 	Session.map_path = keep[0]
 	Session.map_unlock_all = keep[1]
