@@ -2741,3 +2741,12 @@ are saved in the progress file's "achievements" section.
 - **Notices fit the top bar**: messages along the top shrink to fit between the corner plates (or drop in under them) instead of covering them.
 - **New coins coin cycles**: the new coins icon's coin turns gold, silver and bronze in step with the player cards' coin.
 - **Carrying jumps properly**: holding a player or a prop overhead, your legs now jump and pedal in the air instead of standing stiff.
+
+## v112 notes
+
+- **Land on heads in 3D**: jumping onto a friend's head on the islands now puts you up on it, like in 2D, with a slight magnet that pulls you in when you're clearly aiming for it. Hold Jump to bounce off instead.
+- **Stacks lean together**: players riding on someone lean and sit with them on slopes instead of hovering over their hands, and the bottom player's arms no longer stretch.
+- **Lighter stacks**: carrying one player costs no jump power at all; each player past that costs 10% (2D and 3D).
+- **Throw arcs**: the aim dots are now the thrower's colour (2D and 3D); in 3D they have a thin black outline and glide smoothly instead of flickering.
+- **Pets tab**: on islands and in 3D parts the pets show as their 3D models (the grid and a live hopping preview); in 2D levels as their sprites.
+- **Notices fit splitscreen**: the island notice card shrinks to fit between the players' HUDs and compasses instead of covering them.
