@@ -22,6 +22,8 @@ const POOL_SIGMA := 0.3      # (a pool's: tighter, so a channel a cell wide stil
 const POOL_S0 := 0.22
 const BLEND := 0.3           # cells from the land's edge over which the skirt eases off the land's own height
 const OVER := 0.06           # how far over the water a bank's lowest edge stays (no shimmering where they cross)
+const DRY_REACH := 0.15  # (cells: MapCollide's R over CELL - how far past its edge a body still stands on the land)
+const DRY_DIP := 0.15
 const PAD := 4
 
 
@@ -195,6 +197,9 @@ class _Build:
 					if want > water - 0.001 and want < water + OVER:
 						want = water + OVER
 					h = lerpf(edge, want, smoothstep(0.0, BLEND, nd))
+					# above the water only as far out as a body can still stand on the land's edge (its half width):
+					# beyond that the sim has it swimming, so the shore's under the surface there
+					h = minf(h, lerpf(edge, water - DRY_DIP, smoothstep(0.0, DRY_REACH, nd)))
 					if atlas and nd < best:
 						best = nd
 						tile = MapBuilder.TOP.get(m.ground_at(nc.x, nc.y), "sand_top")
