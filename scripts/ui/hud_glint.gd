@@ -165,6 +165,8 @@ const GLOBES := [
 static var _shine: Shader
 static var _globe: Shader
 static var _person: Texture2D
+static var _bag: Texture2D
+static var _plus: Texture2D
 static var _shared: ShaderMaterial
 
 var slot: Control   # the still place in the plate it draws over
@@ -292,6 +294,93 @@ static func team(hud: Hud, px := 44.0) -> HudGlint:
 	g._pic(Hud.coin_icon(), shine_material(false, 0.0), Rect2(0.44, 0.0, 0.56, 0.62))
 	g._pic(person(), shine_material(true, 0.25), Rect2(0.0, 0.08, 0.8, 0.92))
 	return g
+
+
+## This level's new coins (a 2D level's top bar): a coin bag sticking up behind on the right, a shimmering coin in
+## front and a green plus at its top left.
+static func new_coins(hud: Hud, px := 40.0) -> HudGlint:
+	var g := make(hud, Vector2(px * 1.25, px))
+	g._pic(bag(), null, Rect2(0.32, -0.14, 0.74, 0.92))
+	g._pic(Hud.coin_icon(), shine_material(false, 0.3), Rect2(0.0, 0.2, 0.76, 0.84))
+	g._pic(plus(), null, Rect2(-0.12, -0.1, 0.46, 0.52))
+	return g
+
+
+## A coin bag, smooth: a round sack, cinched at the neck under a frilled top, a rope tie; lit from the top left,
+## an ink edge (the new coins' icon).
+static func bag() -> Texture2D:
+	if _bag != null:
+		return _bag
+	var n := 128
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var ink := Color(0.09, 0.07, 0.14)
+	var cloth := Color(0.78, 0.56, 0.32)
+	var dark := Color(0.52, 0.33, 0.18)
+	var rope := Color(0.95, 0.78, 0.38)
+	var line := 6.0
+	for y in n:
+		for x in n:
+			var p := Vector2(x + 0.5, y + 0.5)
+			# the sack: a squashed circle, wider at the bottom
+			var q := (p - Vector2(64, 84)) / Vector2(46, 40)
+			var body := (q.length() - 1.0) * 42.0
+			# the neck: a short waist between the sack and the frill
+			var nq := (p - Vector2(64, 44)).abs() - Vector2(15, 10)
+			var neck := Vector2(maxf(nq.x, 0.0), maxf(nq.y, 0.0)).length() + minf(maxf(nq.x, nq.y), 0.0) - 4.0
+			# the frill: a fan opening upward over the neck, its top edge scalloped
+			var fq := (p - Vector2(64, 26)) / Vector2(30, 16)
+			var frill := (fq.length() - 1.0) * 20.0
+			frill = maxf(frill, p.y - 38.0)
+			frill = maxf(frill, 14.0 - p.y + 4.0 * absf(sin((p.x - 34.0) * 0.21)))
+			var d := minf(minf(body, neck), frill)
+			var a := clampf(0.5 - d, 0.0, 1.0)
+			if a <= 0.0:
+				continue
+			var lit := clampf(0.5 + (64.0 - p.x) * 0.006 + (70.0 - p.y) * 0.004, 0.0, 1.0)
+			var c := dark.lerp(cloth, lit)
+			if body < 0.0:  # a soft fold down the sack and a lighter patch top-left
+				c = c.lerp(dark, clampf(1.0 - absf(p.x - 76.0 - (p.y - 84.0) * 0.25) / 5.0, 0.0, 1.0) * 0.35)
+				c = c.lerp(Color(1, 0.9, 0.7), clampf(1.0 - p.distance_to(Vector2(46, 70)) / 16.0, 0.0, 1.0) * 0.35)
+			var edge := clampf(d + line + 0.5, 0.0, 1.0)
+			# the rope tie round the neck, with its own ink edge
+			var tie := absf(p.y - 46.0) - 4.5
+			if tie < 0.0 and d < -line * 0.5:
+				c = rope.lerp(Color(0.7, 0.5, 0.2), clampf((p.y - 44.0) / 6.0, 0.0, 1.0))
+			edge = maxf(edge, clampf(1.5 - absf(tie), 0.0, 1.0) * clampf(-d, 0.0, 1.0))
+			# the line where the sack meets the neck and the frill meets the neck
+			if neck < 0.0 or frill < 0.0:
+				edge = maxf(edge, clampf(line * 0.4 - absf(body + line * 0.2), 0.0, 1.0) * float(p.y > 50.0))
+				edge = maxf(edge, clampf(line * 0.4 - absf(frill + line * 0.2), 0.0, 1.0) * float(p.y > 30.0))
+			img.set_pixel(x, y, Color(c.lerp(ink, edge), a))
+	img.generate_mipmaps()
+	_bag = ImageTexture.create_from_image(img)
+	return _bag
+
+
+## A bright green plus with an ink edge (more of something: the new coins).
+static func plus() -> Texture2D:
+	if _plus != null:
+		return _plus
+	var n := 96
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var ink := Color(0.09, 0.07, 0.14)
+	for y in n:
+		for x in n:
+			var p := Vector2(x + 0.5, y + 0.5) - Vector2(48, 48)
+			var d := 1e9
+			for arm in [Vector2(38, 15), Vector2(15, 38)]:  # (two rounded bars, crossed)
+				var q: Vector2 = p.abs() - arm + Vector2(8, 8)
+				d = minf(d, Vector2(maxf(q.x, 0.0), maxf(q.y, 0.0)).length() + minf(maxf(q.x, q.y), 0.0) - 8.0)
+			var a := clampf(0.5 - d, 0.0, 1.0)
+			if a <= 0.0:
+				continue
+			var lit := clampf(0.6 - (p.x + p.y) * 0.008, 0.0, 1.0)
+			var c := Color(0.2, 0.7, 0.25).lerp(Color(0.6, 1.0, 0.5), lit)
+			var edge := clampf(d + 7.0 + 0.5, 0.0, 1.0)
+			img.set_pixel(x, y, Color(c.lerp(ink, edge), a))
+	img.generate_mipmaps()
+	_plus = ImageTexture.create_from_image(img)
+	return _plus
 
 
 ## The crowns: gold, silver and bronze fading one into the next, shimmering.

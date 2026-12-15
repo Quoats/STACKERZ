@@ -79,9 +79,15 @@ var _title_icon: HBoxContainer
 var _under_title: Control
 var _live: Control                # what stays drawn live over it: the menu (it takes taps) and its blur (reads the screen)
 var _coins: Label
-var _medal_icons: Array[TextureRect] = []
 var _rescues: Label
-var _sprout_box: HBoxContainer
+var _crowns_label: Label
+var _seed_name: Label
+var _seed_part: Array = []        # the seeds' divider, name, colon, number and icon (hidden in a level without)
+var _under: Control               # the title plate's second line: sprouts and green coins (a level's own)
+var _time_plate: PanelContainer
+var _sprout_part: Array = []
+var _green_part: Array = []
+var _tally_on := true
 var _seed_icon: TextureRect
 var _seeds: Label
 var _shown_seeds := -1
@@ -129,10 +135,13 @@ func _ready() -> void:
 	_title_icon = title_row  # (an island's globe goes in front of its name: set_title_icon)
 	_title = pixel_label(28)
 	title_row.add_child(_title)
+	_time_plate = _plate()  # the clock: a plate of its own under the title's (and under an island's own plate)
+	_time_plate.name = "Time"
+	_time_plate.visible = false  # until there's a time to show (the map has none)
+	root.add_child(_time_plate)
 	var trow := HBoxContainer.new()
 	trow.add_theme_constant_override("separation", 8)
-	trow.visible = false  # until there's a time to show (the map has none)
-	info_box.add_child(trow)
+	_time_plate.add_child(trow)
 	trow.add_child(_clock_icon())
 	_timer = pixel_label(30, Color(0.85, 0.95, 1.0))
 	trow.add_child(_timer)
@@ -149,35 +158,51 @@ func _ready() -> void:
 	tally.alignment = BoxContainer.ALIGNMENT_END
 	tally.add_theme_constant_override("separation", 10)
 	plate.add_child(tally)
-	var tally_coin := _icon(Hud.coin_icon(), 30)
-	HudArt.smooth(tally_coin)
-	tally.add_child(tally_coin)
-	_coins = number_label(32)
+	# laid out as the 3D parts' top bar (WorldMap._build_hud), in the ink pictures: "<new coins> x 32 | <crown>
+	# x 1 / 3 | Acorns : 0 / 2 <acorn>", and under the title "<sprout> Sprouts : 1/5 | <green coin> x 7/10"
+	tally.add_theme_constant_override("separation", 8)
+	tally.add_child(HudGlint.new_coins(self, 40).slot)  # (a coin, a plus and a bag: this level's new coins)
+	tally.add_child(times_label())
+	_coins = UiKit.text(28)
 	tally.add_child(_coins)
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(12, 0)
-	tally.add_child(gap)
-	for i in 3:
-		var m := _icon(Art.crown_icon(i + 1), 40)
-		_medal_icons.append(m)
-		tally.add_child(m)
-	_seed_icon = _icon(Hud.sprite_icon("seed_acorn"), 30)  # this level's seeds (its world's kind), found / there
-	_seed_icon.visible = false
+	tally.add_child(divider())
+	var crowns := HudGlint.crowns(self, 40)
+	crowns.grow = 1.5  # (as the 3D bar's: level with its number)
+	crowns.nudge = Vector2(0, -0.1)
+	tally.add_child(crowns.slot)
+	tally.add_child(times_label())
+	_crowns_label = UiKit.text(28)
+	tally.add_child(_crowns_label)
+	_seed_part = [divider(), UiKit.text(22, UiKit.SUB_COLOR), colon_label(), UiKit.text(28)]
+	for c: Control in _seed_part:
+		tally.add_child(c)
+	_seed_name = _seed_part[1]
+	_seeds = _seed_part[3]
+	_seed_icon = _icon(Hud.sprite_icon("seed_acorn"), 42)  # this level's seeds (its world's kind), found / there
+	HudArt.smooth(_seed_icon)
 	tally.add_child(_seed_icon)
-	_seeds = pixel_label(26, Color(0.75, 1.0, 0.6))
-	_seeds.visible = false
-	tally.add_child(_seeds)
-	_green_icon = _icon(Hud.sprite_icon(CoinKinds.GREEN), 30)
-	_green_icon.visible = false
-	tally.add_child(_green_icon)
-	_greens = pixel_label(26, Color(0.6, 1.0, 0.6))
-	_greens.visible = false
-	tally.add_child(_greens)
-	_sprout_box = HBoxContainer.new()
-	_sprout_box.add_theme_constant_override("separation", 2)
-	tally.add_child(_sprout_box)
-	_rescues = pixel_label(26, Color(1.0, 0.9, 0.6))
-	tally.add_child(_rescues)
+	_seed_part.append(_seed_icon)
+	for c: Control in _seed_part:
+		c.visible = false
+	var under_row := HBoxContainer.new()  # (in the title's plate, under the name: the sprouts and green coins)
+	under_row.add_theme_constant_override("separation", 8)
+	under_row.visible = false
+	_under = under_row
+	_title_icon.get_parent().add_child(under_row)
+	var sprout := _icon(Hud.sprite_icon("sprout_v0"), 40)
+	HudArt.smooth(sprout)
+	_sprout_icons.append(sprout)
+	var sp_name := UiKit.text(22, UiKit.SUB_COLOR)
+	sp_name.text = "Sprouts"
+	_rescues = UiKit.text(28)
+	_sprout_part = [sprout, sp_name, colon_label(), _rescues]
+	_green_icon = _icon(Hud.sprite_icon(CoinKinds.GREEN), 38)
+	HudArt.smooth(_green_icon)
+	_greens = UiKit.text(28)
+	_green_part = [divider(), _green_icon, times_label(), _greens]
+	for c: Control in _sprout_part + _green_part:
+		c.visible = false
+		under_row.add_child(c)
 
 	_countdown = pixel_label(64)
 	_countdown.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -461,6 +486,10 @@ func _process(delta: float) -> void:
 		var at := Vector2(_info_plate.position.x, _info_plate.position.y + _info_plate.size.y + 6.0)
 		if _under_title.position != at:  # (only on a change: a move makes the HUD's picture again)
 			_under_title.position = at
+	var below: Control = _under_title if _under_title != null and is_instance_valid(_under_title) and _under_title.visible else _info_plate
+	var t_at := Vector2(_info_plate.position.x, below.position.y + below.size.y + 6.0)
+	if _time_plate.position != t_at:
+		_time_plate.position = t_at
 	if sig != _layout_sig:  # (a plate changed size, the window did, a card came or went)
 		_layout_sig = sig
 		_layout_player_chips()
@@ -503,7 +532,7 @@ func add_glint(g: HudGlint) -> void:
 
 func set_time(seconds: float) -> void:
 	_timer.text = format_time(seconds)
-	_timer.get_parent().visible = true
+	_time_plate.visible = true
 
 
 func set_countdown(seconds: float) -> void:
@@ -526,8 +555,10 @@ func blue_timer_text() -> String:
 
 ## This place's green coins: found of `total` (0 hides them).
 func set_greens(found: int, total: int) -> void:
-	_green_icon.visible = total > 0
-	_greens.visible = total > 0
+	for c: Control in _green_part:
+		c.visible = total > 0
+	_green_part[0].visible = total > 0 and _sprout_part[0].visible
+	_show_under()
 	if total <= 0:
 		return
 	_greens.text = "%d/%d" % [found, total]
@@ -727,7 +758,7 @@ func update_chips(players: Array[Player], scores: Minigame = null, followers: Fo
 func _top_span() -> Vector2:
 	var left := 24.0
 	var right := _root.size.x - 24.0
-	var plates: Array[Control] = [_info_plate, _tally_plate]
+	var plates: Array[Control] = [_info_plate, _tally_plate, _time_plate]
 	plates.append_array(avoid_top)
 	for c in plates:
 		if c == null or not is_instance_valid(c) or not c.visible:
@@ -747,7 +778,7 @@ func _top_span() -> Vector2:
 func top_free() -> Vector3:
 	var left := _root.offset_left + 12.0
 	var right := _root.offset_left + _root.size.x - 12.0
-	var plates: Array[Control] = [_info_plate, _tally_plate]
+	var plates: Array[Control] = [_info_plate, _tally_plate, _time_plate]
 	plates.append_array(avoid_top)
 	for c in plates:
 		if c == null or not is_instance_valid(c) or not c.visible:
@@ -768,7 +799,7 @@ func top_edge() -> float:
 ## The lowest edge of the corner plates the top row would have to fit between.
 func _top_plates_bottom() -> float:
 	var bottom := 14.0
-	var plates: Array[Control] = [_info_plate, _tally_plate]
+	var plates: Array[Control] = [_info_plate, _tally_plate, _time_plate]
 	plates.append_array(avoid_top)
 	for c in plates:
 		if c != null and is_instance_valid(c) and c.visible:
@@ -1438,16 +1469,60 @@ static func mount_icon(kind: String) -> Texture2D:
 
 func show_tally(on: bool) -> void:
 	_coins.get_parent().get_parent().visible = on  # the whole plate
+	_tally_on = on
+	_show_under()
+
+
+## The plate under the title: shown while there are sprouts or green coins to count (and the tally's on).
+func _show_under() -> void:
+	if _under != null and is_instance_valid(_under):
+		_under.visible = _tally_on and (_sprout_part[0].visible or _green_part[1].visible)
+
+
+## The 3D top bar's pieces (WorldMap's too): a light bar between groups, the " : " and the "x".
+static func divider() -> Control:
+	var box := MarginContainer.new()
+	box.add_theme_constant_override("margin_left", 10)
+	box.add_theme_constant_override("margin_right", 10)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# a light bar with a dark ink edge, so it reads over any plate colour
+	var line := Panel.new()
+	line.custom_minimum_size = Vector2(5, 38)
+	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(1.0, 0.95, 0.84, 0.9)
+	sb.border_color = Color(0.08, 0.06, 0.1, 0.75)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(3)
+	sb.anti_aliasing = true
+	line.add_theme_stylebox_override("panel", sb)
+	box.add_child(line)
+	return box
+
+
+static func colon_label() -> Label:
+	var c := UiKit.text(26, UiKit.SUB_COLOR)
+	c.text = ":"
+	return c
+
+
+static func times_label() -> Label:
+	var c := UiKit.text(22)
+	c.text = "x"
+	return c
 
 
 ## This level's seeds: found (this run or before) out of how many there are, in its world's kind.
 func set_seeds(found: int, total: int, sheet: String) -> void:
-	_seed_icon.visible = total > 0
-	_seeds.visible = total > 0
+	for c: Control in _seed_part:
+		c.visible = total > 0
 	if total <= 0:
 		return
 	_seed_icon.texture = Hud.sprite_icon(sheet)
-	_seeds.text = "%d/%d" % [found, total]
+	var kind := Session.SEED_KINDS.find(sheet.trim_prefix("seed_"))
+	_seed_name.text = str(Session.SEED_NAMES[maxi(kind, 0)]) + "s"
+	_seeds.text = "%d / %d" % [found, total]
 	if found != _shown_seeds and _shown_seeds >= 0:
 		pop(_seed_icon, 0.5)
 	_shown_seeds = found
@@ -1456,22 +1531,24 @@ func set_seeds(found: int, total: int, sheet: String) -> void:
 ## Coins, medals and sprouts (one icon per sprout in the level, lit once
 ## rescued); anything that just went up gets a pop.
 func set_totals(coins: int, medals: Array, rescued: int, rescue_total: int) -> void:
-	_coins.text = "x %d" % coins
+	_coins.text = "%d" % coins
 	if coins != _shown_coins and _shown_coins >= 0:
 		pop(_coins, 0.25)
 	_shown_coins = coins
+	var found := 0
+	var gained := false
 	for i in 3:
-		_medal_icons[i].modulate = Color.WHITE if medals[i] else DIM
-		if medals[i] and not _shown_medals[i]:
-			pop(_medal_icons[i], 0.6)
-		_shown_medals[i] = medals[i]
-	# the sprouts: one icon and how many of the level's are rescued ("1/3"), like the seeds
-	if _sprout_icons.is_empty():
-		var ic := _icon(Hud.pet_icon(0), 34)
-		_sprout_box.add_child(ic)
-		_sprout_icons.append(ic)
-	_sprout_box.visible = rescue_total > 0
-	_sprout_icons[0].modulate = Color.WHITE if rescued > 0 else DIM
+		found += int(bool(medals[i]))
+		gained = gained or (bool(medals[i]) and not _shown_medals[i])
+		_shown_medals[i] = bool(medals[i])
+	_crowns_label.text = "%d / 3" % found
+	if gained:
+		pop(_crowns_label, 0.6)
+	# the sprouts, under the title: how many of the level's are rescued ("1/3")
+	for c: Control in _sprout_part:
+		c.visible = rescue_total > 0
+	_green_part[0].visible = rescue_total > 0 and _green_part[1].visible
+	_show_under()
 	if rescued > _shown_rescued and _shown_rescued >= 0:
 		pop(_sprout_icons[0], 0.7)
 	_shown_rescued = rescued
