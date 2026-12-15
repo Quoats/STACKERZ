@@ -3186,6 +3186,23 @@ func _show_card_text(text: String, medals := false, action_text := "", fade := N
 	_place_card()
 
 
+const CARD_MIN := 0.55  # the smallest the notice card shrinks to, to fit between the HUD's pieces
+
+
+## Splitscreen: where the small compasses on the players' cards are (the notice card keeps off them too).
+func _card_compass_rects() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	for slot: int in _card_compass:
+		var c: MapCompass = _card_compass[slot]
+		var cc: Variant = c.get_meta(&"cache", null)
+		var holder := (cc as Control) if cc != null else null
+		if not c.visible or (holder != null and not holder.visible):
+			continue
+		var at: Vector2 = holder.position if holder != null else c.position
+		out.append(Rect2(at, Vector2(c.wide, c.high + c.lane)))
+	return out
+
+
 ## Just above the bottom row of HUD cards, however big those are, and above any little pause or
 ## inventory menu that's open where it would be (it slides up out of the way, `dt` > 0, and back down).
 func _place_card(dt := 0.0) -> void:
@@ -3198,14 +3215,30 @@ func _place_card(dt := 0.0) -> void:
 			_card.visible = false
 			_card.modulate.a = 1.0
 			return
-	var size := _card.get_combined_minimum_size()
-	_card.size = size
+	var full := _card.get_combined_minimum_size()
+	_card.size = full
 	var view := DisplayLayout.viewport_size(self)
+	# Clear of the player cards, hint bars and (splitscreen) the cards' compasses at any UI size: where it wants to
+	# be, shrunk as far as CARD_MIN to fit the gap there; only if it can't, moved (as small as it got) somewhere free.
+	var extra := _card_compass_rects()
+	var rects := UiDodge.solids(_card, extra)
+	var k := 1.0
+	var size := full
 	var x := (view.x - size.x) * 0.5
 	var y := view.y - size.y - maxf(hud.bottom_inset(), 78.0) - 8.0
-	var free := UiDodge.place(_card, Vector2(x, y), size)  # (clear of the player cards and hint bars at any UI size)
-	x = free.x
-	y = free.y
+	for s in [1.0, 0.9, 0.8, 0.7, 0.62, CARD_MIN]:
+		k = s
+		size = full * s
+		x = (view.x - size.x) * 0.5
+		y = view.y - size.y - maxf(hud.bottom_inset(), 78.0) - 8.0
+		if UiDodge.clear(Rect2(x, y, size.x, size.y), rects):
+			break
+	if not UiDodge.clear(Rect2(x, y, size.x, size.y), rects):
+		var free := UiDodge.place(_card, Vector2(x, y), size, extra)
+		x = free.x
+		y = free.y
+	_card.pivot_offset = Vector2.ZERO
+	_card.scale = Vector2(k, k)
 	var covered := false
 	if hud._panel.visible:  # a menu (shop, house, pause, settings): under it, or over it; tucked away if neither fits
 		var panel := Rect2(hud._panel.position, hud._panel.size)
