@@ -2728,3 +2728,9 @@ are saved in the progress file's "achievements" section.
 - **Split screen borders**: every HUD box outline takes the colour of the player whose screen it sits on.
 - **Player compasses fixed**: each player's compass stays on their own screen, sitting flush on top of their card with the markers flipped and bigger, easier-to-read text.
 - **Bubbles reworked**: players curl up into a ball inside the bubble, stay inside it on hills, slopes, water and solid objects, and spring back up when it pops.
+
+## v110 notes
+
+- **2D level HUD matches the 3D one**: the top right now reads new coins, crowns and seeds in the same layout as the 3D top bar, in the ink pictures.
+- **New coins icon**: this level's coins have their own icon, a coin with a green plus and a coin bag poking out behind.
+- **Sprouts and green coins** sit in the title plate under the level's name, and the timer has its own plate just below it.
