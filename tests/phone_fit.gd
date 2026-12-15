@@ -29,6 +29,7 @@ func _ready() -> void:
 		await _try(shape[0], shape[1], shape[2])
 	await _phone_menu()
 	await _map_cards()
+	await _toast_fit()
 	await _panel_rows()
 	_touch_pad()
 	_rich_twice()
@@ -231,6 +232,36 @@ func _map_cards() -> void:
 	check(clear, "phone: ...and the top ones are clear of the corner plates")
 	hud.queue_free()
 	await get_tree().process_frame
+
+
+## A long notice in a 2D level (its corner plates up: title, tally, clock) shrinks to fit between them, or drops in
+## under them: it never covers them.
+func _toast_fit() -> void:
+	var root := get_tree().root
+	for shape: Array in [[Vector2i(1920, 1080), 1.0], [Vector2i(1480, 684), 1.5]]:
+		root.size = shape[0]
+		root.content_scale_factor = shape[1]
+		var hud := Hud.new()
+		add_child(hud)
+		await get_tree().process_frame
+		hud.set_title("2-2  Crystal Depths")
+		hud.set_time(5.2)
+		hud.set_totals(45, [false, false, false], 0, 2)
+		hud.set_seeds(5, 5, "seed_pinecone")
+		hud.set_greens(8, 10)
+		hud.flash("Quoats opened a crystal chest: 100 coins and a very long tail on it", 5.0)
+		for i in 40:
+			await get_tree().process_frame
+		var t: Control = hud._toasts
+		var k := t.get_global_transform().get_scale().x
+		var r := Rect2(t.get_global_transform() * Vector2.ZERO, t.size * k).grow(-1.0)
+		var clear := true
+		for p: Control in [hud._info_plate, hud._tally_plate, hud._time_plate]:
+			if p.visible:
+				clear = clear and not r.intersects(Rect2(p.global_position, p.size))
+		check(clear and k >= Hud.TOAST_MIN - 0.01, "%s: a long notice keeps clear of the corner plates (scale %.2f, %s)" % [str(shape[0]), k, str(r)])
+		hud.queue_free()
+		await get_tree().process_frame
 
 
 ## A menu panel redrawn each frame (the Shop): a fresh texture for the same picture isn't laid out again;

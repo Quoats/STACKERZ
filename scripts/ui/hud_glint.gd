@@ -301,8 +301,13 @@ static func team(hud: Hud, px := 44.0) -> HudGlint:
 static func new_coins(hud: Hud, px := 40.0) -> HudGlint:
 	var g := make(hud, Vector2(px * 1.25, px))
 	g._pic(bag(), null, Rect2(0.32, -0.14, 0.74, 0.92))
-	g._pic(Hud.coin_icon(), shine_material(false, 0.3), Rect2(0.0, 0.2, 0.76, 0.84))
-	g._pic(plus(), null, Rect2(-0.12, -0.1, 0.46, 0.52))
+	var m := shine_material(false, 0.3)
+	for n in [1, 2, 3]:  # gold, silver, bronze, in step with the player cards' coins (and the crowns)
+		var c := g._pic(Hud.coin_icon() if n == 1 else Hud.coin_tier_icon(n), m, Rect2(0.0, 0.2, 0.76, 0.84))
+		c.name = "Coin%d" % n
+	g.set_meta(&"tiers", true)
+	g.set_meta(&"top", g._pic(plus(), null, Rect2(-0.12, -0.1, 0.46, 0.52)))  # (kept over the coins as they fade)
+	g.set_process(true)
 	return g
 
 
@@ -492,6 +497,10 @@ func _process(_dt: float) -> void:
 					(get_node("Coin%d" % tier) as TextureRect).texture = Hud.coin_tier_icon(tier)
 	if has_meta(&"tiers"):
 		_fade("Coin%d", 1, 3, 2.5)  # (the crowns' own clock: the same coin as the crown at the top)
+		if has_meta(&"top"):
+			var top := get_meta(&"top") as Node
+			if top.get_index() != get_child_count() - 1:
+				move_child(top, -1)
 	if has_meta(&"text"):
 		var l := get_meta(&"text") as Label
 		var src := slot as Label

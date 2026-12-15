@@ -15,6 +15,7 @@ const BAD := Color(1.0, 0.38, 0.32)
 const TOAST_TOP := 16.0      # under the top edge, between the title and tally plates
 const TOAST_LOW := 104.0     # pushed down while the goal countdown shows
 const TOAST_MAX := 4
+const TOAST_MIN := 0.55      # the smallest a notice shrinks to, fitting between the corner plates
 const TOAST_FONT := 36       # the pixel font is 12 px a line: multiples of 12 stay crisp
 const TOAST_WRAP := 880.0    # longer messages wrap onto a second line
 
@@ -85,6 +86,8 @@ var _seed_name: Label
 var _seed_part: Array = []        # the seeds' divider, name, colon, number and icon (hidden in a level without)
 var _under: Control               # the title plate's second line: sprouts and green coins (a level's own)
 var _time_plate: PanelContainer
+var _time_box: VBoxContainer
+var _title_down := false          # a 2D level: its name sits over the clock, the top plate holds its sprouts and coins
 var _sprout_part: Array = []
 var _green_part: Array = []
 var _tally_on := true
@@ -139,9 +142,12 @@ func _ready() -> void:
 	_time_plate.name = "Time"
 	_time_plate.visible = false  # until there's a time to show (the map has none)
 	root.add_child(_time_plate)
+	_time_box = VBoxContainer.new()  # (a level's name moves in over its clock: _title_down)
+	_time_box.add_theme_constant_override("separation", 0)
+	_time_plate.add_child(_time_box)
 	var trow := HBoxContainer.new()
 	trow.add_theme_constant_override("separation", 8)
-	_time_plate.add_child(trow)
+	_time_box.add_child(trow)
 	trow.add_child(_clock_icon())
 	_timer = pixel_label(30, Color(0.85, 0.95, 1.0))
 	trow.add_child(_timer)
@@ -488,6 +494,8 @@ func _process(delta: float) -> void:
 			_under_title.position = at
 	var below: Control = _under_title if _under_title != null and is_instance_valid(_under_title) and _under_title.visible else _info_plate
 	var t_at := Vector2(_info_plate.position.x, below.position.y + below.size.y + 6.0)
+	if not below.visible:  # (a level with no sprouts or green coins: its name and clock up in the corner)
+		t_at.y = _info_plate.position.y
 	if _time_plate.position != t_at:
 		_time_plate.position = t_at
 	if sig != _layout_sig:  # (a plate changed size, the window did, a card came or went)
@@ -496,7 +504,19 @@ func _process(delta: float) -> void:
 	# notifications and the goal countdown sit under the top row of cards, when there is one
 	var lower := 0.0 if _countdown.text == "" else TOAST_LOW - TOAST_TOP
 	var top := TOAST_TOP + toast_drop + lower if _top_inset <= 0.0 else maxf(_top_inset, toast_drop) + lower
+	# notices shrink to fit between the corner plates beside them (the title's, the tally's), down to TOAST_MIN;
+	# narrower still, they drop in under the plates instead
+	var k := 1.0
+	var w := _toasts.get_combined_minimum_size().x
+	if w > 0.0:
+		k = clampf(_toast_room(top) / w, TOAST_MIN, 1.0)
+		if k <= TOAST_MIN and _toast_room(top) < w * TOAST_MIN:
+			top = maxf(top, _top_plates_bottom() - _root.global_position.y + 6.0)
+			k = clampf((_root.size.x - 32.0) / w, TOAST_MIN, 1.0)
 	_toasts.offset_top = move_toward(_toasts.offset_top, top, delta * 600.0)
+	if not is_equal_approx(_toasts.scale.x, k):
+		_toasts.scale = Vector2(k, k)
+	_toasts.pivot_offset = Vector2(_toasts.size.x * 0.5, 0.0)
 	_countdown.position.y = 20.0 if _top_inset <= 0.0 else _top_inset + 6.0
 
 
@@ -794,6 +814,27 @@ func top_free() -> Vector3:
 ## The top of the screen as the HUD sees it (below a phone's notch).
 func top_edge() -> float:
 	return _root.offset_top
+
+
+## How wide a notice may be, centred, at `top` (down from the HUD's top): clear of the plates beside it there.
+func _toast_room(top: float) -> float:
+	var y0 := _root.global_position.y + top
+	var y1 := y0 + maxf(_toasts.get_combined_minimum_size().y, 40.0)
+	var middle := _root.global_position.x + _root.size.x * 0.5
+	var half := _root.size.x * 0.5 - 16.0
+	var plates: Array[Control] = [_info_plate, _tally_plate, _time_plate, _under_title]
+	plates.append_array(avoid_top)
+	for c in plates:
+		if c == null or not is_instance_valid(c) or not c.is_visible_in_tree():
+			continue
+		var r := Rect2(c.global_position, c.get_combined_minimum_size().max(c.size))
+		if r.position.y > y1 or r.end.y < y0:
+			continue  # (not level with it)
+		if r.get_center().x < middle:
+			half = minf(half, middle - r.end.x - 12.0)
+		else:
+			half = minf(half, r.position.x - middle - 12.0)
+	return maxf(half * 2.0, 0.0)
 
 
 ## The lowest edge of the corner plates the top row would have to fit between.
@@ -1477,6 +1518,11 @@ func show_tally(on: bool) -> void:
 func _show_under() -> void:
 	if _under != null and is_instance_valid(_under):
 		_under.visible = _tally_on and (_sprout_part[0].visible or _green_part[1].visible)
+		if _title_down:  # (the top plate holds only the sprouts and coins now: gone with them)
+			var on := _under.visible
+			if _info_plate.visible != on:
+				_info_plate.visible = on
+			_info_plate.reset_size()
 
 
 ## The 3D top bar's pieces (WorldMap's too): a light bar between groups, the " : " and the "x".
@@ -1531,6 +1577,10 @@ func set_seeds(found: int, total: int, sheet: String) -> void:
 ## Coins, medals and sprouts (one icon per sprout in the level, lit once
 ## rescued); anything that just went up gets a pop.
 func set_totals(coins: int, medals: Array, rescued: int, rescue_total: int) -> void:
+	if not _title_down:  # (a 2D level: its name goes down into the clock's plate, over the time)
+		_title_down = true
+		_title_icon.reparent(_time_box, false)
+		_time_box.move_child(_title_icon, 0)
 	_coins.text = "%d" % coins
 	if coins != _shown_coins and _shown_coins >= 0:
 		pop(_coins, 0.25)
