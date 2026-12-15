@@ -68,7 +68,7 @@ static func weight_factor(p: MapPlayer) -> float:
 	while rider != null:
 		count += 1
 		rider = rider.carried
-	return DetMath.pow(0.8, count)
+	return Stacking.carry_weight(count)
 
 
 static func on_grab(p: MapPlayer, players: Array[MapPlayer]) -> bool:

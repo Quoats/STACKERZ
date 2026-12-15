@@ -5,6 +5,7 @@ extends Node
 ## Run: godot --headless --path . res://tests/map_test.tscn
 
 const J := InputFrame.JUMP
+const WORLD_MAP := preload("res://scripts/map/world_map.gd")
 const WedgeCount := preload("res://tools/wedge_count.gd")
 var failed := 0
 var cur: Dictionary = {}
@@ -54,6 +55,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	map_node = get_tree().current_scene
 	map_node.input_provider = _provider
+	WORLD_MAP.head_rides = false  # (the checks below put players down on top of each other; the head ones turn it on)
 	await ticks(30)
 	var p0: MapPlayer = map_node.players[0]
 	check(p0.grounded(), "players stand on the map")
@@ -114,14 +116,35 @@ func _ready() -> void:
 	await ticks(30)
 	check(top - y0 > 1.0, "jumping goes up (%.2f units)" % (top - y0))
 
+	# landing on a friend's head: you ride on it, as in a level; a near miss is pulled in; holding Jump bounces
 	var p1: MapPlayer = map_node.players[1]
+	WORLD_MAP.head_rides = true
+	for off: Vector3 in [Vector3.ZERO, Vector3(0.9, 0, 0.3)]:
+		p1.global_position = p0.global_position + Vector3(0, 3.0, 0) + off
+		p1.velocity = Vector3.ZERO
+		for i in 60:
+			await ticks(1)
+			if p1.carrier != null:
+				break
+		check(p1.carrier == p0 and p0.carried == p1,
+			"landing %s a friend's head puts you up on it (%s)" % ["on" if off == Vector3.ZERO else "just off", str(p1.carrier)])
+		MapStacking.detach(p1, Vector3.ZERO)
+		p1.global_position = p0.global_position + Vector3(2.5, 0, 0)
+		await ticks(30)
 	p1.global_position = p0.global_position + Vector3(0, 3.0, 0)
 	p1.velocity = Vector3.ZERO
+	cur[1] = Vector3(0, 0, J)
 	var bounced := false
 	for i in 60:
 		await ticks(1)
 		bounced = bounced or (p1.bounce_t > 0.0)
-	check(bounced, "landing on a friend's head bounces you")
+	cur[1] = Vector3.ZERO
+	check(bounced and p1.carrier == null, "holding Jump, landing on a friend's head bounces you off instead")
+	await ticks(60)
+	if p1.carrier != null:
+		MapStacking.detach(p1, Vector3.ZERO)
+	WORLD_MAP.head_rides = false
+	await _park(p1, p0.global_position)
 
 	var blk: Dictionary = map_node._blocks[1]
 	var bnode: MeshInstance3D = blk.node
@@ -243,6 +266,7 @@ func _moveset_tests(p: MapPlayer) -> void:
 		and MapPlayer.SPIN_TIME == Tuning.SPIN_TIME,
 		"map movement is the levels' scaled to the map: same walk/run ratio, airtime and timings")
 	var spot: Dictionary = map_node.map.node("start")
+	await _park(map_node.players[1], map_node.map.cell_top(map_node.map.node_cell(spot)))  # (P1 jumps about at the Start)
 	p.global_position = map_node.map.cell_top(map_node.map.node_cell(spot)) + Vector3(0, MapPlayer.FEET + 0.1, 1.6)
 	p.velocity = Vector3.ZERO
 	await ticks(8)
@@ -416,8 +440,9 @@ func _stacking_tests(base: MapPlayer, rider: MapPlayer) -> void:
 		and base.stack_name_labels[2].modulate == Session.look_color(rider.color)
 		and base.tag.position.y > 1.8,
 		"a stack shows ordered, player-colored names with a neutral outlined plus")
-	check(is_equal_approx(MapStacking.weight_factor(base), 0.8),
-		"carrying a player weakens jumps like it does in 2D")
+	check(is_equal_approx(MapStacking.weight_factor(base), 1.0) and is_equal_approx(Stacking.carry_weight(2), 0.9)
+		and is_equal_approx(Stacking.carry_weight(3), 0.8),
+		"one rider is carried at full power; each one past that costs 10%, as in 2D")
 	await get_tree().process_frame
 	check(String(base.sprite.animation).begins_with("pickup_")
 		and String(rider.sprite.animation).begins_with("pickup_"),
@@ -484,6 +509,10 @@ func _stacking_tests(base: MapPlayer, rider: MapPlayer) -> void:
 	check(visible_dots == MapThrowHints.DOT_COUNT
 		and map_node.throw_hints._rings[base.slot].visible,
 		"the map renders the trajectory dots and landing marker")
+	var dot0: MeshInstance3D = map_node.throw_hints._dot_groups[base.slot][0]
+	check((dot0.material_override as StandardMaterial3D).albedo_color == Session.look_color(base.color)
+		and dot0.get_child_count() == 1,
+		"the arc's dots are the thrower's colour, outlined in black")
 	var normal_throw := MapStacking.throw_velocity(base, rider, map_node.players)
 	check(normal_throw.x > 0.0 and normal_throw.y > 0.0
 		and is_equal_approx(normal_throw.x - MapStacking.momentum(base).x, MapStacking.THROW_SPEED)
@@ -790,6 +819,7 @@ func _economy_tests() -> void:
 func _wall_tests(p: MapPlayer) -> void:
 	var start: Dictionary = map_node.map.node("start")
 	var stand: Vector3 = map_node.map.cell_top(map_node.map.node_cell(start)) + Vector3(0, MapPlayer.FEET + 0.1, 1.6)
+	await _park(map_node.players[1], stand)
 	var wall := StaticBody3D.new()
 	var col := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -832,11 +862,31 @@ func _wall_tests(p: MapPlayer) -> void:
 	await ticks(20)
 
 
+## `q` put down on dry land 6 to 9 units from `away` (and from the Start), standing still: out of the way of moves
+## that drop P1 in near there (landing on a head now puts you up on it).
+func _park(q: MapPlayer, away: Vector3) -> void:
+	var m: MapData = map_node.map
+	var start: Vector3 = m.cell_top(m.node_cell(m.node("start")))
+	for z in m.depth:
+		for x in m.width:
+			if not m.has_land(x, z) or m.is_pool(x, z):
+				continue
+			var at := m.cell_top(Vector2i(x, z))
+			var d := Vector2(at.x - away.x, at.z - away.z).length()
+			var ds := Vector2(at.x - start.x, at.z - start.z).length()
+			if d > 6.0 and d < 9.0 and ds > 6.0:
+				q.global_position = at + Vector3(0, MapPlayer.FEET + 0.1, 0)
+				q.velocity = Vector3.ZERO
+				await ticks(20)
+				return
+
+
 ## The levels' newer moves, 1:1 on the map: continuous rolling, the roll jump,
 ## the pound jump, rolling out of a pound, the held spin, bonking a wall.
 func _new_moves_tests(p: MapPlayer) -> void:
 	var start: Dictionary = map_node.map.node("start")
 	var home: Vector3 = map_node.map.cell_top(map_node.map.node_cell(start)) + Vector3(0, MapPlayer.FEET + 0.1, 1.6)
+	await _park(map_node.players[1], home)
 	p.global_position = home
 	p.velocity = Vector3.ZERO
 	await ticks(8)

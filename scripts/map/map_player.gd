@@ -221,6 +221,7 @@ var stack_name_labels: Array[Label3D] = []
 var stack_name_signature := ""
 var stack_name_anchor_y := 1.8
 var ray: RayCast3D
+var _stack_shift := Vector3.ZERO  # a rider's picture moved onto its carrier's leaned, lowered head (_ride_carrier)
 var _sink := 0.0  # how far the picture sits below the body: down onto the ground under it (a slope; presentation only)
 var _lean_up := Vector3.UP  # the 3D figure's up, leaning with the slope it stands on (presentation only: lean_toward)
 var shape: CollisionShape3D
@@ -1603,6 +1604,7 @@ func _process(_delta: float) -> void:
 		sprite.position.y += _sit_height()  # sat up on its back
 	_fit_ground(_delta)
 	sprite.position.y -= _sink
+	_ride_carrier()
 	_show_mount(_delta, hs)
 	_place_hat(dir_name)
 	if rig != null:
@@ -1693,12 +1695,39 @@ func _fit_ground(dt: float) -> void:
 
 
 func _lean_rig(dt: float) -> void:
-	var on := _ground_on
-	var want := lean_toward(ray.get_collision_normal()) if on else Vector3.UP
-	_lean_up = _lean_up.slerp(want, 1.0 - exp(-(12.0 if on else 6.0) * dt)).normalized()
+	if carrier != null and is_instance_valid(carrier):  # (riding: leaning with whoever's under them, in step)
+		_lean_up = carrier._lean_up
+	else:
+		var on := _ground_on
+		var want := lean_toward(ray.get_collision_normal()) if on else Vector3.UP
+		_lean_up = _lean_up.slerp(want, 1.0 - exp(-(12.0 if on else 6.0) * dt)).normalized()
 	var local := Basis(Vector3.UP, rig.rotation.y).inverse() * _lean_up  # (in the figure's own turn)
 	rig.rotation.x = atan2(local.z, local.y)
 	rig.rotation.z = -asin(clampf(local.x, -1.0, 1.0))
+
+
+## A point stood still with this body (a rider's feet on its head) where the picture draws it: lowered onto the slope
+## with the figure (_sink) and turned with its lean, about its feet - so a rider sits in the hands, leaning with
+## them, and the hands reach where the rider is drawn. Presentation only.
+func drawn_point(q: Vector3) -> Vector3:
+	var shift := Vector3(0.0, -_sink, 0.0) + _stack_shift
+	if rig == null:
+		return q + shift
+	var pivot := rig.global_position - shift  # (its feet, as they'd stand upright and unlowered)
+	var turn := Basis(Quaternion(Vector3.UP, _lean_up.normalized())) if _lean_up.length_squared() > 0.5 else Basis.IDENTITY
+	return pivot + turn * (q - pivot) + shift
+
+
+## A rider's picture onto its carrier's drawn head (drawn_point): the sprite (and the figure in it) moved by the
+## difference, x and z kept apart from the stack's own depth order (MapStacking._sync_stack_presentation).
+func _ride_carrier() -> void:
+	var want := Vector3.ZERO
+	if carrier != null and is_instance_valid(carrier):
+		want = carrier.drawn_point(global_position) - global_position
+	sprite.position.x += want.x - _stack_shift.x
+	sprite.position.z += want.z - _stack_shift.z
+	sprite.position.y += want.y  # (y is set afresh every frame above)
+	_stack_shift = want
 
 
 ## The up a figure leans to on ground with normal `n`: part way to it, at most LEAN_MAX; upright by a sheer face.
@@ -1821,7 +1850,7 @@ func _dive_rig() -> void:
 func _lift_pose(delta: float) -> bool:
 	if throw_t > 0.0 or mode == Mode.ROLL or not is_instance_valid(carried):
 		return false
-	var feet := carried.global_position + Vector3(0, -FEET + 0.1, 0)
+	var feet := drawn_point(carried.global_position + Vector3(0, -FEET + 0.1, 0))  # (where the rider's drawn)
 	var side := rig.global_basis.z.normalized()
 	var inv := rig.global_transform.affine_inverse()
 	rig.grip = [inv * (feet + side * 0.2), inv * (feet - side * 0.2)]

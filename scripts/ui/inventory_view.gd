@@ -53,6 +53,7 @@ var _preview_hat: TextureRect
 var _preview_name: Label
 var _preview_mats: Dictionary = {}  # looks() index -> its material (own and saved looks)
 var _preview_trail: Trail  # the trail under the cursor, behind the try-on figure
+var _pet_3d: PetFigure  # ...on an island or in a level's 3D part: its live 3D model instead
 var _pet_view: TextureRect  # the Pets tab: the sprout under the cursor, instead of the figure
 var _cells: Dictionary = {}  # tab -> [{box, style}] (trails: also {trail, icon})
 
@@ -289,7 +290,8 @@ func _build_grid(tab: int) -> Control:
 			t.texture = SpriteLibrary.crop("idle", 0, COSTUME_CROP)
 			t.material = SpriteLibrary.material_for(Session.color_index_of(menu.slot), str(items[k]))
 		elif tab == MapMenus.Inventory.Tab.PETS:
-			t.texture = Hud.pet_icon(int(items[k]))
+			# (on an island or in a level's 3D part the pets' 3D pictures, in a 2D level their sprites: as they're seen there)
+			t.texture = Hud.pet_icon(int(items[k])) if _three_d() else Hud.sprite_icon("sprout_v%d" % int(items[k]))
 			cell.icon = t  # (dark until met: _refresh_pets)
 		elif tab == MapMenus.Inventory.Tab.HATS and int(items[k]) >= 0:
 			t.texture = Hats.texture(int(items[k]))
@@ -713,13 +715,30 @@ func _process(delta: float) -> void:
 				((c.icon as TextureRect).texture as AtlasTexture).region = Trail.region(str(c.trail), 0, age)
 
 
+## On an island or in a level's 3D part (the inventory's host is the 3D map): pets are shown as their 3D models there.
+func _three_d() -> bool:
+	return menu != null and menu.get("map") is Node3D
+
+
 ## The Pets tab: the sprout under the cursor hops where the figure stands.
 func _show_pet() -> void:
 	var on: bool = _preview_box.visible and menu.tab == MapMenus.Inventory.Tab.PETS
 	_preview.visible = not on
-	if not on:
+	var v: int = clampi(menu.sel, 0, Followers.VARIANTS - 1)
+	var model := on and _three_d() and PetFigure.available(v)
+	if _pet_3d != null:
+		_pet_3d.visible = model
+	if not on or model:
 		if _pet_view != null:
 			_pet_view.visible = false
+		if model:
+			if _pet_3d == null:
+				_pet_3d = PetFigure.new()
+				_pet_3d.custom_minimum_size = _preview.custom_minimum_size * Vector2(1.0, 0.7)
+				_preview.get_parent().add_child(_pet_3d)
+			_pet_3d.visible = true
+			_pet_3d.show_pet(v, menu.owns_pet(v))
+			_pet_3d.modulate = Color.WHITE if menu.owns_pet(v) else UNMET
 		return
 	if _pet_view == null:
 		_pet_view = TextureRect.new()
@@ -730,7 +749,6 @@ func _show_pet() -> void:
 		_pet_view.custom_minimum_size = _preview.custom_minimum_size * Vector2(1.0, 0.7)
 		_preview.get_parent().add_child(_pet_view)
 	_pet_view.visible = true
-	var v: int = clampi(menu.sel, 0, Followers.VARIANTS - 1)
 	var sf := Art.frames("sprout_v%d" % v)
 	var anim := &"hop" if menu.owns_pet(v) else &"idle"
 	if sf.has_animation(anim):

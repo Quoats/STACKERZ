@@ -1749,7 +1749,7 @@ func _tick(dt: float) -> void:
 	MapStacking.catches(players)
 	if World.laps_on:
 		World._lap("stacking")
-	_player_contacts()
+	_player_contacts(dt)
 	if World.laps_on:
 		World._lap("player contacts")
 	_map_entity_contacts(dt)
@@ -2058,22 +2058,52 @@ func _splash(p: MapPlayer) -> void:
 	p.splashed = true
 
 
-## Bounce off each other's heads; nudge apart when overlapping.
-func _player_contacts() -> void:
+## Landing on each other's heads, as in a level (Stacking._land_on_head): you ride on them - holding Jump, a
+## ground pound, on a mount or in a party game (stomps) you bounce off instead. Coming down over a head pulls you
+## in a little (HEAD_PULL), so a landing that's nearly on it sticks. Then: nudge apart when overlapping.
+static var head_rides := true  # landing on a head rides it (tests that put players down on top of each other turn it off)
+const HEAD_TOP := 0.75        # a head's top, up from the body's middle
+const HEAD_LAND := 0.6        # how far out from a head's middle a landing counts
+const HEAD_PULL_R := 1.4      # how far out a head starts pulling someone coming down onto it...
+const HEAD_PULL_H := 2.5      # ...from up to this high above it
+const HEAD_PULL := 6.0        # ...this fast (world units a second, at the middle; none at the edge)
+
+
+func _player_contacts(dt := 1.0 / 60.0) -> void:
 	for a in players:
 		if a.carrier != null or a.velocity.y >= 0.0 or a.bounce_t > 0.0 or a.bubble or a.out:
 			continue
+		var feet := a.global_position.y - MapPlayer.FEET
+		var was := feet - a.velocity.y * dt  # (where the feet were a step ago: a fast fall can't skip past a head)
+		var rides := head_rides and game == null and a.pound == MapPlayer.Pound.NONE and a.mount == "" \
+			and not a.input.is_held(InputFrame.JUMP) and not a.thrown and not a.stun_on_land and a.bonk_t <= 0.0 and a.pickup_cd <= 0.0
+			# (not someone flung off a stack, thrown, or only just let go of: they land, or bounce, as they did)
+		var pull: MapPlayer = null
+		var pull_d := HEAD_PULL_R
 		for b in players:
-			if a == b or b.bubble or b.out:
+			if a == b or b.bubble or b.out or MapStacking.same_stack(a, b):
 				continue
 			var flat := Vector2(a.global_position.x - b.global_position.x, a.global_position.z - b.global_position.z)
-			var head := b.global_position.y + 0.75
-			var feet := a.global_position.y - MapPlayer.FEET
-			if flat.length() < 0.5 and feet > head - 0.25 and feet < head + 0.3 and not MapStacking.same_stack(a, b):
+			var d := flat.length()
+			var head := b.global_position.y + HEAD_TOP
+			if rides and d < HEAD_LAND and was >= head - 0.05 and feet <= head + 0.3:
+				MapStacking.attach(a, MapStacking.top_of(b), MapStacking.SNAP_TIME)
+				Sfx.play(&"ride", a.global_position)
+				pull = null
+				break
+			if not rides and d < 0.5 and feet > head - 0.25 and feet < head + 0.3:  # (a bounce: as it always was)
 				a.bounce(MapPlayer.JUMP * (1.22 if a.input.is_held(InputFrame.JUMP) else 1.0))
 				if game != null:
 					game.on_head_bounce(a, b)
+				pull = null
 				break
+			if rides and d < pull_d and feet >= head - 0.05 and feet - head < HEAD_PULL_H:
+				pull = b  # (the nearest head under them)
+				pull_d = d
+		if pull != null and pull_d > 0.001:
+			var to := Vector3(pull.global_position.x - a.global_position.x, 0.0, pull.global_position.z - a.global_position.z)
+			var step := minf(HEAD_PULL * (1.0 - pull_d / HEAD_PULL_R) * dt, pull_d)
+			a.global_position += to / pull_d * step
 	for i in players.size():
 		for j in range(i + 1, players.size()):
 			var a := players[i]

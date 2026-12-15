@@ -151,7 +151,9 @@ func _run() -> void:
 	var solo := await jump_height(0, 60)
 	press(0, GRAB); await ticks(1); press(0, 0); await ticks(10)
 	var loaded := await jump_height(0, 60)
-	check(absf(loaded / solo - 0.64) < 0.06, "one rider = 80%% jump power (height ratio %.2f)" % (loaded / solo))
+	check(absf(loaded / solo - 1.0) < 0.06, "one rider rides free: full jump height (height ratio %.2f)" % (loaded / solo))
+	check(is_equal_approx(Stacking.carry_weight(2), 0.9) and is_equal_approx(Stacking.carry_weight(4), 0.7),
+		"each rider past the first costs 10% jump power")
 	check(p(1).carrier == p(0), "rider stays on through a jump")
 	p(0).facing = 1
 	press(0, GRAB); await ticks(1); press(0, 0)
@@ -3198,6 +3200,10 @@ func _level3d_tests() -> void:
 	(s2.players[1] as MapPlayer).global_position = m0.global_position
 	await until(func() -> bool: return not m0.bubble, 90)
 	check(not m0.bubble and not m0.out, "...a friend pops you back in")
+	var m1 := s2.players[1] as MapPlayer  # (stepped off: dropped right on top, they'd have landed on m0's head and ridden it)
+	if m1.carrier != null:
+		MapStacking.detach(m1, Vector3.ZERO)
+	m1.global_position = m0.global_position + Vector3(4, 0, 0)
 	await ticks(90)
 	m0.invuln = 0.0
 	p(0).lives = 1

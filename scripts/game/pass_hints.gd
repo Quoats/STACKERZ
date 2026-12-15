@@ -50,14 +50,14 @@ func _draw() -> void:
 				_draw_lock(Aim2D.target(p, p.carried.position, p.carried))
 		elif p.held_prop != null and p.held_prop.alive and p.held_prop.call("held_by", p):
 			var aim := Aim2D.target(p, p.position + Vector2(0, -80.0))
-			_draw_dots(p.held_prop.call("throw_path", MAX_TIME), Color(1, 0.55, 0.45) if not aim.is_empty() else Color(1, 1, 1), aim.is_empty())
+			_draw_dots(p.held_prop.call("throw_path", MAX_TIME), Session.look_color(p.color), aim.is_empty())  # (the thrower's colour)
 			_draw_lock(aim)
 		elif world.minigame != null:
 			var ball := _ball_of(p)
 			if ball != null:
 				var to: Player = ball.call("throw_target", p)
 				_draw_dots(ball.call("throw_path", p, MAX_TIME),
-					Session.look_color(to.color).lightened(0.45) if to != null else Color(1, 1, 1), to == null)
+					Session.look_color(p.color), to == null)
 		if p.signal_t > 0.0:
 			_draw_signal(p.position + Vector2(0, -124.0 + sin(_t * 9.0 + p.slot) * 4.0), p.signal_kind, Session.look_color(p.color))
 
@@ -150,7 +150,7 @@ func _draw_throw(p: Player, rider: Player) -> void:
 		if world.level.is_solid_cell(Level.cell_of(pos + Vector2(0, Tuning.FEET_Y))):
 			break
 		pts.append(pos)
-	_draw_dots(pts, Session.look_color(catcher.color).lightened(0.45) if catcher != null else Color(1, 1, 1), catcher == null)
+	_draw_dots(pts, Session.look_color(p.color), catcher == null)  # (the thrower's colour)
 
 
 ## The lock-on (Aim2D): turning brackets round what the throw will land on, red.

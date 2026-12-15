@@ -222,7 +222,8 @@ const THROW_COOLDOWN := 0.5
 const TOWER_THROW_COOLDOWN := 1.0
 const CLIMB_TIME := 0.35        # tall stacks: picked-up player climbs to the top
 const SNAP_TIME := 0.08
-const CARRY_WEIGHT := 0.8       # jump power multiplier per player stacked on you
+const CARRY_WEIGHT := 0.1       # jump power lost per player stacked on you past the first (one rides free)
+const CARRY_WEIGHT_MIN := 0.4   # the weakest a tall stack makes your jump
 
 # --- Player vs player ---
 const PUSH_SHARE := 0.7         # how much horizontal velocity is shared on a bump

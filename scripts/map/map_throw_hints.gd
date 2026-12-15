@@ -2,13 +2,13 @@ class_name MapThrowHints extends Node3D
 
 const DOT_COUNT := 24
 const STEP := 1.0 / 60.0
-const REFRESH_TIME := 0.08
+const OUTLINE := 1.35  # the black outline round each dot: its sphere this much bigger, drawn behind it
 
 var world: Node3D
 var _dot_groups: Array[Array] = []
 var _rings: Array[MeshInstance3D] = []
 var _materials: Dictionary = {}
-var _refresh_t := 0.0
+var _outline_material: StandardMaterial3D
 
 
 func _init(p_world: Node3D) -> void:
@@ -46,6 +46,12 @@ func _make_slot(player_slot: int) -> void:
 		dot.mesh = _sphere
 		dot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		dot.visible = false
+		var rim := MeshInstance3D.new()  # (a thin black outline: a bigger black sphere seen only from inside, behind it)
+		rim.mesh = _sphere
+		rim.scale = Vector3.ONE * OUTLINE
+		rim.material_override = _outline()
+		rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		dot.add_child(rim)
 		add_child(dot)
 		dots.append(dot)
 	_dot_groups[player_slot] = dots
@@ -59,12 +65,8 @@ func _make_slot(player_slot: int) -> void:
 	_rings[player_slot] = ring
 
 
-func _process(delta: float) -> void:
-	_refresh_t -= delta
-	if _refresh_t > 0.0:
-		return
-	_refresh_t = REFRESH_TIME
-	_refresh()
+func _process(_delta: float) -> void:
+	_refresh()  # (every frame: the arc moves with its thrower smoothly, never a step behind)
 
 
 func trajectory_for(p: MapPlayer) -> PackedVector3Array:
@@ -128,18 +130,26 @@ func _refresh() -> void:
 		if points.size() < 2:
 			continue
 		var catcher: MapPlayer = plan.get("catcher")
-		var tint := Session.look_color(catcher.color).lightened(0.4) if catcher != null \
-			else Color(1.0, 0.94, 0.68)
-		var material := _material(tint)
+		var material := _material(Session.look_color(p.color))  # (the thrower's colour)
 		var slot_index := clampi(p.slot, 0, _dot_groups.size() - 1)
 		_make_slot(slot_index)
 		_shown.append(slot_index)
 		var dots: Array = _dot_groups[slot_index]
+		# (spread evenly along the arc's length, each one between the flight's steps: no dot jumps from step to step)
+		var lengths := PackedFloat32Array([0.0])
+		for j in range(1, points.size()):
+			lengths.append(lengths[j - 1] + points[j].distance_to(points[j - 1]))
+		var total := lengths[lengths.size() - 1]
+		var seg := 1
 		for i in dots.size():
 			var k := (float(i) + 0.5) / dots.size()
-			var point_index := mini(roundi(k * (points.size() - 1)), points.size() - 1)
+			var at := k * total
+			while seg < points.size() - 1 and lengths[seg] < at:
+				seg += 1
+			var span := lengths[seg] - lengths[seg - 1]
+			var u := clampf((at - lengths[seg - 1]) / span, 0.0, 1.0) if span > 0.0001 else 0.0
 			var dot: MeshInstance3D = dots[i]
-			dot.position = points[point_index]
+			dot.position = points[seg - 1].lerp(points[seg], u)
 			if dot.material_override != material:
 				dot.material_override = material
 			dot.scale = Vector3.ONE * (1.0 - 0.35 * k)
@@ -173,5 +183,18 @@ func _material(color: Color) -> StandardMaterial3D:
 	material.emission_enabled = true
 	material.emission = color
 	material.no_depth_test = true
+	material.render_priority = 1  # (over its outline)
 	_materials[key] = material
 	return material
+
+
+func _outline() -> StandardMaterial3D:
+	if _outline_material == null:
+		_outline_material = StandardMaterial3D.new()
+		_outline_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_outline_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_outline_material.albedo_color = Color(0.05, 0.05, 0.08)
+		_outline_material.cull_mode = BaseMaterial3D.CULL_FRONT
+		_outline_material.no_depth_test = true
+		_outline_material.render_priority = 0
+	return _outline_material

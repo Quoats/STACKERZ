@@ -38,7 +38,12 @@ static func weight_factor(p: Player) -> float:
 	while r != null:
 		n += 1
 		r = r.carried
-	return DetMath.pow(Tuning.CARRY_WEIGHT, n)
+	return carry_weight(n)
+
+
+## Jump power carrying `n` players: one rides free, each one past that costs CARRY_WEIGHT (2D and 3D alike).
+static func carry_weight(n: int) -> float:
+	return maxf(1.0 - Tuning.CARRY_WEIGHT * float(maxi(n - 1, 0)), Tuning.CARRY_WEIGHT_MIN)
 
 
 # ============================================================================
