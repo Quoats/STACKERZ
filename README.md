@@ -2734,3 +2734,10 @@ are saved in the progress file's "achievements" section.
 - **2D level HUD matches the 3D one**: the top right now reads new coins, crowns and seeds in the same layout as the 3D top bar, in the ink pictures.
 - **New coins icon**: this level's coins have their own icon, a coin with a green plus and a coin bag poking out behind.
 - **Sprouts and green coins** sit in the title plate under the level's name, and the timer has its own plate just below it.
+
+## v111 notes
+
+- **Level name over the clock**: in 2D levels the level's name sits in the timer's plate; the top plate holds the sprouts and green coins.
+- **Notices fit the top bar**: messages along the top shrink to fit between the corner plates (or drop in under them) instead of covering them.
+- **New coins coin cycles**: the new coins icon's coin turns gold, silver and bronze in step with the player cards' coin.
+- **Carrying jumps properly**: holding a player or a prop overhead, your legs now jump and pedal in the air instead of standing stiff.
