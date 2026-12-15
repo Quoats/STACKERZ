@@ -2750,3 +2750,12 @@ are saved in the progress file's "achievements" section.
 - **Throw arcs**: the aim dots are now the thrower's colour (2D and 3D); in 3D they have a thin black outline and glide smoothly instead of flickering.
 - **Pets tab**: on islands and in 3D parts the pets show as their 3D models (the grid and a live hopping preview); in 2D levels as their sprites.
 - **Notices fit splitscreen**: the island notice card shrinks to fit between the players' HUDs and compasses instead of covering them.
+
+## v113 notes
+
+- **Smooth coasts**: the sea now meets every island along a smooth, rounded shore with foam, instead of square blocks and stray shapes sticking out of the water.
+- **Round ponds**: lakes and ponds are round bowls filled to the brim, with soft banks around the top instead of blocky corners.
+- **Deeper water looks deeper**: water is clear in the shallows and turns solid blue as it gets deep, so nothing odd shows through underneath.
+- **Power rings stay on you**: the coloured ring and icons from power-ups now sit on your character as it leans on slopes and hills.
+- **Standing on slopes**: players now stand on the ground right under their feet on hills, instead of floating a little above it.
+- **Pixel style fix**: switching to the Pixel style now changes the island ground too.
