@@ -533,6 +533,22 @@ def carry_walk(i, n=12):
     return p
 
 
+def _carry_arms(p, i, n):
+    sway = math.sin(_cyc(i, n))
+    p.update(head=-8.0, shR=145.0 + 4.0 * sway, elbR=22.0, shL=128.0 - 4.0 * sway, elbL=22.0, sabR=18.0, sabL=18.0)
+    return p
+
+
+def carry_jump(i, n=6):
+    """Jumping with something held up overhead (the levels): the jump's legs, the carry's arms."""
+    return _carry_arms(dict(jump(i, n)), 0, 6)
+
+
+def carry_fall(i, n=6):
+    """Falling with something held up overhead: the fall's pedalling legs, the carry's arms."""
+    return _carry_arms(dict(fall(i, n)), i, n)
+
+
 def ride(i, n=6):
     sway = math.sin(_cyc(i, n))
     return dict(lean=18.0 + 2.0 * sway, head=-12.0, hipR=58.0, kneeR=72.0, ankR=8.0,
@@ -725,7 +741,7 @@ ANIMS = {
     "wall_slide": (wall_slide, 4, 12, True), "stunned": (stunned, 8, 8, True),
     "swim": (swim, 10, 11, True), "swim_surface": (swim_surface, 10, 12, True), "tread": (tread, 8, 8, True),
     "pickup": (pickup, 6, 18, False), "carry": (carry, 6, 8, True), "carry_walk": (carry_walk, 12, 16, True),
-    "throw": (throw_pose, 8, 22, False),
+    "throw": (throw_pose, 8, 22, False), "carry_jump": (carry_jump, 6, 14, False), "carry_fall": (carry_fall, 6, 10, True),
 }
 # (the map's own frame counts: every direction's frames fit 3 rows of MAX_TEX // MW, so a few loops are
 # shorter here than in the levels; the fps are cut to match so they take as long)

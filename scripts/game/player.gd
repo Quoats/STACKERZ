@@ -2096,6 +2096,8 @@ func _pick_animation() -> StringName:
 			return _have(&"pickup", &"idle")
 		if grounded and absf(velocity.x) > 10.0:
 			return _have(&"carry_walk", &"walk")
+		if not grounded:  # in the air: the jump's legs (going up) or the fall's pedalling, the arms still up
+			return _have(&"carry_jump", &"carry") if velocity.y < 0.0 else _have(&"carry_fall", &"carry")
 		return _have(&"carry", &"idle")
 	if air_roll:
 		return &"roll"

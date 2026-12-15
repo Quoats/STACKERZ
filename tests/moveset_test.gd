@@ -2692,6 +2692,24 @@ func _props() -> void:
 		press(0, 0)
 		await ticks(4)
 		check(p(0).held_prop == rock and rock.state == 1, "Grab next to a rock lifts it over your head")
+		await ticks(30)  # (the pickup played out)
+		press(0, InputFrame.JUMP)
+		await ticks(4)
+		var up := str(p(0).sprite.animation)
+		press(0, 0)
+		var down := ""
+		for i in 80:
+			await ticks(1)
+			if p(0).velocity.y > 60.0 and not p(0).grounded:
+				down = str(p(0).sprite.animation)
+				break
+		check(up == "carry_jump" and down == "carry_fall",
+			"jumping with it overhead, the legs jump and then pedal on the way down (%s, %s)" % [up, down])
+		for i in 80:
+			await ticks(1)
+			if p(0).grounded:
+				break
+		await ticks(20)
 		press(0, InputFrame.GRAB)
 		await ticks(2)
 		press(0, 0)
