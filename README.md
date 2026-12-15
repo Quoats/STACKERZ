@@ -2721,3 +2721,10 @@ are saved in the progress file's "achievements" section.
 
 - **Crosshairs easier to see**: each player's crosshair keeps their colour, now with a black outline and a thinner white one round it.
 - **Pets no longer get stuck behind trees**: a pet caught straight behind a trunk walks round it instead of swaying in place.
+
+## v109 notes
+
+- **Crosshairs lighter**: the white edge is thinner and the crosshair is a little see-through.
+- **Split screen borders**: every HUD box outline takes the colour of the player whose screen it sits on.
+- **Player compasses fixed**: each player's compass stays on their own screen, sitting flush on top of their card with the markers flipped and bigger, easier-to-read text.
+- **Bubbles reworked**: players curl up into a ball inside the bubble, stay inside it on hills, slopes, water and solid objects, and spring back up when it pops.
