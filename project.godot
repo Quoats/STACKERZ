@@ -21,6 +21,7 @@ Achievements="*res://scripts/core/achievements.gd"
 Loading="*res://scripts/core/loading.gd"
 Updater="*res://scripts/core/updater.gd"
 HitchLog="*res://scripts/core/hitch_log.gd"
+Chat="*res://scripts/ui/chat.gd"
 
 [display]
 

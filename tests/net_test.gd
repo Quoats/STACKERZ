@@ -52,6 +52,7 @@ var _round1_hashes := 0
 var _round1_stalls := 0
 var relay := ""      # the relay's address: the whole test runs over it (room codes, not ENet)
 var code := ""       # the guest: the room to join
+var _chat: Array = []  # [who, colour, text, kind]: every chat line this machine heard (Net.chat_heard)
 
 
 func _ready() -> void:
@@ -76,6 +77,7 @@ func _ready() -> void:
 	Session.levels_override.assign(["res://tests/levels/classic_1.json", "res://tests/levels/classic_2.json", "res://tests/levels/classic_3.json"])
 	Net.device_reader = _read
 	Net.adaptive_lead = false  # (the scripted players play the same game every run: see Net.adaptive_lead)
+	Net.chat_heard.connect(func(who: String, colour: int, text: String, kind: String) -> void: _chat.append([who, colour, text, kind]))
 	get_tree().change_scene_to_file("res://scenes/lobby.tscn")
 	await get_tree().process_frame
 	if guest:
@@ -244,6 +246,18 @@ func _host_main() -> void:
 	Net.lobby_look(HOST_PAD, {preset = 6})
 	check(int(Net.lobby[0].color) == 6, "a free preset can (white)")
 	Net.lobby_look(HOST_PAD, {preset = 0})
+	# Text chat: its own reliable message up to the host (never the lockstep), named and coloured from the host's roster,
+	# cleaned and capped, at most CHAT_RATE lines a machine in CHAT_RATE_MSEC; then the host's goes to everyone.
+	var from_guest := func() -> Array: return _chat.filter(func(l: Array) -> bool: return str(l[2]).begins_with("hi from the guest"))
+	check(await until(func() -> bool: return not from_guest.call().is_empty(), 15.0), "chat: a guest's line reaches the host")
+	await until(func() -> bool: return _chat.any(func(l: Array) -> bool: return l[2] == "spam 11"), 2.0)  # (no: the flood is cut)
+	var first: Array = from_guest.call()[0] if not from_guest.call().is_empty() else ["", -1, "", ""]
+	check(first[0] == "P2" and int(first[1]) == int(Net.lobby[1].color) and first[3] == "say",
+		"chat: ...named and coloured as the guest's P2 (%s, %d)" % [first[0], int(first[1])])
+	check(str(first[2]).length() == Net.CHAT_MAX and not str(first[2]).contains(char(7)), "chat: ...capped at %d characters, control characters stripped" % Net.CHAT_MAX)
+	var spam := _chat.filter(func(l: Array) -> bool: return str(l[2]).begins_with("spam")).size()
+	check(spam >= 1 and spam + 1 <= Net.CHAT_RATE, "chat: a flood is cut to %d lines (%d of 12 spam lines got through)" % [Net.CHAT_RATE, spam])
+	Net.chat_send(HOST_PAD, "hello guest", "me")
 	var guest_id: int = multiplayer.get_peers()[0]
 	check(await until(func() -> bool: return Net._pings.has(guest_id), 5.0) and Net.pick_delay() == Lockstep.MIN_DELAY,
 		"the host times the guest's ping (%d ms): a LAN gets the shortest input delay" % Net.ping_ms(guest_id))
@@ -426,6 +440,13 @@ func _guest_main() -> void:
 		name = "Pink Chrome"})
 	check(await until(func() -> bool: return Net.lobby[2].has("look"), 10.0)
 		and Session.look_name(Net.lobby[2].color) == "Pink Chrome", "guest: P3's own look comes back from the host")
+	Net._chat_up.rpc_id(1, GUEST_PADS[0], "hi from\u0007 the guest " + "x".repeat(200), "say")  # (straight to the host: no cleaning here first)
+	for i in 12:
+		Net._chat_up.rpc_id(1, GUEST_PADS[0], "spam %d" % i, "say")
+	check(await until(func() -> bool: return _chat.any(func(l: Array) -> bool: return l[2] == "hello guest" and l[3] == "me" and l[0] == "P1"), 20.0),
+		"guest: the host's chat line (/me) reaches this machine, named")
+	check(_chat.any(func(l: Array) -> bool: return str(l[2]).begins_with("hi from the guest") and l[0] == "P2"),
+		"guest: its own line comes back from the host, as everyone else sees it")
 	await until(func() -> bool: return int(Net.lobby[0].color) == 0 and not Net.lobby[0].has("look"), 10.0)
 	await _ready_up_and_start()
 

@@ -18,10 +18,10 @@ const AXIS_NEG := 1 << 30
 
 ## Every action a keyboard can rebind, in menu order, with what it does.
 const KEY_ACTIONS: Array[String] = ["left", "right", "up", "down", "jump", "run", "grab", "crouch", "spin", "spin_map", "pound",
-	"storage", "pause", "back", "prev", "next", "sig_attack", "sig_stack", "sig_throw"]
+	"storage", "pause", "back", "prev", "next", "sig_attack", "sig_stack", "sig_throw", "chat"]
 ## A pad moves with its stick and D-pad; these are its buttons.
 const PAD_ACTIONS: Array[String] = ["jump", "run", "grab", "crouch", "duck", "pound", "spin", "spin_map", "storage", "pause", "back", "prev", "next",
-	"sig_attack", "sig_stack", "sig_throw"]
+	"sig_attack", "sig_stack", "sig_throw", "chat"]
 const LABELS := {
 	"left": "Move left", "right": "Move right", "up": "Up (aim a high throw)", "down": "Down (crouch, crawl)",
 	"duck": "Crouch, crawl (no roll)", "jump": "Jump", "run": "Run", "grab": "Grab / throw (hold: hands up)", "crouch": "Crouch, roll, air roll",
@@ -29,6 +29,7 @@ const LABELS := {
 	"storage": "Inventory (islands)", "pause": "Pause",
 	"back": "Back", "prev": "Bubble / fast travel (LB, Q)", "next": "Fast travel (RB, R)",
 	"sig_attack": "Bot signal: attack", "sig_stack": "Bot signal: stack on me", "sig_throw": "Bot signal: throw me",
+	"chat": "Chat (online, Enter too; / for a command)",
 }
 const BITS := {
 	"jump": InputFrame.JUMP, "run": InputFrame.RUN, "grab": InputFrame.GRAB, "crouch": InputFrame.CROUCH, "duck": InputFrame.DOWN,
@@ -42,7 +43,7 @@ const DEFAULT_KB_A := {
 	"run": [KEY_SHIFT], "grab": [KEY_F], "crouch": [KEY_C], "spin": [KEY_E], "spin_map": [KEY_E], "pound": [KEY_CTRL],
 	"storage": [KEY_TAB],
 	"pause": [KEY_ESCAPE, KEY_ENTER], "back": [KEY_BACKSPACE], "prev": [KEY_Q], "next": [KEY_E, KEY_R],  # (Q / E: left / right in menus; E spins in play (shared()), so out on the islands Q / R fast travel and E spins)
-	"sig_attack": [KEY_1], "sig_stack": [KEY_2], "sig_throw": [KEY_3],
+	"sig_attack": [KEY_1], "sig_stack": [KEY_2], "sig_throw": [KEY_3], "chat": [KEY_T],
 }
 const DEFAULT_KB_B := {
 	"left": [KEY_J, KEY_LEFT], "right": [KEY_L, KEY_RIGHT], "up": [KEY_I, KEY_UP], "down": [KEY_K, KEY_DOWN],

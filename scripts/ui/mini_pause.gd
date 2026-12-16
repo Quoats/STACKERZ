@@ -225,6 +225,7 @@ func _options(slot: int) -> Array[String]:
 	var out: Array[String] = []
 	out.append_array(host.mini_options())
 	out.insert(1, "Inventory")
+	out.insert(2, "Chat")
 	return out
 
 
@@ -299,6 +300,10 @@ func _picked(row: int, slot: int) -> void:
 				"Inventory":
 					d.page = "inv"
 					_show(slot, 0)
+				"Chat":  # (a pad's way in; the line itself is only this machine's)
+					close(slot)
+					if is_local(slot):
+						Chat.open(int(host._devices.get(slot, InputHub.KB_A)))
 				"Settings", "Game rules", "Graphics":
 					d.page = "settings"
 					d.group = SettingsRows.PAGES[option]

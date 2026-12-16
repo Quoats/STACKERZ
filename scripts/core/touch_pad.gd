@@ -19,6 +19,7 @@ const SMALL_R := 50.0       # Pause, Items, the menu buttons' little ones
 const GAP := 22.0
 const EDGE := 36.0          # from the safe area's edge
 const CAM_R := 170.0        # a camera drag this far from where it began is a full right stick
+const CHAT := -100          # the CHAT button's id (online, in play): it opens the Chat line, it's no pad button
 
 static var instance: TouchPad = null
 static var _held := {}      # JoyButton -> true while a finger is on it
@@ -153,7 +154,7 @@ func _process(_dt: float) -> void:
 	var view := DisplayLayout.viewport_size(_canvas)
 	_hud_bottom = _tally_bottom()
 	var key := "%d %s %s %s %s %d %s %s" % [want, view, Session.safe_insets(), Session.settings.get("touch_size", 1.0), InputHub.in_map,
-		roundi(_hud_bottom), _on_island(), _lobby_card()] + (" hub" if _hub_2d() else "")
+		roundi(_hud_bottom), _on_island(), _lobby_card()] + (" hub" if _hub_2d() else "") + (" net" if Net.is_online() else "")
 	if key != _layout_key:
 		_layout_key = key
 		if want != mode:
@@ -235,6 +236,8 @@ func _lay_out(view: Vector2) -> void:
 	var pause_at := Vector2(right - small, maxf(top, _hud_bottom + GAP * k) + small)
 	_add(JOY_BUTTON_START, pause_at, small, "II" if mode == Mode.PLAY else ("START" if _lobby_card() else "MENU"))
 	if mode == Mode.PLAY:
+		if Net.is_online():
+			_add(CHAT, pause_at + Vector2(0, small * 2.0 + GAP * k), small, "CHAT")
 		if InputHub.in_map:
 			var step := Vector2(small * 2.0 + GAP * k, 0)
 			_add(JOY_BUTTON_BACK, pause_at - step, small, "BAG")
@@ -343,6 +346,10 @@ func _press(index: int, at: Vector2) -> void:
 		return
 	for b in _buttons:
 		if at.distance_to(b.at) <= float(b.r) * 1.15:  # (a little over the drawn edge: thumbs are blunt)
+			if int(b.id) == CHAT:
+				_fingers[index] = {"kind": "tap"}
+				Chat.open(DEVICE)
+				return
 			_fingers[index] = {"kind": "button", "id": b.id}
 			_set_button(int(b.id), true)
 			_vibrate()
