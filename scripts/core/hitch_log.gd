@@ -28,6 +28,7 @@ var _drop_at := Vector3.INF
 var _f9 := false
 var split := 0  # (`&split=N`: N players on this machine, spread over the island - a look at splitscreen)
 var _split_t := 0.0
+var stored: Array = []  # (`&stored=speed,wings,...`: P1's storage holds these on the island - a look at the power-up wheel)
 var bots := 0  # (`&bots=N`: N bots drop in on the island - a measure of a full house)
 var far := 1.0  # (`&far=K`: the island camera K times further out - a look at something tall)
 
@@ -59,6 +60,9 @@ func _ready() -> void:
 				far = clampf(float(str(fr)), 0.5, 8.0)
 			var spv: Variant = JavaScriptBridge.eval("(new URLSearchParams(location.search)).get('split') || ''", true)
 			split = clampi(int(str(spv)), 0, 8) if spv != null and str(spv).is_valid_int() else 0
+			var stv: Variant = JavaScriptBridge.eval("(new URLSearchParams(location.search)).get('stored') || ''", true)
+			if stv != null and str(stv) != "":
+				stored = Array(str(stv).split(",", false)).slice(0, Session.STORAGE_MAX)
 			var bv: Variant = JavaScriptBridge.eval("(new URLSearchParams(location.search)).get('bots') || ''", true)
 			bots = clampi(int(str(bv)), 0, 23) if bv != null and str(bv).is_valid_int() else 0
 			var vr: Variant = JavaScriptBridge.eval("(new URLSearchParams(location.search)).get('vram') || ''", true)
@@ -136,6 +140,9 @@ func _process(_delta: float) -> void:
 		if _play_t > 3.0:
 			scene.call(&"_enter_level", "res://levels/%s.json" % _play, "start")
 			_play = ""
+	if not stored.is_empty() and sname in ["map.tscn", "world.tscn"] and not Loading.busy() and not scene.get("players").is_empty():
+		Session.storage[int(scene.get("players")[0].get("slot"))] = stored
+		stored = []
 	if bots > 0 and sname == "map.tscn" and not Loading.busy() and not scene.get("players").is_empty():
 		_split_t += _delta
 		if _split_t > 2.5:

@@ -142,6 +142,7 @@ var _last_beep := 0               # sound only: last countdown second that beepe
 var _shake := 0.0                 # presentation only
 var _settings_open := false       # offline pause submenu
 var _mini: MiniPause              # the small pause and inventory pop-ups (local play)
+var _wheels := {}                 # slot -> PowerWheel: this machine's players' power-up wheels, open
 var _bots_page: BotsPage          # the pause menu's Bots page, while it's open
 var _controls_open := false       # the Controls page (_rebind: see and change the bindings)
 var _inv_menu: MapMenus.Inventory = null  # the world map's full inventory, over the paused level
@@ -916,6 +917,14 @@ func _tick(dt: float) -> void:
 			BotBrain.act(p, self)  # (a warp to you: on every machine on the same tick)
 	if laps_on:
 		_lap("input + bots")
+	WheelInput.on = minigame == null  # (a minigame's gear is its own: no power-up wheel there)
+	if state == State.PLAYING:
+		for p in players:
+			if p.input.swap >= WheelInput.DANCE_BASE:  # (the dance wheel's pick)
+				p.start_dance(WheelInput.DANCES[mini(p.input.swap - WheelInput.DANCE_BASE, WheelInput.DANCES.size() - 1)])
+			elif p.input.swap > 0:  # (the power-up wheel's)
+				wheel_swap(p, p.input.swap - 1)
+	PowerWheel.sync(self, _wheels)
 	if state == State.PLAYING and lockstep != null:
 		_own.step()  # (each player's own full inventory online: they stand still, everyone else plays on; first, so its presses are its own)
 	elif not _own.menus.is_empty() and state != State.PAUSED:
@@ -2984,6 +2993,20 @@ func _to_map() -> bool:
 ## What MiniPause asks of its host.
 func mini_options() -> Array[String]:
 	return _pause_options()
+
+
+## The power-up wheel's pick (InputFrame.swap): stored power-up `i` becomes `p`'s newest, and the one it takes
+## over from goes into storage in its place (Session.swap_stored). From the input: every machine, the same tick.
+func wheel_swap(p: Player, i: int) -> bool:
+	if p.dead or p.out or minigame != null:
+		return false
+	var r := Session.swap_stored(p.slot, i, Array(p.powers))
+	if r.is_empty():
+		return false
+	p.powers.erase(str(r[1]))
+	p.give(str(r[0]))
+	Vfx.spawn("sparkle", p.position + Vector2(0, Tuning.FEET_Y * 0.5))
+	return true
 
 
 func mini_can_open(_p: Player, _kind: String) -> bool:

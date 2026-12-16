@@ -84,6 +84,8 @@ const UPHILL_SLOW := 1.3  # (a 45 degree climb: under half speed)
 var warp_t := 0.0     # beaming off a warp pad (MapThings._tick_warping): held still, nothing hurts
 var cheer_t := 0.0    # a crown just found: held up overhead this long (no control, nothing hurts; CrownGet shows it)
 const CHEER_TIME := 1.7
+var dance := ""     # a dance done by hand (the dance wheel: Player.dance's rules), and how long it has left
+var dance_t := 0.0
 var facing := 1.0
 var face_dir := Vector3(0, 0, 1)   # last horizontal movement direction (toward camera = +z)
 const DIR_NAMES := ["S", "SSE", "SE", "ESE", "E", "ENE", "NE", "NNE", "N", "NNW", "NW", "WNW", "W", "WSW", "SW", "SSW"]
@@ -749,6 +751,11 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 	if cheer_t > 0.0:
 		invuln = maxf(invuln, cheer_t)
 	var f := input
+	if dance != "":
+		dance_t -= dt
+		if dance_t <= 0.0 or not grounded() or bubble or out or carrier != null or mount != "" or f.pressed != 0 \
+				or Vector2(f.move_x, f.move_y).length() > 0.5:
+			dance = ""
 	grab_cd = maxf(grab_cd - dt, 0.0)
 	pickup_cd = maxf(pickup_cd - dt, 0.0)
 	grab_t = maxf(grab_t - dt, 0.0)
@@ -1650,6 +1657,10 @@ func _process(_delta: float) -> void:
 			var gait := 0.35 if hs < 0.3 or not grounded() else clampf(hs / WALK, 0.8, 2.2)
 			_ride_t += _delta * float(ra[2]) * gait
 			rig.pose("ride_map", int(_ride_t) % maxi(int(ra[1]), 1), _ride_t - floorf(_ride_t))
+		elif dance.begins_with("dance_") and grounded():  # danced by hand (the dance wheel), facing the camera
+			var dn: Array = RigModel.data().anims.get(dance, [0, 8, 8, true])
+			var dcf := (Player.DANCE_TIME - dance_t) * float(dn[2])
+			rig.pose(dance, int(dcf) % maxi(int(dn[1]), 1), dcf - floorf(dcf))
 		elif cheer_t > 0.0:  # a crown found: the cheer, turned to the camera (CrownGet holds the crown up overhead)
 			var da: Array = RigModel.data().anims.get("dance_cheer", [0, 8, 8, true])
 			var cf := (CHEER_TIME - cheer_t) * float(da[2])
@@ -1660,7 +1671,7 @@ func _process(_delta: float) -> void:
 		if mount != "" and _mount_model != null and is_instance_valid(_mount_model):
 			rig.rotation.y = _mount_model.rotation.y  # (riding: it turns with its mount, as smoothly, never apart)
 		var cam := get_viewport().get_camera_3d()
-		if (cheer_t > 0.0 or dive_face_cam) and cam != null:
+		if (cheer_t > 0.0 or dive_face_cam or dance != "") and cam != null:
 			var to := cam.global_position - global_position
 			rig.rotation.y = atan2(-to.z, to.x)
 		rig.rotation.y += dive_spin
@@ -2126,16 +2137,23 @@ var _idle_t := 0.0
 
 
 func _idle_dance(delta: float, state: String) -> void:
+	var which := -1
+	if dance != "":  # (danced by hand: the figure's own dance, else one of the idle moves)
+		which = maxi(Player.MOVES.find(dance), 0)
+		if Player.MOVES.find(dance) < 0 and rig != null:
+			return
 	var still := state == "idle" and carrier == null and carried == null and beam_k <= 0.0 and input.held == 0 		and absf(input.move_x) < 0.2 and absf(input.move_y) < 0.2
-	if not still or not bool(Session.settings.get("idle_dances", true)):
+	if which < 0 and (not still or not bool(Session.settings.get("idle_dances", true))):
 		_idle_t = 0.0
 		return
-	_idle_t += delta
-	var wait := Player.DANCER_WAIT if bot_traits & BotBrain.DANCER != 0 and _is_bot() else Player.IDLE_WAIT
-	if _idle_t < wait:
-		return
+	if which < 0:
+		_idle_t += delta
+		var wait := Player.DANCER_WAIT if bot_traits & BotBrain.DANCER != 0 and _is_bot() else Player.IDLE_WAIT
+		if _idle_t < wait:
+			return
+		which = int((_idle_t - wait) / Player.EMOTE_LEN) % 3
 	var t := float(Engine.get_physics_frames()) / 60.0
-	match int((_idle_t - wait) / Player.EMOTE_LEN) % 3:
+	match which:
 		0:  # a bounce on the beat, turning one way then the other
 			var low := 1.0 - absf(DetMath.sin(t * 5.5))
 			sprite.scale = Vector3(sprite.scale.x * (1.0 + 0.16 * low), sprite.scale.y * (1.0 - 0.2 * low), sprite.scale.z)
@@ -2148,6 +2166,15 @@ func _idle_dance(delta: float, state: String) -> void:
 				rig.rotation.y += fmod(t * 4.0, TAU)
 			else:
 				sprite.scale = Vector3(sprite.scale.x * DetMath.cos(t * 4.0), sprite.scale.y, sprite.scale.z)
+
+
+## Starts a dance (the dance wheel's pick). False when you can't now (in the air, carried, riding, out).
+func start_dance(kind: String) -> bool:
+	if not grounded() or bubble or out or carrier != null or mount != "" or kind == "":
+		return false
+	dance = kind
+	dance_t = Player.DANCE_TIME
+	return true
 
 
 ## A bot's player (its roster entry's device): no little UI cues for what it presses.

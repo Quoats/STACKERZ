@@ -258,8 +258,8 @@ static func read(device: int, up_jumps := true) -> Vector3:
 	if tapped != null:
 		return tapped
 	if not Bindings.is_keyboard(device):
-		return _read_pad(device, up_jumps)
-	return _read_keys(device, up_jumps)
+		return WheelInput.filter(device, _read_pad(device, up_jumps))
+	return WheelInput.filter(device, _read_keys(device, up_jumps))
 
 
 static func _read_keys(device: int, up_jumps: bool) -> Vector3:
@@ -441,8 +441,8 @@ static func _read_pad(d: int, down_is_action: bool) -> Vector3:
 	if _dpad_moves(d, JOY_BUTTON_DPAD_DOWN): stick.y = 1.0
 	var b := 0
 	for action in Bindings.PAD_ACTIONS:
-		if not Bindings.active(action):
-			continue  # (the other Spin: 2D levels / 3D map)
+		if not Bindings.active(action) or not Bindings.BITS.has(action):
+			continue  # (the other Spin: 2D levels / 3D map; a wheel's hold button: WheelInput reads it)
 		if action == "back" and WiimoteBridge.is_virtual(d) and not in_menu(d):
 			continue  # (B pounds in play: it's only Back in menus)
 		var tabs := action == "prev" or action == "next"
@@ -508,6 +508,17 @@ static func _dpad_moves(d: int, button: int) -> bool:
 			if Bindings.get_binds(d, action).has(button):
 				return false
 	return true
+
+
+## Is anything bound to `action` held on `device` (a keyboard's keys, a pad's buttons)? For the actions that
+## aren't InputFrame bits: the wheels' hold buttons (WheelInput).
+static func action_held(device: int, action: String) -> bool:
+	if Bindings.is_keyboard(device):
+		return Bindings.key_held(device, action)
+	for bind in Bindings.get_binds(device, action):
+		if _pad_held(device, int(bind)):
+			return true
+	return false
 
 
 ## A pad binding held: a button, or an axis pushed past halfway. Triggers count

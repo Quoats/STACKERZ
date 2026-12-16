@@ -30,6 +30,10 @@ const BOT_CLIMB := 262144  # climb up on top of them (the map)
 const BOT_AIM := 524288    # face that way first (the map's throws go the way you face)
 const BOT_MOVES := BOT_WARP | BOT_CLIMB | BOT_AIM
 const WIRE_MASK := 0xFFFFF  # (everything, the bot signals and moves too: online, bots answer anyone's signals)
+## The power-up wheel's pick (WheelInput), in the wire's top four held bits: 0 none, else the stored power-up's
+## index + 1. Sent once, on the tick the wheel's let go, so every machine swaps on the same tick (Session.swap_stored).
+const SWAP_SHIFT := 20
+const SWAP_BITS := 0xF << SWAP_SHIFT
 const SIZE := 6  # bytes on the wire: x s8, y s8, held u24, yaw u8
 const YAW_STEPS := 256.0
 
@@ -38,6 +42,7 @@ var move_y := 0.0
 var held := 0
 var pressed := 0
 var jump_retrigger := false
+var swap := 0  # the wheel's pick this tick: stored power-up index + 1 (0: none)
 ## Which way round this player's camera is (radians), for the 3D map: the stick moves them that way
 ## round. Online each machine has its own camera, so it travels with the input (YAW_STEPS steps).
 var yaw := 0.0
@@ -73,7 +78,8 @@ static func make(prev_held: int, x: float, y: float, buttons: int, p_yaw := 0.0)
 	f.move_x = roundf(clampf(x, -1.0, 1.0) * 127.0) / 127.0
 	f.move_y = roundf(clampf(y, -1.0, 1.0) * 127.0) / 127.0
 	f.jump_retrigger = buttons & JUMP_RETRIGGER != 0
-	f.held = buttons & ~JUMP_RETRIGGER
+	f.swap = (buttons & SWAP_BITS) >> SWAP_SHIFT
+	f.held = buttons & ~(JUMP_RETRIGGER | SWAP_BITS)
 	f.pressed = f.held & ~prev_held
 	if f.jump_retrigger:
 		f.pressed |= JUMP
@@ -98,7 +104,7 @@ static func yaw_of(byte: int) -> float:
 func encode() -> PackedByteArray:
 	var b := PackedByteArray()
 	b.resize(SIZE)
-	var h := (held & WIRE_MASK) | (JUMP_RETRIGGER if jump_retrigger else 0)
+	var h := (held & WIRE_MASK) | (JUMP_RETRIGGER if jump_retrigger else 0) | ((swap << SWAP_SHIFT) & SWAP_BITS)
 	b.encode_s8(0, int(move_x * 127.0))
 	b.encode_s8(1, int(move_y * 127.0))
 	b.encode_u16(2, h & 0xFFFF)
