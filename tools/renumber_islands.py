@@ -27,6 +27,14 @@ CHAINS = {
     "planet_zorb": [("8-4", ["8-4 3D", "8-5"], None)],
 }
 
+# second pass (2026-12-16): each island's 3D course ("X-2 3D", once right beside X-2) gets its own spot on the way
+# from X-2 to X-3, and the run is renumbered again (--courses)
+COURSES = {name: [("%s-2" % n, ["%s-2 3D" % n], "%s-3" % n)] for name, n in (
+    ("world_1", 1), ("world_2", 2), ("world_3", 3), ("dragon_roost", 4), ("wild_west", 5), ("pirate_cove", 6),
+    ("sunscorch_desert", 7), ("planet_zorb", 8))}
+if "--courses" in sys.argv:
+    CHAINS = COURSES
+
 
 def dumps(v):
     return json.dumps(v, ensure_ascii=False)
@@ -219,7 +227,109 @@ def run(name, dry):
     return renames
 
 
+def course_spot(m, route, others):
+    """A spot for a course partway along the path's route (a list of cells): on open land beside the route,
+    40-60% of the way along, clear of the other nodes. (score, cell, index of the route point it's after)."""
+    G, H = m["ground"], m["height"]
+    w, h = m["size"]
+    soft = soft_cells(m)
+    things = {tuple(t["cell"]) for k in ("props", "entities") for t in m.get(k, []) if "cell" in t} - soft
+    pts = []  # every cell along the route, with its distance along it and the route leg it's on
+    total = 0.0
+    for i in range(len(route) - 1):
+        a, b = route[i], route[i + 1]
+        n = max(abs(b[0] - a[0]), abs(b[1] - a[1]), 1)
+        for k in range(n):
+            pts.append((a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n, total + k / n * man(a, b) / n * n, i))
+        total += man(a, b)
+    best = None
+    for px, pz, along, leg in pts:
+        f = along / total if total else 0.5
+        if not 0.35 <= f <= 0.65:
+            continue
+        for dx in range(-2, 3):
+            for dz in range(-2, 3):
+                x, z = int(round(px)) + dx, int(round(pz)) + dz
+                if not (1 <= x < w - 1 and 1 <= z < h - 1):
+                    continue
+                c = (x, z)
+                if G[z][x] in ".wbp" or c in things:
+                    continue
+                if any(G[z + ez][x + ex] in ".w" for ex in (-1, 0, 1) for ez in (-1, 0, 1)):
+                    continue
+                if any((x + ex, z + ez) in things for ex, ez in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                    continue
+                if any(cheb(c, o) < 5 for o in others):
+                    continue
+                hc = int(H[z][x])
+                clash = sum(1 for o in others if abs(o[0] - x) <= 2 and 1 <= abs(o[1] - z) <= 3)
+                flat = sum(1 for ex, ez in ((1, 0), (-1, 0), (0, 1), (0, -1)) if int(H[z + ez][x + ex]) != hc)
+                cleared = sum(1 for q in near_cells(c) if q in soft)
+                score = 4 * abs(f - 0.5) + abs(dx) + abs(dz) + 6 * clash + 0.7 * flat + 1.2 * cleared
+                if best is None or score < best[0]:
+                    best = (score, c, leg)
+    return best
+
+
+def run_courses(name, dry):
+    path = os.path.join(ROOT, "maps", name + ".json")
+    m = json.load(open(path, encoding="utf-8"))
+    nodes = {n["id"]: n for n in m["nodes"]}
+    (anchor, chain, nxt), = CHAINS[name]
+    course = chain[0]
+    if course not in nodes:
+        print("%s: already done" % name)
+        return {}
+    link = next((p for p in m["paths"] if [p[0], p[1]] == [anchor, nxt]), None)
+    if link is None:
+        raise SystemExit("%s: no path %s -> %s" % (name, anchor, nxt))
+    ways = [list(c) for c in (link[2] if len(link) > 2 else [])]
+    route = [nodes[anchor]["cell"]] + ways + [nodes[nxt]["cell"]]
+    others = [n["cell"] for k, n in nodes.items() if k != course]
+    found = course_spot(m, route, others)
+    if found is None:
+        raise SystemExit("no room for %s between %s and %s" % (course, anchor, nxt))
+    _, cell, leg = found
+    nodes[course]["cell"] = list(cell)
+    room = set(near_cells(tuple(cell)))
+    m["props"] = [t for t in m["props"] if not (t.get("type") in SOFT and tuple(t.get("cell", (-1, -1))) in room)]
+    # the path X-2 -> X-3 becomes X-2 -> course -> X-3, the route's bends split where the course sits
+    m["paths"] = [p for p in m["paths"] if [p[0], p[1]] not in ([anchor, nxt], [anchor, course])]
+    m["paths"].insert(0, [course, nxt, ways[leg:]])
+    m["paths"].insert(0, [anchor, course, ways[:leg]])
+    if sum(r.count("p") for r in m["ground"]) >= 10:  # (a short spur of path tiles onto it from the route)
+        at = {tuple(n["cell"]) for n in m["nodes"]}
+        p = route[leg]
+        q = route[leg + 1]
+        n = max(abs(q[0] - p[0]), abs(q[1] - p[1]), 1)
+        near = min(((p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n) for k in range(n + 1)),
+                   key=lambda r: abs(r[0] - cell[0]) + abs(r[1] - cell[1]))
+        lay_path(m, (int(round(near[0])), int(round(near[1]))), tuple(cell), at)
+    levels = [n for n in m["nodes"] if n["type"] == "level" and number_key(n["id"], None) is not None]
+    levels.sort(key=lambda n: number_key(n["id"], None))
+    prefix = levels[0]["id"].split("-")[0]
+    renames = {}
+    for i, n in enumerate(levels):
+        new = "%s-%d" % (prefix, i + 1)
+        if new != n["id"]:
+            renames[n["id"]] = new
+    for n in m["nodes"]:
+        n["id"] = renames.get(n["id"], n["id"])
+    m["paths"] = [[renames.get(p[0], p[0]), renames.get(p[1], p[1])] + p[2:] for p in m["paths"]]
+    print("%s: %s at %s (was beside %s)" % (name, renames.get(course, course), cell, anchor))
+    print("   ", ", ".join("%s -> %s" % kv for kv in renames.items()))
+    if not dry:
+        open(path, "w", encoding="utf-8", newline="\n").write(fmt(m))
+    return renames
+
+
 if __name__ == "__main__":
+    if "--courses" in sys.argv:
+        table = {}
+        for name in CHAINS:
+            table["res://maps/%s.json" % name] = run_courses(name, "--dry" in sys.argv)
+        print(json.dumps(table))
+        sys.exit(0)
     dry = "--dry" in sys.argv
     table = {}
     for name in CHAINS:

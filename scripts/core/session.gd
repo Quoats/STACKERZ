@@ -34,6 +34,18 @@ const NODE_RENAMES := {
 	"res://maps/sunscorch_desert.json": {"7-4 3D": "7-5", "7-5": "7-6"},
 	"res://maps/planet_zorb.json": {"8-4 3D": "8-5", "8-5": "8-6"},
 }
+## ...and again on 2026-12-16 (renumber_islands.py --courses: each island's 3D course got its own spot after X-2,
+## once right beside it): a spot saved before then (no "v": 3) is moved on from its 2026-11-27 name.
+const NODE_RENAMES_3 := {
+	"res://maps/world_1.json": {"1-2 3D": "1-3", "1-3": "1-4", "1-4": "1-5", "1-5": "1-6", "1-6": "1-7", "1-7": "1-8"},
+	"res://maps/world_2.json": {"2-2 3D": "2-3", "2-3": "2-4", "2-4": "2-5", "2-5": "2-6", "2-6": "2-7"},
+	"res://maps/world_3.json": {"3-2 3D": "3-3", "3-3": "3-4", "3-4": "3-5", "3-5": "3-6", "3-6": "3-7", "3-7": "3-8", "3-8": "3-9", "3-9": "3-10", "3-10": "3-11"},
+	"res://maps/dragon_roost.json": {"4-2 3D": "4-3", "4-3": "4-4", "4-4": "4-5", "4-5": "4-6"},
+	"res://maps/wild_west.json": {"5-2 3D": "5-3", "5-3": "5-4", "5-4": "5-5", "5-5": "5-6", "5-6": "5-7"},
+	"res://maps/pirate_cove.json": {"6-2 3D": "6-3", "6-3": "6-4", "6-4": "6-5", "6-5": "6-6", "6-6": "6-7"},
+	"res://maps/sunscorch_desert.json": {"7-2 3D": "7-3", "7-3": "7-4", "7-4": "7-5", "7-5": "7-6", "7-6": "7-7"},
+	"res://maps/planet_zorb.json": {"8-2 3D": "8-3", "8-3": "8-4", "8-4": "8-5", "8-5": "8-6", "8-6": "8-7"},
+}
 const LEVELS: Array[String] = [
 	"res://levels/w1_1.json", "res://levels/w1_2.json", "res://levels/w1_3.json", "res://levels/w1_4.json",
 	"res://levels/w2_1.json", "res://levels/w2_2.json", "res://levels/w2_3.json", "res://levels/w2_4.json",
@@ -337,10 +349,13 @@ func load_progress() -> void:
 		if wallets.is_empty() and coin_bank > 0:  # the old shared bank goes to P1
 			wallets[0] = coin_bank
 		last_spot = cfg.get_value("progress", "last_spot", {})
-		if not last_spot.is_empty() and int(last_spot.get("v", 1)) < 2:  # (saved before the islands were renumbered)
-			var renames: Dictionary = NODE_RENAMES.get(str(last_spot.get("map", "")), {})
-			last_spot = {"map": str(last_spot.get("map", "")), "v": 2,
-				"node": str(renames.get(str(last_spot.get("node", "")), last_spot.get("node", "start")))}
+		if not last_spot.is_empty() and int(last_spot.get("v", 1)) < 3:  # (saved before the islands were renumbered)
+			var spot_map := str(last_spot.get("map", ""))
+			var spot := str(last_spot.get("node", "start"))
+			if int(last_spot.get("v", 1)) < 2:
+				spot = str(NODE_RENAMES.get(spot_map, {}).get(spot, spot))
+			spot = str(NODE_RENAMES_3.get(spot_map, {}).get(spot, spot))
+			last_spot = {"map": spot_map, "v": 3, "node": spot}
 		seen_maps = cfg.get_value("progress", "seen_maps", {})
 		speedrun_best = cfg.get_value("progress", "speedrun_best", {})
 		seeds_hatched = int(cfg.get_value("progress", "seeds_hatched", 0))

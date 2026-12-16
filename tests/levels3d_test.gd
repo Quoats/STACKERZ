@@ -67,7 +67,7 @@ func _numbers() -> void:
 	var i := Session.index_of_path("res://levels/blob_3d.json")
 	check(i >= Session.LEVELS.size() and i < Session.race_count(), "...numbered after the campaign's levels")
 	check(Session.level_path(i) == "res://levels/blob_3d.json" and Session.world_of_level(i) == 0, "...and that number plays it, in World 1")
-	check(Session.level_label(i) == "1-5", "...labelled by its island number (%s)" % Session.level_label(i))
+	check(Session.level_label(i) == "1-6", "...labelled by its island number (%s)" % Session.level_label(i))
 	check(Session.map_for_level(i) == "res://maps/world_1.json", "...on World 1's island")
 
 

@@ -75,6 +75,10 @@ var slot := 0
 var color := 0
 var costume := ""  # the costume worn (Costumes id, "" none)
 var input := InputFrame.new()
+## The highest ledge a step walks up onto: STEP_UP, or swimming at the top, up to STEP_UP over the water's surface
+## - so a swimmer paddles straight up and out onto a bank (MapCollide.move). Set each step from the state.
+var step_max := STEP_UP
+var climb_lag := 0.0  # (presentation: a climb out of the water, the picture easing up after the body)
 var climb_grade := 0.0  # how steep the ground it's walking up was (rise over run, a little smoothed): slows it
 const UPHILL_SLOW := 1.3  # (a 45 degree climb: under half speed)
 var warp_t := 0.0     # beaming off a warp pad (MapThings._tick_warping): held still, nothing hurts
@@ -968,6 +972,9 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 
 	fall_speed = -velocity.y
 	var before := global_position
+	step_max = STEP_UP
+	if in_water and surfaced and surface > -INF:
+		step_max = maxf(STEP_UP, surface + STEP_UP - (global_position.y - FEET))
 	if box_world != null:
 		var t_mv := Time.get_ticks_usec() if World.laps_on else 0
 		box_world.call(&"move", self, dt)
@@ -976,6 +983,8 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 	else:
 		move_and_slide()
 		_step_up(before, hv * dt)
+	if global_position.y - before.y > STEP_UP * 0.5 and step_max > STEP_UP:  # (out of the water: eased up)
+		climb_lag = maxf(climb_lag, global_position.y - before.y)
 	var went := Vector2(global_position.x - before.x, global_position.z - before.z).length()
 	if grounded() and went > 0.002:  # how steeply it climbed this step (for the next one's pace)
 		climb_grade = lerpf(climb_grade, clampf((global_position.y - before.y) / went, 0.0, 3.0), 0.5)
@@ -1697,6 +1706,8 @@ func _fit_ground(dt: float) -> void:
 			want = maxf(gap, 0.0)
 	# (on the ground: right on it, every step; leaving it, eased back so the picture doesn't jump)
 	_sink = want if _ground_on else move_toward(_sink, 0.0, dt * 6.0)
+	climb_lag = move_toward(climb_lag, 0.0, dt * (2.0 + climb_lag * 6.0))
+	_sink = maxf(_sink, climb_lag)
 
 
 func _lean_rig(dt: float) -> void:

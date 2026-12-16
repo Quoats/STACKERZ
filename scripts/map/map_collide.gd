@@ -107,7 +107,8 @@ func move(p: MapPlayer, dt: float) -> void:
 	var mx := vx * dt
 	var my := vy * dt
 	var mz := vz * dt
-	var reach := absf(mx) + absf(my) + absf(mz) + MapPlayer.STEP_UP + SNAP_DOWN + 0.4  # (+ room for a push out of something)
+	var step_max := p.step_max  # (STEP_UP; more for a swimmer climbing out onto a bank)
+	var reach := absf(mx) + absf(my) + absf(mz) + step_max + SNAP_DOWN + 0.4  # (+ room for a push out of something)
 	var near := _boxes_in(x - R - reach, y - reach, z - R - reach, x + R + reach, y + h + reach, z + R + reach, p.collision_mask)
 	var out := _out_of(near, x, y, z, h)  # (pushed or put inside something: out the shortest way first)
 	x = out.x
@@ -135,7 +136,8 @@ func move(p: MapPlayer, dt: float) -> void:
 				x = nx
 				z = nz
 				continue
-			if can_step and rise > 0.0 and rise <= MapPlayer.STEP_UP and not _blocked(near, nx, y + rise, nz, h) 					and not (_relief and rise > STEEP_LIP and _steep(nx, nz, y + rise)):
+			if can_step and rise > 0.0 and rise <= step_max and not _blocked(near, nx, y + rise, nz, h) \
+					and (rise > MapPlayer.STEP_UP or not (_relief and rise > STEEP_LIP and _steep(nx, nz, y + rise))):
 				x = nx  # (a low step or a slope: up onto it)
 				z = nz
 				y += rise

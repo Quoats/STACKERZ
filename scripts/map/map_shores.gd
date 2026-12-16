@@ -116,10 +116,9 @@ class _Build:
 			for x in m.width:
 				if m.is_pool(x, z):
 					var c := Vector2i(x, z)
-					# (its floor drawn no lower than just over the sea, which would show through it: the water's solid
-					# by then anyway)
-					var fl := maxf(m.pool_surface(c) - float(MapData.POOL_STEPS) * MapData.STEP + MapData.POOL_SINK, sea_y + 0.2)
-					_cell(c, {"w": m.pool_surface(c), "floor": minf(fl, m.pool_surface(c) - 0.8),
+					# (its floor where the game's is: nothing swims under it. The sea isn't drawn over a pond: shore_mask)
+					var fl := m.pool_surface(c) - float(MapData.POOL_STEPS) * MapData.STEP + MapData.POOL_SINK
+					_cell(c, {"w": m.pool_surface(c), "floor": fl,
 						"sigma": POOL_SIGMA, "s0": POOL_S0, "pool": true, "taps": pool_taps})
 
 	## The blurred land at grid corner (vx, vz).
@@ -159,8 +158,10 @@ class _Build:
 					near.append(Vector2i(c.x + ox, c.y + oz))
 		var k: float
 		var low: float
+		var bed := PackedFloat32Array()  # (a pond: the game's own floor under this cell, its corners - drawn right on it)
 		if pool:
-			low = o.floor
+			bed = m.corners(c.x, c.y)
+			low = minf(minf(bed[0], bed[1]), minf(bed[2], bed[3])) * MapData.STEP
 			k = (water - low + 0.3) / s0
 		else:
 			low = water - SEA_DIP
@@ -175,7 +176,10 @@ class _Build:
 				var u := float(i) / SUB
 				var v := float(j) / SUB
 				var s := lerpf(lerpf(s00, s10, u), lerpf(s01, s11, u), v)
-				var want := maxf(water + (s - s0) * k, low)
+				var floor_here := low
+				if pool:
+					floor_here = lerpf(lerpf(bed[0], bed[1], u), lerpf(bed[3], bed[2], u), v) * MapData.STEP
+				var want := maxf(water + (s - s0) * k, floor_here)
 				var p := Vector2(c.x + u, c.y + v)
 				var h := want
 				var nd := INF

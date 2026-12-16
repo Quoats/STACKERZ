@@ -2917,6 +2917,7 @@ float shore_at(vec2 p) {
 	return s * shore_on;
 }
 void fragment() {
+	if (texture(land, (wpos.xz - land_origin) / land_size).g > 0.5) discard;  // (a pond's own deep bowl, not the sea)
 	float t = TIME;
 	vec2 g = wave_slope(wpos.xz, t);
 	float shore = shore_at(wpos.xz);
@@ -2981,16 +2982,21 @@ const SHORE_PAD := 3  # empty cells round the mask's edge (the sea past the map 
 const SHORE_RES := 4  # mask pixels per cell
 
 
-## The land as a soft mask for the water's shallows and shore foam: [texture, world x/z origin, world size].
+## The land as a soft mask for the water's shallows and shore foam (red), and the ponds (green: the sea isn't drawn
+## there, where a pond's bowl goes deeper than the sea): [texture, world x/z origin, world size].
 static func shore_mask(m: MapData) -> Array:
 	var w := m.width + SHORE_PAD * 2
 	var d := m.depth + SHORE_PAD * 2
 	var a := PackedFloat32Array()
 	a.resize(w * d)
+	var ponds := PackedByteArray()
+	ponds.resize(w * d)
 	for z in m.depth:
 		for x in m.width:
 			if m.has_ground(x, z) and not m.is_pool(x, z):
 				a[(z + SHORE_PAD) * w + x + SHORE_PAD] = 1.0
+			elif m.is_pool(x, z):
+				ponds[(z + SHORE_PAD) * w + x + SHORE_PAD] = 255
 	for _pass in 2:  # (softened: the shallows reach a couple of cells out)
 		var b := PackedFloat32Array()
 		b.resize(w * d)
@@ -3000,10 +3006,11 @@ static func shore_mask(m: MapData) -> Array:
 				b[i] = (a[i] * 2.0 + a[i - 1] + a[i + 1] + a[i - w] + a[i + w]) / 6.0
 		a = b
 	var bytes := PackedByteArray()
-	bytes.resize(w * d)
+	bytes.resize(w * d * 2)
 	for i in w * d:
-		bytes[i] = int(clampf(a[i], 0.0, 1.0) * 255.0)
-	var img := Image.create_from_data(w, d, false, Image.FORMAT_L8, bytes)
+		bytes[i * 2] = int(clampf(a[i], 0.0, 1.0) * 255.0)
+		bytes[i * 2 + 1] = ponds[i]
+	var img := Image.create_from_data(w, d, false, Image.FORMAT_RG8, bytes)
 	img.resize(w * SHORE_RES, d * SHORE_RES, Image.INTERPOLATE_BILINEAR)
 	var origin := Vector2(-SHORE_PAD * CELL, -SHORE_PAD * CELL)
 	return [ImageTexture.create_from_image(img), origin, Vector2(w * CELL, d * CELL)]
