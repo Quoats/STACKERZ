@@ -45,7 +45,7 @@ var _opened_frame := 0
 
 
 func _ready() -> void:
-	layer = 60  # (over the HUD, under the loading cover)
+	layer = 9  # (just under the HUD: it keeps clear of the HUD's pieces, and anything it can't still draws over it)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -344,21 +344,41 @@ func _roster_changed() -> void:
 	_seen = now
 
 
+## The rest of the UI in the lower half of the screen: the HUD's own pieces (and what it draws through its cache)
+## and the key hints, each a rect on the screen.
+func _ui_rects(hud: Hud, view: Vector2) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	var tops: Array[Node] = []
+	if hud != null:
+		tops.append_array(hud._root.get_children())
+		tops.append_array(hud._cache.holder.get_children())
+	for n in tops.duplicate():
+		tops.append_array(n.get_children())
+	tops.append_array(get_tree().get_nodes_in_group(&"pad_hints"))
+	for n in tops:
+		var c := n as Control
+		if c == null or not c.is_visible_in_tree() or c.modulate.a < 0.1:
+			continue
+		var r := c.get_global_rect()
+		if r.size.x > 4.0 and r.size.y > 4.0 and r.size.x < view.x * 0.6 and r.size.y < view.y * 0.5 and r.end.y > view.y * 0.5:
+			out.append(r)
+	return out
+
+
 # --- every frame --------------------------------------------------------------------------------------------
 
 func _process(_dt: float) -> void:
 	if _lines.is_empty() and not _open:
 		return
 	var view := _root.size
-	var hud_low := 0.0
+	var bottom := view.y - MARGIN
+	var hud: Hud = null
 	var scene := get_tree().current_scene
-	if scene != null:
-		var hud: Variant = scene.get("hud")
-		if hud is Hud:
-			hud_low = (hud as Hud).bottom_inset()
-	var safe_left := Session.safe_insets().x
+	if scene != null and scene.get("hud") is Hud:
+		hud = scene.get("hud")
+		bottom -= hud.bottom_inset()
+	var left := MARGIN + Session.safe_insets().x
 	var w := clampf(view.x * 0.45, minf(420.0, view.x - MARGIN * 2.0), 900.0)
-	var room := maxf((view.y - hud_low) * (0.45 if _open else 0.35), FONT * 3.0)
 	var now := Time.get_ticks_msec()
 	for l in _lines:
 		var label: RichTextLabel = l.label
@@ -367,11 +387,27 @@ func _process(_dt: float) -> void:
 		label.visible = a > 0.0
 		label.modulate.a = a
 	var content := _log.get_combined_minimum_size().y
-	_scroll.custom_minimum_size = Vector2(w, minf(content, room))
+	var edit_h := _edit.get_combined_minimum_size().y + 4.0 if _open else 0.0
+	# Out of the way of the rest of the UI down there (key hints, a place's name, tooltips): narrower to stay left of
+	# what's further right, higher to sit over what's in the corner.
+	var avoid := _ui_rects(hud, view)
+	var h := 0.0
+	for pass_i in 3:
+		h = minf(content, maxf(bottom * (0.45 if _open else 0.35), FONT * 3.0)) + edit_h
+		var me := Rect2(left, bottom - h, w, h)
+		for r: Rect2 in avoid:
+			if not me.intersects(r):
+				continue
+			if r.position.x > left + 320.0:
+				w = r.position.x - left - 12.0
+			else:
+				bottom = r.position.y - 6.0
+			me = Rect2(left, bottom - h, w, h)
+	_scroll.custom_minimum_size = Vector2(w, h - edit_h)
 	_edit.custom_minimum_size.x = w
 	_box.size = Vector2(w, 0)
 	_box.reset_size()
-	_box.position = Vector2(MARGIN + safe_left, view.y - hud_low - MARGIN - _box.size.y)
+	_box.position = Vector2(left, bottom - _box.size.y)
 	if _dirty_scroll:
 		_dirty_scroll = false
 		_scroll.set_deferred("scroll_vertical", 1 << 30)
