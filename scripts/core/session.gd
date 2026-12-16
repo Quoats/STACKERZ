@@ -1958,6 +1958,20 @@ func is_bot_slot(slot: int) -> bool:
 	return false
 
 
+## The online host's own player (not a bot): the lobby's crown goes by their name in play too.
+func is_host_slot(slot: int) -> bool:
+	if not Net.is_online():
+		return false
+	for e in roster:
+		if int(e.slot) == slot:
+			return int(e.get("peer", 0)) == 1 and int(e.get("device", 0)) < BotBrain.DEVICE
+	return false
+
+
+## A name tag's text marked with the host's crown (MapTags draws the crown where this leads).
+const CROWN_MARK := "\uE000"
+
+
 func tag_of(slot: int) -> String:
 	for e in roster:
 		if int(e.slot) == slot:

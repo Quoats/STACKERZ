@@ -147,7 +147,10 @@ func _add(text: String, col: Color) -> Array:
 		_row_h = 0
 	var s := _size * SCALE
 	var o := _outline * SCALE
-	var w := ceili(_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, s).x) + o + PAD * 2
+	var crowned := text.begins_with(Session.CROWN_MARK)  # (the host: the lobby's crown before the name)
+	var words := text.trim_prefix(Session.CROWN_MARK)
+	var w := ceili(_font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, s).x) + o + PAD * 2 \
+		+ (ceili(_crown_w(s)) if crowned else 0)
 	var h := ceili(_font.get_height(s)) + o + PAD * 2
 	w = mini(w, ATLAS_W)
 	if _shelf.x + w > ATLAS_W:
@@ -177,8 +180,20 @@ func _draw_atlas() -> void:
 	for d: Array in _order:
 		var r: Rect2 = d[2]
 		var at := Vector2(r.position.x + PAD + o * 0.5, r.position.y + PAD + o * 0.5 + _font.get_ascent(s))
-		_font.draw_string_outline(_ink.get_canvas_item(), at, d[0], HORIZONTAL_ALIGNMENT_LEFT, -1, s, o, Color.BLACK)
-		_font.draw_string(_ink.get_canvas_item(), at, d[0], HORIZONTAL_ALIGNMENT_LEFT, -1, s, d[1])
+		var text: String = d[0]
+		if text.begins_with(Session.CROWN_MARK):
+			text = text.trim_prefix(Session.CROWN_MARK)
+			var cw := _crown_w(s)
+			var ch := cw * 8.0 / 11.0
+			_ink.draw_texture_rect(Hud.host_crown(), Rect2(at.x, at.y - _font.get_ascent(s) * 0.5 - ch * 0.6, cw - s * 0.2, ch), false)
+			at.x += cw
+		_font.draw_string_outline(_ink.get_canvas_item(), at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, s, o, Color.BLACK)
+		_font.draw_string(_ink.get_canvas_item(), at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, s, d[1])
+
+
+## The crown's room before a host's name (its width, with a little gap) at text size s.
+func _crown_w(s: float) -> float:
+	return s * 1.25
 
 
 static var _shader_res: Shader

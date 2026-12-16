@@ -332,7 +332,7 @@ func setup(p_slot: int, p_color: int) -> void:
 	sprite.play(&"idle_S")
 	set_hat(Session.hat_of(slot))
 	set_trail(Session.trail_of(slot))
-	tag.text = Session.tag_of(slot)
+	tag.text = (Session.CROWN_MARK if Session.is_host_slot(slot) else "") + Session.tag_of(slot)
 	tag.modulate = Session.look_color(color)
 	tag.outline_modulate = Color.BLACK
 

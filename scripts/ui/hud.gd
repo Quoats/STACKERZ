@@ -433,6 +433,23 @@ static func tint_bot_badge(b: PanelContainer, color: Color) -> void:
 		l.add_theme_color_override("font_color", color.lerp(Color.WHITE, 0.45))
 
 
+static var _host_crown: ImageTexture
+
+## The online host's crown (the lobby's, and by their name tag in play).
+static func host_crown() -> Texture2D:
+	if _host_crown == null:
+		var rows := ["y....y....y", "yy..yyy..yy", "yyy.yyy.yyy", "yyyyyyyyyyy", "yyryyyyyryy", "yyyyyyyyyyy", "ddddddddddd"]
+		var colors := {"y": Color(1.0, 0.82, 0.2), "d": Color(0.78, 0.5, 0.08), "r": Color(0.9, 0.15, 0.25)}
+		var img := Image.create(11, 8, false, Image.FORMAT_RGBA8)
+		for y in rows.size():
+			for x in 11:
+				var ch: String = rows[y][x]
+				if colors.has(ch):
+					img.set_pixel(x, y + 1, colors[ch])
+		_host_crown = ImageTexture.create_from_image(img)
+	return _host_crown
+
+
 static func bot_badge_width(height := 16.0) -> float:
 	return bold_font().get_string_size("BOT", HORIZONTAL_ALIGNMENT_LEFT, -1, int(height * 0.78)).x + height * 0.6
 

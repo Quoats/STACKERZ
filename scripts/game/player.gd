@@ -2231,7 +2231,11 @@ class Tag extends Node2D:
 			draw_rect(Rect2(-w * 0.5 - 2.0, -13.0, w + 4.0, 4.0), Color.BLACK)
 			draw_rect(Rect2(-w * 0.5 - 1.0, -12.0, w + 2.0, 2.0), Session.team_color(p.team))
 		var x := -w * 0.5
-		if Session.is_bot_slot(p.slot):  # (a bot: BOT before its name, the way the host has a crown)
+		if Session.is_host_slot(p.slot):  # (the online host: the lobby's crown before their name)
+			x = -(w + 22.0) * 0.5
+			draw_texture_rect(Hud.host_crown(), Rect2(x, -31.0, 18.0, 13.0), false)
+			x += 22.0
+		elif Session.is_bot_slot(p.slot):  # (a bot: BOT before its name, the way the host has a crown)
 			var bw := Hud.bot_badge_width(15.0)
 			x = -(w + bw + 4.0) * 0.5
 			Hud.draw_bot_badge(self, x, -21.0, 15.0, c)

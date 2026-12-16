@@ -55,7 +55,6 @@ var _host_online_button: Button
 var _join_code_button: Button
 var _invite_button: Button
 var _direct_box: Control          # the download only: a LAN, or an address and an open port
-static var _crown: ImageTexture
 var _heard: Array = []   # last roster seen, as [color, ready] pairs (for sounds)
 var _heard_level := -1
 var _devices_label: Label
@@ -2178,17 +2177,7 @@ const PETS_SHOWN := 6
 
 ## The host's crown on a lobby card (pixel art, made here).
 static func _crown_texture() -> Texture2D:
-	if _crown == null:
-		var rows := ["y....y....y", "yy..yyy..yy", "yyy.yyy.yyy", "yyyyyyyyyyy", "yyryyyyyryy", "yyyyyyyyyyy", "ddddddddddd"]
-		var colors := {"y": Color(1.0, 0.82, 0.2), "d": Color(0.78, 0.5, 0.08), "r": Color(0.9, 0.15, 0.25)}
-		var img := Image.create(11, 8, false, Image.FORMAT_RGBA8)
-		for y in rows.size():
-			for x in 11:
-				var ch: String = rows[y][x]
-				if colors.has(ch):
-					img.set_pixel(x, y + 1, colors[ch])
-		_crown = ImageTexture.create_from_image(img)
-	return _crown
+	return Hud.host_crown()
 
 
 var _bots_seen := ""  # the lobby's bots as last shown (a guest's Bots page follows the host's changes)
