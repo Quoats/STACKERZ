@@ -18,7 +18,7 @@ extends Entity
 enum State { REST, HELD, FLYING, SHAKE, FALL }
 
 const KINDS := {
-	"meadow": ["", "", "bush", "carry", "bounce", "break", "", ""],
+	"meadow": ["", "", "bush", "carry", "bounce", "carry_break", "", ""],
 	"cave": ["break", "bounce", "break", "carry", "break", "break", "fall", "fall"],
 	"snow": ["bush", "carry", "break", "carry", "break", "break", "fall", ""],
 	"castle": ["break", "carry_break", "carry_break", "break", "break", "", "", ""],

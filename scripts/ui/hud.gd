@@ -167,7 +167,7 @@ func _ready() -> void:
 	# laid out as the 3D parts' top bar (WorldMap._build_hud), in the ink pictures: "<new coins> x 32 | <crown>
 	# x 1 / 3 | Acorns : 0 / 2 <acorn>", and under the title "<sprout> Sprouts : 1/5 | <green coin> x 7/10"
 	tally.add_theme_constant_override("separation", 8)
-	tally.add_child(HudGlint.new_coins(self, 40).slot)  # (a coin, a plus and a bag: this level's new coins)
+	tally.add_child(HudGlint.team(self, 40).slot)  # (a player's outline with a coin behind: everyone's coins, as in 3D)
 	tally.add_child(times_label())
 	_coins = UiKit.text(28)
 	tally.add_child(_coins)

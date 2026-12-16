@@ -1,9 +1,12 @@
 extends Enemy
 
-## Stomp it into its shell, then touch the shell to kick it. A sliding shell
-## knocks out every enemy it hits (and hurts players it runs into).
+## Stomp it into its shell, then touch the shell to kick it - or Grab it (World._lift_prop) and carry it over
+## your head, and Grab again to throw it sliding the way you face. A sliding shell knocks out every enemy it hits
+## (and hurts players it runs into).
 
-enum S { WALK, SHELL, SPIN }
+enum S { WALK, SHELL, SPIN, HELD }
+const HELD_UP := 70.0  # (carried this far over the holder's feet, as a pot)
+var holder: Player = null
 
 const SHELL_TIME := 7.0
 const SPIN_SPEED := 520.0
@@ -39,6 +42,10 @@ func is_spinning_shell() -> bool:
 
 
 func tick(dt: float) -> void:
+	if dying and holder != null:  # (knocked out in someone's hands: they're empty-handed again)
+		if holder.held_prop == self:
+			holder.held_prop = null
+		holder = null
 	if tick_death(dt):
 		return
 	var shell := state != S.WALK
@@ -47,6 +54,12 @@ func tick(dt: float) -> void:
 		_set_body(SHELL_BODY if shell else WALK_BODY)
 	kick_grace = maxf(kick_grace - dt, 0.0)
 	match state:
+		S.HELD:
+			if holder == null or holder.dead or holder.is_warping() or holder.held_prop != self:
+				_let_go()
+				return
+			position = holder.position + Vector2(0, -HELD_UP)
+			velocity = Vector2.ZERO
 		S.WALK:
 			walk(dt)
 		S.SHELL:
@@ -74,7 +87,7 @@ func tick(dt: float) -> void:
 
 
 func touch(p: Player) -> void:
-	if dying:
+	if dying or state == S.HELD:
 		return
 	if p.has_star():
 		hit("star", p.position.x)
@@ -108,6 +121,53 @@ func touch(p: Player) -> void:
 				p.stomp_bounce()
 			elif kick_grace <= 0.0:
 				p.hurt()
+
+
+## Grab: lifted over `p`'s head (a resting shell only).
+func lift(p: Player) -> void:
+	state = S.HELD
+	holder = p
+	p.held_prop = self
+	shell_t = SHELL_TIME  # (it stays tucked in while it's carried, and a while after)
+	z_index = 3
+	play("shell")
+	Sfx.play(&"grab", position)
+
+
+## Grab again: dropped in front of them, sliding off the way they face.
+func throw_from(p: Player) -> void:
+	p.held_prop = null
+	holder = null
+	z_index = 0
+	position = p.position + Vector2(p.facing * 30.0, -12.0)
+	dir = float(p.facing)
+	velocity = Vector2(dir * SPIN_SPEED, 0.0)
+	state = S.SPIN
+	kick_grace = 0.35  # (doesn't hurt the thrower on its way out)
+	play("spin")
+	Sfx.play(&"kick", position)
+
+
+func held_by(p: Player) -> bool:
+	return state == S.HELD and holder == p
+
+
+## No throw arc to draw: it slides along the ground (PassHints).
+func throw_path(_max_time: float) -> PackedVector2Array:
+	return PackedVector2Array()
+
+
+func can_lift() -> bool:
+	return alive and not dying and state == S.SHELL
+
+
+func _let_go() -> void:
+	if holder != null and holder.held_prop == self:
+		holder.held_prop = null
+	holder = null
+	z_index = 0
+	state = S.SHELL
+	velocity = Vector2.ZERO
 
 
 func _to_shell() -> void:

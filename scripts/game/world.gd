@@ -631,7 +631,9 @@ func _lift_prop(p: Player) -> void:
 	var best: Entity = null
 	var best_d := 60.0
 	for e in entities:
-		if e.alive and e.type == "prop" and e.state == 0 and (e.kind == "carry" or e.kind == "carry_break"):
+		var liftable: bool = (e.alive and e.type == "prop" and e.state == 0 and (e.kind == "carry" or e.kind == "carry_break")) \
+			or (e.type == "turtle" and e.has_method("can_lift") and bool(e.call("can_lift")))  # (a shell, too)
+		if liftable:
 			var d := p.position.distance_to(e.position)
 			if d < best_d:
 				best = e
@@ -991,7 +993,7 @@ func _tick(dt: float) -> void:
 			if minigame != null and minigame.on_grab(p):
 				continue  # dodgeball: it was a ball
 			if p.held_prop != null:  # holding a rock or a pot: Grab throws it
-				p.held_prop.throw_from(p)
+				p.held_prop.call("throw_from", p)
 				p.grab_cd = Tuning.THROW_COOLDOWN
 				continue
 			var had := p.carried
@@ -2164,7 +2166,10 @@ func scatter_coins(p: Player, away := 0.0) -> void:
 
 ## The coin counter shows the 1-up meter when lives are on (NSMBW), else this level's coins.
 func _show_totals() -> void:
-	hud.set_totals(coin_meter if lives_on else coins, medals, rescued, rescue_total)
+	var team := 0  # (the top bar: every player's wallet added up, as the 3D parts' team coins)
+	for p in players:
+		team += Session.coins_of(p.slot)
+	hud.set_totals(team, medals, rescued, rescue_total)
 	hud.set_seeds(_seed_bits_count(), seeds_total, Session.seed_sheet(level_key))
 	hud.set_greens(green_found(), greens_total)
 
