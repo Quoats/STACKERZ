@@ -1184,6 +1184,10 @@ class Chip extends PanelContainer:
 		_pal_icon = Hud._icon(Hud.pet_icon(0), 34)
 		_pal_icon.visible = false
 		pets.add_child(_pal_icon)
+		_pal_next = Hud._icon(null, 34)  # (the next pet, fading in over it)
+		_pal_next.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_pal_next.modulate.a = 0.0
+		_pal_icon.add_child(_pal_next)
 		_pals = Hud.number_label(22, Color(1.0, 0.92, 0.65))  # (the coins' face: sharp, ink-edged)
 		_pals.visible = false
 		pets.add_child(_pals)
@@ -1211,17 +1215,24 @@ class Chip extends PanelContainer:
 		_fit_seps()
 
 	var _sections: Array[HBoxContainer] = []
-	var _seps: Array[ColorRect] = []
-	const SEP_COLOUR := Color(1.0, 0.95, 0.84, 0.9)
+	var _seps: Array[Control] = []
+	const SEP_COLOUR := Color(1.0, 0.95, 0.84, 0.72)  # (a little see-through)
+	const SEP_INK := Color(0.06, 0.04, 0.08, 0.72)
 
 	## A section of the card's line (after a divider, if it's not the first).
 	func _section(row: HBoxContainer) -> HBoxContainer:
 		if not _sections.is_empty():
-			var sep := ColorRect.new()
-			sep.custom_minimum_size = Vector2(4, 34)
+			# a thin light line with a black outline (light, as the top bar's dividers)
+			var sep := Panel.new()
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = SEP_COLOUR
+			sb.border_color = SEP_INK
+			sb.set_border_width_all(1)
+			sb.anti_aliasing = false
+			sep.add_theme_stylebox_override("panel", sb)
+			sep.custom_minimum_size = Vector2(4, 32)
 			sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			sep.color = SEP_COLOUR  # (light, as the top bar's dividers)
 			sep.z_index = 1
 			row.add_child(sep)
 			_seps.append(sep)
@@ -1301,18 +1312,64 @@ class Chip extends PanelContainer:
 		_set_pals(pals)
 
 	var _pal_shown := -2
+	var _pal_next: TextureRect
+	var _pal_list: Array[int] = []  # the pets the icon takes turns showing
+	var _pal_at := 0
+	var _pal_t := 0.0
+	const PAL_HOLD := 2.2   # seconds each pet shows...
+	const PAL_FADE := 0.45  # ...then fades into the next
 
 	func _set_pals(n: int) -> void:
 		_pal_icon.visible = n > 0
 		_pals.visible = n > 0
 		_pals.text = "%d" % n
-		# the icon: a golden sprout following them if there is one, else whichever joined last
-		var v := Followers.shown_of(Followers.live.kinds(_slot) if Followers.live != null and Followers.live.enabled
-			else Session.parade.get(_slot, []))
+		# the icon takes turns through every pet following them - only the golden ones, if any are
+		var parade: Array = Followers.live.kinds(_slot) if Followers.live != null and Followers.live.enabled \
+			else Session.parade.get(_slot, [])
+		var all: Array[int] = []
+		var gold: Array[int] = []
+		for k in parade:
+			if not all.has(int(k)):
+				all.append(int(k))
+				if Followers.golden(int(k)):
+					gold.append(int(k))
+		var list := gold if not gold.is_empty() else all
+		if list != _pal_list:
+			_pal_list = list
+			var at := list.find(_pal_shown)
+			if at < 0:  # (what it showed is gone: straight on to the newest)
+				_pal_at = maxi(list.size() - 1, 0)
+				_pal_t = 0.0
+				_pal_next.modulate.a = 0.0
+				_show_pal(list[_pal_at] if not list.is_empty() else -1)
+			else:
+				_pal_at = at
+		_fit_seps()
+
+	func _show_pal(v: int) -> void:
 		if v != _pal_shown:
 			_pal_shown = v
 			_pal_icon.texture = Hud.pet_icon(v)
-		_fit_seps()
+
+	func _turn_pals(delta: float) -> void:
+		if _pal_list.size() < 2 or not _pal_icon.visible:
+			_pal_next.modulate.a = 0.0
+			return
+		_pal_t += delta
+		var nxt: int = _pal_list[(_pal_at + 1) % _pal_list.size()]
+		if _pal_t < PAL_HOLD:
+			return
+		if _pal_next.modulate.a == 0.0:
+			_pal_next.texture = Hud.pet_icon(nxt)
+		var f := clampf((_pal_t - PAL_HOLD) / PAL_FADE, 0.0, 1.0)
+		_pal_next.modulate.a = f
+		_pal_icon.self_modulate.a = 1.0 - f
+		if f >= 1.0:
+			_pal_at = (_pal_at + 1) % _pal_list.size()
+			_show_pal(nxt)
+			_pal_icon.self_modulate.a = 1.0
+			_pal_next.modulate.a = 0.0
+			_pal_t = 0.0
 
 	func show_player(p: Player, score: String, pals := 0) -> void:
 		var kind := "star" if p.star_t > 0.0 else p.power
@@ -1385,6 +1442,7 @@ class Chip extends PanelContainer:
 			draw_style_box(sb, Rect2(Vector2.ZERO, size))
 
 	func _process(delta: float) -> void:
+		_turn_pals(delta)
 		_art_t -= delta
 		if _art_t <= 0.0:  # (the pictures for this art style: a 3D one swaps in once it's rendered)
 			_art_t = 0.5
@@ -1533,12 +1591,12 @@ static func divider() -> Control:
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# a light bar with a dark ink edge, so it reads over any plate colour
 	var line := Panel.new()
-	line.custom_minimum_size = Vector2(5, 38)
+	line.custom_minimum_size = Vector2(4, 38)
 	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(1.0, 0.95, 0.84, 0.9)
-	sb.border_color = Color(0.08, 0.06, 0.1, 0.75)
+	sb.bg_color = Color(1.0, 0.95, 0.84, 0.72)
+	sb.border_color = Color(0.06, 0.04, 0.08, 0.72)
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(3)
 	sb.anti_aliasing = true

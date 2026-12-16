@@ -931,6 +931,11 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 		velocity.y = move_toward(velocity.y, -AIR_ROLL_FALL, AIR_ROLL_PULL * dt)
 	if spin_t > 0.0 and velocity.y < -SPIN_MAX_FALL:
 		velocity.y = -SPIN_MAX_FALL
+	if cheer_t > 0.0 and not on_floor and not in_water and pound == Pound.NONE:
+		# holding up a crown or seed found in the air: hover there till it's done, then the air jumps are back
+		velocity = Vector3.ZERO
+		jumps_used = mini(jumps_used, 1)
+		jump_t = -1.0
 	if in_water and buffer_t > 0.0:
 		_swim_stroke(f)
 	elif pound == Pound.NONE and buffer_t > 0.0 and not on_floor and coyote_t <= 0.0 and can_wall_jump():

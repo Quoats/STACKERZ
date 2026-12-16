@@ -520,7 +520,13 @@ func step(dt: float) -> void:
 	_update_mode(dt)
 	_move_horizontal(dt)
 
-	if in_water:
+	# holding up a crown found in the air: hover there till it's done, then the air jumps are back
+	var hover := cheer_t > 0.0 and not grounded and not in_water and pound == Pound.NONE
+	if hover:
+		velocity = Vector2.ZERO
+		jumps_used = mini(jumps_used, 1)
+		jump_t = -1.0
+	elif in_water:
 		_swim_physics(dt)
 	else:
 		velocity.y = minf(velocity.y + Tuning.GRAVITY * grav_mult() * dt, Tuning.MAX_FALL * (Tuning.MOON_FALL if has_power("moon_boots") else 1.0))
