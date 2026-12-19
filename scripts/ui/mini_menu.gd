@@ -135,6 +135,13 @@ func set_page(p_title: String, p_lines: Array, p_sel: int, p_icons: Dictionary =
 	reset_size()
 
 
+## The small line under the rows ("" for the usual: "Hold for the full menu", where there's one).
+func set_note(text: String) -> void:
+	var hold := "Hold for the full menu" if full_ok else ""
+	_note.text = text + ("\n" + hold if text != "" and hold != "" else hold if text == "" else "")
+	_note.visible = _note.text != ""
+
+
 ## One tick of this player's input. (The host blanks it for the game afterwards.)
 static func hold_full() -> float:
 	return HOLD_FULL_WEB if OS.has_feature("web") else HOLD_FULL

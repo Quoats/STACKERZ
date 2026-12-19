@@ -146,8 +146,8 @@ class Bots extends MapMenu:
 ## changes lands the same on every machine (which is why saved looks, kept per
 ## machine, are only offered offline).
 class Inventory extends MapMenu:
-	enum Tab { POWERS, LOOKS, HATS, COSTUMES, TRAILS, PETS }
-	const TAB_NAMES: Array[String] = ["Power-ups", "Looks", "Hats", "Costumes", "Trails", "Pets"]
+	enum Tab { POWERS, LOOKS, HATS, COSTUMES, TRAILS, PETS, FAVS }
+	const TAB_NAMES: Array[String] = ["Power-ups", "Looks", "Hats", "Costumes", "Trails", "Pets", "Favourites"]
 	const GRID_COLS := 10  # looks, hats, trails and pets
 	enum Stage { PICK, GIVE }
 	var tab := Tab.POWERS
@@ -296,6 +296,78 @@ class Inventory extends MapMenu:
 	func following() -> Array:
 		return Session.parade.get(slot, [])
 
+	## The Favourites tab: everything starred (Favourites keys), grouped by kind.
+	func favs() -> Array[String]:
+		return Favourites.list(slot)
+
+	## The favourite key of item `k` on tab `t` ("" for none: power-ups, "no hat", your own unsaved look).
+	func fav_key(t: int, k: int) -> String:
+		match t:
+			Tab.LOOKS:
+				var l := looks()
+				return Favourites.look_key(l[k]) if k >= 0 and k < l.size() else ""
+			Tab.HATS:
+				return "hat:" + Hats.id_of(k - 1) if k >= 1 and k <= Hats.count() else ""
+			Tab.COSTUMES:
+				var c := costumes()
+				return "costume:" + c[k] if k >= 1 and k < c.size() else ""
+			Tab.TRAILS:
+				var tr := trails()
+				return "trail:" + tr[k] if k >= 1 and k < tr.size() else ""
+			Tab.PETS:
+				return "pet:%d" % k if k >= 0 and k < Followers.VARIANTS else ""
+			Tab.FAVS:
+				var f := favs()
+				return f[k] if k >= 0 and k < f.size() else ""
+		return ""
+
+	## Can `key` be starred (yours to wear)?
+	func owns_fav(key: String) -> bool:
+		var id := Favourites.id_of(key)
+		match Favourites.kind_of(key):
+			"hat":
+				return can_wear(Hats.index_of(id))
+			"costume":
+				return owns_costume(id)
+			"trail":
+				return owns_trail(id)
+			"pet":
+				return owns_pet(int(id))
+		return key != ""
+
+	## Run ([X] / Shift, or the star button): the thing under the cursor in or out of your favourites.
+	func toggle_fav() -> void:
+		var key := fav_key(tab, sel)
+		if key == "" or not owns_fav(key):
+			MapMenus._toast(map, ("Only colours and saved looks can be favourites" if tab == Tab.LOOKS
+				else ("Get it first, then it can be a favourite" if key != "" else "Pick something to favourite")), slot, false)
+			MapMenus.sfx(&"ui_back")
+			return
+		var on := Favourites.toggle(slot, key)
+		MapMenus.sfx(&"pop" if on else &"ui_back")
+		if tab == Tab.FAVS:
+			sel = clampi(sel, 0, maxi(count() - 1, 0))
+
+	func _wear_fav(key: String) -> void:
+		var id := Favourites.id_of(key)
+		match Favourites.kind_of(key):
+			"look":
+				if id.begins_with("saved:"):
+					for l in looks():
+						if Favourites.look_key(l) == key:
+							_wear_look(l)
+							return
+				else:
+					_wear_look({look = Session.look(int(id)), preset = int(id)})
+			"hat":
+				_wear_hat(Hats.index_of(id))
+			"costume":
+				_wear_costume(id)
+			"trail":
+				_wear_trail(id)
+			"pet":
+				_toggle_pet(int(id))
+
 	func count() -> int:
 		match tab:
 			Tab.PETS:
@@ -308,6 +380,8 @@ class Inventory extends MapMenu:
 				return costumes().size()
 			Tab.TRAILS:
 				return trails().size()
+			Tab.FAVS:
+				return favs().size()
 		return Session.stored(slot).size()
 
 	## Where a tab's cursor starts: on what you have on.
@@ -354,6 +428,15 @@ class Inventory extends MapMenu:
 				out.append(trail_name(t) + ("" if owns_trail(t) else "  (" + how_to_get_trail(t) + ")"))
 			Tab.PETS:
 				out.append(pet_name(sel) + ("  (following)" if following().has(sel) else ""))
+			Tab.FAVS:
+				var f := favs()
+				if f.is_empty():
+					out.append("(No favourites yet)")
+				for i in f.size():
+					var row := "%s: %s" % [Favourites.KIND_NAMES[Favourites.kind_of(f[i])], Favourites.name_of(f[i])]
+					out.append(("> %s <" if i == sel else "%s") % row)
+		if tab != Tab.POWERS and Favourites.has(slot, fav_key(tab, sel)):
+			out.append("(a favourite)")
 		return out
 
 	func step(f: InputFrame) -> bool:
@@ -370,6 +453,9 @@ class Inventory extends MapMenu:
 			return false
 		if tab == Tab.PETS and f.just(InputFrame.SPIN):  # every pet home at once
 			send_all_home()
+			return false
+		if tab != Tab.POWERS and f.just(InputFrame.RUN) and not _back(f):  # star / unstar it (a pad's B is Run and Back both: Back)
+			toggle_fav()
 			return false
 		if f.just(InputFrame.PREV) or f.just(InputFrame.NEXT):
 			_sels[tab] = sel
@@ -409,38 +495,46 @@ class Inventory extends MapMenu:
 			Tab.LOOKS:
 				_wear_look(looks()[sel])
 			Tab.HATS:
-				var h := hats()[sel]
-				if not can_wear(h):
-					MapMenus._toast(map, how_to_get(h), slot, false)
-					MapMenus.sfx(&"ui_back")
-					return
-				_entry().hat = h
-				map.on_cosmetics_changed(slot)
-				MapMenus.sfx(&"ui_confirm")
+				_wear_hat(hats()[sel])
 			Tab.COSTUMES:
-				var c := costumes()[sel]
-				if not owns_costume(c):
-					MapMenus._toast(map, how_to_get_costume(c), slot, false)
-					MapMenus.sfx(&"ui_back")
-					return
-				var oc: Dictionary = Session.owned_of(slot).duplicate(true)
-				oc.costume = c
-				Session.set_owned(slot, oc)
-				map.on_cosmetics_changed(slot)
-				MapMenus.sfx(&"ui_confirm")
+				_wear_costume(costumes()[sel])
 			Tab.TRAILS:
-				var t := trails()[sel]
-				if not owns_trail(t):
-					MapMenus._toast(map, how_to_get_trail(t), slot, false)
-					MapMenus.sfx(&"ui_back")
-					return
-				var o: Dictionary = Session.owned_of(slot).duplicate(true)
-				o.trail = t
-				Session.set_owned(slot, o)
-				map.on_cosmetics_changed(slot)
-				MapMenus.sfx(&"ui_confirm")
+				_wear_trail(trails()[sel])
 			Tab.PETS:
 				_toggle_pet(sel)
+			Tab.FAVS:
+				_wear_fav(favs()[sel])
+
+	func _wear_hat(h: int) -> void:
+		if not can_wear(h):
+			MapMenus._toast(map, how_to_get(h), slot, false)
+			MapMenus.sfx(&"ui_back")
+			return
+		_entry().hat = h
+		map.on_cosmetics_changed(slot)
+		MapMenus.sfx(&"ui_confirm")
+
+	func _wear_costume(c: String) -> void:
+		if not owns_costume(c):
+			MapMenus._toast(map, how_to_get_costume(c), slot, false)
+			MapMenus.sfx(&"ui_back")
+			return
+		var oc: Dictionary = Session.owned_of(slot).duplicate(true)
+		oc.costume = c
+		Session.set_owned(slot, oc)
+		map.on_cosmetics_changed(slot)
+		MapMenus.sfx(&"ui_confirm")
+
+	func _wear_trail(t: String) -> void:
+		if not owns_trail(t):
+			MapMenus._toast(map, how_to_get_trail(t), slot, false)
+			MapMenus.sfx(&"ui_back")
+			return
+		var o: Dictionary = Session.owned_of(slot).duplicate(true)
+		o.trail = t
+		Session.set_owned(slot, o)
+		map.on_cosmetics_changed(slot)
+		MapMenus.sfx(&"ui_confirm")
 
 	## Every pet following you sent home in one go.
 	func send_all_home() -> void:
