@@ -140,7 +140,7 @@ const TYPES := {
 	"golden_sprout": {"script": "pickups.gd", "group": "Items", "icon": "sprout_v78",
 		"help": "The world's golden sprout (world = 0-7): one per world, hide it well. It joins whoever finds it.", "props": {"world": 0}},
 	"powerup": {"script": "pickups.gd", "group": "Items", "icon": "power_speed",
-		"help": "kind: speed, jump, triple_jump, star, 1up, wings (Dragon Wings), lasso, spurs, cutlass, parrot, ankh, sun_disc, blaster, moon_boots, bubbles (Bubble Blaster), bow, fire_flower, hammer, claws (Climbing Claws), jetpack, magnet (Coin Magnet).", "props": {"kind": "speed"}},
+		"help": "kind: speed, jump, triple_jump, star, 1up, wings (Dragon Wings), lasso, spurs, cutlass, parrot, ankh, sun_disc, blaster, moon_boots, bubbles (Bubble Blaster), bow, fire_flower, hammer, claws (Climbing Claws), jetpack, magnet (Coin Magnet), twin (Twin Berry: a copy of you that copies your moves).", "props": {"kind": "speed"}},
 	"item_box": {"script": "item_box.gd", "group": "Items", "icon": "item_box",
 		"help": "Battle item box: touch it for a random power-up from any world; it comes back after 8 s.", "props": {}},
 	"chest": {"script": "chest.gd", "group": "Secrets", "chest_icon": "gold",

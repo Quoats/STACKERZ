@@ -158,6 +158,12 @@ var wall_lock := 0.0         # just kicked off a wall: no steering back toward i
 var kicked_side := 0         # the side of the wall last kicked off (0 once you land): not that side again
 var jet_fuel := Tuning.JET_FUEL  # Jetpack: thrust left (refilled on the ground)
 var jet_on := false          # Jetpack: thrusting this tick
+## Twin Berry: this body is a copy of that player (World.add_twin), null for a real player. A copy takes its
+## owner's input and power-ups every tick, moves on its own, and pops at the first hit (World._update_twins).
+var twin_of: Player = null
+var twin_id := 0             # ...the copy's number in this level (online corrections and the sync check)
+var twin_seen := Vector2.ZERO  # ...where its owner was last tick (a jump means a teleport: it follows)
+var twin_away := false       # ...tucked away while its owner goes through a pipe (it comes out beside them)
 
 var sprite: AnimatedSprite2D
 var _climb_anim := 0.0       # presentation: hand-over-hand flip while climbing
@@ -943,7 +949,7 @@ func _start_air_roll() -> void:
 
 # --- Mounts ---
 func can_mount() -> bool:
-	return mount == "" and not dead and carrier == null and carried == null and warp == Warp.NONE \
+	return twin_of == null and mount == "" and not dead and carrier == null and carried == null and warp == Warp.NONE \
 		and pound == Pound.NONE and mode == Mode.NORMAL
 
 
@@ -1483,7 +1489,13 @@ func top_y() -> float:
 
 # --- Power-ups and damage (NSMBW rules: a power-up is your extra hit) ---
 func give(kind: String) -> void:
-	if kind == "star":
+	if twin_of != null:  # a copy picks things up for its owner
+		twin_of.give(kind)
+		return
+	if kind == "twin":  # the Twin Berry: not held, it makes a copy of you
+		if world != null:
+			world.add_twin(self)
+	elif kind == "star":
 		star_t = Tuning.STAR_TIME
 	elif kind != "":
 		if kind in WEAPONS:  # one spin-button weapon at a time
@@ -1564,6 +1576,9 @@ func is_invincible() -> bool:
 func hurt() -> void:
 	if is_invincible() or is_warping():
 		return
+	if twin_of != null:  # a copy pops at the first hit
+		die(true)
+		return
 	if world != null and is_a_bot():
 		BotTactics.record_hurt(self, world)  # (every bot learns from it)
 	if world != null:
@@ -1591,9 +1606,17 @@ func hurt() -> void:
 func die(pop: bool) -> void:
 	if dead or is_warping():
 		return
+	if twin_of != null:  # a copy just pops (World._update_twins takes it away)
+		dead = true
+		dead_pop = pop
+		death_pos = position
+		shape.set_deferred(&"disabled", true)
+		return
 	if has_power("ankh") and not finished:
 		_ankh_save()
 		return
+	if world != null and not finished and world.twin_takes_over(self):
+		return  # one of your copies carries on as you
 	if carrier != null:
 		Stacking.detach(self, Vector2.ZERO)
 	if carried != null:
@@ -2173,7 +2196,7 @@ class Tag extends Node2D:
 		var bottom := Stacking.bottom_of(p)
 		var members: Array[Player] = [bottom]
 		members.append_array(Stacking.tower_above(bottom))
-		visible = p == bottom
+		visible = p == bottom and p.twin_of == null  # (a copy has no name tag: the real you has)
 		position = Vector2(0, -62.0 - 36.0 * float(members.size() - 1)
 			- (Tuning.MOUNT_RAISE if bottom.mount != "" else 0.0))
 		var signature := ""

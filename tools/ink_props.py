@@ -669,10 +669,21 @@ def p_magnet(s, f):
         s.part(s.poly([(x - 1.7, 2.0), (x + 1.7, 2.0), (x + 1.7, 4.6), (x - 1.7, 4.6)]), "#d8dce6", **SOFT)
 
 
+def p_twin(s, f):  # Twin Berry: a blueberry with its see-through twin peeking out behind it
+    s.part(s.blob(12.0, 7.0, 4.4, 4.2, seed=131), "#a8d4ff", alpha=150, halftone=False)
+    s.gloss(10.8, 5.4, 1.0, 0.6)
+    s.part(s.blob(7.0, 11.0, 5.4, 5.2, seed=132), "#4a5ad0")
+    s.part(s.blob(7.8, 12.2, 3.0, 2.6, seed=133), "#6a7cf0", **DET)
+    star4(s, 7.0, 6.6, 1.7, "#2a2f78", thin=0.45)
+    s.part(s.blob(9.6, 3.4, 2.6, 1.2, seed=134, rot=-0.6), "#6cc46a")
+    s.gloss(4.8, 9.0, 1.3, 0.8)
+
+
 POWERS = {"speed": p_speed, "jump": p_jump, "triple_jump": p_triple, "star": p_star, "1up": p_1up, "wings": p_wings,
           "lasso": p_lasso, "spurs": p_spurs, "cutlass": p_cutlass, "parrot": p_parrot, "ankh": p_ankh,
           "sun_disc": p_sun_disc, "blaster": p_blaster, "moon_boots": p_moon_boots, "bubbles": p_bubbles, "bow": p_bow,
-          "fire_flower": p_fire, "hammer": p_hammer, "claws": p_claws, "jetpack": p_jetpack, "magnet": p_magnet}
+          "fire_flower": p_fire, "hammer": p_hammer, "claws": p_claws, "jetpack": p_jetpack, "magnet": p_magnet,
+          "twin": p_twin}
 
 
 # ============================================================================ NPCs (20x28): idle0, idle1, talk

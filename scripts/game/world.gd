@@ -23,7 +23,7 @@ const POWER_NAMES := {"speed": "Speed Boots", "jump": "Spring Shoes", "triple_ju
 	"1up": "1-UP", "wings": "Dragon Wings", "lasso": "Lasso", "spurs": "Spurs", "cutlass": "Cutlass", "parrot": "Parrot",
 	"ankh": "Ankh", "sun_disc": "Sun Disc", "blaster": "Blaster", "moon_boots": "Moon Boots",
 	"bubbles": "Bubble Blaster", "bow": "Bow", "fire_flower": "Fire Flower", "hammer": "Hammer",
-	"claws": "Climbing Claws", "jetpack": "Jetpack", "magnet": "Coin Magnet"}
+	"claws": "Climbing Claws", "jetpack": "Jetpack", "magnet": "Coin Magnet", "twin": "Twin Berry"}
 var _art_backdrop: Array[Node] = []  # the sky and backdrop layers (redrawn when the art style changes)
 const ACTIVE_RANGE := 2600.0     # entities closer than this to the camera run
 const SLEEP_RANGE := 3400.0      # ...and freeze again past this
@@ -684,6 +684,176 @@ func power_channel(ch: int) -> void:
 		_ch_next[ch] = true
 
 
+# ============================================================================
+# Twin Berry: copies of a player
+# ============================================================================
+
+## Copies of players (Player.twin_of), oldest first. Simulation: made on the same tick everywhere (a pickup's
+## touch), driven by their player's input frames, gone at a hit, a pit, a squeeze or a while off the screen.
+var twins: Array[Player] = []
+var _twins_made := 0
+## How a copy looks: a little see-through, with a cool sheen (the real you keeps the name tag).
+const TWIN_TINT := Color(0.78, 0.95, 1.2, 0.68)
+
+
+## The players and their copies: everything that stands on, touches or presses things.
+func bodies() -> Array[Player]:
+	if twins.is_empty():
+		return players
+	var out: Array[Player] = []
+	out.append_array(players)
+	out.append_array(twins)
+	return out
+
+
+func twins_of(p: Player) -> Array[Player]:
+	var out: Array[Player] = []
+	for t in twins:
+		if t.twin_of == p:
+			out.append(t)
+	return out
+
+
+## The Twin Berry: a copy of `p` pops out beside them (up to Tuning.MAX_TWINS each). Not in minigames.
+func add_twin(p: Player) -> void:
+	if minigame != null or p.dead or p.twin_of != null or not players.has(p):
+		return
+	var mine := twins_of(p)
+	if mine.size() >= Tuning.MAX_TWINS:
+		return
+	var t := Player.new()
+	t.setup(p.slot, p.color)
+	_twins_made += 1
+	t.twin_id = _twins_made
+	t.name = "P%d_twin%d" % [p.slot + 1, t.twin_id]
+	t.twin_of = p
+	t.level = level
+	t.world = self
+	t.team = p.team
+	t.modulate = TWIN_TINT
+	_actors.add_child(t)
+	t.set_hat(p.hat)
+	if p.costume != "":
+		t.set_costume(p.costume)
+	var at := _twin_spot(p, mine.size() + 1)
+	t.place(at, false)
+	t.velocity = p.velocity
+	t.facing = p.facing
+	t.invuln = 0.6  # (a moment to get clear of whatever's beside you)
+	t.powers.assign(p.powers)
+	t.twin_seen = p.position
+	twins.append(t)
+	effect("sparkle", at + Vector2(0, -24))
+	t.beam_in()
+
+
+## Where copy number `n` of `p` stands: a row behind them (or ahead, if a wall's behind), each TWIN_GAP
+## further out, never through a wall; on top of them if there's no room either way.
+func _twin_spot(p: Player, n: int) -> Vector2:
+	for k in range(n, 0, -1):  # (the full distance on either side first: shorter ones would stand on another copy)
+		for side: float in [-float(p.facing), float(p.facing)]:
+			var spot := p.position + Vector2(side * Tuning.TWIN_GAP * k, 0)
+			var clear := true
+			var step := 0.0
+			while clear and step <= Tuning.TWIN_GAP * k:
+				clear = not _rect_solid(_stand_rect(p.position + Vector2(side * step, 0)))
+				step += 16.0
+			if clear and not _rect_solid(_stand_rect(spot)):
+				return spot
+	return p.position
+
+
+func _stand_rect(at: Vector2) -> Rect2:
+	return Rect2(at.x - Tuning.BODY_W * 0.5, at.y + Tuning.FEET_Y - Tuning.BODY_H, Tuning.BODY_W, Tuning.BODY_H)
+
+
+## `p` is going down: one of their copies (the oldest) takes their place instead, and pops. False: none left.
+func twin_takes_over(p: Player) -> bool:
+	for t in twins:
+		if t.twin_of == p and not t.dead and not t.twin_away:
+			var at := t.position
+			var v := t.velocity
+			var face := t.facing
+			if p.carrier != null:
+				Stacking.detach(p, Vector2.ZERO)
+			if p.carried != null:
+				Stacking.detach(p.carried, Vector2.ZERO)
+			t.die(true)
+			p.place(at, true)
+			p.velocity = v
+			p.facing = face
+			effect("sparkle", at + Vector2(0, -24))
+			Sfx.play(&"pop", at)
+			for o in twins:
+				o.twin_seen = at  # (not a teleport: the copies stay where they are)
+			return true
+	return false
+
+
+## Each copy takes its player's input, power-ups and star, then ticks like them (World._tick).
+func _tick_twins(dt: float) -> void:
+	for t in twins:
+		var o := t.twin_of
+		if t.dead:
+			continue
+		if o.is_warping():  # tucked away until they come out of the pipe
+			t.twin_away = true
+			t.visible = false
+			t.velocity = Vector2.ZERO
+			continue
+		if t.twin_away or o.position.distance_to(t.twin_seen) > TWIN_TELEPORT:
+			t.twin_away = false  # out of the pipe, or moved somewhere else at once (a room, a respawn): along with them
+			t.place(_twin_spot(o, twins_of(o).find(t) + 1), false)
+			t.velocity = o.velocity
+			t.visible = true
+		t.twin_seen = o.position
+		t.input = o.input
+		if t.bonk_t > 0.0 or t.cheer_t > 0.0:
+			t.input = InputFrame.empty()
+		t.powers.assign(o.powers)
+		t.star_t = o.star_t
+		t.tick(dt)
+
+
+## (well past the edge: a wide screen shows more than the base view, and a copy there is plainly in sight)
+const TWIN_MARGIN := 320.0
+const TWIN_TELEPORT := 320.0  # a player's jump in one tick bigger than this: they were moved, not ran
+
+
+## Copies that were hit, fell out, lost their player, or stayed off the screen: popped and gone.
+func _update_twins(dt: float) -> void:
+	if twins.is_empty():
+		return
+	var limit := level.bounds.end.y + Tuning.FALL_MARGIN
+	var keep: Array[Player] = []
+	for t in twins:
+		var o := t.twin_of
+		var gone := t.dead or not players.has(o) or o.dead or (not t.twin_away and t.position.y > limit)
+		if not gone and not t.twin_away:
+			if state != State.PLAYING or _view_rect(cam_of(o)).grow(TWIN_MARGIN).has_point(t.position):
+				t.offscreen_t = 0.0
+			else:
+				t.offscreen_t += dt
+				gone = t.offscreen_t >= Tuning.TWIN_OFFSCREEN
+		if gone:
+			_pop_twin(t)
+		else:
+			keep.append(t)
+	twins = keep
+
+
+func _pop_twin(t: Player) -> void:
+	if t.visible and t.position.y < level.bounds.end.y:
+		effect("poof", t.position + Vector2(0, -20))
+		Sfx.play(&"pop", t.position, 1.2)
+	t.queue_free()
+
+
+## A body's key in the host's corrections: a player's slot, a copy's number past them.
+func _corr_key(p: Player) -> int:
+	return p.slot if p.twin_of == null else 100000 + p.twin_id
+
+
 func alive_players() -> Array[Player]:
 	var out: Array[Player] = []
 	for p in players:
@@ -772,8 +942,8 @@ static func _trace() -> bool:
 func _correction_values() -> PackedInt32Array:
 	var out := PackedInt32Array()
 	var vs := SNAP / Net.TICK_HZ
-	for p in players:
-		out.append_array([p.slot, roundi(p.position.x * SNAP), roundi(p.position.y * SNAP), roundi(p.velocity.x * vs),
+	for p in bodies():
+		out.append_array([_corr_key(p), roundi(p.position.x * SNAP), roundi(p.position.y * SNAP), roundi(p.velocity.x * vs),
 			roundi(p.velocity.y * vs), roundi(p.last_ground.x * SNAP), roundi(p.last_ground.y * SNAP)])
 	out.append(-1)  # (the end of the players)
 	for e in entities:
@@ -801,8 +971,8 @@ func _apply_correction(mine: PackedInt32Array, host: PackedInt32Array) -> void:
 		return  # (not even the same bodies: a real desync)
 	var vs := SNAP / Net.TICK_HZ
 	var by_slot := {}
-	for p in players:
-		by_slot[p.slot] = p
+	for p in bodies():
+		by_slot[_corr_key(p)] = p
 	var by_id := {}
 	for e in entities:
 		if e is CharacterBody2D:
@@ -857,7 +1027,7 @@ func _corr_deltas(mine: PackedInt32Array, host: PackedInt32Array, at: int, n: in
 
 func _snap_bodies() -> void:
 	var vs := SNAP / Net.TICK_HZ  # (speed steps: 1/256 px a tick)
-	for p in players:
+	for p in bodies():
 		p.position = (p.position * SNAP).round() / SNAP
 		p.velocity = (p.velocity * vs).round() / vs
 		p.last_ground = (p.last_ground * SNAP).round() / SNAP
@@ -984,6 +1154,7 @@ func _tick(dt: float) -> void:
 		if p.bonk_t > 0.0 or p.cheer_t > 0.0:
 			p.input = InputFrame.empty()  # reeling from a bonk, or holding up a crown: no control for a moment
 		p.tick(dt)
+	_tick_twins(dt)
 	BotBrain.signals(self, dt)
 	if laps_on:
 		_lap("players tick")
@@ -1006,11 +1177,14 @@ func _tick(dt: float) -> void:
 	for p in free:
 		if p.carrier == null:
 			p.step(dt)
+	for t in twins:
+		if not t.dead and not t.twin_away:
+			t.step(dt)
 	if Session.rule("player_collision"):  # off: everyone passes through everyone
 		Stacking.resolve_contacts(free)
 	Stacking.catches(free)
 	Stacking.sync(free)
-	level.tick_crumble(dt, players)
+	level.tick_crumble(dt, bodies())
 	_update_warp(dt)
 	if laps_on:
 		_lap("players move + stacking")
@@ -1025,6 +1199,9 @@ func _tick(dt: float) -> void:
 	_interact()
 	if laps_on:
 		_lap("interact")
+	for t in twins:  # (a copy's stomp chain earns its player the 1-up)
+		t.twin_of.pending_1up += t.pending_1up
+		t.pending_1up = 0
 	for p in players:
 		while p.pending_1up > 0:
 			p.pending_1up -= 1
@@ -1032,6 +1209,7 @@ func _tick(dt: float) -> void:
 				one_up(p, p.position + Vector2(0, -80))
 	_update_goal(dt)
 	_update_deaths(dt)
+	_update_twins(dt)
 	_remove_dead_entities()
 	if minigame != null and state == State.PLAYING and minigame.tick(dt):
 		_show_minigame_results()
@@ -1162,7 +1340,7 @@ func _interact() -> void:
 	_near_rects.resize(n)
 	for i in n:
 		_near_rects[i] = entities[i].hit_rect().grow(INTERACT_SLACK)
-	for p in players:
+	for p in bodies():  # (copies too: they stomp, collect and get hurt)
 		if p.pound_landed:
 			p.pound_landed = false
 			_pound_shock(p)
@@ -1226,6 +1404,9 @@ func _update_goal(dt: float) -> void:
 		if not p.finished and not p.dead and not p.is_warping() and p.position.x >= goal_x - 10.0 \
 				and room.size.x == 0.0:
 			finish_player(p)
+	for t in twins:  # any copy reaching the goal finishes its player
+		if not t.twin_of.finished and not t.dead and not t.twin_away and t.position.x >= goal_x - 10.0 and room.size.x == 0.0:
+			finish_player(t.twin_of)
 	if _countdown > 0.0:
 		_countdown -= dt
 		hud.set_countdown(_countdown)
@@ -1242,6 +1423,8 @@ func _update_goal(dt: float) -> void:
 
 
 func finish_player(p: Player) -> void:
+	if p.twin_of != null:
+		p = p.twin_of  # (a copy at a goal you touch: it's yours)
 	if minigame != null and minigame.mode == "race" and state == State.PLAYING:
 		minigame.race_finish(p)  # (a level whose goal you touch with GRAB: it's a finish line too)
 		return
@@ -1440,6 +1623,8 @@ func _save_lives(revive: bool) -> void:
 
 ## An extra life. Out players stay out (a 1-up can't bring them back mid-level).
 func one_up(p: Player, at: Vector2) -> void:
+	if p.twin_of != null:
+		p = p.twin_of
 	if p.out:
 		return
 	p.lives = mini(p.lives + 1, Tuning.MAX_LIVES)
@@ -1558,7 +1743,7 @@ func _update_offscreen(dt: float) -> void:
 ## Keep players inside what the camera can show (NSMBW screen edges), and inside
 ## a boss arena while a fight is on.
 func _hold_in_view() -> void:
-	for p in players:
+	for p in bodies():
 		if p.carrier != null or p.dead or p.is_warping():
 			continue
 		var area := cam_of(p).play_area()  # (their own screen's edges)
@@ -1704,6 +1889,8 @@ func _anchor_spot(anchor: Player) -> Vector2:
 ## get WARP_FOLLOW seconds to follow, then everyone left is pulled along so the
 ## shared camera never has to split. They all pop out of the destination pipe.
 func enter_warp(p: Player, from: Entity, to: Entity) -> void:
+	if p.twin_of != null:
+		return  # (copies wait outside: they come out beside you)
 	if state != State.PLAYING or p.is_warping() or p.carrier != null or p.carried != null:
 		return
 	if _warp_from == null:
@@ -1732,6 +1919,8 @@ func _is_portal(e: Entity) -> bool:
 ## Someone crouched on a 3D pipe or stepped into a portal: the group follows them in, as down a warp
 ## pipe (enter_warp), and once they're all in, the section opens (_open_section).
 func enter_section(p: Player, portal: Entity) -> void:
+	if p.twin_of != null:
+		return
 	if section != null or (_warp_to != null and _warp_to != portal):
 		return
 	if section_source(str(portal.prop("section", ""))).is_empty():
@@ -2425,7 +2614,7 @@ func reach_checkpoint(e: Entity) -> void:
 func powered_up(p: Player, kind: String, at: Vector2) -> void:
 	Achievements.add("powerups")
 	hud.flash("%s  %s!" % [Session.tag_of(p.slot), POWER_NAMES.get(kind, kind)], 1.0, PowerLooks.icon(kind), Session.look_color(p.color))
-	Vfx.sound(&"star" if kind == "star" else &"powerup", at, p.color)
+	Vfx.sound(&"star" if kind == "star" else (&"twin_split" if kind == "twin" else &"powerup"), at, p.color)
 
 
 ## The boss of the arena in progress, for a camera that frames it with the players.
@@ -2838,6 +3027,8 @@ func find_door(id: String) -> Entity:
 
 ## `p` pressed Up at `door` (on the same tick on every machine online).
 func use_door(p: Player, door: Entity) -> void:
+	if p.twin_of != null:
+		return
 	if state != State.PLAYING or section != null or hub_menu != null or not is_physics_processing():
 		return
 	if door.type != "house_door" and not (p.slot == 0 or bool(Session.rule("any_start"))):
@@ -3606,6 +3797,9 @@ func state_values() -> PackedFloat64Array:
 			p.roll_jump_t, p.pound_land_t, int(p.pound_run), int(p.pound_jump_armed), p.bonk_t, p.spin_age, int(p.spin_hold), int(p.stun_on_land)]))
 	for e in entities:
 		e.snapshot(v)
+	for t in twins:
+		v.append_array(PackedFloat64Array([t.twin_id, t.twin_of.slot, t.position.x, t.position.y, t.velocity.x, t.velocity.y,
+			t.mode, t.facing, int(t.grounded), t.jumps_used, int(t.dead), int(t.twin_away), t.offscreen_t, t.invuln, t.spin_t]))
 	level.state_values(v)
 	return v
 

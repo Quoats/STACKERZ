@@ -38,7 +38,7 @@ func tick(_dt: float) -> void:
 	if not on:
 		return
 	var z := zone()
-	for p in world.players:
+	for p in world.bodies():
 		if p.dead or p.carrier != null or p.is_warping() or p.ladder:
 			continue
 		if z.intersects(p.body_rect()):

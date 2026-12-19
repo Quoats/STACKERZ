@@ -47,7 +47,7 @@ func tick(dt: float) -> void:
 		S.BLAST:
 			play("blast")
 			var col := column()
-			for p in world.players:
+			for p in world.bodies():
 				if p.dead or p.carrier != null or p.is_warping():
 					continue
 				if col.has_point(p.position + Vector2(0, Tuning.FEET_Y - 2.0)) and p.velocity.y > -power * 0.6:

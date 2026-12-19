@@ -6,7 +6,7 @@ class_name Hud extends CanvasLayer
 const SHORT := {"speed": "SPD", "jump": "JMP", "triple_jump": "3X", "star": "STAR", "wings": "WING",
 	"lasso": "LSO", "spurs": "SPUR", "cutlass": "CUT", "parrot": "PRT", "ankh": "ANKH", "sun_disc": "DISC",
 	"blaster": "BLST", "moon_boots": "MOON", "fire_flower": "FIRE", "hammer": "HMR", "claws": "CLAW",
-	"jetpack": "JET", "magnet": "MAG"}
+	"jetpack": "JET", "magnet": "MAG", "twin": "TWIN"}
 const DIM := Color(0.42, 0.44, 0.55, 0.55)  # not collected yet: a grey silhouette on light and dark stages
 ## Toast edge colours (a player's own toasts use their colour).
 const INFO := Color(0.45, 0.75, 1.0)

@@ -32,6 +32,8 @@ var bots := 0  # (`&bots=N`: N bots drop in on the island - a measure of a full 
 var far := 1.0  # (`&far=K`: the island camera K times further out - a look at something tall)
 var door := ""  # (`&door=2-1`: P1 goes in through that level's door, in slow motion - a look at the way in)
 var _door_t := 0.0
+var give := ""  # (`&give=a,b`: P1 gets these power-ups in the first 2D level - a look at them, e.g. twin,twin)
+var _give_t := 0.0
 
 
 func _ready() -> void:
@@ -73,6 +75,8 @@ func _ready() -> void:
 					Session.stats["res://levels/%s.json" % lv] = {"medals": 1, "rescued": 0, "best": 0.0}
 			var dr: Variant = JavaScriptBridge.eval("(new URLSearchParams(location.search)).get('door') || ''", true)
 			door = str(dr) if dr != null else ""
+			var gv: Variant = JavaScriptBridge.eval("(new URLSearchParams(location.search)).get('give') || ''", true)
+			give = str(gv) if gv != null else ""
 			var vr: Variant = JavaScriptBridge.eval("(new URLSearchParams(location.search)).get('vram') || ''", true)
 			if vr != null and str(vr) != "":
 				_vram_at = maxf(float(str(vr)), 1.0) if str(vr).is_valid_float() else 8.0
@@ -205,6 +209,19 @@ func _process(_delta: float) -> void:
 					(w as World).players[0].position = e.position + Vector2(0, -4)
 					break
 	_f9 = Input.is_key_pressed(KEY_F9)
+	if give != "" and scene != null and not Loading.busy():
+		var gw: Node = scene if scene is World else null
+		if gw == null:
+			for n in scene.find_children("*", "Node2D", true, false):
+				if n is World:
+					gw = n
+					break
+		if gw != null and not (gw as World).players.is_empty():
+			_give_t += _delta
+			if _give_t > 2.0:
+				for k in give.split(",", false):
+					(gw as World).players[0].give(k)
+				give = ""
 	if _vram_at > 0.0 and not Loading.busy() and sname == "map.tscn":
 		_vram_t += _delta
 		if _vram_t > _vram_at:  # (`?hitch&vram`: what's in video memory, biggest first)

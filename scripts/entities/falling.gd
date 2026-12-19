@@ -69,7 +69,7 @@ func tick(dt: float) -> void:
 
 func _stood_on() -> bool:
 	var top := position.y - 12.0
-	for p in world.players:
+	for p in world.bodies():
 		if p.is_dead() or p.carrier != null or not p.grounded:
 			continue
 		if absf(p.position.x - position.x) < size.x * 0.5 + 10.0 and absf(p.position.y + Tuning.FEET_Y - top) < 6.0:

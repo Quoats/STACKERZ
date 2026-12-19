@@ -2932,6 +2932,15 @@ def powerup_frames(kind):
             c.rect(12, 13, 4, 3, H("#e0e4ee"))
             for x in (1, 17):
                 c.px(x, 17, H("#ffe14d"))
+        elif kind == "twin":  # Twin Berry: a blueberry with its see-through twin peeking out behind it
+            c.circle(12, 7, 5, H("#a8d4ff", 150))
+            c.circle(11, 5.6, 1.4, H("#ffffff", 170))
+            berry = S(H("#4a5ad0"), 1 + glow * 0.3)
+            c.circle(7, 11, 6, berry)
+            for dx, dy in ((0, -2), (-2, -1), (2, -1), (-1, 0), (1, 0)):
+                c.px(7 + dx, 7 + dy, H("#2a2f78"))  # its little crown
+            c.circle(4.6, 9.4, 1.6, H("#c8d8ff"))
+            c.poly([(7, 5), (9, 1), (11, 3)], H("#6cc46a"))
         elif kind == "wings":  # Dragon Wings: a pair of red membrane wings
             col = S(H("#d8323c"), 1 + glow * 0.3)
             for side in (-1, 1):
@@ -3096,7 +3105,7 @@ def build(out, canvas_cls, hexc, shade, scale):
     sheet("goal_red", goal_frames("#d8323c"), {"wave": [0, 2, 3, True]})
     for kind in ("speed", "jump", "triple_jump", "star", "1up", "wings",
                  "lasso", "spurs", "cutlass", "parrot", "ankh", "sun_disc", "blaster", "moon_boots", "bubbles", "bow",
-                 "fire_flower", "hammer", "claws", "jetpack", "magnet"):
+                 "fire_flower", "hammer", "claws", "jetpack", "magnet", "twin"):
         sheet(f"power_{kind}", powerup_frames(kind), {"glow": [0, 2, 4, True]})
     sheet("hammer_shot", hammer_frames(), {"spin": [0, 1, 1, False]})
     sheet("arrow", arrow_frames(), {"fly": [0, 1, 1, False]})
