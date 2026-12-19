@@ -121,6 +121,11 @@ var pound_run := false       # RUN pressed afresh since this pound began (and st
 var bonk_t := 0.0            # rolled into a medium enemy: dazed (no control, the stunned pose) this long
 var cheer_t := 0.0           # a crown just found: held up overhead this long (no control, nothing hurts)
 const CHEER_TIME := 1.5
+## A dance done by hand (the dance wheel: WheelInput.DANCES). It goes on till you press or move anything, leave the
+## ground or DANCE_TIME is up. Started from input, so it's the same on every machine.
+var dance := ""
+var dance_t := 0.0
+const DANCE_TIME := 6.0
 var stun_on_land := false    # thrown off a bonked stack: dazed too once you land
 var pound_jump_armed := false  # Jump pressed during this pound and still held: the landing pound-jumps at once
 var lives := Tuning.START_LIVES
@@ -425,6 +430,11 @@ func tick(dt: float) -> void:
 	if cheer_t > 0.0:  # holding up a crown just found: nothing pressed counts (CrownGet shows it), nothing hurts
 		cheer_t = maxf(cheer_t - dt, 0.0)
 		invuln = maxf(invuln, cheer_t)
+	if dance != "":
+		dance_t -= dt
+		if dance_t <= 0.0 or dead or not grounded or carrier != null or mount != "" or input.pressed != 0 \
+				or absf(input.move_x) > 0.5 or absf(input.move_y) > 0.5:
+			dance = ""
 	up_was = up_now
 	up_now = input.move_y < -0.6
 	up_stand = up_now and not up_was and grounded
@@ -2005,6 +2015,10 @@ func _juice(delta: float) -> void:
 		sprite.modulate = Color(1, 1, 1).lerp(Juice.beam_color(Session.look_color(color)) * 1.6, _beam_glow)
 
 
+## The idle dances' three moves, as the dance wheel names them (WheelInput.DANCES).
+const MOVES: Array[String] = ["bounce", "sway", "spin"]
+
+
 ## Idle dances: stand still long enough and everyone does a little dance together, on the
 ## same beat (the clock is the world's). Presentation only: nothing here touches the simulation.
 const IDLE_WAIT := 7.0     # seconds standing about before the dancing starts...
@@ -2014,19 +2028,35 @@ var _idle_t := 0.0
 var _last_note := -1
 
 
+## Starts a dance (the dance wheel's pick). False when you can't now (in the air, carried, riding, out).
+func start_dance(kind: String) -> bool:
+	if dead or not grounded or carrier != null or mount != "" or kind == "":
+		return false
+	dance = kind
+	dance_t = DANCE_TIME
+	return true
+
+
 func _idle_dance(delta: float) -> void:
+	var which := -1
+	if dance != "":  # (danced by hand: the sheet's own dance, else one of these moves)
+		which = maxi(MOVES.find(dance), 0)
+		if MOVES.find(dance) < 0 and sprite.animation == StringName(dance):
+			fx.rotation = lerp_angle(fx.rotation, 0.0, 1.0 - DetMath.exp(-12.0 * delta))
+			return
 	var still := grounded and carrier == null and carried == null and mount == "" and not dead and not bubble \
 		and absf(velocity.x) < 8.0 and input.held == 0 and absf(input.move_x) < 0.2 and absf(input.move_y) < 0.2
-	if not still or not bool(Session.settings.get("idle_dances", true)):
+	if which < 0 and (not still or not bool(Session.settings.get("idle_dances", true))):
 		_idle_t = 0.0
 		fx.rotation = lerp_angle(fx.rotation, 0.0, 1.0 - DetMath.exp(-12.0 * delta))
 		return
-	_idle_t += delta
-	var wait := DANCER_WAIT if is_a_bot() and bot_traits & BotBrain.DANCER != 0 else IDLE_WAIT
-	if _idle_t < wait:
-		return
 	var t := (float(world.tick_count) if world != null else 0.0) / 60.0
-	var which := int((_idle_t - wait) / EMOTE_LEN) % 3
+	if which < 0:
+		_idle_t += delta
+		var wait := DANCER_WAIT if is_a_bot() and bot_traits & BotBrain.DANCER != 0 else IDLE_WAIT
+		if _idle_t < wait:
+			return
+		which = int((_idle_t - wait) / EMOTE_LEN) % 3
 	match which:
 		0:  # a bounce on the beat, turning to the other side each time
 			var low := 1.0 - absf(DetMath.sin(t * 5.5))
@@ -2110,6 +2140,8 @@ func _pick_animation() -> StringName:
 		return &"stunned"  # sat down hard, seeing stars
 	if cheer_t > 0.0:
 		return _have(&"dance_cheer", &"idle") if grounded else &"jump"  # a crown held up overhead
+	if dance.begins_with("dance_") and grounded:
+		return _have(StringName(dance), &"idle")  # danced by hand (no such sheet: the idle, and _idle_dance's bounce)
 	if pound != Pound.NONE or mount != "":
 		return &"crouch"  # tucked for the pound; sitting on a mount
 	if swim:  # treading water: paddling along, or flailing on the spot

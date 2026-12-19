@@ -1109,6 +1109,33 @@ func give_stored(owner: int, i: int, recipient: int) -> String:
 	return kind
 
 
+## The power-up wheel's swap (WheelInput): stored power-up `i` becomes the newest of `held` (`slot`'s power-ups
+## in play), and the one it takes over from goes into storage in its place - the spin weapon they hold when it's
+## a weapon (one at a time), else their newest. Nothing held: it just leaves storage. Returns [the one taken
+## out of storage, the one put in ("" none)], or [] when nothing changes (no such slot, or held already).
+## Every machine makes it from the same input on the same tick (online the guests play the host's storage).
+func swap_stored(slot: int, i: int, held: Array) -> Array:
+	var s: Array = stored(slot).duplicate()
+	if i < 0 or i >= s.size():
+		return []
+	var kind := str(s[i])
+	if kind == "" or held.has(kind):
+		return []
+	var out := ""
+	if kind in Player.WEAPONS:
+		for k in held:
+			if str(k) in Player.WEAPONS:
+				out = str(k)
+	if out == "" and not held.is_empty():
+		out = str(held.back())
+	if out == "":
+		s.remove_at(i)
+	else:
+		s[i] = out
+	storage[slot] = s
+	return [kind, out]
+
+
 ## Power-ups `slot` starts the next level with (next_powers; they stack like in play).
 func queue_power(slot: int, kind: String) -> void:
 	var q: Array = queued(slot).duplicate()

@@ -97,7 +97,7 @@ func _sample(device: int, tick: int) -> InputFrame:
 	held &= ~InputFrame.JUMP_RETRIGGER
 	# Buttons still held from the lobby (the Start that began the round) count
 	# only once released, like InputHub.prime() does for local play.
-	var hold: int = _suppress.get(device, held & ~InputFrame.OFFLINE)
+	var hold: int = _suppress.get(device, held & ~(InputFrame.OFFLINE | InputFrame.SWAP_BITS))  # (a wheel pick is never held)
 	hold &= held
 	_suppress[device] = hold
 	var buttons := held & ~hold

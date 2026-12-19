@@ -106,6 +106,7 @@ var enemies: MapEnemies
 var weapons: MapWeapons    # the spin-button power-ups' shots
 var carry: MapCarry        # the loose props you can pick up and throw
 var _mini: MiniPause          # the small pause and inventory pop-ups (local play)
+var _wheels := {}             # slot -> PowerWheel: this machine's players' power-up wheels, open
 var things: MapThings
 var cave: MapCave = null  # the island's hidden flooded cave, or none (MapCave)
 var props: MapProps  # the guides, the helper, caged sprouts, signs and mounts as 3D models
@@ -1618,6 +1619,14 @@ func _tick(dt: float) -> void:
 			BotBrain.act_map(p, self)  # (a warp, a climb, a turn to throw: on every machine on the same tick)
 	if World.laps_on:
 		World._lap("input + bots")
+	WheelInput.on = game == null  # (a party game's gear is its own: Laser Tag's blasters)
+	if _menu == null and not _paused:
+		for p in players:
+			if p.input.swap >= WheelInput.DANCE_BASE:  # (the dance wheel's pick)
+				p.start_dance(WheelInput.DANCES[mini(p.input.swap - WheelInput.DANCE_BASE, WheelInput.DANCES.size() - 1)])
+			elif p.input.swap > 0:  # (the power-up wheel's)
+				wheel_swap(p, p.input.swap - 1)
+	PowerWheel.sync(self, _wheels)
 	if _leaving:
 		return
 	if game != null and _tick_game(dt):
@@ -3407,6 +3416,26 @@ func _place_card(dt := 0.0) -> void:
 ## What MiniPause asks of its host.
 func mini_options() -> Array[String]:
 	return _pause_options()
+
+
+## The power-up wheel's pick (InputFrame.swap): stored power-up `i` becomes `p`'s newest held one, and the one it
+## takes over from goes into storage in its place (Session.swap_stored). Out here the power-ups held are
+## Session.map_powers (and the queued ones), so they're all kept there from now on. Every machine, the same tick.
+func wheel_swap(p: MapPlayer, i: int) -> bool:
+	if p.bubble or p.out or game != null:
+		return false
+	var held: Array = Session.map_powers_for(p.slot)
+	var r := Session.swap_stored(p.slot, i, held)
+	if r.is_empty():
+		return false
+	held.erase(str(r[1]))
+	held.append(str(r[0]))
+	Session.map_powers[p.slot] = held
+	Session.next_powers.erase(p.slot)
+	if p.set_powers(held):
+		hud.refresh_roster_card(p.slot, p.powers)
+	Vfx.spawn("sparkle", p.global_position + Vector3.UP)
+	return true
 
 
 func mini_can_open(p: MapPlayer, kind: String) -> bool:

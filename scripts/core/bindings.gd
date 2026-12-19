@@ -16,17 +16,19 @@ const MOUSE := 1 << 28      # (above every physical keycode: special keys carry 
 const AXIS := 1 << 29
 const AXIS_NEG := 1 << 30
 
-## Every action a keyboard can rebind, in menu order, with what it does.
+## Every action a keyboard can rebind, in menu order, with what it does. (Not every one is an InputFrame bit:
+## the two wheels' hold buttons are only read here, by WheelInput - what they pick goes out as input.)
 const KEY_ACTIONS: Array[String] = ["left", "right", "up", "down", "jump", "run", "grab", "crouch", "spin", "spin_map", "pound",
-	"storage", "pause", "back", "prev", "next", "sig_attack", "sig_stack", "sig_throw", "chat"]
+	"storage", "bot_wheel", "dance_wheel", "pause", "back", "prev", "next", "sig_attack", "sig_stack", "sig_throw", "chat"]
 ## A pad moves with its stick and D-pad; these are its buttons.
-const PAD_ACTIONS: Array[String] = ["jump", "run", "grab", "crouch", "duck", "pound", "spin", "spin_map", "storage", "pause", "back", "prev", "next",
+const PAD_ACTIONS: Array[String] = ["jump", "run", "grab", "crouch", "duck", "pound", "spin", "spin_map", "storage", "bot_wheel", "dance_wheel", "pause", "back", "prev", "next",
 	"sig_attack", "sig_stack", "sig_throw", "chat"]
 const LABELS := {
 	"left": "Move left", "right": "Move right", "up": "Up (aim a high throw)", "down": "Down (crouch, crawl)",
 	"duck": "Crouch, crawl (no roll)", "jump": "Jump", "run": "Run", "grab": "Grab / throw (hold: hands up)", "crouch": "Crouch, roll, air roll",
 	"spin": "Spin, 2D levels (and power-up weapons)", "spin_map": "Spin, 3D islands", "pound": "Ground pound (in the air)",
-	"storage": "Inventory (islands)", "pause": "Pause",
+	"storage": "Inventory (tap) / power-up wheel (hold)", "pause": "Pause",
+	"bot_wheel": "Bot command wheel (hold)", "dance_wheel": "Dance wheel (hold)",
 	"back": "Back", "prev": "Bubble / fast travel (LB, Q)", "next": "Fast travel (RB, R)",
 	"sig_attack": "Bot signal: attack", "sig_stack": "Bot signal: stack on me", "sig_throw": "Bot signal: throw me",
 	"chat": "Chat (online, Enter too; / for a command)",
@@ -41,7 +43,7 @@ const BITS := {
 const DEFAULT_KB_A := {
 	"left": [KEY_A], "right": [KEY_D], "up": [KEY_W], "down": [KEY_S], "jump": [KEY_SPACE, KEY_W],
 	"run": [KEY_SHIFT], "grab": [KEY_F], "crouch": [KEY_C], "spin": [KEY_E], "spin_map": [KEY_E], "pound": [KEY_CTRL],
-	"storage": [KEY_TAB],
+	"storage": [KEY_TAB], "bot_wheel": [KEY_B], "dance_wheel": [KEY_G],
 	"pause": [KEY_ESCAPE, KEY_ENTER], "back": [KEY_BACKSPACE], "prev": [KEY_Q], "next": [KEY_E, KEY_R],  # (Q / E: left / right in menus; E spins in play (shared()), so out on the islands Q / R fast travel and E spins)
 	"sig_attack": [KEY_1], "sig_stack": [KEY_2], "sig_throw": [KEY_3], "chat": [KEY_T],
 }
@@ -50,7 +52,7 @@ const DEFAULT_KB_B := {
 	"jump": [KEY_SEMICOLON, KEY_I, KEY_UP, KEY_KP_0],
 	"run": [KEY_APOSTROPHE, KEY_KP_1], "grab": [KEY_SLASH, KEY_KP_2], "crouch": [KEY_PERIOD, KEY_KP_5],
 	"spin": [KEY_BRACKETLEFT, KEY_KP_3], "spin_map": [KEY_BRACKETLEFT, KEY_KP_3], "pound": [KEY_BRACKETRIGHT],
-	"storage": [KEY_BACKSLASH, KEY_KP_MULTIPLY],
+	"storage": [KEY_BACKSLASH, KEY_KP_MULTIPLY], "bot_wheel": [KEY_M, KEY_KP_DIVIDE], "dance_wheel": [KEY_COMMA, KEY_KP_SUBTRACT],
 	"pause": [KEY_P, KEY_KP_ENTER], "back": [KEY_O, KEY_KP_PERIOD], "prev": [KEY_U, KEY_KP_4], "next": [KEY_Y, KEY_KP_6],
 	"sig_attack": [KEY_7, KEY_KP_7], "sig_stack": [KEY_8, KEY_KP_8], "sig_throw": [KEY_9, KEY_KP_9],
 }
@@ -58,6 +60,7 @@ const DEFAULT_PAD := {
 	"jump": [JOY_BUTTON_A], "run": [JOY_BUTTON_X, JOY_BUTTON_B], "grab": [JOY_BUTTON_RIGHT_SHOULDER],
 	"crouch": [AXIS + JOY_AXIS_TRIGGER_LEFT], "duck": [AXIS + JOY_AXIS_TRIGGER_RIGHT], "pound": [AXIS + JOY_AXIS_TRIGGER_RIGHT], "spin": [JOY_BUTTON_Y], "spin_map": [JOY_BUTTON_Y],
 	"storage": [JOY_BUTTON_BACK],  # (View on an Xbox pad, Share / Create on a PlayStation one, Minus on a Switch)
+	"bot_wheel": [JOY_BUTTON_DPAD_DOWN], "dance_wheel": [JOY_BUTTON_RIGHT_STICK],
 	"pause": [JOY_BUTTON_START], "back": [JOY_BUTTON_B], "prev": [JOY_BUTTON_LEFT_SHOULDER],
 	"next": [JOY_BUTTON_RIGHT_SHOULDER],
 	"sig_attack": [JOY_BUTTON_DPAD_RIGHT], "sig_stack": [JOY_BUTTON_DPAD_UP], "sig_throw": [JOY_BUTTON_DPAD_LEFT],
@@ -67,7 +70,7 @@ const DEFAULT_WII := {
 	"jump": [JOY_BUTTON_A], "run": [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_Y], "grab": [JOY_BUTTON_DPAD_DOWN],
 	"crouch": [JOY_BUTTON_RIGHT_SHOULDER], "duck": [JOY_BUTTON_B], "pound": [JOY_BUTTON_B],
 	"spin": [JOY_BUTTON_X, JOY_BUTTON_GUIDE], "spin_map": [JOY_BUTTON_X, JOY_BUTTON_GUIDE],
-	"storage": [JOY_BUTTON_BACK], "pause": [JOY_BUTTON_START], "back": [JOY_BUTTON_B],
+	"storage": [JOY_BUTTON_BACK], "bot_wheel": [], "dance_wheel": [], "pause": [JOY_BUTTON_START], "back": [JOY_BUTTON_B],
 	"prev": [JOY_BUTTON_DPAD_LEFT], "next": [JOY_BUTTON_DPAD_RIGHT],
 	"sig_attack": [], "sig_stack": [JOY_BUTTON_DPAD_UP], "sig_throw": [],
 }

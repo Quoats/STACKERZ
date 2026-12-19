@@ -236,19 +236,24 @@ func _lay_out(view: Vector2) -> void:
 	var pause_at := Vector2(right - small, maxf(top, _hud_bottom + GAP * k) + small)
 	_add(JOY_BUTTON_START, pause_at, small, "II" if mode == Mode.PLAY else ("START" if _lobby_card() else "MENU"))
 	if mode == Mode.PLAY:
-		if Net.is_online():
-			_add(CHAT, pause_at + Vector2(0, small * 2.0 + GAP * k), small, "CHAT")
+		# Items (Storage, a pad's View): a tap opens the inventory; held, the power-up wheel opens and the finger
+		# dragged off it aims (WheelInput)
+		var step := Vector2(small * 2.0 + GAP * k, 0)
+		_add(JOY_BUTTON_BACK, pause_at - step, small, "BAG")
+		# under them, the other two wheels (held, and aimed the same way): the bot commands and the dances
+		var row := Vector2(0, small * 2.0 + GAP * k)
+		_add(JOY_BUTTON_DPAD_DOWN, pause_at - step + row, small, "BOTS")
+		_add(JOY_BUTTON_RIGHT_STICK, pause_at + row, small, "DANCE")
+		if Net.is_online():  # (a third row, under the dances: the text chat)
+			_add(CHAT, pause_at + row * 2.0, small, "CHAT")
 		if InputHub.in_map:
-			var step := Vector2(small * 2.0 + GAP * k, 0)
-			_add(JOY_BUTTON_BACK, pause_at - step, small, "BAG")
 			if _on_island():  # (hold: everyone off to the previous / next world, as a pad's LB / RB)
 				var word := "WORLD" if _world_island() else "TRAVEL"
 				_add(JOY_BUTTON_RIGHT_SHOULDER, pause_at - step * 2.0, small, word + ">")
 				_add(JOY_BUTTON_LEFT_SHOULDER, pause_at - step * 3.0, small, "<" + word)
 		elif _hub_2d():  # (a 2D hub: P1 holds them to hop door to door)
-			var step := Vector2(small * 2.0 + GAP * k, 0)
-			_add(JOY_BUTTON_RIGHT_SHOULDER, pause_at - step, small, "TRAVEL>")
-			_add(JOY_BUTTON_LEFT_SHOULDER, pause_at - step * 2.0, small, "<TRAVEL")
+			_add(JOY_BUTTON_RIGHT_SHOULDER, pause_at - step * 2.0, small, "TRAVEL>")
+			_add(JOY_BUTTON_LEFT_SHOULDER, pause_at - step * 3.0, small, "<TRAVEL")
 		var big := BIG_R * k
 		var r := BTN_R * k
 		var g := GAP * k
@@ -350,7 +355,7 @@ func _press(index: int, at: Vector2) -> void:
 				_fingers[index] = {"kind": "tap"}
 				Chat.open(DEVICE)
 				return
-			_fingers[index] = {"kind": "button", "id": b.id}
+			_fingers[index] = {"kind": "button", "id": b.id, "from": at}
 			_set_button(int(b.id), true)
 			_vibrate()
 			return
@@ -382,12 +387,21 @@ func _drag(index: int, at: Vector2) -> void:
 			_axes[JOY_AXIS_RIGHT_X] = v.x
 			_axes[JOY_AXIS_RIGHT_Y] = v.y
 		"button":  # (slide a thumb from one button onto the next: Run to Jump without lifting)
+			if int(f.id) in WHEEL_BUTTONS:  # (BAG, BOTS, DANCE held: their wheel, aimed by the drag)
+				var off: Vector2 = at - f.get("from", at)
+				if off.length() > 20.0 * DisplayLayout.viewport_size(_canvas).y / 1080.0:
+					WheelInput.set_aim(DEVICE, off)
+				return
 			for b in _buttons:
 				if int(b.id) != int(f.id) and at.distance_to(b.at) <= float(b.r) and int(b.id) in [JOY_BUTTON_A, JOY_BUTTON_X, JOY_BUTTON_Y, JOY_BUTTON_RIGHT_SHOULDER]:
 					_set_button(int(f.id), false)
 					f.id = b.id
 					_set_button(int(b.id), true)
 					return
+
+
+## The buttons that hold a wheel open (WheelInput): Storage, the bot commands, the dances.
+const WHEEL_BUTTONS: Array[int] = [JOY_BUTTON_BACK, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_RIGHT_STICK]
 
 
 func _release(index: int) -> void:

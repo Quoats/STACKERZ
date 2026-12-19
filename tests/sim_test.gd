@@ -119,6 +119,7 @@ func _run() -> void:
 	await _section_tests()
 	await _chicken_tests()
 	await _hub_tests()
+	await _wheel_tests()
 	await _level3d_tests()
 	await _boss3d_tests()
 	print("== movement")
@@ -3281,6 +3282,143 @@ func _section_tests() -> void:
 
 ## Fully 3D levels (Level.blank_3d): straight into the 3D section, whose crowns, seeds and sprouts are the
 ## level's, whose clock is the level's, whose goal flag clears it, and where (lives on) knock-outs cost lives.
+func _wheel_tests() -> void:
+	print("== power-up wheel")
+	var f := InputFrame.make(0, 0, 0, InputFrame.STORAGE | (3 << InputFrame.SWAP_SHIFT))
+	var g := InputFrame.decode(0, f.encode())
+	check(f.swap == 3 and f.held == InputFrame.STORAGE and g.swap == 3 and g.held == InputFrame.STORAGE and g.just(InputFrame.STORAGE),
+		"a wheel pick travels with the input (on the wire too), apart from the buttons")
+	# the rule
+	Session.storage[5] = ["speed", "lasso", "wings"]
+	var r := Session.swap_stored(5, 1, ["jump", "cutlass"])
+	check(r == ["lasso", "cutlass"] and Session.stored(5) == ["speed", "cutlass", "wings"], "a weapon picked swaps for the weapon held")
+	r = Session.swap_stored(5, 0, ["jump"])
+	check(r == ["speed", "jump"] and Session.stored(5) == ["jump", "cutlass", "wings"], "...anything else for the newest held, into its place")
+	r = Session.swap_stored(5, 2, [])
+	check(r == ["wings", ""] and Session.stored(5) == ["jump", "cutlass"], "...and with nothing held it just leaves storage")
+	check(Session.swap_stored(5, 0, ["jump"]).is_empty() and Session.swap_stored(5, 7, []).is_empty() and Session.stored(5).size() == 2,
+		"one already held, or no such slice: nothing changes")
+	Session.storage.erase(5)
+	check(WheelInput.slice_at(Vector2(0, -1), 8) == 0 and WheelInput.slice_at(Vector2(1, 0), 4) == 1
+		and WheelInput.slice_at(Vector2(-1, 0), 8) == 6 and WheelInput.slice_at(Vector2(0, 1), 4) == 2,
+		"slices go round clockwise from the top")
+	# reading a device: a tap is Storage as it's let go, a hold opens the wheel and the stick picks
+	await boot(1)
+	WheelInput.reset()
+	var dev := 7777
+	var during := 0
+	for i in 4:
+		during |= int(WheelInput.filter(dev, Vector3(0, 0, InputFrame.STORAGE)).z)
+		await ticks(1)
+	var up := int(WheelInput.filter(dev, Vector3.ZERO).z)
+	check(during & InputFrame.STORAGE == 0 and up & InputFrame.STORAGE != 0 and int(WheelInput.filter(dev, Vector3.ZERO).z) == 0,
+		"a tap on Storage presses it as it's let go, for one tick (the inventory, as before)")
+	for i in 3:
+		WheelInput.filter(dev, Vector3(1, 0, InputFrame.STORAGE | J))
+		await ticks(1)
+		if i == 0:
+			OS.delay_msec(WheelInput.HOLD_MS + 20)  # (a hold is real time: ticks run faster than that here)
+	WheelInput.set_count(dev, 4)
+	var v := WheelInput.filter(dev, Vector3(1, 0, InputFrame.STORAGE | J))
+	check(WheelInput.is_open(dev) and WheelInput.selected(dev) == 1 and v.x == 0.0 and int(v.z) & (J | InputFrame.STORAGE) == 0,
+		"held, the wheel opens: the stick points at a slice (right: the second of four) and the player stands still")
+	WheelInput.filter(dev, Vector3(0, 0, InputFrame.STORAGE))
+	var let_go := InputFrame.make(0, 0, 0, int(WheelInput.filter(dev, Vector3.ZERO).z))
+	check(let_go.swap == 2 and not let_go.just(InputFrame.STORAGE) and not WheelInput.is_open(dev),
+		"...the stick back in the middle keeps it, and letting go sends that pick once, not Storage")
+	# in a level: the pick swaps what you hold
+	p(0).power = "jump"
+	Session.storage[0] = ["wings", "speed"]
+	press(0, 2 << InputFrame.SWAP_SHIFT)
+	await ticks(1)
+	press(0, 0)
+	await ticks(2)
+	check(p(0).powers == ["speed"] and Session.stored(0) == ["wings", "jump"],
+		"a pick swaps the power-up held for the stored one, which takes its place (%s, %s)" % [str(p(0).powers), str(Session.stored(0))])
+	# the wheel itself, over this machine's player's card
+	var pad := int(world._devices.get(0, -1))
+	for i in 4:
+		WheelInput.filter(pad, Vector3(0, -1, InputFrame.STORAGE))
+		await ticks(1)
+		if i == 0:
+			OS.delay_msec(WheelInput.HOLD_MS + 20)
+	var w: PowerWheel = world._wheels.get(0)
+	check(w != null and w.is_inside_tree() and w.kinds == ["wings", "jump"] and w.held == ["speed"] and WheelInput.selected(pad) == 0,
+		"holding Storage opens the wheel over your card: your storage in slices, what you hold in the middle")
+	WheelInput.filter(pad, Vector3.ZERO)
+	await ticks(1)
+	check(world._wheels.is_empty(), "...and letting go closes it")
+	await ticks(20)
+	check(w == null or not is_instance_valid(w), "...which then goes")
+	Session.storage.erase(0)
+	WheelInput.reset()
+	# the other two wheels: their own buttons, rebindable like the rest
+	check(Bindings.get_binds(InputHub.KB_A, "bot_wheel") == [KEY_B] and Bindings.get_binds(InputHub.KB_A, "dance_wheel") == [KEY_G]
+		and Bindings.get_binds(0, "bot_wheel") == [JOY_BUTTON_DPAD_DOWN] and Bindings.get_binds(0, "dance_wheel") == [JOY_BUTTON_RIGHT_STICK]
+		and Bindings.KEY_ACTIONS.all(func(a: String) -> bool: return Bindings.LABELS.has(a))
+		and Bindings.PAD_ACTIONS.has("bot_wheel") and Bindings.PAD_ACTIONS.has("dance_wheel"),
+		"the bot command and dance wheels have their own hold buttons, keyboard and pad, in Controls")
+	# the bot wheel: a pad's D-pad down held, the stick right (the second of three: stack on me), let go
+	var bp := 7
+	var got: Array = await _hold_wheel(bp, JOY_BUTTON_DPAD_DOWN, Vector2(1, 0))
+	var sig := InputFrame.make(0, 0, 0, int(got[1]))
+	check(got[0] == "bots" and sig.just(InputFrame.SIG_STACK) and sig.swap == 0,
+		"the bot wheel's pick presses that bot signal, once, like its own key (%s)" % got[0])
+	# the dance wheel: the right stick's click held, up (the first: Cheer), let go
+	got = await _hold_wheel(bp, JOY_BUTTON_RIGHT_STICK, Vector2(0, -1))
+	check(got[0] == "dance" and InputFrame.make(0, 0, 0, int(got[1])).swap == WheelInput.DANCE_BASE,
+		"the dance wheel's pick goes out as the frame's wheel value (%s)" % got[0])
+	# a dance by hand: on from the input, off again as soon as you move
+	await ticks(30)
+	press(0, (WheelInput.DANCE_BASE + 1) << InputFrame.SWAP_SHIFT)
+	await ticks(1)
+	press(0, 0)
+	await ticks(30)
+	check(p(0).dance == "dance_disco", "a dance pick starts that dance (%s)" % p(0).dance)
+	press(0, 0, 1.0)
+	await ticks(2)
+	press(0, 0)
+	check(p(0).dance == "", "...and moving stops it")
+	# the wheel drawn: the bot wheel's three commands
+	_pad_button(pad, JOY_BUTTON_DPAD_DOWN, true)
+	await ticks(1)
+	WheelInput.filter(pad, Vector3.ZERO)
+	OS.delay_msec(WheelInput.OTHER_MS + 20)
+	WheelInput.filter(pad, Vector3.ZERO)
+	await ticks(1)
+	var bw: PowerWheel = world._wheels.get(0)
+	check(bw != null and bw.kind == "bots" and bw.labels.size() == 3 and bw.icons.all(func(t: Variant) -> bool: return t is Texture2D),
+		"holding the bot wheel's button opens its wheel: the three commands, each with its bubble")
+	_pad_button(pad, JOY_BUTTON_DPAD_DOWN, false)
+	await ticks(1)
+	WheelInput.filter(pad, Vector3.ZERO)
+	await ticks(1)
+	check(world._wheels.is_empty(), "...and it closes when let go")
+	WheelInput.reset()
+
+
+## Holds pad `device`'s `button` till its wheel opens, aims `aim`, lets go: [the wheel that opened, the held
+## bits of the let-go's frame].
+func _hold_wheel(device: int, button: int, aim: Vector2) -> Array:
+	_pad_button(device, button, true)
+	await ticks(1)  # (a pad's press counts from the next frame)
+	WheelInput.filter(device, Vector3(aim.x, aim.y, 0))
+	OS.delay_msec(WheelInput.OTHER_MS + 20)
+	WheelInput.filter(device, Vector3(aim.x, aim.y, 0))
+	var opened := WheelInput.open_kind(device)
+	_pad_button(device, button, false)
+	await ticks(1)
+	return [opened, int(WheelInput.filter(device, Vector3(aim.x, aim.y, 0)).z)]
+
+
+func _pad_button(device: int, b: int, down: bool) -> void:
+	var e := InputEventJoypadButton.new()
+	e.device = device
+	e.button_index = b as JoyButton
+	e.pressed = down
+	Input.parse_input_event(e)
+
+
 func _level3d_tests() -> void:
 	print("== fully 3D levels")
 	var file := "user://levels/_3d_test.json"
@@ -3318,6 +3456,31 @@ func _level3d_tests() -> void:
 	check(is_nan(float(sec._course_yaw())), "...and a free camera can be picked instead")
 	sec.map.set_camera_mode("")
 	sec.map.set_camera_dir(-1)
+	# the power-up wheel in 3D: its pick comes as input and swaps the map's own power-ups (Session.map_powers)
+	Session.storage[0] = ["wings", "lasso"]
+	Session.map_powers[0] = ["speed"]
+	Session.next_powers.erase(0)
+	sec.input_provider = _provider  # (offline the section reads the pads itself: these presses are scripted)
+	cur[0] = Vector3(0, 0, 2 << InputFrame.SWAP_SHIFT)
+	await ticks(1)
+	cur[0] = Vector3.ZERO
+	await ticks(2)
+	sec.input_provider = Callable()
+	check(Session.map_powers_for(0) == ["lasso"] and Session.stored(0) == ["wings", "speed"] and sec.players[0].powers == ["lasso"],
+		"3D: a wheel pick swaps the power-up held for the stored one, in its place (%s, %s)" % [str(Session.map_powers_for(0)), str(Session.stored(0))])
+	cur[0] = Vector3(0, 0, (WheelInput.DANCE_BASE + 3) << InputFrame.SWAP_SHIFT)
+	sec.input_provider = _provider
+	await ticks(1)
+	cur[0] = Vector3.ZERO
+	await ticks(20)
+	var danced: String = sec.players[0].dance
+	cur[0] = Vector3(0, -1, 0)
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	sec.input_provider = Callable()
+	check(danced == "dance_jacks" and sec.players[0].dance == "", "3D: a dance pick dances (%s), and moving stops it" % danced)
+	Session.storage.erase(0)
+	Session.map_powers.erase(0)
 	var e0: float = world.elapsed
 	world.section_got("medal", 2, 0)
 	world.section_got("seed", 1, 1)
