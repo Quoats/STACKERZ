@@ -114,6 +114,19 @@ func move(p: MapPlayer, dt: float) -> void:
 	x = out.x
 	y = out.y
 	z = out.z
+	# Only the boxes the body can touch on its way: from here it stays between x and x + mx (and z, z + mz), plus a
+	# slide down a rock face at the end. A box clear of that strip fails every test below on x or z alone, so
+	# leaving it out changes nothing - it only spares the sums (an island's lookup hands over 20-40 boxes).
+	var pad := R + SLIDE * dt + 0.01
+	var x0 := minf(x, x + mx) - pad
+	var x1 := maxf(x, x + mx) + pad
+	var z0 := minf(z, z + mz) - pad
+	var z1 := maxf(z, z + mz) + pad
+	var close: Array = []
+	for b: Array in near:
+		if float(b[3]) > x0 and float(b[0]) < x1 and float(b[5]) > z0 and float(b[2]) < z1:
+			close.append(b)
+	near = close
 	var n := maxi(1, ceili(maxf(absf(mx), maxf(absf(my), absf(mz))) / SUB))
 	var can_step := was_floor or vy <= 0.5
 	for s in n:
@@ -372,15 +385,40 @@ func _boxes_in(lx: float, ly: float, lz: float, hx: float, hy: float, hz: float,
 				if col != null and float(col[4]) >= ly and float(col[1]) <= hy:  # (its corners and its lowest one ride along: _top needs no look-up, and a flat one no sums)
 					out.append(col)
 	_find_new()
-	if not _fixed.is_empty():  # (an island's props, by cell; one spanning cells may come twice, which does no harm)
+	if not _fixed.is_empty():  # (an island's props, by cell: one spanning several cells is handed over once)
+		_stamp += 1
 		for cz in range(floori(lz / MapData.CELL), floori(hz / MapData.CELL) + 1):
 			for cx in range(floori(lx / MapData.CELL), floori(hx / MapData.CELL) + 1):
 				var list: Variant = _fixed.get(Vector2i(cx, cz))
 				if list == null:
 					continue
 				for f: Array in list:
+					if int(f[10]) == _stamp:
+						continue
+					f[10] = _stamp
 					if int(f[7]) & mask != 0 and float(f[4]) >= ly and float(f[1]) <= hy and float(f[3]) >= lx and float(f[0]) <= hx 							and float(f[5]) >= lz and float(f[2]) <= hz and not (f[8] as CollisionShape3D).disabled:
-						out.append([f[0], f[1], f[2], f[3], f[4], f[5], 0])
+						out.append(f[9])  # (its box, made once: nothing changes a box it's handed)
+	if not _still_grid.is_empty():  # (still extras - a bridge's planks - by cell, once their bounds are known)
+		var seen_still := {}
+		for cz in range(floori(lz / MapData.CELL), floori(hz / MapData.CELL) + 1):
+			for cx in range(floori(lx / MapData.CELL), floori(hx / MapData.CELL) + 1):
+				var list: Variant = _still_grid.get(Vector2i(cx, cz))
+				if list == null:
+					continue
+				for cs: CollisionShape3D in list:
+					if seen_still.has(cs):
+						continue
+					seen_still[cs] = true
+					var sa: AABB = _still[cs]
+					if not (sa.end.y >= ly and sa.position.y <= hy and sa.end.x >= lx and sa.position.x <= hx and sa.end.z >= lz and sa.position.z <= hz):
+						continue
+					if not is_instance_valid(cs) or cs.disabled or not cs.is_inside_tree():
+						continue
+					var sbody := cs.get_parent() as CollisionObject3D
+					if sbody == null or sbody.process_mode == Node.PROCESS_MODE_DISABLED or sbody.collision_layer & mask == 0:
+						continue
+					out.append([sa.position.x, sa.position.y, sa.position.z, sa.end.x, sa.end.y, sa.end.z, 0])
+	var gridded: Array = []
 	for cs: CollisionShape3D in _extras:
 		var sb: Variant = _still.get(cs)
 		if sb != null:  # (a still one well away: out without the rest of the checks, which come to the same)
@@ -396,11 +434,20 @@ func _boxes_in(lx: float, ly: float, lz: float, hx: float, hy: float, hz: float,
 		if cs.has_meta(&"still"):  # (one that never moves - a bridge's planks: its bounds worked out once)
 			if not _still.has(cs):
 				_still[cs] = _aabb(cs)
+				gridded.append(cs)  # (from now on found by cell)
 			bb = _still[cs]
 		else:
 			bb = _aabb(cs)
 		if bb.end.y >= ly and bb.position.y <= hy and bb.end.x >= lx and bb.position.x <= hx and bb.end.z >= lz and bb.position.z <= hz:
 			out.append([bb.position.x, bb.position.y, bb.position.z, bb.end.x, bb.end.y, bb.end.z, 0])
+	for cs: CollisionShape3D in gridded:
+		_extras.erase(cs)
+		var gb: AABB = _still[cs]
+		for cz in range(floori(gb.position.z / MapData.CELL), floori(gb.end.z / MapData.CELL) + 1):
+			for cx in range(floori(gb.position.x / MapData.CELL), floori(gb.end.x / MapData.CELL) + 1):
+				if not _still_grid.has(Vector2i(cx, cz)):
+					_still_grid[Vector2i(cx, cz)] = []
+				(_still_grid[Vector2i(cx, cz)] as Array).append(cs)
 	return out
 
 
@@ -424,6 +471,8 @@ func _find_new() -> void:
 
 
 ## A box or cylinder shape's bounds in the world.
+var _stamp := 0  # each look-up's number (a fixed prop over several cells: met once)
+var _still_grid := {}  # Vector2i cell -> the still extras over it, once their bounds are known
 var _still := {}  # CollisionShape3D -> its bounds, for the extras marked "still" (never moved once placed)
 
 
@@ -448,7 +497,8 @@ func _scan(node: Node, deep: bool) -> void:
 					if c.has_meta(&"fixed"):
 						var bb := _aabb(s)
 						var f := [bb.position.x, bb.position.y, bb.position.z, bb.end.x, bb.end.y, bb.end.z, 0,
-							(c as CollisionObject3D).collision_layer, s]
+							(c as CollisionObject3D).collision_layer, s,
+							[bb.position.x, bb.position.y, bb.position.z, bb.end.x, bb.end.y, bb.end.z, 0], 0]  # (its box; the last look-up it was met in)
 						for cz in range(floori(bb.position.z / MapData.CELL), floori(bb.end.z / MapData.CELL) + 1):
 							for cx in range(floori(bb.position.x / MapData.CELL), floori(bb.end.x / MapData.CELL) + 1):
 								if not _fixed.has(Vector2i(cx, cz)):

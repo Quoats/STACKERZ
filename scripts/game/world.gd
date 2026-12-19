@@ -1342,13 +1342,32 @@ func _update_activity() -> void:
 ## that comes or moves more than the slack during it is still tested live.
 const INTERACT_SLACK := 64.0
 var _near_rects: Array[Rect2] = []
+## Those boxes by column (BUCKET px wide): each player looks only at the entities in the columns its body is in,
+## in the same order as before (lowest index first) - one in no column of theirs fails the box test anyway. One
+## wider than WIDE columns (a room, an arena) is in `_wide`, looked at by everyone.
+const BUCKET := 256.0
+const WIDE := 24
+var _buckets := {}  # column -> Array of entity indices, ascending
+var _wide: Array = []
 
 
 func _interact() -> void:
 	var n := entities.size()
 	_near_rects.resize(n)
+	_buckets.clear()
+	_wide.clear()
 	for i in n:
-		_near_rects[i] = entities[i].hit_rect().grow(INTERACT_SLACK)
+		var nr := entities[i].hit_rect().grow(INTERACT_SLACK)
+		_near_rects[i] = nr
+		var c0 := floori(nr.position.x / BUCKET)
+		var c1 := floori(nr.end.x / BUCKET)
+		if c1 - c0 > WIDE:
+			_wide.append(i)
+			continue
+		for c in range(c0, c1 + 1):
+			if not _buckets.has(c):
+				_buckets[c] = []
+			(_buckets[c] as Array).append(i)
 	for p in bodies():  # (copies too: they stomp, collect and get hurt)
 		if p.pound_landed:
 			p.pound_landed = false
@@ -1362,11 +1381,33 @@ func _interact() -> void:
 			continue
 		if p.mount != "camel" and level.touches(pr.grow(2.0), "^"):
 			p.hurt()  # (a camel's tough feet walk on spikes)
-		var i := 0
-		while i < entities.size():  # (one spawned by a touch is still met, as before)
+		var near: Array = _wide.duplicate()  # (the entities in this body's columns, lowest index first, each once)
+		for c in range(floori(pr.position.x / BUCKET), floori(pr.end.x / BUCKET) + 1):
+			var b: Variant = _buckets.get(c)
+			if b != null:
+				near.append_array(b)
+		near.sort()
+		var k := 0
+		var last := -1
+		var i := -1
+		var spawned := false  # (after the nearby ones: every one spawned by a touch, still met, as before)
+		while true:
+			if not spawned:
+				if k < near.size():
+					i = near[k]
+					k += 1
+					if i == last:
+						continue
+					last = i
+				else:
+					spawned = true
+					i = n
+			else:
+				i += 1
+			if i >= entities.size():
+				break
 			var e := entities[i]
-			i += 1
-			if e.alive and e.active and (i > n or _near_rects[i - 1].intersects(pr)) and pr.intersects(e.hit_rect()):
+			if e.alive and e.active and (i >= n or _near_rects[i].intersects(pr)) and pr.intersects(e.hit_rect()):
 				e.touch(p)
 				credit_kill(p, e)
 				if p.dead:
