@@ -2422,6 +2422,17 @@ func _blocks_and_coins(dt: float) -> void:
 		if p.has_power("magnet"):
 			magnets.append(p)
 	_coin_spin_due = true  # (the coins turn once a frame, in _process: presentation)
+	# Who could reach a coin in each 2x2 cell (0.85 either way of them): a coin asks only its own cell's players,
+	# in the same order as before, instead of every player - hundreds of coins on an island.
+	var reach_cells := {}
+	for p in players:
+		var pp := p.global_position
+		for cz in range(floori((pp.z - 0.85) / 2.0), floori((pp.z + 0.85) / 2.0) + 1):
+			for cx in range(floori((pp.x - 0.85) / 2.0), floori((pp.x + 0.85) / 2.0) + 1):
+				var key := Vector2i(cx, cz)
+				if not reach_cells.has(key):
+					reach_cells[key] = []
+				(reach_cells[key] as Array).append(p)
 	for i in range(_coins.size() - 1, -1, -1):
 		var c := _coins[i]
 		var sp: Sprite3D = c.node
@@ -2451,7 +2462,10 @@ func _blocks_and_coins(dt: float) -> void:
 		if kind == "blue" and not bool(c.get("on", false)):
 			continue  # (an outline: nobody can take it until its switch)
 		var at := sp.position
-		for p in players:
+		var reach: Variant = reach_cells.get(Vector2i(floori(at.x / 2.0), floori(at.z / 2.0)))
+		if reach == null:
+			continue  # (nobody near enough)
+		for p: MapPlayer in reach:
 			var pp := p.global_position
 			if absf(pp.x - at.x) >= 0.85 or absf(pp.z - at.z) >= 0.85 or absf(pp.y - at.y) >= 0.85:
 				continue  # (too far on one axis: too far, without the square root)

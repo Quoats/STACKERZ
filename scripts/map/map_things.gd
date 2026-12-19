@@ -288,6 +288,29 @@ func powered(channel: int) -> bool:
 	return channel == 0 or bool(channels.get(channel, false))
 
 
+const NEAR_CELL := 4.0
+const NEAR_SLACK := 0.5  # (room for a player a mover carries a little during the tick)
+var _pgrid := {}  # Vector2i square -> the players' indices in it, this tick
+
+
+## The players who could be within `r` of `at` (flat), in the same order as world.players: any nearer is in a
+## square this covers, so a test of each against `r` gives what testing every player would.
+func _near(at: Vector3, r: float) -> Array[MapPlayer]:
+	var out: Array[MapPlayer] = []
+	var rr := r + NEAR_SLACK
+	var idx: Array = []
+	for cz in range(floori((at.z - rr) / NEAR_CELL), floori((at.z + rr) / NEAR_CELL) + 1):
+		for cx in range(floori((at.x - rr) / NEAR_CELL), floori((at.x + rr) / NEAR_CELL) + 1):
+			var list: Variant = _pgrid.get(Vector2i(cx, cz))
+			if list != null:
+				idx.append_array(list)
+	if idx.size() > 1:
+		idx.sort()
+	for i: int in idx:
+		out.append(world.players[i])
+	return out
+
+
 func _flat(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length()
 
@@ -327,6 +350,13 @@ func _gone(th: Dictionary) -> void:
 func tick(dt: float) -> void:
 	channels.clear()
 	_tick_warping(dt)
+	_pgrid.clear()  # (who's in each NEAR_CELL square this tick: a thing looks only at the squares within its reach)
+	for i in world.players.size():
+		var pp: Vector3 = world.players[i].global_position
+		var key := Vector2i(floori(pp.x / NEAR_CELL), floori(pp.z / NEAR_CELL))
+		if not _pgrid.has(key):
+			_pgrid[key] = []
+		(_pgrid[key] as Array).append(i)
 	for th in things:
 		th.cd = maxf(float(th.cd) - dt, 0.0)
 		match str(th.type):
@@ -499,7 +529,7 @@ func _tick_thing(th: Dictionary, dt: float) -> void:
 				Sfx.play(&"boom", th.at)
 		"heart", "medal", "secret_hat", "seed", "golden_sprout":
 			if not th.on:
-				for p: MapPlayer in world.players:
+				for p: MapPlayer in _near(th.at, TOUCH):
 					if _at(p, th):
 						_take(th, p)
 						break
@@ -509,7 +539,7 @@ func _tick_thing(th: Dictionary, dt: float) -> void:
 				item_picture(th)
 			node.position.y = (th.at as Vector3).y + 0.65 + DetMath.sin(float(th.t) * 3.0 + float(th.at.x)) * 0.07  # (a bob, for show)
 			if th.cd <= 0.0:
-				for p: MapPlayer in world.players:
+				for p: MapPlayer in _near(th.at, TOUCH):
 					if _at(p, th):
 						th.cd = ITEM_BACK
 						var kind := item_kind(th)  # (the one it shows: MapProps' model of it)
@@ -528,13 +558,13 @@ func _tick_thing(th: Dictionary, dt: float) -> void:
 						Sfx.play(&"powerup", th.at)
 						break
 		"checkpoint":
-			for p: MapPlayer in world.players:
+			for p: MapPlayer in _near(th.at, TOUCH):
 				if _at(p, th) and not th.on:
 					th.on = true
 					world.checkpoints.append(th.at)
 					Sfx.play(&"checkpoint", th.at)
 		"goal", "goal_interact":
-			for p: MapPlayer in world.players:
+			for p: MapPlayer in _near(th.at, TOUCH * 1.3):
 				var there := _at(p, th, TOUCH * 1.3)
 				if there and (th.type == "goal" or p.input.just(InputFrame.GRAB)) and not th.on:
 					var game: MapGame = world.get("game")
@@ -569,7 +599,7 @@ func _tick_thing(th: Dictionary, dt: float) -> void:
 
 ## Who broke a cage open this tick: a spin by it, Grab at it, a ground pound landing by it, or jumping into it.
 func _breaker(th: Dictionary) -> MapPlayer:
-	for p: MapPlayer in world.players:
+	for p: MapPlayer in _near(th.at, maxf(SPIN_REACH * 1.2, TOUCH * 1.3)):
 		if p.bubble or p.out:
 			continue
 		var d := _flat(p.global_position, th.at)
@@ -620,7 +650,7 @@ func _pet_get(p: MapPlayer, v: int, th: Dictionary, joins: bool) -> void:
 func _nearest(th: Dictionary, reach: float) -> MapPlayer:
 	var best: MapPlayer = null
 	var best_d := reach
-	for p: MapPlayer in world.players:
+	for p: MapPlayer in (_near(th.at, reach) if reach < 20.0 else world.players):
 		if p.bubble or p.out:
 			continue
 		var d := _flat(p.global_position, th.at)
@@ -631,7 +661,7 @@ func _nearest(th: Dictionary, reach: float) -> MapPlayer:
 
 
 func _hurts(th: Dictionary, reach: float) -> void:
-	for p: MapPlayer in world.players:
+	for p: MapPlayer in _near(th.at, reach):
 		if _at(p, th, reach):
 			world.hurt_player(p, th.at)
 
@@ -660,7 +690,7 @@ func _tick_warp(th: Dictionary) -> void:
 		return
 	var swim := bool(th.entity.get("swim", false))  # (a cave's mouth: swum into, not crouched on - MapCave)
 	var reach := float(th.entity.get("reach", WARP_REACH))
-	for p: MapPlayer in world.players:
+	for p: MapPlayer in _near(th.at, reach):
 		if _warping.has(p):
 			continue
 		if _at(p, th, reach) and (p.in_water and p.carrier == null if swim else p.grounded() and p.input.is_held(InputFrame.CROUCH)):

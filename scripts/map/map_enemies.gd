@@ -504,6 +504,24 @@ func _separate() -> void:
 				_walk(b, out, push * share / 0.0166667, 0.0166667)
 
 
+var _wake_grid := {}  # Vector2i WAKE-sized square -> the players in it who aren't out, this tick
+
+
+## Someone (not out of lives; in a bubble counts) within `reach` (no more than WAKE) of `at`, flat.
+func _anyone_within(at: Vector3, reach: float) -> bool:
+	var cx := floori(at.x / WAKE)
+	var cz := floori(at.z / WAKE)
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var list: Variant = _wake_grid.get(Vector2i(cx + dx, cz + dz))
+			if list == null:
+				continue
+			for p: MapPlayer in list:
+				if _flat(p.global_position - at) < reach:
+					return true
+	return false
+
+
 func _nearest_player(f: Foe, reach: float) -> MapPlayer:
 	var best: MapPlayer = null
 	var best_d := reach
@@ -610,6 +628,13 @@ func fire(from: Vector3, at: Vector3, kind: String, vel := Vector3.ZERO, grav :=
 ## One tick of everything.
 func tick(dt: float) -> void:
 	_cam_right = _camera_right()
+	_wake_grid.clear()  # (where everyone who could wake a foe is, by WAKE-sized square: asked once a foe)
+	for p: MapPlayer in world.players:
+		if not p.out:
+			var key := Vector2i(floori(p.global_position.x / WAKE), floori(p.global_position.z / WAKE))
+			if not _wake_grid.has(key):
+				_wake_grid[key] = []
+			(_wake_grid[key] as Array).append(p)
 	for p: MapPlayer in world.players:
 		if p.pound_land_t == Tuning.POUND_JUMP_WINDOW:  # (landed a ground pound this tick)
 			_pound_shock(p)
@@ -620,8 +645,8 @@ func tick(dt: float) -> void:
 					MapBosses.pound_landed(self, f, p)
 	for i in range(foes.size() - 1, -1, -1):
 		var f := foes[i]
-		if f.alive and not f.arena_on and _nearest_player(f, WAKE) == null:
-			continue  # asleep
+		if f.alive and not f.arena_on and not _anyone_within(f.at, WAKE):
+			continue  # asleep (as _nearest_player(f, WAKE) == null)
 		if f.held:  # (its arena's intro: frozen and harmless)
 			f.node.position = f.at
 			continue
@@ -649,8 +674,13 @@ func tick(dt: float) -> void:
 		if f.type == "plant":  # (down in its pipe, the picture sinks into the ground)
 			f.node.position.y -= PLANT_DEPTH * (1.0 - _plant_out(f))
 		_face(f, before)
+		var touch_r := maxf(f.reach, f.half_w) + SPIN_BOX * Tuning.CUTLASS_REACH + 1.0  # (past this nothing in _contact
+		touch_r *= touch_r                                                                 # or _push_player can happen)
 		for p: MapPlayer in world.players:
 			if p.bubble or p.out:
+				continue
+			var gp := p.global_position
+			if (gp.x - f.at.x) * (gp.x - f.at.x) + (gp.z - f.at.z) * (gp.z - f.at.z) >= touch_r:
 				continue
 			_contact(f, p)
 			if not f.alive or f.state == State.DYING:
