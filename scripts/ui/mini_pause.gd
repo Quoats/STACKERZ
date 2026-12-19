@@ -5,7 +5,9 @@ class_name MiniPause extends RefCounted
 ## and stops that player; everyone else keeps playing. Holding the button fills a ring,
 ## and then the full menu opens instead. The pause page lists what the full menu does:
 ## Resume, Inventory and Settings work right there, and the others open the full menu
-## at that row. The inventory page changes your colour, hat, costume and trail live.
+## at that row. The inventory page changes your colour, hat, costume and trail live, and
+## under those lists your favourites (Favourites: starred in the full inventory), grouped by
+## kind, each put on (or taken off, or a pet brought along) with one press.
 ##
 ## The host (a World or a WorldMap) provides: hud, players, _devices, lockstep and
 ##   mini_options() -> Array[String] ... the full pause menu's rows
@@ -20,6 +22,7 @@ var host: Node
 var menus: Dictionary = {}   # slot -> {menu, kind: "pause" / "inv", page: "main" / "settings" / "inv"}
 
 const INV_ROWS := ["Colour", "Hat", "Costume", "Trail"]
+const NO_FAVS := "No favourites yet"
 ## A costume's little picture: shoulders to thighs, so the outfit fills it (a whole figure is too small to see in a
 ## row), drawn taller than a row's other pictures (`scale`).
 const COSTUME_CROP := Rect2(53, 60, 24, 34)
@@ -263,6 +266,13 @@ func _inv_lines(slot: int) -> Array:
 	out.append("Costume   < %s >" % ("None" if c == "" else Costumes.name_of(c)))
 	var t := Session.trail_of(slot)
 	out.append("Trail   < %s >" % ("None" if t == "" else str(MapMenus.TRAILS[t][0])))
+	var favs := Favourites.list(slot)
+	for key in favs:  # (the kind, its picture, its name: "Hat   [crown]   Crown")
+		var on := Favourites.worn(slot, key)
+		out.append("%s   %s%s" % [Favourites.KIND_NAMES[Favourites.kind_of(key)], Favourites.name_of(key),
+			("  (following)" if Favourites.kind_of(key) == "pet" else "  (on)") if on else ""])
+	if favs.is_empty():
+		out.append(NO_FAVS)
 	if host.mini_has_full_inventory():
 		out.append("Full inventory")
 	out.append("Back" if menus[slot].page == "inv" and menus[slot].kind == "pause" else "Close")
@@ -283,7 +293,14 @@ func _show(slot: int, sel: int) -> void:
 			var title := SettingsRows.title()
 			m.set_page("%s %s" % [who, title], SettingsRows.lines(slot, true), sel)
 		_:
-			m.set_page("%s Inventory" % who, _inv_lines(slot), sel, look_icons(slot))
+			var icons := look_icons(slot)
+			var favs := Favourites.list(slot)
+			for i in favs.size():
+				icons[INV_ROWS.size() + i] = Favourites.icon(slot, favs[i])
+			m.set_page("%s Inventory" % who, _inv_lines(slot), sel, icons)
+			m.set_note("Star things in the full inventory to list them here" if favs.is_empty() else "")
+			return
+	m.set_note("")
 
 
 func _picked(row: int, slot: int) -> void:
@@ -322,8 +339,16 @@ func _picked(row: int, slot: int) -> void:
 				_change_setting(slot, row, 1)
 		_:
 			var lines := _inv_lines(slot)
+			var favs := Favourites.list(slot)
 			if row < INV_ROWS.size():
 				_cycle(slot, row, 1)
+			elif row < INV_ROWS.size() + favs.size():
+				_wear_fav(slot, row, favs[row - INV_ROWS.size()])
+			elif lines[row] == NO_FAVS:  # (the full inventory, where things are starred)
+				if host.mini_has_full_inventory():
+					host.mini_full(slot, "inv")
+				elif is_local(slot):
+					Sfx.play(&"ui_back")
 			elif lines[row] == "Full inventory":
 				host.mini_full(slot, "inv")
 			elif d.kind == "pause":
@@ -352,6 +377,22 @@ func _change_setting(slot: int, row: int, dir: int) -> void:
 		return
 	if SettingsRows.change(row, dir, slot):
 		host.mini_apply(slot)
+	if is_local(slot):
+		Sfx.play(&"ui_confirm")
+	_show(slot, row)
+
+
+## A favourite on (a worn one off again; a pet brought along or sent home).
+func _wear_fav(slot: int, row: int, key: String) -> void:
+	var why := Favourites.wear(slot, key)
+	if why != "":
+		if is_local(slot):
+			MapMenus._toast(host, why, slot, false)
+			Sfx.play(&"ui_back")
+		return
+	host.mini_apply(slot)
+	if Favourites.kind_of(key) == "pet":
+		host.hud.refresh_roster_card(slot)
 	if is_local(slot):
 		Sfx.play(&"ui_confirm")
 	_show(slot, row)

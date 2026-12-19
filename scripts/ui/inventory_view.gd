@@ -10,6 +10,9 @@ class_name InventoryView extends Control
 ##              the trail streaming out behind it).
 ##   Pets       every sprout kind (the ones not met yet as dark shapes), the one
 ##              under the cursor hopping big beside them; up to 12 follow you.
+##   Favourites everything starred on the other tabs (Run, or the star button under
+##              the try-on figure; a right click on a box), to put on from here and in
+##              the little inventory (Favourites). A starred box has a gold star.
 ## Only a view: the menu (driven by lockstep input) holds all the state, and
 ## the map calls refresh() every tick it's open.
 
@@ -55,7 +58,14 @@ var _preview_mats: Dictionary = {}  # looks() index -> its material (own and sav
 var _preview_trail: Trail  # the trail under the cursor, behind the try-on figure
 var _pet_3d: PetFigure  # ...on an island or in a level's 3D part: its live 3D model instead
 var _pet_view: TextureRect  # the Pets tab: the sprout under the cursor, instead of the figure
-var _cells: Dictionary = {}  # tab -> [{box, style}] (trails: also {trail, icon})
+var _cells: Dictionary = {}  # tab -> [{box, style, star}] (trails: also {trail, icon})
+var _fav_button: PanelContainer  # under the try-on figure: star / unstar what the cursor's on
+var _fav_star: TextureRect
+var _fav_label: Label
+var _fav_grid: GridContainer  # the Favourites tab: rebuilt when what's starred changes
+var _fav_empty: Label
+var _fav_keys: Array[String] = []
+var _fav_shown := -1  # (-1: the Favourites grid hasn't been built yet)
 
 
 func _init(p_menu) -> void:
@@ -129,7 +139,7 @@ func _build() -> void:
 	stack.add_child(_more_up)
 	_pages = [_build_powers(), _build_grid(MapMenus.Inventory.Tab.LOOKS), _build_grid(MapMenus.Inventory.Tab.HATS),
 		_build_grid(MapMenus.Inventory.Tab.COSTUMES), _build_grid(MapMenus.Inventory.Tab.TRAILS),
-		_build_grid(MapMenus.Inventory.Tab.PETS)]
+		_build_grid(MapMenus.Inventory.Tab.PETS), _build_favs()]
 	for pg in _pages:
 		stack.add_child(pg)
 	_more_down = _more_label("v more v")
@@ -201,6 +211,28 @@ func _build_preview() -> Control:
 	_preview_name.custom_minimum_size = Vector2(CROP.size.x * PREVIEW, 0)
 	_preview_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(_preview_name)
+	# The star button: what the cursor's on in (or out of) your favourites, for a mouse or a finger.
+	var holder := CenterContainer.new()
+	v.add_child(holder)
+	_fav_button = PanelContainer.new()
+	_fav_button.add_theme_stylebox_override("panel", UiKit.box(UiKit.TILE, Color(1, 0.85, 0.3, 0.6), 2, 12, 8))
+	holder.add_child(_fav_button)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.mouse_filter = MOUSE_FILTER_IGNORE
+	_fav_button.add_child(row)
+	_fav_star = TextureRect.new()
+	_fav_star.custom_minimum_size = Vector2(28, 28)
+	_fav_star.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_fav_star.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_fav_star.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_fav_star.mouse_filter = MOUSE_FILTER_IGNORE
+	_fav_star.pivot_offset = Vector2(14, 14)
+	row.add_child(_fav_star)
+	_fav_label = UiKit.text(20, Color(1, 0.9, 0.55))
+	_fav_label.mouse_filter = MOUSE_FILTER_IGNORE
+	row.add_child(_fav_label)
+	_on_tap(_fav_button, _tap_fav)
 	return v
 
 
@@ -303,11 +335,87 @@ func _build_grid(tab: int) -> Control:
 			none.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			box.add_child(none)
 		box.add_child(t)
+		cell.star = _star_badge(t)
 		_on_tap(box, _tap_item.bind(tab, k))
+		_on_right_click(box, _tap_star_item.bind(tab, k))
 		grid.add_child(box)
 		cells.append(cell)
 	_cells[tab] = cells
 	return grid
+
+
+## The gold star in a box's corner (shown on a favourite: _refresh_stars).
+func _star_badge(on: Control) -> TextureRect:
+	var star := TextureRect.new()
+	star.texture = Favourites.star()
+	star.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	star.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	star.mouse_filter = MOUSE_FILTER_IGNORE
+	star.anchor_left = 1.0
+	star.anchor_right = 1.0
+	star.offset_left = -22
+	star.offset_right = 6
+	star.offset_top = -8
+	star.offset_bottom = 20
+	star.pivot_offset = Vector2(14, 14)
+	star.visible = false
+	on.add_child(star)
+	return star
+
+
+## The Favourites tab: a grid of everything starred (filled in by _refresh_favs), or how to star things.
+func _build_favs() -> Control:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	_fav_grid = GridContainer.new()
+	_fav_grid.columns = MapMenus.Inventory.GRID_COLS
+	_fav_grid.add_theme_constant_override("h_separation", 8)
+	_fav_grid.add_theme_constant_override("v_separation", 8)
+	v.add_child(_fav_grid)
+	_fav_empty = UiKit.text(24, UiKit.SUB_COLOR)
+	_fav_empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_fav_empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_fav_empty.custom_minimum_size = Vector2((SWATCH_PX + 8) * MapMenus.Inventory.GRID_COLS, 0)
+	v.add_child(_fav_empty)
+	_cells[MapMenus.Inventory.Tab.FAVS] = []
+	return v
+
+
+func _rebuild_favs() -> void:
+	_fav_keys = menu.favs()
+	for c in _fav_grid.get_children():
+		_fav_grid.remove_child(c)
+		c.queue_free()
+	var cells: Array = []
+	for k in _fav_keys.size():
+		var key: String = _fav_keys[k]
+		var box := PanelContainer.new()
+		box.custom_minimum_size = Vector2(SWATCH_PX, SWATCH_PX)
+		var st := UiKit.box(UiKit.TILE, UiKit.LINE, 2, 10, 4)
+		box.add_theme_stylebox_override("panel", st)
+		var t := TextureRect.new()
+		t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		t.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		t.mouse_filter = MOUSE_FILTER_IGNORE
+		var ic := Favourites.icon(menu.slot, key)
+		t.texture = ic.get("texture")
+		t.material = ic.get("material")
+		t.modulate = ic.get("modulate", Color.WHITE)
+		if Favourites.kind_of(key) == "pet" and _three_d():
+			t.texture = Hud.pet_icon(int(Favourites.id_of(key)))
+		box.add_child(t)
+		var star := _star_badge(t)
+		star.visible = true
+		_on_tap(box, _tap_item.bind(MapMenus.Inventory.Tab.FAVS, k))
+		_on_right_click(box, _tap_star_item.bind(MapMenus.Inventory.Tab.FAVS, k))
+		_fav_grid.add_child(box)
+		cells.append({box = box, style = st, star = star, key = key})
+	_cells[MapMenus.Inventory.Tab.FAVS] = cells
+	_fav_shown = _fav_keys.size()
+	var how := "tap the star under the figure" if TouchPad.active() else ("press %s or right-click a box" % _cap("run"))
+	_fav_empty.text = "No favourites yet!\nOn the Looks, Hats, Costumes, Trails or Pets tab, %s to star it. It shows up here and in the little inventory, to put on in one press." % how
+	_fav_empty.visible = _fav_keys.is_empty()
 
 
 ## A trail's little picture: its bit (animated in _process), coloured as it's worn.
@@ -443,6 +551,61 @@ func refresh() -> void:
 			_refresh_trails()
 		MapMenus.Inventory.Tab.PETS:
 			_refresh_pets()
+		MapMenus.Inventory.Tab.FAVS:
+			_refresh_favs()
+	if tab != MapMenus.Inventory.Tab.POWERS:
+		_refresh_stars(tab)
+
+
+## The gold stars on a tab's boxes, and the star button. One that's just been starred pops in.
+func _refresh_stars(tab: int) -> void:
+	var cells: Array = _cells.get(tab, [])
+	for k in cells.size():
+		var c: Dictionary = cells[k]
+		var on := Favourites.has(menu.slot, menu.fav_key(tab, k))
+		var star: TextureRect = c.star
+		if on and not star.visible:
+			star.visible = true
+			_pop(star)
+		elif not on and star.visible:
+			star.visible = false
+	var key: String = menu.fav_key(tab, menu.sel)
+	var fav := Favourites.has(menu.slot, key)
+	_fav_button.visible = key != "" and menu.owns_fav(key)
+	if _fav_star.texture != Favourites.star(fav):
+		_fav_star.texture = Favourites.star(fav)
+		if fav:
+			_pop(_fav_star)
+	_fav_label.text = "Favourite!" if fav else "Favourite"
+
+
+## A little pop: in from nothing, past its size and back, with a twist.
+func _pop(c: Control) -> void:
+	c.scale = Vector2.ZERO
+	c.rotation = -0.6
+	var tw := c.create_tween().set_parallel()
+	tw.tween_property(c, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(c, "rotation", 0.0, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _refresh_favs() -> void:
+	if _fav_shown < 0 or menu.favs() != _fav_keys:
+		_rebuild_favs()
+		_window_grid(MapMenus.Inventory.Tab.FAVS)
+	var cells: Array = _cells[MapMenus.Inventory.Tab.FAVS]
+	for k in cells.size():
+		_mark(cells[k], k == menu.sel, Favourites.worn(menu.slot, str(cells[k].key)), false)
+	if _fav_keys.is_empty():
+		_preview_name.text = ""
+		_info.text = ""
+		_refresh_hints("Wear")
+		return
+	var key: String = _fav_keys[clampi(menu.sel, 0, _fav_keys.size() - 1)]
+	var kind := Favourites.kind_of(key)
+	_preview_name.text = "%s: %s" % [Favourites.KIND_NAMES[kind], Favourites.name_of(key)]
+	var on := Favourites.worn(menu.slot, key)
+	_info.text = ("Following you" if on else "Resting at home") if kind == "pet" else ("Wearing it" if on else "")
+	_refresh_hints(("Send home" if on else "Bring along") if kind == "pet" else "Wear")
 
 
 func _mark(cell: Dictionary, picked: bool, worn: bool, dim: bool) -> void:
@@ -584,8 +747,11 @@ func _refresh_hints(use: String) -> void:
 	if TouchPad.active():
 		_set_hints(["Tap a box to pick it, tap again:", use, "     ", "BACK", "Close"])
 		return
-	var hints := ["< >", "Pick", "     ", _cap("jump"), use, "     ", _cap("prev"), _cap("next"), "Tabs", "     ",
-		_cap("back"), "Close"]
+	var hints := ["< >", "Pick", "     ", _cap("jump"), use, "     "]
+	var fav_key: String = menu.fav_key(menu.tab, menu.sel)
+	if fav_key != "" and menu.owns_fav(fav_key) and _cap("run") != "":  # (only on something that can be starred)
+		hints.append_array([_cap("run"), "Unfavourite" if Favourites.has(menu.slot, fav_key) else "Favourite", "     "])
+	hints.append_array([_cap("prev"), _cap("next"), "Tabs", "     ", _cap("back"), "Close"])
 	if menu.tab == MapMenus.Inventory.Tab.POWERS and menu.can_drop_out() and _cap("spin") != "":
 		hints.append_array(["     ", _cap("spin"), "Drop out"])
 	if menu.tab == MapMenus.Inventory.Tab.PETS and _cap("spin") != "":
@@ -609,6 +775,14 @@ func _on_tap(c: Control, act: Callable) -> void:
 	c.mouse_filter = MOUSE_FILTER_STOP
 	c.gui_input.connect(func(e: InputEvent) -> void:
 		if (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT) 				or (e is InputEventScreenTouch and e.pressed):
+			c.accept_event()
+			act.call())
+
+
+## A right click on a box: the cursor goes there and stars it (or unstars it).
+func _on_right_click(c: Control, act: Callable) -> void:
+	c.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT:
 			c.accept_event()
 			act.call())
 
@@ -650,6 +824,27 @@ func _tap_item(tab: int, k: int) -> void:
 	_tap(steps)
 
 
+## The star button: Run, as the pad would press it.
+func _tap_fav() -> void:
+	_tap([Vector3(0, 0, InputFrame.RUN)] as Array[Vector3])
+
+
+func _tap_star_item(tab: int, k: int) -> void:
+	if int(menu.tab) != tab or k >= int(menu.count()):
+		return
+	var steps: Array[Vector3] = []
+	var at: int = menu.sel
+	var cols := MapMenus.Inventory.GRID_COLS
+	var dy := k / cols - at / cols
+	for r in absi(dy):
+		steps.append(Vector3(0, signi(dy), 0))
+		at = clampi(at + signi(dy) * cols, 0, int(menu.count()) - 1)
+	for c in absi(k - at):
+		steps.append(Vector3(signi(k - at), 0, 0))
+	steps.append(Vector3(0, 0, InputFrame.RUN))
+	_tap(steps)
+
+
 ## Giving a power-up: a friend's card tapped picks them; tapped again, they get it.
 func _tap_give(to: int) -> void:
 	if menu.stage != MapMenus.Inventory.Stage.GIVE:
@@ -671,7 +866,7 @@ func _tap_give(to: int) -> void:
 func _cap(action: String) -> String:
 	var device := int(menu.map._devices.get(menu.slot, -1000))
 	if device == -1000:  # not on this machine (online): the default pad names
-		return "[%s]" % {"jump": "A", "prev": "LB", "next": "RB"}.get(action, "B")
+		return "[%s]" % {"jump": "A", "prev": "LB", "next": "RB", "run": "X"}.get(action, "B")
 	var b := Bindings.hint_bind(device, action, true)
 	return "[%s]" % Bindings.bind_name(device, b) if b >= 0 else ""
 
@@ -703,8 +898,18 @@ func _process(delta: float) -> void:
 				mat = SpriteLibrary.material_for(Session.color_index_of(menu.slot), str(list[clampi(menu.sel, 0, list.size() - 1)]))
 			MapMenus.Inventory.Tab.HATS:  # (the list is "No hat", then every hat in order)
 				hat = clampi(menu.sel, 0, Hats.count()) - 1
-		_pose(_preview, _preview_hat, &"walk" if menu.tab == MapMenus.Inventory.Tab.TRAILS else &"idle",
-			int(_anim_t * (12.0 if menu.tab == MapMenus.Inventory.Tab.TRAILS else 7.0)) % 12, mat, hat)
+			MapMenus.Inventory.Tab.FAVS:  # the favourite under the cursor, tried on
+				var key := _fav_under()
+				var id := Favourites.id_of(key)
+				match Favourites.kind_of(key):
+					"look":
+						mat = Favourites.icon(menu.slot, key).get("material", mat)
+					"hat":
+						hat = Hats.index_of(id)
+					"costume":
+						mat = SpriteLibrary.material_for(Session.color_index_of(menu.slot), id)
+		var walking := _trail_under() != ""
+		_pose(_preview, _preview_hat, &"walk" if walking else &"idle", int(_anim_t * (12.0 if walking else 7.0)) % 12, mat, hat)
 	_try_on_trail()
 	_show_pet()
 	if menu.tab == MapMenus.Inventory.Tab.TRAILS:  # the icons play their bits' frames
@@ -715,6 +920,23 @@ func _process(delta: float) -> void:
 				((c.icon as TextureRect).texture as AtlasTexture).region = Trail.region(str(c.trail), 0, age)
 
 
+## The Favourites tab: the key under the cursor ("" for none).
+func _fav_under() -> String:
+	if menu.tab != MapMenus.Inventory.Tab.FAVS or _fav_keys.is_empty():
+		return ""
+	return _fav_keys[clampi(menu.sel, 0, _fav_keys.size() - 1)]
+
+
+## The trail the try-on figure shows ("" none): the Trails tab's, or a favourite trail's.
+func _trail_under() -> String:
+	if not _preview_box.visible:
+		return ""
+	if menu.tab == MapMenus.Inventory.Tab.TRAILS:
+		return menu.trails()[clampi(menu.sel, 0, menu.trails().size() - 1)]
+	var key := _fav_under()
+	return Favourites.id_of(key) if Favourites.kind_of(key) == "trail" else ""
+
+
 ## On an island or in a level's 3D part (the inventory's host is the 3D map): pets are shown as their 3D models there.
 func _three_d() -> bool:
 	return menu != null and menu.get("map") is Node3D
@@ -722,9 +944,10 @@ func _three_d() -> bool:
 
 ## The Pets tab: the sprout under the cursor hops where the figure stands.
 func _show_pet() -> void:
-	var on: bool = _preview_box.visible and menu.tab == MapMenus.Inventory.Tab.PETS
+	var fav := _fav_under()
+	var on: bool = _preview_box.visible and (menu.tab == MapMenus.Inventory.Tab.PETS or Favourites.kind_of(fav) == "pet")
 	_preview.visible = not on
-	var v: int = clampi(menu.sel, 0, Followers.VARIANTS - 1)
+	var v: int = clampi(int(Favourites.id_of(fav)) if menu.tab == MapMenus.Inventory.Tab.FAVS else menu.sel, 0, Followers.VARIANTS - 1)
 	var model := on and _three_d() and PetFigure.available(v)
 	if _pet_3d != null:
 		_pet_3d.visible = model
@@ -758,9 +981,7 @@ func _show_pet() -> void:
 
 ## The trail under the cursor, streaming out behind the try-on figure as it walks.
 func _try_on_trail() -> void:
-	var want := ""
-	if _preview_box.visible and menu.tab == MapMenus.Inventory.Tab.TRAILS:
-		want = menu.trails()[clampi(menu.sel, 0, menu.trails().size() - 1)]
+	var want := _trail_under()
 	if _preview_trail != null and _preview_trail.kind != want:
 		_preview_trail.queue_free()
 		_preview_trail = null

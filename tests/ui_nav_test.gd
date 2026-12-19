@@ -64,14 +64,14 @@ func _controllers() -> Array[Dictionary]:
 	var w := WiimoteBridge
 	return [
 		{name = "Keyboard", device = InputHub.KB_A, kind = "kb", up = KEY_W, down = KEY_S, left = KEY_A, right = KEY_D,
-			ok = KEY_SPACE, back = KEY_BACKSPACE, pause = KEY_ESCAPE, inv = KEY_TAB, next = KEY_E, prev = KEY_Q},
+			ok = KEY_SPACE, back = KEY_BACKSPACE, pause = KEY_ESCAPE, inv = KEY_TAB, next = KEY_E, prev = KEY_Q, fav = KEY_SHIFT},
 		{name = "Keyboard 2", device = InputHub.KB_B, kind = "kb", up = KEY_I, down = KEY_K, left = KEY_J, right = KEY_L,
 			ok = KEY_SEMICOLON, back = KEY_O, pause = KEY_P, inv = KEY_BACKSLASH, next = KEY_Y, prev = KEY_U},
 		{name = "Separate keyboard", device = KeyboardBridge.BASE - 1, kind = "board", up = 0x11, down = 0x1F, left = 0x1E, right = 0x20,
 			ok = 0x39, back = 0x0E, pause = 0x01, inv = 0x0F, next = 0x12},
 		{name = "Pad, stick", device = PAD, kind = "pad", up = "y-", down = "y+", left = "x-", right = "x+",
 			ok = JOY_BUTTON_A, back = JOY_BUTTON_B, pause = JOY_BUTTON_START, inv = JOY_BUTTON_BACK, view = JOY_BUTTON_BACK,
-			next = JOY_BUTTON_RIGHT_SHOULDER, prev = JOY_BUTTON_LEFT_SHOULDER},
+			next = JOY_BUTTON_RIGHT_SHOULDER, prev = JOY_BUTTON_LEFT_SHOULDER, fav = JOY_BUTTON_X},
 		{name = "Pad, D-pad", device = PAD, kind = "pad", up = JOY_BUTTON_DPAD_UP, down = JOY_BUTTON_DPAD_DOWN, left = JOY_BUTTON_DPAD_LEFT,
 			right = JOY_BUTTON_DPAD_RIGHT, ok = JOY_BUTTON_A, back = JOY_BUTTON_B, pause = JOY_BUTTON_START, inv = JOY_BUTTON_BACK, view = JOY_BUTTON_BACK},
 		{name = "Wii + Nunchuk, stick", device = w.BASE, kind = "wii", ext = 1, up = "y-", down = "y+", left = "x-", right = "x+",
@@ -561,6 +561,8 @@ func _lobby_inventory(lb: Node, i: int) -> void:
 	check(menu.sel == 1 + MapMenus.Inventory.GRID_COLS, "down moves down a row (%d)" % menu.sel)
 	check(int(Net.lobby[i].color) == colour and Session.level_index == level and not Net.lobby[i].ready,
 		"the card and the level stay put meanwhile")
+	if ctl.has("fav"):
+		await _favourites(lb, menu)
 	await press("back")
 	await ticks(3)
 	check(lb._inv_menu == null, "Back closes the inventory")
@@ -651,6 +653,62 @@ func _map() -> void:
 	check(not m._paused, "Back resumes the map")
 
 
+## Favourites in the full inventory: Run stars the thing under the cursor (a gold star pops onto its box), again
+## unstars it; they're kept with what the player owns; the Favourites tab lists them, and Jump there puts one on.
+func _favourites(lb: Node, menu) -> void:
+	var slot: int = menu.slot
+	var keep: Dictionary = Session.owned_of(slot).duplicate(true)
+	var o: Dictionary = keep.duplicate(true)
+	o.trails = ["hearts"]
+	o.trail = ""
+	o.favs = []
+	Session.set_owned(slot, o)
+	menu.tab = MapMenus.Inventory.Tab.TRAILS
+	menu.sel = menu.trails().find("hearts")
+	await ticks(2)
+	await press("fav")
+	await ticks(2)
+	var view = lb.get("_inv_view")
+	check(Favourites.has(slot, "trail:hearts") and (Session.owned_of(slot).favs as Array) == ["trail:hearts"],
+		"Run (%s) stars the trail, kept with what they own" % ctl.name)
+	check(view != null and view._cells[MapMenus.Inventory.Tab.TRAILS][menu.sel].star.visible, "...and its box gets a gold star")
+	check(view != null and view._hint_key.contains("Unfavourite"), "...the hints say Run unstars it now (%s)" % (view._hint_key if view else ""))
+	await press("fav")
+	check(not Favourites.has(slot, "trail:hearts"), "Run again unstars it")
+	menu.sel = menu.trails().find("sparkle")  # (not theirs)
+	await press("fav")
+	check(Favourites.of(slot).is_empty(), "something they don't have can't be starred")
+	menu.sel = 0  # (no trail)
+	await press("fav")
+	check(Favourites.of(slot).is_empty(), "...nor No trail")
+	menu.tab = MapMenus.Inventory.Tab.LOOKS
+	menu.sel = 2
+	await press("fav")
+	menu.tab = MapMenus.Inventory.Tab.TRAILS
+	menu.sel = menu.trails().find("hearts")
+	await press("fav")
+	check(Favourites.list(slot) == (["look:2", "trail:hearts"] as Array[String]), "favourites list grouped by kind (%s)" % str(Favourites.list(slot)))
+	menu.tab = MapMenus.Inventory.Tab.FAVS
+	menu.sel = 1
+	await ticks(3)
+	check(menu.count() == 2 and str(menu.lines()).contains("Trail: Heart Trail"), "the Favourites tab lists them (%s)" % str(menu.lines()))
+	check(view != null and view._cells[MapMenus.Inventory.Tab.FAVS].size() == 2 and not view._fav_empty.visible, "...as boxes")
+	await press("ok")
+	check(Session.trail_of(slot) == "hearts", "Jump on a favourite puts it on")
+	await press("fav")
+	await ticks(3)
+	check(Favourites.list(slot) == (["look:2"] as Array[String]) and menu.sel == 0, "Run there unstars it (it leaves the list)")
+	o = Session.owned_of(slot).duplicate(true)
+	o.favs = []
+	Session.set_owned(slot, o)
+	await ticks(3)
+	check(view != null and view._fav_empty.visible and view._fav_empty.text.contains("No favourites yet"), "with none: how to star things")
+	shot("Inventory favourites")
+	Session.set_owned(slot, keep)
+	menu.tab = MapMenus.Inventory.Tab.HATS
+	await ticks(2)
+
+
 ## The small pop-up, which is the same on both.
 func _mini_menu(host: Node, where: String) -> void:
 	var pos: Variant = host.players[0].global_position
@@ -711,6 +769,8 @@ func _mini_menu(host: Node, where: String) -> void:
 		on_screen(host._mini.menus[0].menu, "%s small inventory" % where)
 		await press("down")
 		check(host._mini.is_open(0) and host._mini.menus[0].menu.sel == 1, "%s: the inventory scrolls" % where)
+		if ctl.has("fav"):
+			await _mini_favourites(host, where)
 		await press("back")
 		await ticks(6)
 		check(not host._mini.is_open(0), "%s: Back closes the inventory" % where)
@@ -719,6 +779,40 @@ func _mini_menu(host: Node, where: String) -> void:
 	await ticks(4)
 	var moved: float = host.players[0].global_position.distance_to(pos)
 	check(moved < 90.0 and get_tree().current_scene == host, "%s: all that menu use didn't move the player or leave (%.1f)" % [where, moved])
+
+
+## The little inventory's favourites: none yet says how to get some; starred ones are listed under the four
+## lists, grouped by kind with their pictures, and a press puts one on.
+func _mini_favourites(host: Node, where: String) -> void:
+	var keep: Dictionary = Session.owned_of(0).duplicate(true)
+	var o: Dictionary = keep.duplicate(true)
+	o.favs = []
+	Session.set_owned(0, o)
+	var mp: MiniPause = host._mini
+	mp._show(0, 1)
+	var menu: MiniMenu = mp.menus[0].menu
+	check(menu.lines.has(MiniPause.NO_FAVS) and menu._note.visible and menu._note.text.contains("Star things"),
+		"%s: no favourites yet, and how to get some" % where)
+	var colour := Session.color_index_of(0)
+	var look := 5 if colour != 5 else 6
+	Favourites.toggle(0, "look:%d" % look)
+	Favourites.toggle(0, "trail:nope")  # (not a real one: left out)
+	mp._show(0, 1)
+	var row := MiniPause.INV_ROWS.size()
+	check(not menu.lines.has(MiniPause.NO_FAVS) and str(menu.lines[row]).begins_with("Colour   " + Session.look_name(look))
+		and menu.icons.has(row) and menu.lines.size() == row + 2 + int(host.mini_has_full_inventory()), "%s: the favourite is listed, with its picture (%s)" % [where, str(menu.lines)])
+	await ticks(16)
+	shot("%s small inventory favourites" % where)
+	for i in row - 1:
+		await press("down")
+	await press("ok")
+	await ticks(3)
+	check(Session.color_index_of(0) == look and host._mini.is_open(0), "%s: one press puts it on (%d)" % [where, Session.color_index_of(0)])
+	check(str(menu.lines[row]).ends_with("(on)"), "%s: ...and it says so" % where)
+	Session.roster[0].color = colour
+	host.mini_apply(0)
+	Session.set_owned(0, keep)
+	mp._show(0, 1)
 
 
 ## The full menu's rows, its Settings and its Controls.

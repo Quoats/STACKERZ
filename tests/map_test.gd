@@ -1144,6 +1144,8 @@ func _inventory_tests() -> void:
 	check((Session.parade[0] as Array).size() == Followers.MAX_PER_PLAYER, "twelve follow you at most")
 	Session.parade = keep_parade
 	await _press(0, InputFrame.NEXT)
+	check(inv.tab == MapMenus.Inventory.Tab.FAVS, "after Pets: Favourites")
+	await _press(0, InputFrame.NEXT)
 	check(inv.tab == MapMenus.Inventory.Tab.POWERS, "the tabs wrap round to Power-ups")
 	await _press(0, InputFrame.BACK)
 	Session.roster[0] = keep[0]
