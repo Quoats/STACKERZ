@@ -239,7 +239,7 @@ func _run() -> void:
 	var b := await _stress()
 	check(a[0] == b[0], "same inputs give identical results (deterministic sim)")
 	print("  simulation time per tick: %.3f ms (avg over 600 ticks, 12 players + 16 enemies)" % a[1])
-	check(a[1] < 3.0, "12-player tick well under budget (16.7 ms frame)")
+	check(a[1] < 3.0, "12-player tick well under budget (16.7 ms frame; %.2f ms)" % a[1])
 
 
 func _world3_tests() -> void:
@@ -1495,6 +1495,7 @@ func _new_worlds_tests() -> void:
 	_save_slot_tests()
 	await _trail_tests(sandbox)
 	await _new_power_tests(sandbox)
+	await _twin_tests(sandbox)
 	await _coin_drop_tests(sandbox)
 	await _block_pop_tests(sandbox)
 
@@ -1757,6 +1758,149 @@ func _new_power_tests(sandbox: int) -> void:
 	p(0).held_prop = null
 	rock.alive = false
 	Session.owned = keep
+
+
+## The Twin Berry: copies of you that take your inputs, pop at a hit, and do your jobs for you.
+func _twin_tests(sandbox: int) -> void:
+	print("== Twin Berry")
+	await boot(1, sandbox)
+	var at := Vector2(6.5 * Level.TILE, ground_y() - 2.0)
+	p(0).place(at, false)
+	p(0).facing = 1
+	await ticks(5)
+	check(World.POWER_NAMES.has("twin") and (load("res://scripts/entities/pickups.gd").POWER_KINDS as Array).has("twin")
+		and MapMenus.POWER_PRICES.has("twin") and Art.icon("power_twin") != null and Sfx.MIX.has("twin_split"),
+		"Twin Berry: named, placeable, sold, drawn and heard")
+	world.spawn("powerup", p(0).position + Vector2(0, -10), {"kind": "twin"})
+	await ticks(3)
+	var t: Player = world.twins[0] if world.twins.size() == 1 else null
+	check(t != null and t.twin_of == p(0) and p(0).powers.is_empty() and t.position.distance_to(p(0).position) < 70.0,
+		"touching a Twin Berry makes a copy of you beside you (not a held power-up)")
+	if t == null:
+		return
+	check(t.modulate.a < 1.0 and t.get_children().any(func(n: Node) -> bool: return n is Player.Tag and not n.visible),
+		"...see-through, and without your name tag")
+	await ticks(10)
+	var x0 := p(0).position.x
+	var tx0 := t.position.x
+	press(0, 0, 1.0); await ticks(30)
+	check(absf((p(0).position.x - x0) - (t.position.x - tx0)) < 1.0 and p(0).position.x - x0 > 50.0,
+		"the copy takes your input: it runs right with you (%.1f vs %.1f px)" % [p(0).position.x - x0, t.position.x - tx0])
+	press(0, J); await ticks(6)
+	check(not p(0).grounded and not t.grounded and t.velocity.y < 0.0, "...and jumps when you do")
+	press(0, 0); await until(func() -> bool: return p(0).grounded and t.grounded, 120)
+	p(0).give("speed")
+	await ticks(1)
+	check(t.has_power("speed"), "...and has your power-ups")
+	for i in 6:
+		p(0).give("twin")
+	check(world.twins_of(p(0)).size() == Tuning.MAX_TWINS, "more berries, more copies, up to %d" % Tuning.MAX_TWINS)
+	await ticks(40)  # (past the new ones' moment of safety)
+	var hit: Player = world.twins[1]
+	hit.invuln = 0.0
+	hit.hurt()
+	await ticks(1)
+	check(world.twins.size() == Tuning.MAX_TWINS - 1 and not world.twins.has(hit) and not p(0).dead and p(0).has_power("speed"),
+		"a hit pops just that copy (you keep your power-ups)")
+	var faller: Player = world.twins[0]
+	faller.place(Vector2(faller.position.x, world.level.bounds.end.y + Tuning.FALL_MARGIN + 50.0), false)
+	await ticks(1)
+	check(not world.twins.has(faller) and world.twins.size() == Tuning.MAX_TWINS - 2, "a copy that falls out pops too")
+	# A copy collects for you and stomps for you.
+	var c2: Player = world.twins[0]
+	var coins := Session.coins_of(0)
+	var coin: Entity = world.spawn("coin", c2.position + Vector2(0, -20))
+	await ticks(2)
+	check((not is_instance_valid(coin) or not coin.alive) and Session.coins_of(0) == coins + 1, "a copy's coin goes in your wallet")
+	var wk: Entity = world.spawn("walker", c2.position + Vector2(0, 0), {"speed": 0})
+	c2.place(Vector2(wk.position.x, wk.hit_rect().position.y - 140.0), false)
+	await until(func() -> bool: return not is_instance_valid(wk) or not wk.alive or wk.dying, 60)
+	check(not is_instance_valid(wk) or not wk.alive or wk.dying, "a copy stomps enemies")
+	# You go down with a copy left: it carries on as you.
+	await ticks(30)
+	var left := world.twins.size()
+	var heir: Player = world.twins[0]
+	var heir_at := heir.position
+	p(0).invuln = 0.0
+	p(0).powers.clear()
+	p(0).hurt()
+	check(not p(0).dead and p(0).position.distance_to(heir_at) < 1.0, "knocked out with a copy left: you carry on where it was")
+	await ticks(1)
+	check(world.twins.size() == left - 1 and not world.twins.has(heir), "...and that copy is used up")
+	p(0).die(false)
+	await ticks(1)
+	check(not p(0).dead and world.twins.is_empty(), "...as long as copies last")
+	p(0).die(false)
+	check(p(0).dead, "...then you go down as usual")
+	await ticks(130)
+	p(0).give("twin")
+	await ticks(1)
+	check(world.twins.size() == 1, "back in, a berry makes a copy again")
+	p(0).sit_out()
+	await ticks(1)
+	check(world.twins.is_empty(), "with you out, your copies go too")
+
+	print("== Twin Berry: plates, the goal, bots, minigames")
+	await boot(1, sandbox)
+	p(0).place(at, false)
+	p(0).give("twin")
+	var plate: Entity = world.spawn("plate", Vector2(at.x + 400.0, ground_y()), {"need": 1, "channel": 7})
+	world.twins[0].place(Vector2(plate.position.x, plate.position.y - Tuning.FEET_Y - 2.0), false)
+	await ticks(20)
+	check(plate.on, "a copy standing on a plate presses it")
+	await boot(1)
+	for i in 3:
+		p(0).give("twin")
+	await ticks(int(Tuning.TWIN_OFFSCREEN * 60.0) + 30)
+	var spread := world.twins.size() == 3
+	for a in world.twins:
+		for b in world.twins + [p(0)]:
+			spread = spread and (a == b or absf(a.position.x - b.position.x) > 20.0)
+	check(spread, "three berries at the level start: three copies, standing apart, still there after a while")
+	var g: Player = world.twins[0]
+	g.place(Vector2(world.goal_x - 5.0, world.level.ground_at(world.goal_x) - 20.0), false)
+	await ticks(2)
+	check(p(0).finished and absf(p(0).position.x - world.goal_x) > 200.0, "a copy reaching the goal finishes you")
+	await boot(2, sandbox)
+	world._devices[1] = BotBrain.DEVICE
+	p(0).place(at, false)
+	p(1).place(at + Vector2(-60.0, 0.0), false)
+	await ticks(5)
+	world.spawn("powerup", p(1).position + Vector2(0, -10), {"kind": "twin"})
+	await ticks(3)
+	check(world.twins_of(p(1)).size() == 1, "a bot picks one up and gets a copy")
+	var bt: Player = world.twins_of(p(1))[0]
+	var bx := bt.position.x
+	press(0, RUN, 1.0); await ticks(70); press(0, 0)
+	check(bt.position.x > bx + 100.0 and world.twins.has(bt), "...that follows along as the bot does")
+	await boot(2, 5)  # (a minigame: copies would muddle its scores)
+	p(0).give("twin")
+	check(world.twins.is_empty(), "no copies in minigames")
+
+	print("== Twin Berry: determinism")
+	var r1 := await _twin_run(sandbox)
+	var r2 := await _twin_run(sandbox)
+	check(r1[1] > 0 and r1[0] == r2[0], "copies are deterministic: same inputs, same state (%d copies left)" % r1[1])
+
+
+## Two players with copies mashing scripted inputs: [World.state_values() hash, copies left].
+func _twin_run(sandbox: int) -> Array:
+	await boot(2, sandbox)
+	for i in 2:
+		p(i).place(Vector2(6.5 * Level.TILE + i * 90.0, ground_y() - 2.0), false)
+		for k in 3:
+			p(i).give("twin")
+	world.spawn("walker", Vector2(14.0 * Level.TILE, ground_y()), {})
+	scripted = func(slot: int, tk: int) -> Vector3:
+		var h := hash(slot * 7919 + int(tk / 11))
+		var buttons := 0
+		if h & 16: buttons |= J
+		if h & 32: buttons |= RUN
+		if h % 17 == 0: buttons |= SPIN
+		return Vector3(float(h % 3 - 1), 0, buttons)
+	await ticks(300)
+	scripted = Callable()
+	return [hash(world.state_values()), world.twins.size()]
 
 
 ## Bots (BotBrain): they follow the first human, warp when left behind, and can be stacked on.

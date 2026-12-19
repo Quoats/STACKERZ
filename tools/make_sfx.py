@@ -810,6 +810,14 @@ def mount_saucer_pound():
     return mix(_thud(100, 36, 0.35, 0.9), zap)
 
 
+def twin_split():
+    """The Twin Berry: a bubbly pop, then the same little run twice, the copy a fifth higher (no noise)."""
+    pop = osc(sweep(300, 1400, 0.08), "sine") * env(int(SR * 0.08), 0.002, 20) * 0.4
+    a = arp(["E5", "G5", "B5", "E6"], 0.04, "square", 0.25, 7, tail=0.06) * 0.28
+    b = arp(["B5", "D6", "F#6", "B6"], 0.04, "triangle", 0.5, 7, tail=0.12) * 0.4
+    return mix(pop, seq(np.zeros(int(SR * 0.03)), a), seq(np.zeros(int(SR * 0.14)), b))
+
+
 MOUNT_SOUNDS = [mount_lizard_sprint, mount_lizard_pound, mount_yak_sprint, mount_yak_pound, mount_bat_sprint,
                 mount_bat_pound, mount_horse_sprint, mount_horse_pound, mount_turtle_sprint, mount_turtle_pound,
                 mount_camel_sprint, mount_camel_pound, mount_saucer_sprint, mount_saucer_pound]
@@ -821,7 +829,7 @@ SOUNDS = [jump, double_jump, land, land_hard, skid, spin, grab, throw, bounce, r
           stomp, kick, hurt, die, coin, medal, rescue, switch, gate, spring, cannon, thud,
           boss_hit, boss_down, roar, talk, pipe, secret, bubble, pop, lens_open, lens_tick, lens_break, bubble_swoosh, bubble_bonk, one_up, lose, game_over,
           pound, mount, flutter, cheer, crumble, bumper, boom, snort, puff, beam_out, beam_in, tp_join, tp_leave,
-          wall_slide, wall_jump, fireball, hammer, jet, coins_lost, boss_sting, pound_jump, roll_boost, bonk] + MOUNT_SOUNDS + [sprint_on, alarm, zap, stump_thwomp]  # (new ones at the end: the noise seed keeps the rest identical)
+          wall_slide, wall_jump, fireball, hammer, jet, coins_lost, boss_sting, pound_jump, roll_boost, bonk] + MOUNT_SOUNDS + [sprint_on, alarm, zap, stump_thwomp, twin_split]  # (new ones at the end: the noise seed keeps the rest identical)
 
 
 def write(name, x):

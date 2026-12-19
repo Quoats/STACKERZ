@@ -7,7 +7,7 @@ class_name MapMenus
 ## What the shop sells, and for how much.
 const POWER_PRICES := {"speed": 30, "jump": 30, "triple_jump": 40, "wings": 60, "lasso": 50, "spurs": 50,
 	"cutlass": 60, "parrot": 60, "ankh": 80, "sun_disc": 60, "blaster": 70, "moon_boots": 60, "bubbles": 60, "bow": 60,
-	"fire_flower": 70, "hammer": 70, "claws": 60, "jetpack": 80, "magnet": 50,
+	"fire_flower": 70, "hammer": 70, "claws": 60, "jetpack": 80, "magnet": 50, "twin": 90,
 	"star": 100}
 const LIFE_PRICE := 50
 ## What each power-up does once you have it in a level (the shop says it under the list).
@@ -27,7 +27,9 @@ const POWER_INFO := {"speed": "Run faster.", "jump": "Jump higher.",
 	"hammer": "Spin tosses a hammer that smashes through enemies and bricks.",
 	"claws": "Grip and climb walls (hold Up), and wall jump off the same wall again and again.",
 	"jetpack": "After your double jump, hold Jump to fly up (it refuels on the ground).",
-	"magnet": "Nearby coins fly to you.", "1up": "One more life."}
+	"magnet": "Nearby coins fly to you.",
+	"twin": "A copy of you pops out and does everything you do. A hit pops it; get more for a bigger crew.",
+	"1up": "One more life."}
 ## How a bought power-up gets used.
 const POWER_HOWTO := "Bought ones wait in your inventory: open it, pick one and who gets it, and they start the next level with it."
 const HAT_PRICE := 150
@@ -56,7 +58,7 @@ const TRAILS := {"sparkle": ["Sparkle Trail", 100], "hearts": ["Heart Trail", 12
 	"fireworks": ["Firework Trail", 300], "bones": ["Bone Trail", 160], "nebula": ["Nebula Trail", 320]}
 ## Toad house prizes.
 const CHEST_PRIZES: Array[String] = ["speed", "jump", "triple_jump", "wings", "parrot", "moon_boots", "jetpack",
-	"magnet", "star"]
+	"magnet", "twin", "star"]
 const SLOT_FACES: Array[String] = ["speed", "jump", "star", "wings", "coin", "1up"]
 
 

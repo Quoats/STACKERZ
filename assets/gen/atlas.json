@@ -9667,6 +9667,20 @@
    },
    "ink": "res://assets/gen/sprites/ink/power_magnet.png"
   },
+  "power_twin": {
+   "path": "res://assets/gen/sprites/power_twin.png",
+   "w": 60,
+   "h": 48,
+   "anims": {
+    "glow": [
+     0,
+     2,
+     4,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/power_twin.png"
+  },
   "hammer_shot": {
    "path": "res://assets/gen/sprites/hammer_shot.png",
    "w": 56,

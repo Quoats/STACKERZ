@@ -38,7 +38,7 @@ func tick(dt: float) -> void:
 		hit("spin", position.x)
 	if type == "plate":
 		weight = 0
-		for p in world.players:
+		for p in world.bodies():  # (a Twin Berry copy weighs in too)
 			if p.is_dead() or p.carrier != null or not p.grounded:
 				continue
 			if absf(p.position.x - position.x) < 40.0 and absf(p.position.y + Tuning.FEET_Y - position.y) < 8.0:

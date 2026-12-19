@@ -231,6 +231,9 @@ const PUSH_SHARE := 0.7         # how much horizontal velocity is shared on a bu
 # --- Power-ups (seconds / multipliers) ---
 const STAR_TIME := 8.0
 const MAX_POWERS := 4           # power-ups you can hold at once (movement ones stack; each hit costs one)
+const MAX_TWINS := 4            # Twin Berry: copies of you at once (World.add_twin)
+const TWIN_OFFSCREEN := 3.0     # ...a copy left off the screen this long pops
+const TWIN_GAP := 40.0          # ...and each new one appears this far beside you (or the last copy)
 
 # --- PvP (the "pvp" rule, and Battle) ---
 const PVP_KNOCK_X := 520.0      # a hit knocks you this fast sideways (times the attack's strength)...

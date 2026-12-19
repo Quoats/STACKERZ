@@ -5,7 +5,7 @@ extends Entity
 
 const POWER_KINDS := ["speed", "jump", "triple_jump", "star", "1up", "wings",
 	"lasso", "spurs", "cutlass", "parrot", "ankh", "sun_disc", "blaster", "moon_boots", "bubbles", "bow",
-	"fire_flower", "hammer", "claws", "jetpack", "magnet"]
+	"fire_flower", "hammer", "claws", "jetpack", "magnet", "twin"]
 
 var kind := ""
 var n := 1

@@ -16,7 +16,7 @@ const SCALE := 2.5  # the 22 px chest art, in game pixels
 const TIERS: Array[String] = ["wood", "iron", "gold", "crystal"]
 const ODDS: Array[int] = [50, 80, 95, 100]  # "auto": cumulative chances out of 100
 const POWERS: Array[String] = ["speed", "jump", "triple_jump", "wings", "lasso", "spurs", "cutlass", "parrot",
-	"ankh", "sun_disc", "blaster", "moon_boots", "bubbles", "bow", "fire_flower", "hammer", "claws", "jetpack", "magnet", "star"]
+	"ankh", "sun_disc", "blaster", "moon_boots", "bubbles", "bow", "fire_flower", "hammer", "claws", "jetpack", "magnet", "twin", "star"]
 const SKINS := {"meadow": "wood", "snow": "snow", "cave": "cave", "castle": "castle", "haunt": "haunt",
 	"manor": "manor", "roost": "roost", "west": "west", "pirate": "pirate", "desert": "desert", "alien": "alien"}
 
