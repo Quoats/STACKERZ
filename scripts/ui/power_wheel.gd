@@ -15,6 +15,7 @@ const R_IN := 60.0         # ...and its hole, where what you hold now shows
 const GROW := 20.0         # the slice pointed at reaches out this much further
 const GAP := 0.035         # between slices (radians, each side)
 const ICON := 46.0
+const PILL := 64.0         # room under the ring for the name plate
 const OPEN_TIME := 0.14
 const CLOSE_TIME := 0.18
 const BG := Color(0.04, 0.05, 0.1, 0.6)
@@ -170,7 +171,7 @@ func _place() -> void:
 	if _hud.mini_from_top(slot):
 		c.y = card.end.y + r + 40.0 * k
 	else:
-		c.y = card.position.y - r - 8.0 * k
+		c.y = card.position.y - r - PILL * k  # (its name plate under the ring clears the card)
 	var view := get_viewport_rect().size
 	c.x = clampf(c.x, r + 8.0, maxf(view.x - r - 8.0, r + 8.0))
 	c.y = clampf(c.y, r + 8.0, maxf(view.y - r - 48.0 * k, r + 8.0))
