@@ -205,7 +205,7 @@ func _ready() -> void:
 	cur[0] = Vector3(0, 0, InputFrame.POUND)  # RT (a keyboard F sends it too on the map)
 	await ticks(2)
 	cur[0] = Vector3.ZERO
-	for i in 120:
+	for i in 120 + int(map_node.DOOR_TIME * 60.0):  # (in through its door first: WorldMap._tick_door)
 		await get_tree().process_frame
 		if get_tree().current_scene is World:
 			break
@@ -3629,6 +3629,39 @@ func _bridge_tests() -> void:
 	var at: Vector3 = map_node.players[0].global_position
 	check(Vector2(at.x - end.x, at.z - end.z).length() < 6.0 and Vector2(at.x - pipe.x, at.z - pipe.z).length() > 10.0,
 		"...arriving at World 2's bridge back, not its pipe")
+	# A level's door: up onto its doorstep, the door swings wide, a wave, in they go shrinking - then (not here) the level.
+	var lv_node: Dictionary = map_node.map.node("2-1")
+	var keep_all: bool = Session.map_unlock_all
+	Session.map_unlock_all = true
+	var walker: MapPlayer = map_node.players[0]
+	var ent: Node3D = (map_node._node_vis.get("2-1", {}) as Dictionary).get("door")
+	var door_mesh: Node3D = ent.get_node_or_null(^"Door") if ent != null else null
+	check(door_mesh != null, "a level's entrance has a door of its own to swing")
+	var lc: Vector3 = map_node.map.cell_top(map_node.map.node_cell(lv_node))
+	walker.global_position = lc + Vector3(0, MapPlayer.FEET + 0.5, 0.8)
+	await ticks(3)
+	map_node._activate(lv_node, walker)
+	check(not map_node._door.is_empty() and not map_node._leaving and walker.diving, "a level's door starts the way in, not the level")
+	var door_poses := {}
+	var widest := 0.0
+	var smallest := 1.0
+	for i in int(map_node.DOOR_SHUT * 60.0):
+		await ticks(1)
+		door_poses[walker.dive_pose] = true
+		if door_mesh != null:
+			widest = maxf(widest, -door_mesh.rotation.y)
+		smallest = minf(smallest, walker.dive_k.x)
+	check(not map_node._leaving and widest > EntranceModels.WIDE * 0.95 and door_poses.has("run") and door_poses.has("dance_cheer")
+		and smallest < 0.5 and walker.dive_gone and not walker.visible, "...it swings wide, they wave and shrink away in through it (%s, %.2f, %.2f)" % [door_poses.keys(), widest, smallest])
+	map_node._door = {}  # (stopped short of the level: the rest of this test stays out here)
+	walker.diving = false
+	walker.dive_pose = ""
+	walker.dive_gone = false
+	walker.dive_pets_t = -1.0
+	walker.dive_k = Vector2.ONE
+	EntranceModels.swing(ent, 0.0)
+	Session.map_unlock_all = keep_all
+	await ticks(3)
 	# A stump: the dive first (run up, vault on, arms up, sucked down, pets after), then off - on its own ticks.
 	var stump: Dictionary = map_node.map.node("back1")
 	var p1: MapPlayer = map_node.players[0]

@@ -56,6 +56,7 @@ static func clear_cache() -> void:
 	_vcolor_mat = null
 	_terrain_shader = null
 	TreeModels.clear_cache()
+	EntranceModels.clear_cache()
 	WorldTrees.clear_cache()
 	InkLines.clear_cache()
 	_grass_shader = null
@@ -350,7 +351,7 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 	var medal: Callable = state.get("medal", func(_k: String, _i: int) -> bool: return false)
 	var taken: Callable = state.get("taken", func(_k: String) -> bool: return false)
 	var collide: bool = state.get("collide", true)
-	var out := {"blocks": [], "coins": [], "interactives": [], "medals": {}, "chests": [], "enemies": [], "things": [], "props": [], "portals": [], "crowns": [],
+	var out := {"blocks": [], "coins": [], "interactives": [], "medals": {}, "doors": {}, "chests": [], "enemies": [], "things": [], "props": [], "portals": [], "crowns": [],
 		"arenas": [], "crumbles": [], "loose": []}
 	var chunked: bool = state.get("chunked", false)  # (the World Editor: terrain in chunks it rebuilds one by one)
 	var t := {"mesh": terrain_chunks(m), "body": null} if chunked else terrain(m, collide, Rect2i(), true, SHORES)
@@ -459,27 +460,21 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 		var ns := node_scale(m, type)  # (the open islands: places as big as places, next to you)
 		match type:
 			"level":
-				pedestal(st, top, 1.95 * ns, 0.45)  # (wider, never taller: you still step up onto it)
+				# a themed doorway on its doorstep (EntranceModels): the step as wide as the node, never taller (you
+				# still step up onto it), the house on its back half solid, so players stand in front of its door
+				var boss := bool(n.get("boss", false))
+				var door := EntranceModels.LOCKED if not open else (EntranceModels.CLEARED if cleared.call(n) else EntranceModels.OPEN)
+				var way_in := EntranceModels.instance(m.theme, not has_tiles(str(n.get("level", ""))), boss, door)
+				var sink := EntranceModels.DAIS_H * (ns - 1.0)  # (grown: sunk so the step stays DAIS_H high)
+				way_in.scale = Vector3.ONE * ns
+				way_in.position = top - Vector3(0, sink, 0)
+				parent.add_child(way_in)
+				out.doors[n.get("id", "")] = way_in  # (its door swings as someone goes in: WorldMap._tick_door)
 				box_collider(solids, top + Vector3(0, 0.225, 0), Vector3(1.95 * ns, 0.45, 1.95 * ns))
-				var mini := miniature(str(n.get("level", "")), 1.75)
-				if mini != null:
-					# on the back half of the pedestal, and solid: players stand in front of it
-					# (still on the node) instead of inside it
-					mini.scale = Vector3.ONE * ns
-					mini.position = top + Vector3(0, 0.45, -0.55 * ns)
-					var bb := mini.get_aabb()
-					box_collider(solids, mini.position + bb.get_center(), bb.size)
-					if not open:
-						var mm := vcolor_material().duplicate() as StandardMaterial3D
-						mm.albedo_color = Color(0.35, 0.35, 0.4)
-						mini.material_override = mm
-					parent.add_child(mini)
-				var flag_at := Node3D.new()
-				flag_at.position = top + Vector3(0.82 * ns, 0.45, 0.7 * ns)
-				flag_at.scale = Vector3.ONE * ns
-				parent.add_child(flag_at)
-				flag(flag_at, Vector3.ZERO, cleared.call(n), bool(n.get("boss", false)))
-				label(parent, top + Vector3(0, 3.5 * ns, 0.1), str(n.get("id", "")) if open else "?", int(48 * sqrt(ns)))
+				var house_box := EntranceModels.solid(boss)
+				box_collider(solids, way_in.position + house_box.get_center() * ns, house_box.size * ns)
+				var over := EntranceModels.height(boss) * ns - sink  # (the crowns and the label float over its roof)
+				label(parent, top + Vector3(0, maxf(3.5 * ns, over + 0.9 * sqrt(ns)), 0.1), str(n.get("id", "")) if open else "?", int(48 * sqrt(ns)))
 				var medals: Array[Sprite3D] = []
 				var key := str(n.get("level", ""))
 				for i in 3:
@@ -488,7 +483,7 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 					sp.pixel_size = 0.012 * sqrt(ns)
 					sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 					sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-					sp.position = top + Vector3((i - 1) * 0.45 * sqrt(ns), 2.15 * ns, 0.1)
+					sp.position = top + Vector3((i - 1) * 0.45 * sqrt(ns), maxf(2.15 * ns, over + 0.25 * sqrt(ns)), 0.1)
 					sp.modulate = Color.WHITE if medal.call(key, i + 1) else Color(0.2, 0.2, 0.25, 0.75)
 					sp.visible = open
 					parent.add_child(sp)
@@ -1481,19 +1476,6 @@ static func label(parent: Node3D, at: Vector3, text: String, size: int) -> Label
 	l.position = at
 	parent.add_child(l)
 	return l
-
-
-static func flag(parent: Node3D, at: Vector3, cleared: bool, boss: bool) -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	cbox(st, at + Vector3(-0.03, 0, -0.03), at + Vector3(0.03, 1.4, 0.03), Color(0.9, 0.9, 0.92))
-	cbox(st, at + Vector3(-0.07, 1.4, -0.07), at + Vector3(0.07, 1.54, 0.07), Color(1.0, 0.8, 0.2))
-	var col := Color(1.0, 0.78, 0.15) if cleared else (Color(0.85, 0.2, 0.2) if boss else Color(0.95, 0.95, 0.95))
-	cbox(st, at + Vector3(0.03, 1.0, -0.02), at + Vector3(0.48, 1.36, 0.02), col)
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	mi.material_override = vcolor_material()
-	parent.add_child(mi)
 
 
 static func tree(parent: Node3D, at: Vector3, c: Vector2i, theme: String) -> void:
@@ -3156,112 +3138,13 @@ static func water_tint(theme: String) -> Color:
 
 
 # ============================================================================
-# Level miniatures
+# Level entrances (EntranceModels)
 # ============================================================================
 
-## A voxel model of a slice of the level file, `width` units wide.
-static func miniature(level_path: String, width: float) -> MeshInstance3D:
+## Whether a level has a side-on tile map (a 2D level), not just a 3D course.
+static func has_tiles(level_path: String) -> bool:
 	var d = Content.json(level_path)
-	if not d is Dictionary:
-		return null
-	var rows: Array = d.get("tiles", [])
-	if rows.is_empty():  # (a 3D-only level: no side-on slice to show)
-		return null
-	var theme := str(d.get("theme", "meadow"))
-	var mini: Dictionary = Art.theme_info(theme).get("mini", {})
-	var top_c := Color(mini.get("top", "#4caf3a"))
-	var side_c := Color(mini.get("side", "#8a5a34"))
-	var alt_c := Color(mini.get("alt", "#8d8f96"))
-	var ledge_c := Color(mini.get("ledge", "#a0703c"))
-	var liquid_c := Color(mini.get("liquid", "#3d8fe0"))
-	var h := rows.size()
-	var w := 0
-	for r in rows:
-		w = maxi(w, str(r).length())
-	for e in d.get("entities", []):  # bonus rooms past the end are a secret
-		if e is Dictionary and e.get("type", "") == "room":
-			w = mini(w, int(e.get("x", w)) - 2)
-	var span := 26
-	# pick the busiest window of the level
-	var best := 0
-	var best_x := 0
-	for x0 in range(0, maxi(1, w - span), 3):
-		var count := 0
-		for y in h:
-			var row: String = rows[y]
-			for x in range(x0, mini(x0 + span, row.length())):
-				if row[x] != ".":
-					count += 1 + int(row[x] in "?B=p")
-		if count > best:
-			best = count
-			best_x = x0
-	var vs := width / span
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var first_row := h
-	for y in h:
-		if str(rows[y]).substr(best_x, span).replace(".", "").replace("o", "") != "":
-			first_row = mini(first_row, y)
-	for y in range(first_row, h):
-		var row: String = rows[y]
-		for i in span:
-			var x := best_x + i
-			if x >= row.length():
-				continue
-			var c := row[x]
-			if c == "." or c == "o":
-				continue
-			var col := side_c
-			var depth := 0.8
-			var vy := vs * 1.35  # chunkier vertically so it reads from the high camera
-			var y_bot := (h - 1 - y) * vy
-			var y_top := y_bot + vy
-			match c:
-				"#", "/", "\\":
-					var above := row if y == 0 else str(rows[y - 1])
-					col = top_c if y == 0 or x >= above.length() or not above[x] in "#%/\\" else side_c
-				"%":
-					col = alt_c
-				"=":
-					col = ledge_c
-					y_bot = y_top - vy * 0.35
-					depth = 0.6
-				"~":
-					col = liquid_c
-				"p":
-					col = Color(0.25, 0.7, 0.3)
-					depth = 0.55
-				"-":
-					y_bot = y_top - vy * 0.5
-				"B", "C":
-					col = Color(0.75, 0.4, 0.2)
-					depth = 0.4
-				"?":
-					col = Color(0.98, 0.78, 0.2)
-					depth = 0.4
-				"^":
-					col = Color(0.8, 0.82, 0.86)
-					y_top = y_bot + vy * 0.6
-					depth = 0.2
-				"I":
-					col = Color(0.62, 0.88, 0.98)
-				"N":
-					col = Color(1.0, 0.45, 0.7)
-					depth = 0.5
-				"<", ">":
-					col = Color(0.42, 0.44, 0.5)
-				"X":
-					col = Color(0.78, 0.6, 0.36)
-					depth = 0.5
-				"|":
-					col = Color(0.65, 0.45, 0.25)
-					depth = 0.15
-			var xl := -width * 0.5 + i * vs
-			cbox(st, Vector3(xl, y_bot, -depth * 0.5), Vector3(xl + vs, y_top, depth * 0.5), col)
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	mi.material_override = vcolor_material()
-	return mi
+	return d is Dictionary and not (d.get("tiles", []) as Array).is_empty()
 
 
 # ============================================================================

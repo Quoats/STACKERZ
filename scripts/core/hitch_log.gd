@@ -30,6 +30,8 @@ var split := 0  # (`&split=N`: N players on this machine, spread over the island
 var _split_t := 0.0
 var bots := 0  # (`&bots=N`: N bots drop in on the island - a measure of a full house)
 var far := 1.0  # (`&far=K`: the island camera K times further out - a look at something tall)
+var door := ""  # (`&door=2-1`: P1 goes in through that level's door, in slow motion - a look at the way in)
+var _door_t := 0.0
 
 
 func _ready() -> void:
@@ -61,6 +63,16 @@ func _ready() -> void:
 			split = clampi(int(str(spv)), 0, 8) if spv != null and str(spv).is_valid_int() else 0
 			var bv: Variant = JavaScriptBridge.eval("(new URLSearchParams(location.search)).get('bots') || ''", true)
 			bots = clampi(int(str(bv)), 0, 23) if bv != null and str(bv).is_valid_int() else 0
+			var isl: Variant = JavaScriptBridge.eval("(new URLSearchParams(location.search)).get('island') || ''", true)
+			if isl != null and str(isl).is_valid_filename() and str(isl) != "":  # (`&island=world_2`: start on that island)
+				Session.map_path = "res://maps/%s.json" % str(isl)
+				Session.map_override = Session.map_path  # (the lobby asks map_for_level which island)
+			var cl: Variant = JavaScriptBridge.eval("(new URLSearchParams(location.search)).get('cleared') || ''", true)
+			if cl != null and str(cl) != "":  # (`&cleared=w2_1,w2_2`: those levels count as cleared - a look at the islands' doors)
+				for lv in str(cl).split(","):
+					Session.stats["res://levels/%s.json" % lv] = {"medals": 1, "rescued": 0, "best": 0.0}
+			var dr: Variant = JavaScriptBridge.eval("(new URLSearchParams(location.search)).get('door') || ''", true)
+			door = str(dr) if dr != null else ""
 			var vr: Variant = JavaScriptBridge.eval("(new URLSearchParams(location.search)).get('vram') || ''", true)
 			if vr != null and str(vr) != "":
 				_vram_at = maxf(float(str(vr)), 1.0) if str(vr).is_valid_float() else 8.0
@@ -167,6 +179,16 @@ func _process(_delta: float) -> void:
 				Session.set_owned(slot, o)
 				p.call(&"set_trail", trail)
 			_at = Vector2i(-1, -1)
+	if door != "" and _at.x < 0 and sname == "map.tscn" and not Loading.busy() and not scene.get("players").is_empty():
+		_door_t += _delta
+		if _door_t > 4.0:  # (the way in, a fifth the speed: the screenshots catch it mid-swing)
+			var n: Dictionary = (scene.get("map") as MapData).node(door)
+			if not n.is_empty():
+				Engine.time_scale = 0.2
+				scene.call(&"_start_door", n, scene.get("players")[0])
+			door = ""
+	if Engine.time_scale < 1.0 and sname != "map.tscn":
+		Engine.time_scale = 1.0
 	if _drop_at != Vector3.INF and sname == "map.tscn" and Input.is_key_pressed(KEY_F9) and not _f9:  # (F9: back up there)
 		(scene.get("players")[0] as Node3D).global_position = _drop_at
 		scene.get("players")[0].set(&"velocity", Vector3.ZERO)

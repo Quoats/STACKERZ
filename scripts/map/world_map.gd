@@ -137,6 +137,7 @@ var _beam := Beam.NONE
 var _pop := {}   # out of a stump on arrival: {t, centre, land: {slot: spot}, at: {slot: launch time}, end} (_tick_pop)
 var _pop_pending := {}  # the stump they came out of, till the island starts (_start_opening)
 var _dive := {}  # into a stump: {p, t, from, centre, r, dir, land_from} (_tick_dive), else empty
+var _door := {}  # into a level through its door: {p, t, from, front, inside, mouth, ent, path, id} (_tick_door)
 var _beam_t := 0.0
 var _beam_target: Dictionary = {}
 var _beam_world := ""      # fast travel to another world: its map (the beam takes everyone there)
@@ -501,7 +502,7 @@ func _build_world() -> void:
 	mounts = MapMounts.new(self, map, props)
 	bubbles = MapBubbles.new(self)
 	for id: String in made.medals:
-		_node_vis[id] = {"medals": made.medals[id]}
+		_node_vis[id] = {"medals": made.medals[id], "door": made.get("doors", {}).get(id)}
 
 
 func _pipe_label(n: Dictionary) -> String:
@@ -1341,7 +1342,7 @@ func _mouse_camera() -> bool:
 	if Session.mouse_freed:
 		return false  # (let go for the Windows key / another window: till a click back in)
 	if (input_provider.is_valid() and lockstep == null) or players.is_empty() or _menu != null or _paused \
-			or _leaving or _opening_t > 0.0 or _beam != Beam.NONE or not _dive.is_empty() or not _pop.is_empty():
+			or _leaving or _opening_t > 0.0 or _beam != Beam.NONE or not _dive.is_empty() or not _door.is_empty() or not _pop.is_empty():
 		return false
 	for slot in cam_slots():
 		if Bindings.is_keyboard(int(_devices.get(slot, 0))) and not _in_a_menu(slot):
@@ -1625,7 +1626,7 @@ func _tick(dt: float) -> void:
 		return
 	if lockstep != null:
 		_own.step()  # (each player's own full menu online: they stand still, everyone else plays on; first, so its presses are its own)
-	if _menu == null and not _paused and _opening_t <= 0.0 and _beam == Beam.NONE and _dive.is_empty() and _pop.is_empty():
+	if _menu == null and not _paused and _opening_t <= 0.0 and _beam == Beam.NONE and _dive.is_empty() and _door.is_empty() and _pop.is_empty():
 		_mini.tick(dt)  # (opens them, steers them, and stops the players who have one open)
 	elif not _mini.menus.is_empty():
 		_mini.close_all()
@@ -1642,6 +1643,9 @@ func _tick(dt: float) -> void:
 		return
 	if not _dive.is_empty():
 		_tick_dive(dt)
+		return
+	if not _door.is_empty():
+		_tick_door(dt)
 		return
 	if not _pop.is_empty():
 		_tick_pop(dt)
@@ -1844,7 +1848,7 @@ func _activate(n: Dictionary, p: MapPlayer) -> void:
 				return
 	match str(n.get("type", "")):
 		"level":
-			_enter_level(str(n.get("level", "")), str(n.id))
+			_start_door(n, p)  # (in through its door, then into the level)
 		"house":
 			var kind := str(n.get("kind", "items"))
 			if kind == "shop":
@@ -1929,6 +1933,130 @@ func _enter_level(path: String, node_id: String) -> void:
 	Session.from_map = true
 	Session.map_return = {"map": map.path, "node": node_id}
 	_transition("res://scenes/world.tscn")
+
+
+## Into a level through its door (EntranceModels), as a little show - in the sim, as the stump's dive: every machine
+## runs it on the same ticks and goes in on the same one. They walk up onto the doorstep; the door swings wide on the
+## glow behind it (a 3D course's hatch: on its swirl); a wave back to the camera; then in they go, shrinking into the
+## light, their pets hopping in after them; and the door swings shut behind them.
+const DOOR_WALK := 0.42   # up to the door
+const DOOR_OPEN := 0.8    # the door swings wide
+const DOOR_WAVE := 1.2    # a wave back to the camera
+const DOOR_IN := 1.72     # in through it, shrinking into the light
+const DOOR_SHUT := 2.3    # the pets are in: the door swings shut
+const DOOR_TIME := 2.45   # ...and into the level
+const DOOR_STEP := 0.46   # the spot on the doorstep they stop at, in front of the door
+const DOOR_DEEP := 0.4    # how far in they walk (out of sight)
+
+
+func _start_door(n: Dictionary, p: MapPlayer) -> void:
+	var path := str(n.get("level", ""))
+	var vis: Dictionary = _node_vis.get(str(n.id), {})
+	var ent: Variant = vis.get("door")
+	if not (ent is Node3D) or not is_instance_valid(ent):  # (no doorway to show: straight in)
+		_enter_level(path, str(n.id))
+		return
+	var e := ent as Node3D
+	var ns := e.scale.x
+	var mouth := e.to_global(EntranceModels.doorway())  # (the doorway's sill, its middle)
+	var into := -e.global_basis.z.normalized()
+	var feet := Vector3(0, MapPlayer.FEET, 0)
+	_door = {"p": p, "t": 0.0, "from": p.global_position, "front": mouth - into * DOOR_STEP * ns + feet,
+		"inside": mouth + into * DOOR_DEEP * ns + feet, "mouth": mouth, "into": into, "ent": e, "path": path,
+		"id": str(n.id), "ns": ns}
+	hud.hide_panel()
+	for q in players:
+		q.velocity = Vector3.ZERO
+		q.input = InputFrame.empty()
+	p.diving = true  # (its pets hop in after it: MapFollowers, into the doorway)
+	p.dive_r = 0.2 * ns
+	p.dive_centre = mouth + Vector3.UP * (0.42 * ns - (MapFollowers.STUMP_RIM - 0.15)) - into * 0.3 * ns
+
+
+func _tick_door(dt: float) -> void:
+	var t: float = float(_door.t) + dt
+	_door.t = t
+	var p: MapPlayer = _door.p
+	var ent: Node3D = _door.ent
+	_update_camera(dt, false)
+	if not is_instance_valid(p) or not is_instance_valid(ent):
+		var lv := str(_door.path)
+		var id := str(_door.id)
+		_door = {}
+		_enter_level(lv, id)
+		return
+	var front: Vector3 = _door.front
+	var inside: Vector3 = _door.inside
+	var mouth: Vector3 = _door.mouth
+	var into: Vector3 = _door.into
+	var ns: float = _door.ns
+	for q in players:
+		q.velocity = Vector3.ZERO
+		q.input = InputFrame.empty()
+	p.face_dir = into
+	p.dive_grip = []
+	p.dive_k = Vector2.ONE
+	p.dive_spin = 0.0
+	p.dive_face_cam = false
+	if t < DOOR_WALK:  # (up onto the doorstep, in front of the door)
+		var f := t / DOOR_WALK
+		var from: Vector3 = _door.from
+		p.global_position = from.lerp(front, f * f * (3.0 - 2.0 * f)) + Vector3.UP * 0.25 * DetMath.sin(PI * f) * float(from.y < front.y - 0.1)
+		p.dive_pose = "run"
+		p.dive_f = f * 1.5
+	elif t < DOOR_OPEN:  # (the door swings wide - overshooting, settling - on the light behind it)
+		var f := (t - DOOR_WALK) / (DOOR_OPEN - DOOR_WALK)
+		p.global_position = front
+		p.dive_pose = "land"
+		p.dive_f = 0.999
+		var s := DetMath.sin(PI * minf(f * 2.0, 1.0))
+		p.dive_k = Vector2(1.0 - 0.06 * s, 1.0 + 0.08 * s)  # (up on their toes, looking in)
+		var c := 1.70158
+		var g := f - 1.0
+		EntranceModels.swing(ent, 1.0 + c * g * g * g + (c - 1.0) * g * g)  # (an ease that overshoots: thrown open)
+		if _passed(t, dt, DOOR_WALK):
+			Sfx.play(&"gate", mouth)
+		if _passed(t, dt, DOOR_WALK + 0.16):
+			Vfx.spawn("sparkle", mouth + Vector3.UP * 0.5 * ns, p.color)
+	elif t < DOOR_WAVE:  # (a wave back to the camera: here we go!)
+		var f := (t - DOOR_OPEN) / (DOOR_WAVE - DOOR_OPEN)
+		EntranceModels.swing(ent, 1.0)
+		p.global_position = front
+		p.dive_pose = "dance_cheer"
+		p.dive_f = minf(f * 1.6, 0.999)
+		p.dive_face_cam = true
+		var pop := DetMath.sin(PI * minf(f * 3.0, 1.0))
+		p.dive_k = Vector2(1.0 - 0.08 * pop, 1.0 + 0.12 * pop)
+		if _passed(t, dt, DOOR_OPEN):
+			Sfx.play(&"pop", p.global_position, 1.2)
+	elif t < DOOR_IN:  # (in they go: walking into the light, shrinking away into it)
+		var f := (t - DOOR_WAVE) / (DOOR_IN - DOOR_WAVE)
+		var e := f * f
+		EntranceModels.swing(ent, 1.0)
+		p.global_position = front.lerp(inside, e)
+		p.dive_pose = "run"
+		p.dive_f = f * 1.8
+		var k := lerpf(1.0, 0.3, e)
+		p.dive_k = Vector2(k, k)
+		p.dive_gone = f > 0.9
+		if _passed(t, dt, DOOR_WAVE):
+			Sfx.play(&"pipe", mouth)
+	else:  # (in: the pets hop in after them, then the door swings shut with a puff)
+		p.dive_gone = true
+		p.dive_pose = "run"
+		p.dive_pets_t = t - DOOR_IN
+		var f := clampf((t - (DOOR_SHUT - 0.22)) / 0.22, 0.0, 1.0)
+		EntranceModels.swing(ent, 1.0 - f * f)
+		if _passed(t, dt, DOOR_IN):
+			Vfx.spawn("sparkle", mouth + Vector3.UP * 0.45 * ns, p.color)
+		if _passed(t, dt, DOOR_SHUT):
+			Sfx.play(&"thud", mouth)
+			Vfx.spawn("poof", mouth + Vector3.UP * 0.4 * ns - into * 0.15 * ns, p.color)
+	if t >= DOOR_TIME:
+		var lv := str(_door.path)
+		var id := str(_door.id)
+		_door = {}
+		_enter_level(lv, id)
 
 
 ## An enemy got `p`, from `from`. Knocked back and dazed, and it costs the newest
