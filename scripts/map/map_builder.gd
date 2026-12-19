@@ -621,8 +621,7 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 					hedge.add_child(b)
 				box_collider(solids, top + Vector3(0, 0.575, 0), Vector3(2.0, 1.15, 2.0))
 			"bush":
-				bush(_holder(statics, top, gs, c), Vector3.ZERO, m.theme, c)
-				box_collider(solids, top + Vector3(0, 0.35 * gs, 0), Vector3(0.9, 0.7, 0.9) * gs)
+				bush(_holder(statics, top, gs, c), Vector3.ZERO, m.theme, c)  # (leaves: walked through, no box)
 			"palm":
 				palm(_holder(statics, top, gs, c), Vector3.ZERO, c)
 				box_collider(solids, top + Vector3(0, 0.6 * gs, 0), Vector3(0.4, 1.2, 0.4) * Vector3(gs * 0.7, gs, gs * 0.7))

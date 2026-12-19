@@ -21,7 +21,7 @@ const KINDS := {
 	"fence": [1.0, Vector3(2.0, 0.7, 0.15)], "hay": [1.2, Vector3(1.0, 0.72, 0.8)],
 	"rock": [1.4, Vector3(0.95, 0.6, 0.8)]}
 const MAX_HEFT := 4.0
-const SOFT := ["flower", "decor"]  # walked through where they grow (as before), only picked up
+const SOFT := ["flower", "decor", "bush"]  # walked through where they grow (leaves and petals), only picked up
 const REACH := 1.0          # how near (from your middle to its edge, flat) you can pick one up
 const LIFT_TIME := 0.42     # bending down, grabbing and lifting it overhead (you stand still)
 const GRAB_AT := 0.45       # ...of which this part is the bend down to it

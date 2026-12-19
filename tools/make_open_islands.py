@@ -15,7 +15,8 @@ A rebuild keeps what the island's current map already holds that this tool doesn
 the flooded cave (its pond is found again, so the mouth follows a moved pond; a cave in a small layout is scaled
 up to the big map), what fill_islands.py placed (seeds, warp pads, coins, enemies), green and blue coins and blue
 switches, world trees and big trees, island crowns, and the 3D levels' doors and their paths. Single-cell ponds
-are removed.
+are removed. The scenery it grows (step 6, per theme in KITS) keeps clear of all of those; the set dressing among it
+(fences, lamps, hay, coops, banners, graves) is marked "dress": 1, so a rebuild makes it again instead of keeping it.
 
 Flags (island names may be listed first; none = all eight):
     --write          write into maps/ (without it, into tools/island_preview/)
@@ -84,6 +85,58 @@ THEMES = {
               "forest": ["crystal", "mushroom", "crystal", "mushroom"], "wild": ["crystal", "mushroom", "rock"],
               "shore": ["crystal"], "flowers_on": ""},
 }
+# Per theme, how its scenery is set out (make_open_islands step 6): trees: what its woods and clumps are made of;
+# under / fringe: beneath the trees and at the woods' edge (and how likely); skirt: round a clump's feet; pond: round
+# a pond; outcrop: with a boulder; patch: the meadows' small things, patch_cut / patch_max: how much of the land is
+# meadow and how thick; yard: what stands by each house; fence / lamps / banners / yards (graveyards) / snowmen /
+# decor (the theme's own scenery pictures, how often): the set dressing it gets.
+KITS = {
+    "meadow": {"trees": ["tree", "tree", "tree", "tree", "tree"], "under": ["bush", "mushroom", "flower", "flower", "bush"],
+               "under_p": 0.28, "fringe": ["bush", "flower", "flower", "flower", "mushroom"], "fringe_p": 0.32,
+               "skirt": ["bush", "flower", "flower", "flower", "mushroom"], "pond": ["bush", "flower", "flower", "rock", "bush"],
+               "outcrop": ["rock", "rock", "bush"], "patch": ["flower"], "patch_cut": 0.06, "patch_max": 0.45,
+               "yard": ["hay", "coop", "hay"], "fence": True, "lamps": 10},
+    "snow": {"wood": 0.75, "trees": ["pine"], "under": ["rock", "pine", "bush"], "under_p": 0.08, "fringe": ["rock", "bush"], "fringe_p": 0.07,
+             "skirt": ["rock", "bush"], "pond": ["rock", "rock", "pine"], "outcrop": ["rock", "rock", "crystal"],
+             "patch": ["rock", "crystal"], "patch_cut": 0.2, "patch_max": 0.12, "yard": [],
+             "fence": True, "lamps": 10, "snowmen": 6},
+    "haunt": {"trees": ["tree"], "under": ["mushroom", "mushroom", "bush"], "under_p": 0.26,
+              "fringe": ["mushroom", "bush", "mushroom"], "fringe_p": 0.14, "skirt": ["mushroom", "bush", "rock"],
+              "pond": ["mushroom", "bush", "rock", "mushroom"], "outcrop": ["rock", "rock", "grave"],
+              "patch": ["mushroom"], "patch_cut": 0.16, "patch_max": 0.3, "yard": ["grave"],
+              "fence": True, "lamps": 10, "yards": 2, "decor": 0.006},
+    "castle": {"trees": ["pine"], "under": ["rock", "crystal", "crystal"], "under_p": 0.18, "fringe": ["rock", "crystal"], "fringe_p": 0.08,
+               "skirt": ["rock", "crystal"], "pond": ["rock", "crystal", "rock"], "outcrop": ["rock", "rock", "crystal"],
+               "patch": ["crystal", "crystal", "rock"], "patch_cut": 0.2, "patch_max": 0.2, "yard": [],
+               "lamps": 10, "banners": True, "decor": 0.006},
+    "west": {"wood": 0.4, "trees": ["cactus", "cactus", "cactus", "bush"], "under": ["bush", "rock"], "under_p": 0.04, "fringe": ["bush", "rock"],
+             "fringe_p": 0.03, "skirt": ["bush", "rock", "bush"], "pond": ["bush", "bush", "rock", "palm"],
+             "outcrop": ["rock", "rock", "cactus"], "patch": ["bush", "decor"], "patch_cut": 0.18, "patch_max": 0.05,
+             "yard": ["hay", "hay", "hay"], "fence": True, "lamps": 10, "decor": 0.008},
+    "pirate": {"wood": 0.8, "trees": ["palm", "palm", "palm", "tree"], "under": ["bush", "flower", "flower"], "under_p": 0.14,
+               "fringe": ["bush", "flower", "flower"], "fringe_p": 0.18, "skirt": ["bush", "flower", "flower", "rock"],
+               "pond": ["palm", "bush", "flower", "flower"], "outcrop": ["rock", "rock", "bush"],
+               "patch": ["flower"], "patch_cut": 0.12, "patch_max": 0.42, "yard": ["hay"], "lamps": 10,
+               "decor": 0.006},
+    "desert": {"wood": 0.55, "trees": ["palm", "palm", "cactus"], "under": ["bush", "cactus"], "under_p": 0.05, "fringe": ["bush", "cactus"],
+               "fringe_p": 0.04, "skirt": ["bush", "cactus", "rock"], "pond": ["palm", "palm", "bush", "bush"],
+               "outcrop": ["rock", "rock", "cactus"], "patch": ["cactus", "bush"], "patch_cut": 0.18, "patch_max": 0.12,
+               "yard": [], "lamps": 10, "decor": 0.008},
+    "alien": {"trees": ["crystal", "mushroom", "crystal"], "under": ["mushroom"], "under_p": 0.14, "fringe": ["mushroom", "crystal"],
+              "fringe_p": 0.08, "skirt": ["mushroom", "crystal"], "pond": ["crystal", "mushroom", "mushroom"],
+              "outcrop": ["rock", "crystal"], "patch": ["mushroom", "crystal"], "patch_cut": 0.2, "patch_max": 0.16,
+              "yard": [], "decor": 0.008},
+}
+# How far each kind spreads round its cell (in cells, grown to its open-island size: MapBuilder.GROW_SIZE at its
+# biggest): two things never stand closer than their two spreads added up, so neither pokes into the other.
+# A tree's is [its crown, its trunk]: crowns keep apart, low things may stand under a crown but not in its trunk.
+FOOTPRINT = {"tree": (0.68, 0.2), "pine": (0.6, 0.2), "palm": (0.5, 0.15), "rock": (0.68, 0.68), "hedge": (0.75, 0.75),
+             "bush": (0.4, 0.4), "cactus": (0.35, 0.35), "mushroom": (0.45, 0.45), "crystal": (0.45, 0.45),
+             "coop": (0.45, 0.45), "fence": (0.5, 0.5), "hay": (0.35, 0.35), "grave": (0.3, 0.3), "sign": (0.3, 0.3),
+             "lamp": (0.15, 0.15), "banner": (0.1, 0.1), "flower": (0.15, 0.15), "decor": (0.2, 0.2),
+             "snowman": (0.25, 0.25), "coin": (0.2, 0.2), "block": (0.3, 0.3)}
+DRESS = {"fence", "lamp", "hay", "coop", "banner", "grave"}  # (set dressing this tool places: marked "dress", made again)
+
 # Each theme's place names: its town, and pools the mountains, woods, lakes and shores draw from.
 AREA_NAMES = {
     "meadow": {"town": "Sproutvale", "woods": ["Whispering Woods", "Acorn Grove", "Mossy Thicket"],
@@ -252,7 +305,11 @@ def line_cells(a, b):
 
 # --- the island ---------------------------------------------------------------
 
-def build(name):
+def build(name, keep_dir=MAPS):
+    """The island from its small layout. keep_dir: where its map is now, whose kept things (the 3D levels' doors,
+    coins, seeds, world trees...) the scenery keeps clear of (None: nothing)."""
+    old_path = os.path.join(keep_dir, name + ".json") if keep_dir else None
+    old_map = json.load(open(old_path, encoding="utf-8")) if old_path and os.path.exists(old_path) else None
     small = json.load(open(os.path.join(SRC, name + ".json"), encoding="utf-8"))
     theme = small.get("theme", "meadow")
     T = THEMES.get(theme, THEMES["meadow"])
@@ -573,22 +630,103 @@ def build(name):
                     break
 
     # 6. props: the hand-placed ones where they were (the memorial's flowers and lamp right beside it, as made),
-    #    each growing thing joined by a few more of its kind, forests where the noise says so, meadow flowers,
-    #    boulders on the heights - never on a road, a pad, or anything placed
-    taken = set(pads) | roads | {big(e["cell"]) for e in small.get("entities", [])}
+    #    each growing thing joined by a few more of its kind; then the scenery in passes, each with its own dice so
+    #    tuning one leaves the others be: dressing by the roads, houses and ponds, rock outcrops on the slopes and at
+    #    the mountains' feet, woods dense in their middle and thinning into bushes and flowers at their edges, clumps
+    #    of trees out in the open, clusters on the beaches, flower meadows in patches (all by noise and spacing, not
+    #    a dice roll per cell) - never on a road, a pad, a pool, in front of a level, or on anything placed
+    K = KITS.get(theme, KITS["meadow"])
+    reserved = set()
+    feet = []  # (a world tree's foot: the scenery stays clear of it)
+    if old_map is not None and old_map.get("size") == [W, D]:
+        ids = {n["id"] for n in nodes}
+        cells_of = {n["id"]: tuple(n["cell"]) for n in old_map.get("nodes", [])}
+        for n in old_map.get("nodes", []):  # (the other passes' nodes, the 3D levels' doors: a pad each)
+            if n["id"] not in ids:
+                cx, cz = n["cell"]
+                reserved.update((cx + dx, cz + dz) for dx in (-1, 0, 1) for dz in (-1, 0, 1))
+        for p in old_map.get("paths", []):  # (...and the paths to them)
+            if p[0] in ids and p[1] in ids or p[0] not in cells_of or p[1] not in cells_of:
+                continue
+            pts = [cells_of[p[0]]] + [tuple(c) for c in (p[2] if len(p) > 2 else [])] + [cells_of[p[1]]]
+            for a, b in zip(pts, pts[1:]):
+                reserved.update(line_cells(a, b))
+        for e in old_map.get("entities", []):
+            reserved.add(tuple(e["cell"]))
+        for p in old_map.get("props", []):
+            if p.get("type") in TREE_FOOT:
+                feet.append((tuple(p["cell"]), TREE_FOOT[p["type"]] + 1))
+            elif p.get("type") not in SCENERY and not p.get("dress"):
+                reserved.add(tuple(p["cell"]))
+    taken = set(pads) | roads | {big(e["cell"]) for e in small.get("entities", [])} | reserved
     props = []
     grave = next((p for p in small["props"] if p.get("type") == "grave" and "Quoats" in str(p.get("text", ""))), None)
+    node_cells = [tuple(n["cell"]) for n in nodes] + [tuple(n["cell"]) for n in (old_map or {}).get("nodes", [])
+                                                     if n["id"] not in {m["id"] for m in nodes}]
+    # in front of a level (the camera's side, south) nothing tall: its door stays in sight
+    front = {(cx + dx, cz + dz) for cx, cz in node_cells for dx in range(-2, 3) for dz in range(2, 6)}
+    keep_off = set(pads) | roads | reserved | {big(e["cell"]) for e in small.get("entities", [])}
+    for z in range(D):
+        for x in range(W):
+            if ground[z][x] == "b":
+                keep_off.add((x, z))
+    for e in small.get("props", []):
+        if e.get("type") not in GROW:
+            keep_off.add(big(e["cell"]))
+    d_keep = dist_field(W, D, keep_off)  # (how far from a road, a pad or anything placed)
+    d_road = dist_field(W, D, roads)
+    pools = [(x, z) for z in range(D) for x in range(W) if ground[z][x] == "w"]
+    d_pool = dist_field(W, D, pools) if pools else [[1e9] * W for _ in range(D)]
+    TALL = {"tree", "pine", "palm", "cactus", "crystal", "hedge", "coop", "banner", "lamp"}
 
-    def free(c):
+    def coastal(x, z):  # (the beach: where the coast's ground is the island's own too, only that near the sea)
+        return ground[z][x] == T["coast"] and (T["coast"] != base or d_sea[z][x] < 4.5)
+
+    def rocky(x, z):  # (the heights' rock: where it's the island's own ground too, only up high or steep)
+        return ground[z][x] == T.get("rock", "r") and (T.get("rock", "r") != base or cell_h(x, z) > top * 0.5
+                                                       or cell_slope(x, z) > 4.0)
+
+    def free(c, flat=1.8):
         x, z = c
         return (0 <= x < W and 0 <= z < D and land[z][x] and ground[z][x] not in "bw" and c not in roads and c not in taken
-                and cell_slope(x, z) < 1.8 and ground[z][x] != T.get("rock", "r") and ground[z][x] != T.get("cap"))
+                and cell_slope(x, z) < flat and not rocky(x, z) and ground[z][x] != T.get("cap")
+                and not any(abs(x - f[0]) <= r and abs(z - f[1]) <= r for f, r in feet))
+
+    feet_at = {}  # (cell -> how far round it, in cells, what stands there spreads: FOOTPRINT)
 
     def put(p, c):
         q = dict(p)
         q["cell"] = [c[0], c[1]]
         props.append(q)
         taken.add(c)
+        feet_at[c] = FOOTPRINT.get(str(p.get("type", "")), (0.3, 0.3))
+
+    def overlaps(t, c):  # (would it stand into something already there - a canopy, a boulder, a hedge?)
+        top_n, foot_n = FOOTPRINT.get(t, (0.3, 0.3))
+        for dx in (-2, -1, 0, 1, 2):
+            for dz in (-2, -1, 0, 1, 2):
+                o = feet_at.get((c[0] + dx, c[1] + dz))
+                if o is None:
+                    continue
+                # (two crowns mustn't meet; anything under a crown only keeps clear of the trunk)
+                r = top_n + o[0] if top_n > foot_n and o[0] > o[1] else foot_n + o[1]
+                if dx * dx + dz * dz < r * r - 1e-6:
+                    return True
+        return False
+
+    for c in reserved:  # (the coins, seeds, doors... kept from the map: nothing big leans over them)
+        feet_at.setdefault(c, (0.25, 0.25))
+
+    def grow(t, c):  # (scenery: tall things never in front of a level, nothing into its neighbour)
+        if (t in TALL and c in front) or overlaps(t, c):
+            return False
+        if t in DRESS:
+            put({"type": t, "dress": 1}, c)
+        elif t == "decor":
+            put({"type": "decor", "pic": dice[0].choice(K["pics"])}, c)
+        else:
+            put({"type": t}, c)
+        return True
 
     for p in small["props"]:
         sc = p["cell"]
@@ -606,34 +744,245 @@ def build(name):
         if p.get("type") in GROW:
             for _ in range(rnd.randint(1, 3)):
                 o = (c[0] + rnd.randint(-2, 2), c[1] + rnd.randint(-2, 2))
-                if free(o):
+                if free(o) and not overlaps(p["type"], o):
                     put({"type": p["type"]}, o)
-    for z in range(D):
-        for x in range(W):
-            if not free((x, z)) or d_flat[z][x] < 1.5:
-                continue
-            g = ground[z][x]
-            forest = noise.fbm(x * 0.06 + 200.0, z * 0.06 + 200.0, 3)
-            if g == T.get("cap"):
-                continue
-            if cell_h(x, z) > top * 0.42:
-                if rnd.random() < 0.05:  # (high up: the odd boulder, no trees)
-                    put({"type": "rock"}, (x, z))
-                continue
-            if g == T["coast"]:
-                if T.get("shore") and rnd.random() < 0.04:
-                    put({"type": rnd.choice(T["shore"])}, (x, z))
-                continue
-            if forest > 0.15:  # a wood: trees close together, the odd bush and mushroom under them
-                if rnd.random() < 0.3 + forest * 0.6:
-                    put({"type": rnd.choice(T["forest"])}, (x, z))
-                continue
-            if rnd.random() < 0.03 + 0.05 * wild[z][x]:
-                put({"type": rnd.choice(T["wild"])}, (x, z))
-            elif g in T.get("flowers_on", "") and rnd.random() < 0.07:
-                put({"type": "flower"}, (x, z))
+    K = dict(K, pics=sorted({int(p.get("pic", 0)) for p in small["props"] if p.get("type") == "decor"}) or [0])
+    dice = [random.Random(seed * 31 + k) for k in range(12)]  # (each pass its own)
 
-    # 6b. named areas for the title as you walk about (WorldMap._area_title): the town round the start and its
+    def shuffled(cells, r):
+        cells = list(cells)
+        r.shuffle(cells)
+        return cells
+
+    # spacing: what's already grown near a cell, by kind (Poisson-like: a new one only so far from the last)
+    near_grid = {}
+
+    def mark(c, kind):
+        near_grid.setdefault((c[0] // 4, c[1] // 4), []).append((c, kind))
+
+    def crowded(c, kind, r):
+        gx, gz = c[0] // 4, c[1] // 4
+        for bx in (gx - 1, gx, gx + 1):
+            for bz in (gz - 1, gz, gz + 1):
+                for o, k in near_grid.get((bx, bz), ()):
+                    if k == kind and (o[0] - c[0]) ** 2 + (o[1] - c[1]) ** 2 < r * r:
+                        return True
+        return False
+
+    def place(t, c, kind=None, r=0.0):
+        if (kind and crowded(c, kind, r)) or not grow(t, c):
+            return False
+        if kind:
+            mark(c, kind)
+        return True
+
+    open_land = [(x, z) for z in range(D) for x in range(W) if land[z][x]]
+    for p in props:
+        if p.get("type") == "lamp":
+            mark(tuple(p["cell"]), "lamp")
+
+    # 6a. the town: fences along the straight stretches of road round it, lamps at its crossroads and beside each
+    #     level's door, and by the houses the theme's farmyard (hay, a coop), its snowmen or its banners
+    start = next((tuple(n["cell"]) for n in nodes if n["type"] == "start"), (W // 2, D // 2))
+    homes = [tuple(n["cell"]) for n in nodes if n["type"] in ("house", "minigame")]
+    town = [h for h in homes if (h[0] - start[0]) ** 2 + (h[1] - start[1]) ** 2 < 30 ** 2]
+    t_r = min(max([math.hypot(h[0] - start[0], h[1] - start[1]) for h in town] + [8.0]) + 5, 22) + 4
+    t_x = (start[0] + sum(h[0] for h in town)) / (1 + len(town))
+    t_z = (start[1] + sum(h[1] for h in town)) / (1 + len(town))
+    lamps = 0
+    if K.get("fence"):
+        r = dice[1]
+        for (x, z) in sorted(roads):
+            if math.hypot(x - t_x, z - t_z) > t_r:
+                continue
+            ew = (x - 1, z) in roads or (x + 1, z) in roads
+            ns = (x, z - 1) in roads or (x, z + 1) in roads
+            if ew == ns:
+                continue  # (a bend or a crossing: no fence)
+            run = noise.value(x * 0.22 + 500.0, z * 0.22)  # (stretches of fence and gaps, on one side at a time)
+            if run < 0.05:
+                continue
+            side = 1 if noise.value(x * 0.1 + 600.0, z * 0.1) > 0 else -1
+            c = (x, z + side) if ew else (x + side, z)
+            if free(c, 0.9) and not overlaps("fence", c) and d_keep[c[1]][c[0]] >= 1.0 and min(abs(c[0] - n[0]) + abs(c[1] - n[1]) for n in node_cells) > 3:
+                put({"type": "fence", "across": True, "dress": 1} if ns else {"type": "fence", "dress": 1}, c)
+    if K.get("lamps"):
+        def branches(x, z):  # (how many ways a road leaves this cell: 3 or more is a crossroads)
+            ring = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)]
+            on = [(x + dx, z + dz) in roads for dx, dz in ring]
+            return sum(1 for i in range(8) if on[i] and not on[i - 1])
+        spots = []
+        for n in nodes + [n for n in (old_map or {}).get("nodes", []) if n["id"] not in {m["id"] for m in nodes}]:
+            if n.get("type") == "level":
+                cx, cz = n["cell"]
+                spots.append([(cx - 2, cz + 2), (cx + 2, cz + 2), (cx - 2, cz - 2), (cx + 2, cz - 2)])
+        for (x, z) in sorted(roads):
+            if branches(x, z) >= 3:
+                spots.append([(x + dx, z + dz) for dx, dz in ((1, 1), (-1, 1), (1, -1), (-1, -1), (1, 0), (-1, 0), (0, 1), (0, -1))])
+        for opts in spots:
+            if lamps >= K["lamps"]:
+                break
+            for c in opts:
+                if free(c, 1.2) and not overlaps("lamp", c) and not crowded(c, "lamp", 9.0):
+                    put({"type": "lamp", "dress": 1}, c)
+                    mark(c, "lamp")
+                    lamps += 1
+                    break
+    r = dice[2]
+    for hx, hz in homes:
+        ring = shuffled([(hx + dx, hz + dz) for dx in range(-4, 5) for dz in range(-4, 5) if max(abs(dx), abs(dz)) >= 2
+                         and dz < 2], r)  # (beside and behind the house, not across its front)
+        want = list(K.get("yard", []))
+        for c in ring:
+            if not want:
+                break
+            if free(c, 0.9) and c not in front and d_keep[c[1]][c[0]] >= 1.0 and not overlaps(want[0], c):
+                t = want.pop(0)
+                if t == "coop":
+                    put({"type": "coop", "turn": r.randint(0, 3), "dress": 1}, c)
+                else:
+                    grow(t, c)
+    if K.get("banners"):  # (a banner each side of every level's door and the start)
+        for n in nodes:
+            if n.get("type") in ("level", "start"):
+                cx, cz = n["cell"]
+                for c in ((cx - 2, cz - 1), (cx + 2, cz - 1)):
+                    if free(c, 1.2) and not overlaps("banner", c):
+                        put({"type": "banner", "dress": 1}, c)
+    if K.get("yards"):  # (a little graveyard or two out by the roads: rows of stones)
+        r = dice[3]
+        made = []
+        for (x, z) in shuffled(open_land, r):
+            if len(made) >= K["yards"]:
+                break
+            if not (3.0 <= d_road[z][x] <= 7.0) or d_keep[z][x] < 3.0 or any(math.hypot(x - a, z - b) < 30 for a, b in made):
+                continue
+            stones = [(x + dx * 2, z + dz * 2) for dx in (-1, 0, 1) for dz in (0, 1)]
+            if all(free(c, 0.8) and c not in front and not overlaps("grave", c) for c in stones):
+                for c in stones:
+                    put({"type": "grave", "dress": 1}, c)
+                made.append((x, z))
+
+    # 6b. round the ponds: a ring of the theme's waterside things (reeds of bush, flowers, stones)
+    r = dice[4]
+    for (x, z) in shuffled(open_land, r):
+        if 1.0 <= d_pool[z][x] <= 2.5 and d_keep[z][x] >= 1.5 and free((x, z)) and r.random() < 0.32:
+            place(r.choice(K["pond"]), (x, z), "pond", 1.4)
+
+    # 6c. rock: outcrops (a few boulders together) on the slopes and at the mountains' feet, the odd one up high
+    r = dice[5]
+    for (x, z) in shuffled(open_land, r):
+        if d_keep[z][x] < 1.5 or not free((x, z)):
+            continue
+        h = cell_h(x, z)
+        foot = any(0 <= x + dx < W and 0 <= z + dz < D and rocky(x + dx, z + dz) for dx in (-2, 0, 2) for dz in (-2, 0, 2))
+        if h > top * 0.42:
+            if r.random() < 0.05:  # (high up: the odd boulder, no trees)
+                place("rock", (x, z))
+            continue
+        steep = cell_slope(x, z) > 1.3
+        if not (foot or steep) or coastal(x, z) or r.random() > (0.3 if foot else 0.12) \
+                or crowded((x, z), "outcrop", 9.0):
+            continue
+        mark((x, z), "outcrop")
+        place("rock", (x, z))
+        for _ in range(r.randint(1, 3)):
+            c = (x + r.randint(-1, 1), z + r.randint(-1, 1))
+            if free(c) and d_keep[c[1]][c[0]] >= 1.0:
+                place(r.choice(K["outcrop"]), c)
+
+    # 6d. woods: trees close together in the middle, further apart toward the edge, with undergrowth beneath and
+    #     round them; at the very edge only bushes and flowers
+    r = dice[6]
+    dens = {}
+    for (x, z) in open_land:
+        f = noise.fbm(x * 0.06 + 200.0, z * 0.06 + 200.0, 3)  # (the same woods the area names find)
+        if f > 0.06:
+            dens[(x, z)] = smooth((f - 0.06) / 0.26)
+    trees = []
+    for c in shuffled(dens, r):
+        x, z = c
+        dn = dens[c]
+        if d_keep[z][x] < 1.5 or not free(c) or cell_h(x, z) > top * 0.42 or coastal(x, z):
+            continue
+        wk = K.get("wood", 1.0)  # (how thick this theme's woods grow: a cactus patch is no forest)
+        if dn > 0.15 and r.random() < (0.45 + dn * 0.5) * wk and \
+                place(r.choice(K["trees"]), c, "tree", 1.2 + (1.0 - dn) * 1.7 + (1.0 - wk) * 2.0):
+            trees.append(c)
+    for c in shuffled(dens, r):
+        x, z = c
+        dn = dens[c]
+        if d_keep[z][x] < 1.5 or not free(c) or cell_h(x, z) > top * 0.42 or coastal(x, z):
+            continue
+        if dn > 0.2 and crowded(c, "tree", 1.6) and r.random() < K["under_p"]:
+            place(r.choice(K["under"]), c, "under", 1.4)
+        elif dn <= 0.45 and r.random() < K["fringe_p"] * (1.0 - dn):
+            place(r.choice(K["fringe"]), c, "under", 1.4)
+
+    # 6e. out in the open: clumps of a few trees with bushes and flowers round their feet, spaced well apart
+    r = dice[7]
+    for (x, z) in shuffled(open_land, r):
+        if (x, z) in dens or d_keep[z][x] < 2.5 or not free((x, z)) or coastal(x, z) \
+                or cell_h(x, z) > top * 0.42 or crowded((x, z), "clump", 7.0) or r.random() > 0.3 + 0.5 * wild[z][x]:
+            continue
+        mark((x, z), "clump")
+        n = r.randint(1, 3) + (1 if wild[z][x] > 0.5 else 0)
+        place(r.choice(K["trees"]), (x, z), "tree", 1.4)
+        for _ in range(n * 3):
+            if n <= 0:
+                break
+            c = (x + r.randint(-2, 2), z + r.randint(-2, 2))
+            if free(c) and d_keep[c[1]][c[0]] >= 1.5 and place(r.choice(K["trees"]), c, "tree", 1.4):
+                n -= 1
+        for _ in range(r.randint(3, 6)):
+            c = (x + r.randint(-3, 3), z + r.randint(-3, 3))
+            if free(c) and d_keep[c[1]][c[0]] >= 1.5:
+                place(r.choice(K["skirt"]), c)
+
+    # 6f. the beaches: a few things together here and there, not one every so often
+    r = dice[8]
+    for (x, z) in shuffled(open_land, r):
+        if not coastal(x, z) or d_keep[z][x] < 1.5 or not free((x, z)) or crowded((x, z), "shore", 8.0) \
+                or r.random() > 0.25:
+            continue
+        mark((x, z), "shore")
+        place(r.choice(T["shore"]), (x, z))
+        for _ in range(r.randint(1, 3)):
+            c = (x + r.randint(-2, 2), z + r.randint(-2, 2))
+            if free(c) and coastal(c[0], c[1]) and d_keep[c[1]][c[0]] >= 1.0:
+                place(r.choice(T["shore"]), c)
+
+    # 6g. meadows: the theme's small things (flowers...) thick in patches the noise draws, none between them
+    r = dice[9]
+    for (x, z) in shuffled(open_land, r):
+        m = noise.fbm(x * 0.085 + 300.0, z * 0.085 + 300.0, 3)
+        if m < K["patch_cut"] or d_keep[z][x] < 1.5 or not free((x, z)) or coastal(x, z) \
+                or cell_h(x, z) > top * 0.42:
+            continue
+        if r.random() < min(K["patch_max"], (m - K["patch_cut"]) * 2.5):
+            place(r.choice(K["patch"]), (x, z), "patch", 1.0)
+
+    # 6h. the odd thing on its own in the wilds, and the theme's own bits of scenery (decor) among them
+    r = dice[10]
+    for (x, z) in shuffled(open_land, r):
+        if d_keep[z][x] < 1.5 or not free((x, z)) or coastal(x, z) or cell_h(x, z) > top * 0.42:
+            continue
+        if r.random() < 0.01 + 0.02 * wild[z][x]:
+            place(r.choice(T["wild"]), (x, z), "lone", 4.0)
+        elif K.get("decor") and r.random() < K["decor"]:
+            place("decor", (x, z), "decor", 6.0)
+    if K.get("snowmen"):  # (snowmen about the town)
+        r = dice[11]
+        made = 0
+        for (x, z) in shuffled(open_land, r):
+            if made >= K["snowmen"]:
+                break
+            if math.hypot(x - t_x, z - t_z) < t_r and d_keep[z][x] >= 2.0 and free((x, z), 0.9) \
+                    and not crowded((x, z), "snowman", 6.0):
+                place("snowman", (x, z), "snowman", 6.0)
+                made += 1
+
+    # 6i. named areas for the title as you walk about (WorldMap._area_title): the town round the start and its
     #     houses, each mountain, each wood, each lake, and a few stretches of shore
     names = AREA_NAMES.get(theme, AREA_NAMES["meadow"])
     nrnd = random.Random(seed + 9)
@@ -757,7 +1106,7 @@ def build(name):
 # what this tool makes. What it would lose instead (something by hand the rules below don't know), it names and
 # refuses to write (--force writes anyway). The scenery this tool grows (trees, rocks...) is simply grown again.
 
-SCENERY = GROW | {"decor", "snowman"}   # (grown or strewn here: never carried over, made again)
+SCENERY = GROW | {"decor", "snowman"}   # (grown or strewn here: never carried over, made again; so is a "dress" prop)
 TREE_FOOT = {"world_tree": 2, "grove_tree": 1}  # place_world_trees.py: small scenery this near goes
 TREE_CLEARS = SCENERY - {"hedge"}
 BUILT_KEYS = ("format", "name", "theme", "size", "shape", "height", "ground", "relief", "blend", "areas",
@@ -942,12 +1291,14 @@ def keep(name, out, old, src_cave=False):
             have[k] -= 1
             continue
         t = p.get("type")
+        if p.get("dress"):
+            continue  # (set dressing this tool placed: made again, where it now goes)
         if "src" in p or t in TREE_FOOT or (t not in SCENERY and t not in src["props"]):
             carried.add(i)
         elif t not in SCENERY:
             lost.append("prop %s" % k)
     feet = [(old_props[i]["cell"], TREE_FOOT[old_props[i]["type"]]) for i in carried if old_props[i].get("type") in TREE_FOOT]
-    dropped = {j for j, p in enumerate(out["props"]) if p.get("type") in TREE_CLEARS and
+    dropped = {j for j, p in enumerate(out["props"]) if (p.get("type") in TREE_CLEARS or p.get("dress")) and
                any(abs(p["cell"][0] - c[0]) <= r and abs(p["cell"][1] - c[1]) <= r for c, r in feet)}
     out["props"] = _merge(out["props"], old_props, carried, dropped)
     return notes, lost
@@ -1007,7 +1358,7 @@ def main():
     keep_from = None if "--no-keep" in args else args[args.index("--keep-from") + 1] if "--keep-from" in args else MAPS
     built, failed = [], False
     for n in names:  # (all built and checked first: nothing is written if one fails)
-        d = build(n)
+        d = build(n, keep_from)
         path = os.path.join(keep_from, n + ".json") if keep_from else None
         old = json.load(open(path, encoding="utf-8")) if path and os.path.exists(path) else None
         try:
