@@ -1914,7 +1914,7 @@ func _mini_menus() -> void:
 	menu0.nav(InputFrame.make(0, 0.0, 1.0, 0), 1.0 / 60.0)  # down a row
 	var still := menu0._rows.shown_rows().filter(func(r: Dictionary) -> bool: return r.icon)
 	check(menu0.sel == 1 and still.size() == pictured.size(), "...and they stay as the cursor moves")
-	world._mini._picked(5, 0)  # Close (row 4 is Full inventory)
+	world._mini._picked(menu0.lines.find("Close"), 0)  # (found by name: favourites add rows above it)
 	await ticks(3)
 	Session.settings.mini_pause = false
 	press(0, InputFrame.PAUSE)
