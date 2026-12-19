@@ -1765,6 +1765,88 @@ func _editor_down(from: int, msg: Dictionary) -> void:
 	editor_message.emit(from, msg)
 
 
+# --- Text chat (the Chat autoload): not part of the game, so never in the lockstep frames. Its own reliable
+# message: a guest's goes up to the host, which names and colours it from its roster and sends it to everyone.
+
+signal chat_heard(who: String, colour: int, text: String, kind: String)   # kind: "say" or "me"
+const CHAT_MAX := 120
+const CHAT_RATE := 6           # lines a machine may send...
+const CHAT_RATE_MSEC := 8000   # ...in this long (more are dropped: no flooding)
+var _chat_times: Dictionary = {}   # peer (-1: this machine's own Chat) -> [msec of its recent lines]
+
+
+## Printable characters only, at most CHAT_MAX.
+static func chat_clean(s: String) -> String:
+	var out := ""
+	for ch in s:
+		var c := ch.unicode_at(0)
+		if c >= 32 and c != 127 and not (c >= 0x80 and c < 0xA0) and not (c >= 0x2028 and c <= 0x202E):
+			out += ch
+	return out.strip_edges().left(CHAT_MAX)
+
+
+## Room for one more line from `peer` (and counts it).
+func chat_room(peer: int) -> bool:
+	var now := Time.get_ticks_msec()
+	var times: Array = _chat_times.get(peer, [])
+	times = times.filter(func(t: int) -> bool: return now - t < CHAT_RATE_MSEC)
+	_chat_times[peer] = times
+	if times.size() >= CHAT_RATE:
+		return false
+	times.append(now)
+	return true
+
+
+## A line from one of this machine's players (`device`). Offline it's simply heard here.
+func chat_send(device: int, text: String, kind := "say") -> void:
+	text = chat_clean(text)
+	if text == "":
+		return
+	match mode:
+		Mode.CONNECTING:
+			return
+		Mode.JOINED:
+			_chat_up.rpc_id(1, device, text, kind)
+		_:
+			_chat_host(my_peer(), device, text, kind)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _chat_up(device: int, text: String, kind: String) -> void:
+	if multiplayer.is_server():
+		_chat_host(multiplayer.get_remote_sender_id(), device, text, kind)
+
+
+func _chat_host(peer: int, device: int, text: String, kind: String) -> void:
+	text = chat_clean(text)
+	if text == "" or not chat_room(peer):
+		return
+	var i := slot_of(peer, device)
+	if i < 0 or BotBrain.is_bot(device):
+		i = -1
+		for j in lobby.size():
+			if lobby[j].peer == peer and not BotBrain.is_bot(int(lobby[j].device)):
+				i = j
+				break
+	var who := "Player" if mode == Mode.OFFLINE else machine_name(peer).capitalize()
+	var colour := -1
+	if i >= 0:
+		var n := Session.clean_name(str(lobby[i].get("name", "")))
+		who = n if n != "" else "P%d" % (i + 1)
+		colour = int(lobby[i].color)
+	kind = "me" if kind == "me" else "say"
+	chat_heard.emit(who, colour, text, kind)
+	if mode == Mode.HOSTING:
+		_chat_down.rpc(who, colour, text, kind)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _chat_down(who: String, colour: int, text: String, kind: String) -> void:
+	text = chat_clean(text)
+	if text != "":
+		chat_heard.emit(Session.clean_name(who), colour, text, "me" if kind == "me" else "say")
+
+
 ## A level's 3D section (World.enter_section) reads Up as walk forward, like the map, until it hands back.
 func set_up_jumps(on: bool) -> void:
 	_up_jumps = on

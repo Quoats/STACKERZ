@@ -613,6 +613,7 @@ func _level() -> void:
 	if not w is World:
 		return
 	await _mini_menu(w, "Level")
+	await _chat(w)
 	await press("pause", ceili(MiniMenu.HOLD_FULL * 60.0) + 6)
 	await ticks(4)
 	check(w.state == World.State.PAUSED, "holding Pause opens the full menu")
@@ -719,6 +720,78 @@ func _mini_menu(host: Node, where: String) -> void:
 	await ticks(4)
 	var moved: float = host.players[0].global_position.distance_to(pos)
 	check(moved < 90.0 and get_tree().current_scene == host, "%s: all that menu use didn't move the player or leave (%.1f)" % [where, moved])
+
+
+## Text chat (the Chat autoload): T opens it on a keyboard ("/" with the slash typed), a pad's small menu has a Chat
+## row; while it's open that player stands still; Enter sends ("<Name> words"), Esc / B cancels, and neither then
+## pauses or jumps. (Keyboard 1 and one pad: the rest open it the same way.)
+func _chat(w: World) -> void:
+	var kb: bool = ctl.device == InputHub.KB_A
+	if not kb and ctl.name != "Pad, stick":
+		return
+	Net._chat_times.clear()
+	var key := func(k: Key) -> void:
+		for on in [true, false]:
+			var e := InputEventKey.new()
+			e.physical_keycode = k
+			e.keycode = k
+			e.pressed = on
+			Input.parse_input_event(e)
+			await ticks(3)
+	var open_it := func() -> void:
+		if kb:
+			await key.call(KEY_T)
+		else:
+			await press("pause")
+			await ticks(3)
+			if w._mini.is_open(0):
+				for i in w._mini._options(0).find("Chat"):
+					await press("down")
+				await press("ok")
+				await ticks(3)
+	await open_it.call()
+	check(Chat.is_open() and Chat._edit.has_focus(), "chat: %s opens it" % ("T" if kb else "the small menu's Chat row"))
+	if not Chat.is_open():
+		return
+	check(Chat._edit.text == "" and not w._mini.is_open(0), "chat: ...with nothing typed yet (and no menu left open)")
+	await ticks(20)
+	shot("Chat open")
+	var pos: Vector2 = w.players[0].global_position
+	await press("right", 40)
+	check(w.players[0].global_position.distance_to(pos) < 4.0, "chat: while typing, that player stands still")
+	Chat._edit.text = "hello [b]world[/b]"
+	await key.call(KEY_ENTER)
+	await ticks(6)
+	var last: String = Chat.lines_text()[-1] if not Chat.lines_text().is_empty() else ""
+	check(not Chat.is_open() and last.begins_with("<") and last.ends_with("> hello [b]world[/b]"), "chat: Enter sends it (%s)" % last)
+	check(w.state == World.State.PLAYING and not w._mini.is_open(0), "chat: ...and Enter didn't also pause")
+	await open_it.call()
+	Chat._edit.text = "never sent"
+	if kb:
+		await key.call(KEY_ESCAPE)
+	else:
+		await press("back")
+	await ticks(6)
+	check(not Chat.is_open() and Chat.lines_text()[-1] == last, "chat: %s cancels, nothing sent" % ("Esc" if kb else "B"))
+	check(w.state == World.State.PLAYING and not w._mini.is_open(0), "chat: ...and didn't pause")
+	pos = w.players[0].global_position
+	await press("right", 30)
+	check(w.players[0].global_position.distance_to(pos) > 4.0, "chat: closed, the player moves again")
+	if kb:
+		await key.call(KEY_SLASH)
+		check(Chat.is_open() and Chat._edit.text == "/", "chat: / opens it with the slash typed")
+		Chat.close()
+	Chat.say("/me waves")
+	check(Chat.lines_text()[-1].begins_with("* ") and Chat.lines_text()[-1].ends_with(" waves"), "chat: /me (%s)" % Chat.lines_text()[-1])
+	Chat.say("/help")
+	check(Chat.lines_text()[-1].contains("/clear"), "chat: /help lists the commands")
+	for i in 10:
+		Chat.say("spam %d" % i)
+	var spam := Chat.lines_text().filter(func(l: String) -> bool: return l.contains("> spam")).size()
+	check(spam < 10 and Chat.lines_text()[-1].contains("too quickly"), "chat: a flood is cut (%d of 10)" % spam)
+	Chat.say("/clear")
+	check(Chat.lines_text().is_empty(), "chat: /clear")
+	await ticks(10)
 
 
 ## The full menu's rows, its Settings and its Controls.
