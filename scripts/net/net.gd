@@ -1219,6 +1219,20 @@ func _host_event(from: int, ev: Dictionary) -> void:
 	_take_event(lockstep.round_id, at, ev)
 
 
+## A sin from chat (host or offline): online, a lockstep event everyone takes on the same tick; offline, at once.
+func sin_event(slot: int, why: String) -> void:
+	var ev := {op = "sin", slot = slot, why = why}
+	if lockstep != null and mode == Mode.HOSTING:
+		var at := lockstep.made + EVENT_MARGIN
+		_event_down.rpc(lockstep.round_id, at, ev)
+		_take_event(lockstep.round_id, at, ev)
+	elif lockstep == null:
+		if MapFaith.current != null:
+			MapFaith.pending.append(ev)  # (the island's next tick)
+		else:
+			MapFaith.sin_event(get_tree().current_scene if is_inside_tree() else null, slot, why)
+
+
 @rpc("authority", "call_remote", "reliable")
 func _event_down(round_id: int, at: int, ev: Dictionary) -> void:
 	_take_event(round_id, at, ev)
@@ -1847,6 +1861,10 @@ func _chat_host(peer: int, device: int, text: String, kind: String) -> void:
 		who = n if n != "" else "P%d" % (i + 1)
 		colour = int(e.get("color", -1))
 	kind = "me" if kind == "me" else "say"
+	if Sins.unkind(text):  # (unkind words: hidden, and a sin for whoever said them)
+		text = Sins.censor(text)
+		if i >= 0:
+			sin_event(i, "%s: %s" % [who, Sins.WHY])
 	chat_heard.emit(who, colour, text, kind)
 	chat_from.emit(i, text, kind)
 	if mode == Mode.HOSTING:

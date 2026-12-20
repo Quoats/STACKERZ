@@ -21,6 +21,10 @@ class_name MapFaith extends Node3D
 ##   Deeds ............ every player's light and dark deeds are kept (the story's end judges them). A dark deed
 ##                      leaves a burden: no levels, pipes or fast travel until you've repented at a chapel and
 ##                      done something good (rescued a friend, found a scroll, driven away a shadow).
+##   Sins ............. what's a sin in real life is a dark deed here too: greed (the Deceiver's gold), stealing
+##                      (a market stall's fruit not paid for at its honesty box), hurting others (throwing a friend
+##                      into harm), cruelty (throwing a pet into the sea), neglect (leaving a friend in their
+##                      bubble with no help), and unkind words in chat (Sins).
 ##   Nativity ......... in Christmas time (1 December - 6 January), a stable with the newborn King on World 1.
 ##
 ## Everything that changes the game is in tick(), deterministic and in state_values() (lockstep safe); the
@@ -46,6 +50,9 @@ const DECEIVER_REACH := 0.8
 const CHEST_COINS := 300
 const STOMP_BOUNCE := 8.5
 const DESERT := "res://maps/sunscorch_desert.json"
+const FRUIT_PRICE := 10        # a market stall's fruit, paid at its honesty box (Grab)
+const THROWN_BLAME := 150      # ticks after a throw that harm still counts as the thrower's doing
+const NEGLECT_TIME := 20.0     # a friend in a bubble this long with you near and no help: neglect
 
 const FRUITS: Array[Array] = [  # [the fruit's virtue, its colour, its shape: 0 round, 1 long, 2 bunch]
 	["Love", Color(0.9, 0.15, 0.2), 0], ["Joy", Color(1.0, 0.6, 0.1), 0], ["Peace", Color(0.55, 0.3, 0.75), 2],
@@ -93,6 +100,11 @@ var breast_cd: Dictionary = {}           # slot -> seconds before the breastplat
 var helmet_used: Dictionary = {}         # slot -> true: the helmet's save is spent on this island
 var dec := {}                            # the Deceiver: {lair, at, hp, t, hurt_t, awake, cycle, decoys, fakes}
 var chest := {}                          # his chest: {at, open}
+var stall := {}                          # the market stall: {at, box, fruit: [Vector3 or null], paid: {slot: n}}
+var thrown_by: Dictionary = {}           # slot thrown -> [thrower's slot, the tick]
+var bubble_t: Dictionary = {}            # slot -> seconds in a bubble with a friend near
+## Offline, a sin from chat waits here for the next tick (online it's a lockstep event: sin_event).
+static var pending: Array = []
 # presentation
 var _nodes: Dictionary = {}              # what each sim thing is drawn with
 var _lamps: Dictionary = {}              # slot -> the light round a player who carries it
@@ -181,6 +193,13 @@ func _place() -> void:
 		var at := map.cell_top(c) + Vector3.UP * SHADOW_HOVER
 		shadows.append({at = at, home = at, alive = true, fade = 0.0})
 		_shadow_model(shadows.size() - 1)
+	c = take.call(4)
+	if c.x >= 0:
+		var at := map.cell_top(c)
+		stall = {at = at, box = at + Vector3(1.1, 0, 0), fruit = [], paid = {}}
+		for k in 3:
+			(stall.fruit as Array).append(at + Vector3(-0.45 + 0.45 * float(k), 1.15, 0.0))
+		_stall_model()
 	if island == 0 and christmas():  # (last: nothing else's spot depends on the date)
 		c = take.call()
 		if c.x >= 0:
@@ -253,6 +272,12 @@ func tick(dt: float) -> void:
 		_deceiver_tick(dt, lit)
 	if not chest.is_empty() and not bool(chest.open):
 		_chest_tick()
+	if not stall.is_empty():
+		_stall_tick()
+	_neglect_tick(dt)
+	for ev in pending:
+		_dark(int(ev.slot), str(ev.why))
+	pending.clear()
 
 
 func _chapel_tick(dt: float) -> void:
@@ -554,6 +579,101 @@ func _chest_tick() -> void:
 		return
 
 
+# --- Sins ----------------------------------------------------------------------
+
+## The market stall: Grab at its honesty box pays for one fruit; a fruit taken that isn't paid for is stolen.
+func _stall_tick() -> void:
+	var box: Vector3 = stall.box
+	for p: MapPlayer in world.players:
+		if p.out or p.bubble:
+			continue
+		if p.input != null and p.input.just(InputFrame.GRAB) and p.global_position.distance_to(box + Vector3.UP * 0.6) < 1.3:
+			if Session.coins_of(p.slot) >= FRUIT_PRICE:
+				Session.add_coins(p.slot, -FRUIT_PRICE)
+				Session.save_economy()
+				stall.paid[p.slot] = int(stall.paid.get(p.slot, 0)) + 1
+				Sfx.play(&"coin", box)
+				_say("%s paid %d coins at the honesty box. Take a fruit!" % [Session.tag_of(p.slot), FRUIT_PRICE], 2.0)
+			else:
+				Sfx.play(&"ui_back", box)
+				_say("Not enough coins (a fruit is %d)." % FRUIT_PRICE, 2.0)
+	var fruit: Array = stall.fruit
+	for k in fruit.size():
+		if fruit[k] == null:
+			continue
+		var at: Vector3 = fruit[k]
+		for p: MapPlayer in world.players:
+			if p.out or p.bubble or p.global_position.distance_to(at) > PICK_R:
+				continue
+			fruit[k] = null
+			Session.queue_power(p.slot, "speed")
+			p.set_powers(Session.map_powers_for(p.slot))
+			Sfx.play(&"powerup", at)
+			var node: Node3D = _nodes.get("stallfruit%d" % k)
+			if node != null:
+				node.visible = false
+			if int(stall.paid.get(p.slot, 0)) > 0:
+				stall.paid[p.slot] = int(stall.paid[p.slot]) - 1
+				_say("%s bought a fresh fruit: a speed boost!" % Session.tag_of(p.slot), 2.0)
+				_light(p.slot)  # (honest)
+			else:
+				_dark(p.slot, "%s took a fruit without paying: stealing. \"You must not steal.\" - Exodus 20:15" % Session.tag_of(p.slot))
+			break
+
+
+## A friend thrown (MapStacking): for a moment, harm that comes to them is the thrower's doing.
+func thrown(by: MapPlayer, rider: MapPlayer) -> void:
+	thrown_by[rider.slot] = [by.slot, int(world.tick)]
+
+
+## Harm came to `p` (hurt, into the sea or a pit): thrown there by a friend just now, that's their sin.
+func harmed(p: MapPlayer) -> void:
+	var t: Array = thrown_by.get(p.slot, [])
+	thrown_by.erase(p.slot)
+	if t.is_empty() or int(world.tick) - int(t[1]) > THROWN_BLAME or int(t[0]) == p.slot:
+		return
+	_dark(int(t[0]), "%s threw %s into harm: hurting others. \"Love your neighbor as yourself.\" - Mark 12:31"
+		% [Session.tag_of(int(t[0])), Session.tag_of(p.slot)])
+
+
+## A pet thrown into the sea or a pit (MapCarry): cruelty.
+func pet_harmed(by: MapPlayer) -> void:
+	if by != null:
+		_dark(by.slot, "%s threw a pet into harm: cruelty. \"The godly care for their animals.\" - Proverbs 12:10" % Session.tag_of(by.slot))
+
+
+## A friend left in their bubble a long while, with you right there: neglect (each who was near, once).
+func _neglect_tick(dt: float) -> void:
+	for p: MapPlayer in world.players:
+		if not p.bubble:
+			bubble_t.erase(p.slot)
+			continue
+		var near: Array[MapPlayer] = []
+		for q: MapPlayer in world.players:
+			if q != p and not q.out and not q.bubble and _flat(q.global_position, p.global_position) < 12.0:
+				near.append(q)
+		if near.is_empty():
+			continue
+		var was := float(bubble_t.get(p.slot, 0.0))
+		bubble_t[p.slot] = was + dt
+		if was < NEGLECT_TIME and was + dt >= NEGLECT_TIME:
+			for q in near:
+				_dark(q.slot, "%s left %s in their bubble with no help: neglect. \"Share each other's burdens.\" - Galatians 6:2"
+					% [Session.tag_of(q.slot), Session.tag_of(p.slot)])
+
+
+## A sin from chat, on the same tick on every machine (RosterEvents "sin"; offline at once): kept, and a burden.
+static func sin_event(on: Node, slot: int, why: String) -> void:
+	var f: MapFaith = on.get("faith") if on != null else null
+	if f != null:
+		f._dark(slot, why)
+		return
+	Session.faith_deed(slot, false)
+	var hud = on.get("hud") if on != null else null
+	if hud != null:
+		hud.flash("%s\nA heavy heart: repent at a chapel, then do something good." % why, 4.0, null, Color(0.55, 0.35, 0.75))
+
+
 # --- Deeds ---------------------------------------------------------------------
 
 ## A good deed by `slot` (a burdened heart that has repented: forgiven).
@@ -657,6 +777,21 @@ func state_values() -> PackedFloat64Array:
 			(dec.fakes as Array).size(), dec.at.x, dec.at.z]))
 	if not chest.is_empty():
 		v.append(int(chest.open))
+	if not stall.is_empty():
+		for k in (stall.fruit as Array).size():
+			v.append(int(stall.fruit[k] == null))
+		var keys: Array = (stall.paid as Dictionary).keys()
+		keys.sort()
+		for k in keys:
+			v.append_array(PackedFloat64Array([k, stall.paid[k]]))
+	var tk := thrown_by.keys()
+	tk.sort()
+	for k in tk:
+		v.append_array(PackedFloat64Array([k, thrown_by[k][0], thrown_by[k][1]]))
+	var bk := bubble_t.keys()
+	bk.sort()
+	for k in bk:
+		v.append_array(PackedFloat64Array([k, bubble_t[k]]))
 	return v
 
 
@@ -989,6 +1124,41 @@ func _chest_model() -> void:
 	for k in 5:  # the gold spilling out
 		_part(n, MapBuilder._cyl(0.12, 0.12, 0.04, 10), Vector3(-0.3 + float(k) * 0.15, 0.95, 0.1 * float(k % 2)), gold, Vector3(0.3, 0, 0.2), true)
 	_words(n, Vector3(0, 2.0, 0), "\"%s\" - %s\n(Grab to take it)" % TEMPTED, 18, Color(0.85, 0.7, 1.0))
+
+
+## A market stall: a counter under a striped awning, crates, three fruits on top, a sign, and an honesty box.
+func _stall_model() -> void:
+	var n := Node3D.new()
+	n.position = stall.at
+	add_child(n)
+	_nodes["stall"] = n
+	var wood := Color(0.55, 0.36, 0.2)
+	_part(n, MapBuilder._slab(Vector3(1.8, 0.9, 0.7)), Vector3(0, 0.45, 0), wood)
+	_part(n, MapBuilder._slab(Vector3(1.9, 0.08, 0.8)), Vector3(0, 0.94, 0), wood.lightened(0.15))
+	for x in [-0.85, 0.85]:
+		_part(n, MapBuilder._slab(Vector3(0.1, 1.9, 0.1)), Vector3(x, 0.95, -0.3), wood.darkened(0.2))
+	for k in 6:  # the striped awning
+		_part(n, MapBuilder._slab(Vector3(0.32, 0.06, 0.9)), Vector3(-0.8 + float(k) * 0.32, 1.95, 0.05),
+			Color(0.9, 0.2, 0.2) if k % 2 == 0 else Color(0.97, 0.95, 0.9), Vector3(0.2, 0, 0))
+	for x in [-0.6, 0.6]:  # crates of fruit in front
+		_part(n, MapBuilder._slab(Vector3(0.5, 0.35, 0.4)), Vector3(x, 0.18, 0.55), wood.darkened(0.1))
+		for k in 3:
+			_part(n, MapBuilder._ball(0.09, 0.18), Vector3(x - 0.12 + float(k) * 0.12, 0.4, 0.55), Color(0.85, 0.2, 0.15))
+	for k in 3:
+		var fn := Node3D.new()
+		fn.position = (stall.fruit[k] as Vector3) - (stall.at as Vector3)
+		n.add_child(fn)
+		_part(fn, MapBuilder._ball(0.16, 0.3), Vector3.ZERO, [Color(0.9, 0.15, 0.15), Color(1.0, 0.6, 0.1), Color(0.6, 0.85, 0.25)][k])
+		_part(fn, MapBuilder._cyl(0.015, 0.02, 0.1, 6), Vector3(0, 0.17, 0), Color(0.4, 0.26, 0.12))
+		_nodes["stallfruit%d" % k] = fn
+	var box := Node3D.new()  # the honesty box on its post
+	box.position = (stall.box as Vector3) - (stall.at as Vector3)
+	n.add_child(box)
+	_part(box, MapBuilder._slab(Vector3(0.1, 0.8, 0.1)), Vector3(0, 0.4, 0), wood.darkened(0.2))
+	_part(box, MapBuilder._slab(Vector3(0.4, 0.3, 0.3)), Vector3(0, 0.95, 0), Color(0.35, 0.22, 0.12))
+	_part(box, MapBuilder._slab(Vector3(0.2, 0.02, 0.04)), Vector3(0, 1.11, 0), Color(0.1, 0.08, 0.06))
+	_part(box, MapBuilder._cyl(0.06, 0.06, 0.02, 10), Vector3(0, 1.13, 0.06), Color(1.0, 0.8, 0.2), Vector3(0.3, 0, 0), true)
+	_words(n, Vector3(0, 2.6, 0), "Fresh fruit - %d coins\nPay at the honesty box (Grab), then take one" % FRUIT_PRICE, 18)
 
 
 ## The Christmas stable: a manger with the newborn King, Mary and Joseph, a star over it, sheep near.

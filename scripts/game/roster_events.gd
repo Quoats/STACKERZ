@@ -30,6 +30,8 @@ static func apply(on: Node, ev: Dictionary) -> void:
 				if op == "bot_dup" and src >= 0:
 					BotsPage.copy_bot(on, BotsPage._entry_in(src), e)
 			Net.roster_joined(e)
+		"sin":  # (unkind words in chat: a dark deed, on this tick on every machine)
+			MapFaith.sin_event(on, int(ev.get("slot", -1)), str(ev.get("why", "")))
 		"travel":  # (the full map's fast travel: everyone off to that island, on the same tick everywhere)
 			if on.has_method("map_travel"):
 				on.map_travel(str(ev.get("map", "")))

@@ -2114,8 +2114,10 @@ func hurt_player(p: MapPlayer, from: Vector3) -> void:
 		return
 	if game != null and game.on_hurt(p, from):
 		return
-	if faith != null and faith.on_hurt(p):
-		return  # (the sanctuary, or the Breastplate of Righteousness)
+	if faith != null:
+		faith.harmed(p)  # (thrown here by a friend: their sin)
+		if faith.on_hurt(p):
+			return  # (the sanctuary, or the Breastplate of Righteousness)
 	p.invuln = HURT_INVULN
 	if p.mount != "" and mounts != null:  # the mount takes the hit and runs off (as in a level)
 		mounts.dismount(p, true, from)
@@ -2225,6 +2227,8 @@ func _sea_bounds(p: MapPlayer) -> void:
 ## on the shore): that spot's no good, whatever the map says, so it's off to the Start.
 func _splash(p: MapPlayer) -> void:
 	Sfx.play(&"fall", p.global_position)
+	if faith != null:
+		faith.harmed(p)  # (thrown into the sea by a friend: their sin)
 	if in_section():  # (a level's 3D part: the sea is a pit - into a bubble, a life first; the Ankh saves you)
 		if not _ankh_save(p):
 			bubbles.knocked_out(p)

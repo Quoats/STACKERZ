@@ -387,6 +387,8 @@ func _fly(it: Dictionary, dt: float, players: Array[MapPlayer], collide: MapColl
 		Vfx.spawn("splash", Vector3(next.x, sea, next.z), -1, {"scale": 0.8})
 		if not bool(it.get("pet", false)):  # (a pet's spent where it went in: MapFollowers brings it back)
 			it.at = it.home
+		elif it.by != null and MapFaith.current != null:
+			MapFaith.current.pet_harmed(it.by)  # (thrown into the sea or a pit: cruelty)
 		it.vel = Vector3.ZERO
 		it.state = State.REST
 		_grid_dirty = true

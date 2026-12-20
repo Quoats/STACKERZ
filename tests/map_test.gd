@@ -3039,7 +3039,8 @@ func _island_seed_tests() -> void:
 ## shadows only the light drives off, the Armor of God, and the Deceiver in the desert with his chest.
 func _faith_tests() -> void:
 	print("== light against darkness")
-	var keep := [Session.map_path, Session.map_arrive, Session.map_return, Session.map_taken.duplicate(true), Session.faith.duplicate(true)]
+	var keep := [Session.map_path, Session.map_arrive, Session.map_return, Session.map_taken.duplicate(true), Session.faith.duplicate(true),
+		Session.map_powers.duplicate(true), Session.next_powers.duplicate(true), Session.wallets.duplicate(true)]
 	Session.faith = {}
 	await _load_map("res://maps/world_2.json")
 	var f: MapFaith = map_node.faith
@@ -3092,6 +3093,24 @@ func _faith_tests() -> void:
 	take.call(armor[0])
 	await ticks(3)
 	check(Session.faith_armor(0) and Session.faith_count("armor", 6) == 1, "the Belt of Truth picked up: the team wears it")
+	# sins: stealing from the stall, throwing a friend into harm, unkind words
+	f.light_t.clear()
+	Session.faith["burden"] = {}
+	check(not f.stall.is_empty(), "an island has its market stall")
+	if not f.stall.is_empty():
+		p.global_position = (f.stall.fruit[0] as Vector3) + Vector3(0, MapPlayer.FEET - 1.0, 0.0)
+		p.velocity = Vector3.ZERO
+		await ticks(3)
+		check(f.stall.fruit[0] == null and Session.faith_burdened(0), "a fruit taken without paying: stealing, a burden")
+	Session.faith["burden"] = {}
+	if map_node.players.size() > 1:
+		var q: MapPlayer = map_node.players[1]
+		f.thrown(q, p)
+		f.harmed(p)
+		check(Session.faith_burdened(q.slot) and not Session.faith_burdened(0), "a friend thrown into harm: the thrower's sin")
+	check(Sins.unkind("you are so stupid") and Sins.unkind("OMG no") and not Sins.unkind("hello class, nice pass")
+		and Sins.censor("you are stupid!") == "you are ******!", "unkind words are found and starred out (%s)" % Sins.censor("you are stupid!"))
+	Session.faith["burden"] = {}
 	var book := MapFaith.Book.new(map_node, 0)
 	check(str(book.lines()[0]).contains("Light: ") and book.lines().any(func(l) -> bool: return str(l).contains("Belt of Truth")),
 		"the Book shows your light and dark, and the armor")
@@ -3121,6 +3140,9 @@ func _faith_tests() -> void:
 	Session.map_return = keep[2]
 	Session.map_taken = keep[3]
 	Session.faith = keep[4]
+	Session.map_powers = keep[5]  # (the stall's fruit gave a power-up; the chest, coins)
+	Session.next_powers = keep[6]
+	Session.wallets = keep[7]
 
 
 ## The ponds on a real island, deep; and World 1's and World 2's hidden flooded caves (MapCave): down at the bottom

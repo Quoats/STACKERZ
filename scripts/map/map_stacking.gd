@@ -156,6 +156,8 @@ static func throw(p: MapPlayer, players: Array[MapPlayer]) -> void:
 		return
 	var rider := p.carried
 	detach(rider, throw_velocity(p, rider, players))
+	if MapFaith.current != null:
+		MapFaith.current.thrown(p, rider)  # (harm that comes to them now is on the thrower)
 	rider.thrown = true
 	rider.throw_t = 0.28
 	p.throw_t = 0.28
@@ -233,6 +235,8 @@ static func tower_throw(p: MapPlayer) -> void:
 		launch.y += TOWER_THROW_LIFT + i * TOWER_THROW_STEP
 		rider.face_dir = p.face_dir
 		detach(rider, launch)
+		if MapFaith.current != null:
+			MapFaith.current.thrown(p, rider)
 		rider.thrown = true
 		rider.throw_t = 0.28
 	p.throw_t = 0.28
