@@ -2779,3 +2779,14 @@ are saved in the progress file's "achievements" section.
 - **Swimming**: swimmers climb out onto banks, and ponds have proper floors.
 - **Pet icon**: the HUD pet icon now takes turns showing your equipped pets.
 - **Faster and smoother**: islands draw about half as many things each frame, enemies and bosses are much lighter to draw, and the island's game logic runs faster with lots of players. Coming back to an island from a level is much quicker, and after the first visit islands load faster too.
+
+## v116 notes
+
+- **New wheel keys**: hold V for the power-up wheel and N for the emote wheel. The bot commands moved off 1, 2 and 3 to the bot wheel (B). On a keyboard, Tab now opens the inventory straight away.
+- **Power-ups stack from the wheel**: picking one adds it to what you hold instead of swapping. Only a second weapon swaps with your weapon, and with 4 held the oldest goes back to storage.
+- **The power-up wheel shows everything**: all 8 storage slots (empty ones too), and everything you're holding in the middle.
+- **Camera holds still**: while a wheel is open, moving the mouse or right stick no longer turns your camera.
+- **Favourites**: the little inventory now switches only between what you're wearing and your starred favourites. Star or put on more in the full inventory. Lobby hat switching works the same way, and favourites are saved with each player.
+- **Chat bubbles**: chat messages pop up in a bubble over the player who sent them and fade away. Turn them off in Graphics.
+- **Mouse wheel zoom**: the mouse wheel zooms the camera like + and -.
+- **Zoom per player**: each player keeps their own zoom, so in splitscreen P1 zooming doesn't change P2's view.
