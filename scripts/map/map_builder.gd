@@ -701,6 +701,10 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 
 	if MERGE_STATICS or bool(state.get("merge", false)):
 		merge_static(statics)
+		var holds: Array[Node3D] = []  # (the loose ones too, while they lie where they grew: LooseMerge)
+		for h in loose.get_children():
+			holds.append(h as Node3D)
+		LooseMerge.build(loose, holds)
 	for entity_index in m.entities.size():
 		var entity: Dictionary = m.entities[entity_index]
 		var type := str(entity.get("type", ""))
@@ -1586,6 +1590,60 @@ static func see_from(eye: Vector3, who: Array[Vector3]) -> void:
 const MERGE_REGION := 24.0
 
 
+## One surface of `mesh` added to a merge's arrays (`into`: [verts, normals, colours, indices]), `t` taking it into the
+## merge's space, coloured as `mat` draws it (TreeModels: per vertex). The sums are on whole arrays - the engine's - but
+## for the indices' offset (and the rare prop scaled unevenly, its normals evened one by one): an island merges ~1M.
+static func bake_surface(into: Array, mesh: Mesh, surf: int, t: Transform3D, mat: StandardMaterial3D) -> void:
+	var arr := mesh.surface_get_arrays(surf)
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var verts: PackedVector3Array = into[0]
+	var norms: PackedVector3Array = into[1]
+	var cols: PackedColorArray = into[2]
+	var idx: PackedInt32Array = into[3]
+	into.fill(null)  # (so the appends below don't copy the arrays: they're only held here till put back)
+	var base := verts.size()
+	verts.append_array(t * v)
+	var nn: Variant = arr[Mesh.ARRAY_NORMAL]
+	var s := t.basis.get_scale()
+	if nn == null or (nn as PackedVector3Array).size() != v.size():
+		var up := PackedVector3Array()
+		up.resize(v.size())
+		up.fill(Vector3.UP)
+		norms.append_array(up)
+	elif absf(s.x - s.y) < 1e-4 and absf(s.y - s.z) < 1e-4:  # (scaled evenly: turned, and still unit length)
+		norms.append_array(Transform3D(t.basis.orthonormalized(), Vector3.ZERO) * (nn as PackedVector3Array))
+	else:
+		var basis_n := t.basis.inverse().transposed()
+		for n: Vector3 in (nn as PackedVector3Array):
+			norms.append((basis_n * n).normalized())
+	var vc: Variant = arr[Mesh.ARRAY_COLOR] if mat.vertex_color_use_as_albedo else null
+	if vc != null and (vc as PackedColorArray).size() == v.size():
+		if mat.albedo_color == Color.WHITE:
+			cols.append_array(vc)
+		else:
+			for c: Color in (vc as PackedColorArray):
+				cols.append(c * mat.albedo_color)
+	else:
+		var flat := PackedColorArray()
+		flat.resize(v.size())
+		flat.fill(mat.albedo_color)
+		cols.append_array(flat)
+	var ii: Variant = arr[Mesh.ARRAY_INDEX]
+	var from := idx.size()
+	if ii != null and (ii as PackedInt32Array).size() > 0:
+		idx.append_array(ii)
+		for k in range(from, idx.size()):
+			idx[k] += base
+	else:
+		idx.resize(from + v.size())
+		for k in v.size():
+			idx[from + k] = base + k
+	into[0] = verts  # (packed arrays are values: put back)
+	into[1] = norms
+	into[2] = cols
+	into[3] = idx
+
+
 static func merge_static(root: Node3D) -> void:
 	var parts := {}  # region -> [verts, norms, cols, idx]
 	var done: Array[MeshInstance3D] = []
@@ -1604,35 +1662,8 @@ static func merge_static(root: Node3D) -> void:
 		var region := Vector2i(floori(mid.x / MERGE_REGION), floori(mid.z / MERGE_REGION))
 		if not parts.has(region):
 			parts[region] = [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()]
-		var part: Array = parts[region]
-		var verts: PackedVector3Array = part[0]
-		var norms: PackedVector3Array = part[1]
-		var cols: PackedColorArray = part[2]
-		var idx: PackedInt32Array = part[3]
-		part.fill(null)  # (so the appends below don't copy the arrays: they're only held here till put back)
-		var basis_n := t.basis.inverse().transposed()
 		for surf in mi.mesh.get_surface_count():
-			var arr := mi.mesh.surface_get_arrays(surf)
-			var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-			var nn: PackedVector3Array = arr[Mesh.ARRAY_NORMAL] if arr[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
-			var vc: PackedColorArray = arr[Mesh.ARRAY_COLOR] if mat.vertex_color_use_as_albedo and arr[Mesh.ARRAY_COLOR] != null \
-				else PackedColorArray()  # (TreeModels: coloured per vertex)
-			var base := verts.size()
-			for k in v.size():
-				verts.append(t * v[k])
-				norms.append((basis_n * nn[k]).normalized() if k < nn.size() else Vector3.UP)
-				cols.append(vc[k] * mat.albedo_color if k < vc.size() else mat.albedo_color)
-			var ii = arr[Mesh.ARRAY_INDEX]
-			if ii != null and (ii as PackedInt32Array).size() > 0:
-				for k in (ii as PackedInt32Array):
-					idx.append(base + k)
-			else:
-				for k in v.size():
-					idx.append(base + k)
-		part[0] = verts  # (packed arrays are values: put back)
-		part[1] = norms
-		part[2] = cols
-		part[3] = idx
+			bake_surface(parts[region], mi.mesh, surf, t, mat)
 		done.append(mi)
 	if done.size() < 2:
 		return

@@ -56,6 +56,10 @@ func _init(p_world: Node, loose: Array) -> void:
 		items[-1].yaw0 = items[-1].yaw
 	for it in items:  # (on the online grid from the start: tick() then only snaps the ones moving)
 		it.at = ((it.at as Vector3) * SNAP).round() / SNAP
+		it.rest_at = it.at
+		var holder_node: Node = (it.node as Node).get_parent() if it.node != null else null
+		var lm: Variant = holder_node.get_node_or_null(^"LooseMerge") if holder_node != null else null
+		it.merged = lm if lm is LooseMerge and (lm as LooseMerge).has(it.node) else null  # (drawn merged till it moves)
 		if it.type == "mushroom":
 			_mushrooms.append(it)
 
@@ -601,6 +605,9 @@ func _present_one(it: Dictionary, delta: float) -> bool:
 	var n: Node3D = it.node
 	if n == null or not is_instance_valid(n):
 		return it.state != State.REST
+	if it.get("merged") != null and (it.state != State.REST or float(it.get("squash", 0.0)) > 0.0 or it.at != it.rest_at):
+		(it.merged as LooseMerge).release(n)  # (moving: its own model, out of the merged one)
+		it.merged = null
 	var at: Vector3 = it.at
 	match it.state:
 		State.FLY:

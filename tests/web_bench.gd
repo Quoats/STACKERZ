@@ -138,6 +138,8 @@ func _ready() -> void:
 		Session.rig_fallback = false
 		if exps.has("no-interp"):
 			get_tree().physics_interpolation = false
+		if exps.has("no-merge"):  # (every prop drawn on its own, still and loose: a look at what merging changes)
+			MapBuilder.MERGE_STATICS = false
 		if exps.has("whole-land"):  # (the island's land and path rails as one mesh each, as before v103)
 			MapBuilder.SPLIT_LAND = false
 		if exps.has("pixel"):
@@ -350,6 +352,14 @@ func _case(quality: String, label: String, what: String) -> void:
 					p.call("set_costume", x.substr(8))
 	for i in WARM:
 		await get_tree().process_frame
+	if exps.has("shot-island") and what == "map":  # (a look: the island held still, one shot; with no-merge, the A/B)
+		scene.process_mode = Node.PROCESS_MODE_DISABLED
+		for k in 5:
+			await get_tree().process_frame
+		_js("window.__shot = 'island';")
+		while str(JavaScriptBridge.eval("String(window.__next)", true)) != "island":
+			await get_tree().process_frame
+		scene.process_mode = Node.PROCESS_MODE_INHERIT
 	if exps.has("glow-ab"):  # (a look: the scene held still, a shot with the glow on, then one with it off)
 		scene.process_mode = Node.PROCESS_MODE_DISABLED
 		for k in 5:
@@ -392,6 +402,24 @@ func _case(quality: String, label: String, what: String) -> void:
 					b.x - m2.x, b.y - m2.y])
 		_js("window.__hud = %s;" % JSON.stringify("
 ".join(info)))
+	if exps.has("draws-bisect") and what == "map":  # (each 3D group on the island hidden in turn: the draws it costs)
+		var groups: Array[Node3D] = []
+		for c in scene.get_children():
+			if c is Node3D and c.get_child_count() > 0:
+				groups.append(c)
+				for g in c.get_children():
+					if g is Node3D and g.get_child_count() > 3:
+						groups.append(g)
+		var base := await _measure(40)
+		print("BENCH draws-bisect base %d draws" % base.x)
+		for g in groups:
+			var was := g.visible
+			g.visible = false
+			var m := await _measure(20)
+			g.visible = was
+			if base.x - m.x >= 3:
+				print("BENCH draws-bisect %-32s %4d nodes  saves %4d draws" % [str(g.get_parent().name).left(12) + "/" + str(g.name).left(18),
+					g.get_child_count(), base.x - m.x])
 	if exps.has("shot-stack") and what == "map":  # (a look, not a measure: P2 stood on P1's head, everyone else still)
 		var pl: Array = scene.get("players")
 		for q: Node in pl.slice(2):
