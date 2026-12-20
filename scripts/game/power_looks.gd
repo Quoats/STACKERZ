@@ -35,8 +35,8 @@ static func icon(kind: String) -> Texture2D:
 	return Hud.sprite_icon("power_" + kind)  # (cut down to what it draws: it fills its spot)
 
 
-## The power-ups not worn as gear, with a 3D picture of their own (GearModels).
-const ICON_MODELS := {"triple_jump": "gear_triple"}
+## The power-ups not worn as gear, with a 3D picture of their own (GearModels, PropModels).
+const ICON_MODELS := {"triple_jump": "gear_triple", "star": "power_star", "1up": "power_1up", "ankh": "power_ankh", "twin": "power_twin"}
 
 
 ## Each power-up's gear and where it's worn (feet: both feet, hands: both hands).

@@ -3356,7 +3356,7 @@ func _wheel_tests() -> void:
 	WheelInput.reset()
 	# the other two wheels: their own buttons, rebindable like the rest
 	check(Bindings.get_binds(InputHub.KB_A, "bot_wheel") == [KEY_B] and Bindings.get_binds(InputHub.KB_A, "dance_wheel") == [KEY_N]
-		and Bindings.get_binds(InputHub.KB_A, "power_wheel") == [KEY_V] and Bindings.get_binds(InputHub.KB_A, "sig_attack").is_empty()
+		and Bindings.get_binds(InputHub.KB_A, "power_wheel") == [KEY_V, Bindings.MOUSE + MOUSE_BUTTON_MIDDLE] and Bindings.get_binds(InputHub.KB_A, "sig_attack").is_empty()
 		and Bindings.get_binds(0, "bot_wheel") == [JOY_BUTTON_DPAD_DOWN] and Bindings.get_binds(0, "dance_wheel") == [JOY_BUTTON_RIGHT_STICK]
 		and Bindings.KEY_ACTIONS.all(func(a: String) -> bool: return Bindings.LABELS.has(a))
 		and Bindings.PAD_ACTIONS.has("bot_wheel") and Bindings.PAD_ACTIONS.has("dance_wheel"),
@@ -3379,9 +3379,12 @@ func _wheel_tests() -> void:
 	await ticks(30)
 	check(p(0).dance == "dance_disco", "a dance pick starts that dance (%s)" % p(0).dance)
 	press(0, 0, 1.0)
+	await ticks(4)
+	check(p(0).dance == "dance_disco" and absf(p(0).velocity.x) > 1.0, "...walking keeps it going (dancing along: %s)" % p(0).dance)
+	press(0, InputFrame.JUMP)
 	await ticks(2)
 	press(0, 0)
-	check(p(0).dance == "", "...and moving stops it")
+	check(p(0).dance == "", "...and a jump stops it")
 	# the wheel drawn: the bot wheel's three commands
 	_pad_button(pad, JOY_BUTTON_DPAD_DOWN, true)
 	await ticks(1)
@@ -3479,9 +3482,13 @@ func _level3d_tests() -> void:
 	var danced: String = sec.players[0].dance
 	cur[0] = Vector3(0, -1, 0)
 	await ticks(2)
+	var walking: String = sec.players[0].dance
+	cur[0] = Vector3(0, 0, InputFrame.SPIN)
+	await ticks(2)
 	cur[0] = Vector3.ZERO
 	sec.input_provider = Callable()
-	check(danced == "dance_jacks" and sec.players[0].dance == "", "3D: a dance pick dances (%s), and moving stops it" % danced)
+	check(danced == "dance_jacks" and walking == "dance_jacks" and sec.players[0].dance == "",
+		"3D: a dance pick dances (%s), walking keeps it (%s), and a spin stops it" % [danced, walking])
 	Session.storage.erase(0)
 	Session.map_powers.erase(0)
 	var e0: float = world.elapsed

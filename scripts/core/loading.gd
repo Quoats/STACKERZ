@@ -26,6 +26,7 @@ var _frames := 0
 var _fade := 0.0
 var _threaded := false
 var _waiting: Label
+var _verse: Label    # a verse from the Bible under the bar, a new one each load (Scripture)
 var _told := false   # this round's scene has said it's loaded (Net.round_loaded)
 var _warm: Node3D    # one of everything the new scene can show, drawn behind the screen (ShaderWarm)
 var _warm_left := 0
@@ -77,6 +78,12 @@ func _ready() -> void:
 	_waiting.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_waiting.visible = false
 	col.add_child(_waiting)
+	_verse = Hud.pixel_label(30, Color(1.0, 0.93, 0.75, 0.85))
+	_verse.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_verse.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_verse.custom_minimum_size = Vector2(1100, 0)
+	_verse.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	col.add_child(_verse)
 
 
 func headless() -> bool:
@@ -96,6 +103,7 @@ func go(path: String) -> void:
 		SpriteLibrary.clear_cache()
 	_phase = 1
 	_frames = 0
+	_verse.text = Scripture.loading_line()
 	_bar.value = 0.0
 	_root.modulate.a = 1.0
 	_root.visible = true

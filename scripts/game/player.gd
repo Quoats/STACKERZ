@@ -121,11 +121,15 @@ var pound_run := false       # RUN pressed afresh since this pound began (and st
 var bonk_t := 0.0            # rolled into a medium enemy: dazed (no control, the stunned pose) this long
 var cheer_t := 0.0           # a crown just found: held up overhead this long (no control, nothing hurts)
 const CHEER_TIME := 1.5
-## A dance done by hand (the dance wheel: WheelInput.DANCES). It goes on till you press or move anything, leave the
-## ground or DANCE_TIME is up. Started from input, so it's the same on every machine.
+## A dance done by hand (the dance wheel: WheelInput.DANCES). You can walk while dancing (just walking: no running,
+## crouching or looking up); it goes on till you jump, attack, grab or pound (DANCE_STOP), leave the ground or
+## DANCE_TIME is up. Started from input, so it's the same on every machine.
 var dance := ""
 var dance_t := 0.0
 const DANCE_TIME := 6.0
+const DANCE_STOP := InputFrame.JUMP | InputFrame.SPIN | InputFrame.GRAB | InputFrame.POUND | InputFrame.CROUCH
+## What's left of the input while dancing: walking only (DANCE_STOP has ended it before this).
+const DANCE_KEEP := ~(InputFrame.RUN | InputFrame.CROUCH | InputFrame.DOWN | InputFrame.JUMP | InputFrame.POUND)
 var stun_on_land := false    # thrown off a bonked stack: dazed too once you land
 var pound_jump_armed := false  # Jump pressed during this pound and still held: the landing pound-jumps at once
 var lives := Tuning.START_LIVES
@@ -432,9 +436,11 @@ func tick(dt: float) -> void:
 		invuln = maxf(invuln, cheer_t)
 	if dance != "":
 		dance_t -= dt
-		if dance_t <= 0.0 or dead or not grounded or carrier != null or mount != "" or input.pressed != 0 \
-				or absf(input.move_x) > 0.5 or absf(input.move_y) > 0.5:
+		if dance_t <= 0.0 or dead or not grounded or carrier != null or mount != "" or input.pressed & DANCE_STOP != 0:
 			dance = ""
+		else:  # (dancing along: a walk, nothing more)
+			input.held &= DANCE_KEEP
+			input.move_y = 0.0
 	up_was = up_now
 	up_now = input.move_y < -0.6
 	up_stand = up_now and not up_was and grounded

@@ -884,7 +884,7 @@ func _mini_favourites(host: Node, where: String) -> void:
 	mp._show(0, 1)
 	check(Favourites.choices(0, "look") == (["look:%d" % colour, "look:%d" % look] as Array[String])
 		and Favourites.choices(0, "trail").size() == (1 if Session.trail_of(0) == "" else 2)
-		and menu.lines.size() == MiniPause.INV_ROWS.size() + Favourites.pet_keys(0).size() + 1 + int(host.mini_has_full_inventory()),
+		and menu.lines.size() == MiniPause.INV_ROWS.size() + mini(Favourites.pet_keys(0).size(), 1) + 1 + int(host.mini_has_full_inventory()),
 		"%s: a starred colour joins the Colour row's choices (%s)" % [where, str(menu.lines)])
 	await ticks(16)
 	shot("%s small inventory favourites" % where)

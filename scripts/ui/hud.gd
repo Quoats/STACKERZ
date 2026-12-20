@@ -1133,6 +1133,7 @@ class Chip extends PanelContainer:
 	var _slot := 0
 	var _look := 0
 	var _ride_kind := ""
+	var _power_kinds: Array = []  # the power-ups shown, newest first (their 3D pictures swap in once rendered)
 	var _art_t := 0.0
 	var _team_shown := 0          # the team ring drawn round the card (0: none)
 
@@ -1326,6 +1327,7 @@ class Chip extends PanelContainer:
 		for i in _more.size():
 			_more[i].visible = i < shown.size() - 1
 			_more[i].texture = PowerLooks.icon(str(shown[i + 1])) if i < shown.size() - 1 else null
+		_power_kinds = shown.map(func(k: Variant) -> String: return str(k))
 		_set_pals(pals)
 
 	var _pal_shown := -2
@@ -1421,6 +1423,7 @@ class Chip extends PanelContainer:
 		for i in _more.size():
 			_more[i].visible = i < older.size()
 			_more[i].texture = PowerLooks.icon(older[i]) if i < older.size() else null
+		_power_kinds = ([kind] if kind != "" else []) + older.map(func(k: Variant) -> String: return str(k))
 		_ride_kind = p.mount
 		_ride.texture = Hud.mount_icon(p.mount) if p.mount != "" else null
 		_ride.visible = p.mount != ""
@@ -1470,6 +1473,12 @@ class Chip extends PanelContainer:
 				var pal := Hud.pet_icon(_pal_shown)
 				if pal != _pal_icon.texture:
 					_pal_icon.texture = pal
+			for i in _power_kinds.size():  # (a power-up's 3D picture, once IconStudio has drawn it)
+				var r: TextureRect = _power if i == 0 else (_more[i - 1] if i - 1 < _more.size() else null)
+				if r != null and r.visible:
+					var pt := PowerLooks.icon(str(_power_kinds[i]))
+					if pt != null and pt != r.texture:
+						r.texture = pt
 			if _ride_kind != "" and _ride.visible:
 				var ride := Hud.mount_icon(_ride_kind)
 				if ride != _ride.texture:

@@ -706,6 +706,12 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 				parent.add_child(sp)
 				out.coins.append({"node": sp, "key": key, "kind": "coin", "look": look})
 
+	if MapScreen.LAYOUT.has(str(m.path)):  # every island: a wooden cross on its highest free spot, for Jesus Christ
+		var hill := hilltop(m)
+		if hill.x >= 0:
+			var at := m.cell_top(hill)
+			cross(statics, at, Scripture.short_for(str(m.path)))
+			box_collider(solids, at + Vector3(0, 1.3, 0), Vector3(0.3, 2.6, 0.3))
 	FlowerModels.disk_write()  # (what was built for the first time: kept for the next visit)
 	if MERGE_STATICS or bool(state.get("merge", false)):
 		HitchLog.mark("  build: props placed")
@@ -2303,11 +2309,12 @@ static func lamp(parent: Node3D, at: Vector3) -> void:
 
 ## A gravestone. With words (a memorial: "text"), a bigger, paler stone with them carved on its face.
 static func grave(parent: Node3D, at: Vector3, words := "") -> void:
-	if words == "":
+	if words == "":  # (a stone cross on a low plinth)
 		var stone := Color(0.55, 0.56, 0.6)
 		_part(parent, _slab(Vector3(0.8, 0.08, 0.42)), at + Vector3(0, 0.04, 0), stone.darkened(0.2))
-		_part(parent, _slab(Vector3(0.56, 0.48, 0.16)), at + Vector3(0, 0.32, 0), stone)
-		_part(parent, _cyl(0.28, 0.28, 0.16, 10), at + Vector3(0, 0.56, 0), stone, Vector3(PI * 0.5, 0, 0))
+		_part(parent, _slab(Vector3(0.5, 0.2, 0.3)), at + Vector3(0, 0.18, 0), stone.darkened(0.1))
+		_part(parent, _slab(Vector3(0.16, 0.86, 0.16)), at + Vector3(0, 0.71, 0), stone)
+		_part(parent, _slab(Vector3(0.58, 0.15, 0.16)), at + Vector3(0, 0.88, 0), stone)
 		return
 	var marble := Color(0.86, 0.85, 0.82)
 	_part(parent, _slab(Vector3(1.2, 0.12, 0.6)), at + Vector3(0, 0.06, 0), marble.darkened(0.25))
@@ -2330,6 +2337,49 @@ static func grave(parent: Node3D, at: Vector3, words := "") -> void:
 	parent.add_child(carved)
 	var over := label(parent, at + Vector3(0, 1.75, 0), words, 24)  # (and over it, readable from the camera)
 	over.modulate = Color(1.0, 1.0, 0.95)
+
+
+## A wooden cross (the islands' high places: hilltop): weathered posts on a mound of stones, flowers at its foot.
+static func cross(parent: Node3D, at: Vector3, verse: Array = []) -> void:
+	var wood := Color(0.52, 0.34, 0.2)
+	var stone := Color(0.6, 0.6, 0.62)
+	_part(parent, _cyl(0.55, 0.75, 0.3, 9), at + Vector3(0, 0.15, 0), stone.darkened(0.15))
+	_part(parent, _cyl(0.3, 0.45, 0.2, 8), at + Vector3(0, 0.38, 0), stone)
+	_part(parent, _slab(Vector3(0.22, 2.5, 0.2)), at + Vector3(0, 1.5, 0), wood)
+	_part(parent, _slab(Vector3(1.25, 0.2, 0.19)), at + Vector3(0, 2.15, 0), wood.lightened(0.06))
+	_part(parent, _slab(Vector3(0.24, 0.06, 0.22)), at + Vector3(0, 2.76, 0), wood.darkened(0.25))  # (its weathered top)
+	for f: Array in [[Vector3(0.42, 0.33, 0.18), Color(1.0, 0.95, 0.85)], [Vector3(-0.36, 0.33, 0.28), Color(1.0, 0.82, 0.35)],
+			[Vector3(0.1, 0.33, -0.44), Color(1.0, 0.95, 0.85)]]:
+		_part(parent, _cyl(0.07, 0.07, 0.07, 6), at + (f[0] as Vector3), f[1] as Color)
+	if not verse.is_empty():  # (its verse over it, readable from the camera, as the memorial's words are)
+		var over := label(parent, at + Vector3(0, 3.5, 0), "%s\n%s" % verse, 20)
+		over.width = 520.0
+		over.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		over.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+
+## The island's highest dry, flat cell with nothing on it (Vector2i(-1, -1): none): where its cross stands.
+static func hilltop(m: MapData) -> Vector2i:
+	var used := {}
+	for p: Dictionary in m.props + m.entity_props():
+		used[m.node_cell(p)] = true
+	for n: Dictionary in m.nodes:
+		used[m.node_cell(n)] = true
+	for e: Dictionary in m.entities:
+		used[m.node_cell(e)] = true
+	var best := Vector2i(-1, -1)
+	var best_h := -1000000
+	for z in range(1, m.depth - 1):
+		for x in range(1, m.width - 1):
+			var h := m.height_at(x, z)
+			if h <= best_h or not m.has_land(x, z) or used.has(Vector2i(x, z)):
+				continue
+			var k := m.corners(x, z)
+			if maxf(maxf(k[0], k[1]), maxf(k[2], k[3])) - minf(minf(k[0], k[1]), minf(k[2], k[3])) > 0.6:
+				continue  # (not on a steep slope: it stands upright on level ground)
+			best = Vector2i(x, z)
+			best_h = h
+	return best
 
 
 static func signpost(parent: Node3D, at: Vector3, text: String) -> void:

@@ -42,8 +42,8 @@ const BITS := {
 
 const DEFAULT_KB_A := {
 	"left": [KEY_A], "right": [KEY_D], "up": [KEY_W], "down": [KEY_S], "jump": [KEY_SPACE, KEY_W],
-	"run": [KEY_SHIFT], "grab": [KEY_F], "crouch": [KEY_C], "spin": [KEY_E], "spin_map": [KEY_E], "pound": [KEY_CTRL],
-	"storage": [KEY_TAB], "power_wheel": [KEY_V], "bot_wheel": [KEY_B], "dance_wheel": [KEY_N],
+	"run": [KEY_SHIFT], "grab": [KEY_F], "crouch": [KEY_C], "spin": [KEY_E, MOUSE + MOUSE_BUTTON_LEFT], "spin_map": [KEY_E, MOUSE + MOUSE_BUTTON_LEFT],
+	"pound": [KEY_CTRL], "storage": [KEY_TAB], "power_wheel": [KEY_V, MOUSE + MOUSE_BUTTON_MIDDLE], "bot_wheel": [KEY_B], "dance_wheel": [KEY_N],
 	"pause": [KEY_ESCAPE, KEY_ENTER], "back": [KEY_BACKSPACE], "prev": [KEY_Q], "next": [KEY_E, KEY_R],  # (Q / E: left / right in menus; E spins in play (shared()), so out on the islands Q / R fast travel and E spins)
 	"sig_attack": [], "sig_stack": [], "sig_throw": [], "chat": [KEY_T],  # (bot commands: the bot wheel, B)
 }

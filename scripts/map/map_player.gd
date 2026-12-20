@@ -753,9 +753,10 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 	var f := input
 	if dance != "":
 		dance_t -= dt
-		if dance_t <= 0.0 or not grounded() or bubble or out or carrier != null or mount != "" or f.pressed != 0 \
-				or Vector2(f.move_x, f.move_y).length() > 0.5:
+		if dance_t <= 0.0 or not grounded() or bubble or out or carrier != null or mount != "" or f.pressed & Player.DANCE_STOP != 0:
 			dance = ""
+		else:  # (dancing along: a walk anywhere, nothing more - Player.DANCE_KEEP)
+			f.held &= Player.DANCE_KEEP
 	grab_cd = maxf(grab_cd - dt, 0.0)
 	pickup_cd = maxf(pickup_cd - dt, 0.0)
 	grab_t = maxf(grab_t - dt, 0.0)
@@ -1671,7 +1672,7 @@ func _process(_delta: float) -> void:
 		if mount != "" and _mount_model != null and is_instance_valid(_mount_model):
 			rig.rotation.y = _mount_model.rotation.y  # (riding: it turns with its mount, as smoothly, never apart)
 		var cam := get_viewport().get_camera_3d()
-		if (cheer_t > 0.0 or dive_face_cam or dance != "") and cam != null:
+		if (cheer_t > 0.0 or dive_face_cam or (dance != "" and hs < 0.5)) and cam != null:  # (dancing along: the way they walk)
 			var to := cam.global_position - global_position
 			rig.rotation.y = atan2(-to.z, to.x)
 		rig.rotation.y += dive_spin

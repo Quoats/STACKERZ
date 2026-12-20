@@ -7,8 +7,8 @@ class_name MiniPause extends RefCounted
 ## Resume, Inventory and Settings work right there, and the others open the full menu
 ## at that row. The inventory page switches your colour, hat, costume and trail live, but only
 ## between what you have on and your favourites (Favourites.choices: starred in the full
-## inventory), and under them your favourite pets (and any following), each brought along or
-## sent home with one press. Everything else is put on or starred in the full inventory.
+## inventory), and under them one Pet row: left / right goes through your favourite pets (and any
+## following), a press brings the one shown along or sends it home. Everything else is put on or starred in the full inventory.
 ##
 ## The host (a World or a WorldMap) provides: hud, players, _devices, lockstep and
 ##   mini_options() -> Array[String] ... the full pause menu's rows
@@ -269,8 +269,9 @@ func _inv_lines(slot: int) -> Array:
 	out.append("Costume   < %s >" % ("None" if c == "" else Costumes.name_of(c)))
 	var t := Session.trail_of(slot)
 	out.append("Trail   < %s >" % ("None" if t == "" else str(MapMenus.TRAILS[t][0])))
-	for key in Favourites.pet_keys(slot):  # ("Pet   [sprout]   Sprig  (following)")
-		out.append("Pet   %s%s" % [Favourites.name_of(key), "  (following)" if Favourites.worn(slot, key) else ""])
+	var pet := _pet_key(slot)
+	if pet != "":  # ("Pet   [sprout]   < Sprig  (following) >")
+		out.append("Pet   < %s%s >" % [Favourites.name_of(pet), "  (following)" if Favourites.worn(slot, pet) else ""])
 	if host.mini_has_full_inventory():
 		out.append("Full inventory")
 	out.append("Back" if menus[slot].page == "inv" and menus[slot].kind == "pause" else "Close")
@@ -292,9 +293,9 @@ func _show(slot: int, sel: int) -> void:
 			m.set_page("%s %s" % [who, title], SettingsRows.lines(slot, true), sel)
 		_:
 			var icons := look_icons(slot)
-			var pets := Favourites.pet_keys(slot)
-			for i in pets.size():
-				icons[INV_ROWS.size() + i] = Favourites.icon(slot, pets[i])
+			var pet := _pet_key(slot)
+			if pet != "":
+				icons[INV_ROWS.size()] = Favourites.icon(slot, pet)
 			m.set_page("%s Inventory" % who, _inv_lines(slot), sel, icons)
 			m.set_note(NOTE)
 			return
@@ -341,11 +342,10 @@ func _picked(row: int, slot: int) -> void:
 				_change_setting(slot, row, 1)
 		_:
 			var lines := _inv_lines(slot)
-			var pets := Favourites.pet_keys(slot)
 			if row < INV_ROWS.size():
 				_cycle(slot, row, 1)
-			elif row < INV_ROWS.size() + pets.size():
-				_wear_fav(slot, row, pets[row - INV_ROWS.size()])
+			elif row == INV_ROWS.size() and _pet_key(slot) != "":
+				_wear_fav(slot, row, _pet_key(slot))
 			elif lines[row] == "Full inventory":
 				host.mini_full(slot, "inv")
 			elif d.kind == "pause":
@@ -364,6 +364,11 @@ func _adjusted(row: int, dir: int, slot: int) -> void:
 		_change_setting(slot, row, dir)
 	elif d.page == "inv" and row < INV_ROWS.size():
 		_cycle(slot, row, dir)
+	elif d.page == "inv" and row == INV_ROWS.size() and Favourites.pet_keys(slot).size() > 0:
+		d.pet = wrapi(int(d.get("pet", 0)) + dir, 0, Favourites.pet_keys(slot).size())  # (the next pet along)
+		if is_local(slot):
+			Sfx.play(&"ui_move")
+		_show(slot, row)
 
 
 func _change_setting(slot: int, row: int, dir: int) -> void:
@@ -377,6 +382,14 @@ func _change_setting(slot: int, row: int, dir: int) -> void:
 	if is_local(slot):
 		Sfx.play(&"ui_confirm")
 	_show(slot, row)
+
+
+## The pet the Pet row shows (its place kept in the menu, "" when there are none to show).
+func _pet_key(slot: int) -> String:
+	var pets := Favourites.pet_keys(slot)
+	if pets.is_empty() or not menus.has(slot):
+		return ""
+	return pets[clampi(int(menus[slot].get("pet", 0)), 0, pets.size() - 1)]
 
 
 ## A favourite on (a worn one off again; a pet brought along or sent home).

@@ -43,6 +43,7 @@ var _shade: TextureRect
 var _dip: ColorRect           # fades the diorama between maps
 var _fade: ColorRect          # fades everything (in at launch, out to the lobby)
 var _version: Label
+var _blessing: Control   # bottom left: a little gold cross and "God bless this game", in Jesus Christ's name
 var _update_line: Label  # the PC download updating itself (Updater)
 var _logo_meta: Dictionary
 var _letters: Array[Sprite2D] = []
@@ -351,6 +352,10 @@ func _build_ui() -> void:
 		c.modulate.a = 0.0 if not _letters.is_empty() else 1.0  # no logo: nothing to wait for
 		_ui.add_child(c)
 
+	_blessing = _make_blessing()
+	_blessing.position = Vector2(20.0, _screen_size.y - 70.0)
+	_ui.add_child(_blessing)
+
 	if BuildInfo.VERSION != "dev":  # an exported build: which one (online, everyone needs the same)
 		_version = Hud.make_label(22, Color(1, 1, 1, 0.55))
 		_version.text = Net.version_name(BuildInfo.VERSION, BuildInfo.ID)
@@ -397,6 +402,8 @@ func _update_screen_layout() -> void:
 		_center_picture(_press, PRESS_Y + _screen_offset.y)
 	if _players_line != null:
 		_center_picture(_players_line, _players_y())
+	if _blessing != null:
+		_blessing.position = Vector2(20.0, size.y - 70.0)
 	if _version != null:
 		_version.position = Vector2(size.x - 620.0, size.y - 44.0)
 	if _update_line != null:
@@ -747,3 +754,31 @@ static func _vignette() -> GradientTexture2D:
 	t.fill_from = Vector2(0, 0)
 	t.fill_to = Vector2(0, 1)
 	return t
+
+## The game's blessing: a small gold cross and the words, quiet in the corner, and a verse under them.
+func _make_blessing() -> Control:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 2)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var cross := Control.new()
+	cross.custom_minimum_size = Vector2(18, 30)
+	cross.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cross.draw.connect(func() -> void:
+		var ink := Color(0.1, 0.07, 0.04, 0.8)
+		var gold := Color(1.0, 0.85, 0.4, 0.9)
+		cross.draw_rect(Rect2(6, 2, 7, 27), ink)
+		cross.draw_rect(Rect2(0, 8, 19, 7), ink)
+		cross.draw_rect(Rect2(7.5, 3.5, 4, 24), gold)
+		cross.draw_rect(Rect2(1.5, 9.5, 16, 4), gold))
+	row.add_child(cross)
+	var words := Hud.make_label(22, Color(1.0, 0.95, 0.8, 0.7))
+	words.text = "God bless this game"
+	row.add_child(words)
+	col.add_child(row)
+	var verse := Hud.make_label(18, Color(1.0, 0.95, 0.8, 0.55))
+	verse.text = Scripture.line(["The LORD bless thee, and keep thee.", "Numbers 6:24"])
+	col.add_child(verse)
+	return col
