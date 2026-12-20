@@ -106,6 +106,7 @@ var stall := {}                          # the market stall: {at, box, fruit: [V
 var thrown_by: Dictionary = {}           # slot thrown -> [thrower's slot, the tick]
 var bubble_t: Dictionary = {}            # slot -> seconds in a bubble with a friend near
 var hold := 0.0                          # seconds the island still holds still (WorldMap._tick: a verse, a sin)
+var judgment: MapJudgment = null         # World 1: the Great White Throne (the story's end)
 ## Offline, a sin from chat waits here for the next tick (online it's a lockstep event: sin_event).
 static var pending: Array = []
 # presentation
@@ -163,6 +164,11 @@ func _place() -> void:
 	if c.x >= 0:
 		chapel = map.cell_top(c)
 		_chapel_model(chapel)
+	if island == 0:  # the Great White Throne, home on World 1 (its gate opens at the story's end): next, so it has its room
+		c = take.call()
+		if c.x >= 0:
+			judgment = MapJudgment.new(self, map.cell_top(c))
+			add_child(judgment)
 	if map.path == DESERT and not Session.faith_flag("deceiver"):
 		c = take.call()
 		if c.x >= 0:
@@ -279,6 +285,8 @@ func tick(dt: float) -> void:
 	if not stall.is_empty():
 		_stall_tick()
 	_neglect_tick(dt)
+	if judgment != null:
+		judgment.tick(dt)
 	for ev in pending:
 		_dark(int(ev.slot), str(ev.why))
 	pending.clear()
@@ -723,6 +731,10 @@ func _bot(slot: int) -> bool:
 static func soul(slot: int) -> float:
 	var d: Array = Session.faith_deeds(slot)
 	var s := clampf((2.0 * float(d[0]) - float(d[1])) / (2.0 * float(d[0]) + float(d[1]) + 2.0), -1.0, 1.0)
+	if current != null and current.judgment != null and current.judgment.chained.has(slot):
+		return -0.9  # (chained before the throne: every heart burdened)
+	if (Session.faith.get("saved", {}) as Dictionary).has(slot) and not Session.faith_burdened(slot):
+		s = maxf(s, 0.6)  # (saved by grace: the light's theirs)
 	return minf(s, -0.2) if Session.faith_burdened(slot) else maxf(s, 0.2)
 
 
@@ -857,6 +869,8 @@ func state_values() -> PackedFloat64Array:
 	tk.sort()
 	for k in tk:
 		v.append_array(PackedFloat64Array([k, thrown_by[k][0], thrown_by[k][1]]))
+	if judgment != null:
+		v.append_array(judgment.state_values())
 	var bk := bubble_t.keys()
 	bk.sort()
 	for k in bk:

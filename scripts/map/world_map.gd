@@ -1744,6 +1744,9 @@ func _tick(dt: float) -> void:
 		if p.input.just(InputFrame.PAUSE):
 			_open_pause(p.slot)
 			return
+	if faith != null and faith.judgment != null and faith.judgment.active():
+		faith.judgment.step(dt)  # (before the Great White Throne: the story's end plays; nobody walks off)
+		return
 
 	for p in players:
 		if game == null and p.input.just(InputFrame.STORAGE) and mini_can_open(p, "inv"):  # (any time: running, jumping)

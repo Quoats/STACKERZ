@@ -3174,6 +3174,7 @@ func _faith_tests() -> void:
 		f.dec.hurt_t = 0.0
 		f._hit_deceiver(p)
 		check(int(f.dec.hp) == hp - 1, "a hit hurts the Deceiver (%d -> %d)" % [hp, int(f.dec.hp)])
+	await _judgment_tests()
 	Session.map_path = keep[0]
 	Session.map_arrive = keep[1]
 	Session.map_return = keep[2]
@@ -3182,6 +3183,59 @@ func _faith_tests() -> void:
 	Session.map_powers = keep[5]  # (the stall's fruit gave a power-up; the chest, coins)
 	Session.next_powers = keep[6]
 	Session.wallets = keep[7]
+
+
+## The story's end: the Great White Throne on World 1 - shut till the Deceiver's beaten and the armor's all found;
+## every Book opened, every heart chained; then each one's own choice, and the chains of those who believe fall.
+func _judgment_tests() -> void:
+	print("== the Great White Throne")
+	Session.faith["deceiver"] = 0
+	await _load_map("res://maps/world_1.json")
+	var f: MapFaith = map_node.faith
+	var j: MapJudgment = f.judgment if f != null else null
+	check(j != null and not j.open, "World 1 has the Great White Throne, its gate shut till the story's end")
+	if j == null:
+		return
+	Session.faith["deceiver"] = 1
+	Session.faith["armor"] = 63
+	await ticks(2)
+	check(j.open, "...open once the Deceiver's beaten and the whole Armor of God is found")
+	var party := f.party()
+	for p in party:
+		p.global_position = j.front() + Vector3(0, MapPlayer.FEET + 0.05, 0)
+		p.velocity = Vector3.ZERO
+	await ticks(roundi(MapJudgment.GATHER * 60.0) + 10)
+	check(j.active() and j.stage == "beats" and j.beats.size() == party.size() + 6,
+		"the whole party together before it: it begins, a Book opened for each (%s, %d beats)" % [j.stage, j.beats.size()])
+	j.i = party.size() + 1  # (straight on to "every heart burdened")
+	j.t = 0.0
+	j._begin_beat()
+	await ticks(3)
+	check(j.chained.size() == party.size() and MapFaith.soul(party[0].slot) < -0.5, "...every heart chained, however good (%d)" % j.chained.size())
+	var held := party[0].global_position
+	cur[party[0].slot] = Vector3(1, 0, 0)
+	await ticks(10)
+	cur[party[0].slot] = Vector3.ZERO
+	check(party[0].global_position.distance_to(held) < 0.01, "...and nobody walks off while it plays")
+	j.i = j.beats.size()
+	await ticks(3)
+	check(j.stage == "choose", "then each one chooses (%s)" % j.stage)
+	await _press(party[0].slot, InputFrame.JUMP)
+	check(int(j.chose.get(party[0].slot, -1)) == 1 and not j.chained.has(party[0].slot) and not Session.faith_burdened(party[0].slot)
+		and MapFaith.soul(party[0].slot) >= 0.6, "\"I believe\": the chains fall away, saved by grace")
+	if party.size() > 1:
+		await _press(party[1].slot, InputFrame.GRAB)
+		check(int(j.chose.get(party[1].slot, -1)) == 0 and j.chained.has(party[1].slot), "\"Not yet\": free to choose, still carrying it")
+		for k in range(2, party.size()):
+			await _press(party[k].slot, InputFrame.JUMP)
+		await ticks(roundi(MapJudgment.CHOOSE_GRACE * 60.0) + 10)
+	else:
+		await ticks(roundi(MapJudgment.ALL_SAVED_WAIT * 60.0) + 10)
+	check(j.stage == "end", "...and then the end (%s)" % j.stage)
+	j.i = j.beats.size()
+	await ticks(3)
+	check(not j.active() and Session.faith_flag("judged") and (party.size() < 2 or Session.faith_burdened(party[1].slot)),
+		"it's over: the story's end is kept, and a \"not yet\" goes on burdened, the door still open")
 
 
 ## The ponds on a real island, deep; and World 1's and World 2's hidden flooded caves (MapCave): down at the bottom
