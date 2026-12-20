@@ -2763,3 +2763,19 @@ are saved in the progress file's "achievements" section.
 ## v114 notes
 
 - **Coasts match where you can stand**: the dry sand along island shores now ends where swimming starts, so you no longer walk onto beach that turns out to be water. Past the edge the shore slopes down just under the surface as shallow water.
+
+## v115 notes
+
+- **Text chat**: press T to type a message (bottom left). Names show in player colours, lines fade after 10 seconds and you can scroll back through the last 100. Try /help, /me, /list and /clear. Online, it shows who joined and left.
+- **Radial wheels**: hold a button to open a wheel to swap power-ups, give your bots orders, or pick a dance.
+- **Twin Berry**: a new power-up that makes copies of you that copy your moves.
+- **Favourites**: star any colour, hat, costume, trail or pet; the little inventory lists your favourites.
+- **Level entrances**: each level door on the islands is now a themed doorway (a stump, an igloo, a crypt, a tower, a mine, a barrel, a tomb, a pod) that you walk into.
+- **Busier islands**: thick woods thinning out to bushes and flowers, tree clumps, flower meadows, rocky outcrops, beach clusters, fences along roads, lamps at level doors, farmyards, graveyards and snowmen. Bushes can be walked through.
+- **Grab and throw more things**: snail shells and meadow stumps can be picked up and thrown, and stumps break.
+- **Host crown**: the online host has a crown by their name tag while playing.
+- **Team coins in 2D**: 2D levels show the same team coins counter as the islands.
+- **3D courses in order**: each island's 3D course now has its own spot in the level order, and your saves move over.
+- **Swimming**: swimmers climb out onto banks, and ponds have proper floors.
+- **Pet icon**: the HUD pet icon now takes turns showing your equipped pets.
+- **Faster and smoother**: islands draw about half as many things each frame, enemies and bosses are much lighter to draw, and the island's game logic runs faster with lots of players. Coming back to an island from a level is much quicker, and after the first visit islands load faster too.
