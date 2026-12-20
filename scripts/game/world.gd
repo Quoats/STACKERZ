@@ -1662,7 +1662,7 @@ func _show_game_over() -> void:
 	Sfx.play(&"game_over")
 	hud.show_panel("GAME OVER", ["Everyone is out of lives!", "",
 		"Lives are back to %d - your progress is kept." % Tuning.START_LIVES, "",
-		"\"When I fall, I shall arise.\"  - Micah 7:8", "",
+		"\"Though I fall, I will rise again.\"  - Micah 7:8", "",
 		"Back to the map..." if _to_map() else "Back to the lobby..."])
 
 

@@ -2794,7 +2794,7 @@ are saved in the progress file's "achievements" section.
 ## v117 notes
 
 - **God bless this game**: the title screen carries a blessing and a verse, every gravestone on the islands is a stone cross, and each island has a wooden cross on its highest hill with a verse from the Bible over it.
-- **The word of God on loading screens**: each load shows a verse from the Bible (King James Version), and now and then a reminder to go enjoy real life: go outside, touch grass, try something new.
+- **The word of God on loading screens**: each load shows a verse from the Bible (New Living Translation, Catholic Edition), and now and then a reminder to go enjoy real life: go outside, touch grass, try something new.
 - **Pets in one row**: the little inventory has one Pet row. Left and right go through your favourite pets, and pressing brings that one along or sends it home.
 - **Dance and walk**: you can walk while dancing. Jumping, attacking, grabbing or ground pounding stops the dance.
 - **Mouse controls**: left click spins and uses power-up weapons, and middle click opens the power-up wheel.

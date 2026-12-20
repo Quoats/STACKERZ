@@ -353,8 +353,9 @@ func _build_ui() -> void:
 		_ui.add_child(c)
 
 	_blessing = _make_blessing()
-	_blessing.position = Vector2(20.0, _screen_size.y - 70.0)
 	_ui.add_child(_blessing)
+	_blessing.resized.connect(_place_blessing)  # (its height settles once its wrapped lines are laid out)
+	_place_blessing()
 
 	if BuildInfo.VERSION != "dev":  # an exported build: which one (online, everyone needs the same)
 		_version = Hud.make_label(22, Color(1, 1, 1, 0.55))
@@ -403,7 +404,7 @@ func _update_screen_layout() -> void:
 	if _players_line != null:
 		_center_picture(_players_line, _players_y())
 	if _blessing != null:
-		_blessing.position = Vector2(20.0, size.y - 70.0)
+		_place_blessing()
 	if _version != null:
 		_version.position = Vector2(size.x - 620.0, size.y - 44.0)
 	if _update_line != null:
@@ -756,6 +757,12 @@ static func _vignette() -> GradientTexture2D:
 	return t
 
 ## The game's blessing: a small gold cross and the words, quiet in the corner, and a verse under them.
+## Bottom left, its last line just over the screen's edge, however many lines it wraps to.
+func _place_blessing() -> void:
+	var h := get_viewport().get_visible_rect().size.y if is_inside_tree() else _screen_size.y
+	_blessing.position = Vector2(20.0, h - _blessing.size.y - 12.0)
+
+
 func _make_blessing() -> Control:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 2)
@@ -779,8 +786,13 @@ func _make_blessing() -> Control:
 	row.add_child(words)
 	col.add_child(row)
 	var verse := Hud.make_label(18, Color(1.0, 0.95, 0.8, 0.55))
-	verse.text = "\"The LORD bless thee, and keep thee.\"  - Numbers 6:24\nToday: " + Scripture.line(Scripture.of_the_day())
+	verse.text = "\"May the LORD bless you and protect you.\"  - Numbers 6:24\nToday: " + Scripture.line(Scripture.of_the_day())
 	verse.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	verse.custom_minimum_size.x = 760.0
 	col.add_child(verse)
+	var notice := Hud.make_label(11, Color(1.0, 0.95, 0.8, 0.4))
+	notice.text = Scripture.NOTICE
+	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	notice.custom_minimum_size.x = 760.0
+	col.add_child(notice)
 	return col
