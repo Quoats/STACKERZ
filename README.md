@@ -2809,3 +2809,7 @@ are saved in the progress file's "achievements" section.
 - **Your own circle of light**: a circle of Light or Dark follows each player on screen, in 2D and 3D. A hit darkens it for a moment; coins, finds and 1-UPs brighten it.
 - **Go on together**: to enter a level the whole party must be in the Light or all in the Dark. A Dark party plays the level's Dark version, a Light party its bright, golden Light version.
 - **Better 3D aim lock**, clearer chat bubbles, and name tags, bubbles and crosshairs drawn in the 3D world.
+
+## v119 notes
+
+- **The ending: the Great White Throne**: on World 1 stands the Great White Throne. Its narrow gate opens once the Deceiver is beaten and the whole Armor of God is found. Stand before it together: each player's Book is opened and their Light and Dark read out. Every heart ends up burdened, however good, because no good deed can lift it. Then the cross rises: Jesus died for our sins, and we are saved by grace through faith. Each player chooses for themselves, "I believe" or "Not yet", and the chains of those who believe fall away. The door stays open for anyone who isn't ready yet.
