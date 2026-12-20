@@ -2799,3 +2799,13 @@ are saved in the progress file's "achievements" section.
 - **Dance and walk**: you can walk while dancing. Jumping, attacking, grabbing or ground pounding stops the dance.
 - **Mouse controls**: left click spins and uses power-up weapons, and middle click opens the power-up wheel.
 - **3D power-up icons**: Star, 1-UP, Ankh and Twin Berry now have 3D icons in the HUD, and power-up icons switch to 3D as soon as they're ready.
+
+## v118 notes
+
+- **Light against darkness**: the story now centres on the battle of Light and Dark. Every island has a chapel (a sanctuary, and solid now: you kneel to pray in it), shadows that whisper lies and only the light drives off, verse scrolls for the Book, the nine Fruit of the Spirit, the six pieces of the Armor of God, and the Deceiver in the desert. Verses are from the New Living Translation, Catholic Edition.
+- **Sins are dark deeds**: stealing, hurting a friend, cruelty to pets, leaving a friend in their bubble, and unkind words in chat each leave a burden. Repent at a chapel and do something good to come back to the Light.
+- **Read aloud**: finding a verse or committing a sin pauses the game for a second and reads it aloud in the computer's voice (Settings: Read aloud).
+- **Light and Dark auras**: each player glows gold in the Light or wears a dark shadow in the Dark, and the light is always the greater.
+- **Your own circle of light**: a circle of Light or Dark follows each player on screen, in 2D and 3D. A hit darkens it for a moment; coins, finds and 1-UPs brighten it.
+- **Go on together**: to enter a level the whole party must be in the Light or all in the Dark. A Dark party plays the level's Dark version, a Light party its bright, golden Light version.
+- **Better 3D aim lock**, clearer chat bubbles, and name tags, bubbles and crosshairs drawn in the 3D world.
