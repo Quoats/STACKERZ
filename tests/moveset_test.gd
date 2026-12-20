@@ -820,6 +820,10 @@ func _lobby_keys() -> void:
 	await tap.call(KEY_SPACE)
 	var me := Net.slot_of(Net.my_peer(), InputHub.KB_A)
 	check(me >= 0 and not Net.lobby[me].ready, "Space joins")
+	var fav_keep: Dictionary = Session.owned_of(me).duplicate(true)
+	var fav_o: Dictionary = fav_keep.duplicate(true)
+	fav_o.favs = Session.hats_for(me).slice(0, 2).map(func(h: int) -> String: return "hat:" + Hats.id_of(h))  # (up / down: what's on and the starred ones)
+	Session.owned[me] = fav_o
 	var hats := [int(Net.lobby[me].get("hat", -1))]
 	await tap.call(KEY_S)
 	hats.append(int(Net.lobby[me].get("hat", -1)))
@@ -828,7 +832,8 @@ func _lobby_keys() -> void:
 	await tap.call(KEY_W)
 	hats.append(int(Net.lobby[me].get("hat", -1)))
 	check(hats[1] != hats[0] and hats[2] != hats[1] and hats[3] == hats[1] and not Net.lobby[me].ready,
-		"S steps through the hats and W steps back, without readying up (hats %s)" % [hats])
+		"S steps through the starred hats and W steps back, without readying up (hats %s)" % [hats])
+	Session.owned[me] = fav_keep
 	# a bot's page: anyone can change a public bot, only the owner an owned one
 	check(Net.add_bot(), "a bot joins")
 	var bot_i: int = Net.lobby.size() - 1
@@ -1898,7 +1903,7 @@ func _mini_menus() -> void:
 	world._resume()
 	await ticks(5)
 	var owned_before: Dictionary = Session.owned.duplicate(true)
-	Session.owned[0] = {"hats": [], "trails": [], "trail": "", "costumes": ["tiger"], "costume": ""}
+	Session.owned[0] = {"hats": [], "trails": [], "trail": "", "costumes": ["tiger"], "costume": "", "favs": ["costume:tiger"]}
 	press(0, InputFrame.STORAGE)
 	await ticks(2)
 	press(0, 0)

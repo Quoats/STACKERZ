@@ -100,22 +100,26 @@ static func device_for(host: Node, slot: int) -> int:
 	return NONE if dev == NONE or BotBrain.is_bot(dev) else dev
 
 
-## The power-up wheel's slices: `stored`, with `p_held` (what they hold now) in the middle.
+## The power-up wheel's slices: every storage slot (Session.STORAGE_MAX, as the inventory shows them; an empty
+## one "") in order, with `p_held` (everything they hold now) in the middle.
 func set_powers(stored: Array, p_held: Array) -> void:
 	held = p_held
-	if kinds == stored:
+	var all := stored.slice(0, Session.STORAGE_MAX)
+	while all.size() < Session.STORAGE_MAX:
+		all.append("")
+	if kinds == all:
 		return
-	kinds = stored.duplicate()
+	kinds = all
 	labels.clear()
 	icons.clear()
 	for k in kinds:
-		labels.append(str(World.POWER_NAMES.get(str(k), str(k).capitalize())))
-		icons.append(PowerLooks.icon(str(k)))
+		labels.append("Empty" if str(k) == "" else str(World.POWER_NAMES.get(str(k), str(k).capitalize())))
+		icons.append(null if str(k) == "" else PowerLooks.icon(str(k)))
 
 
-## Can slice `i` be picked? (A power-up held already: no.)
+## Can slice `i` be picked? (An empty slot, or a power-up held already: no.)
 func _usable(i: int) -> bool:
-	return kind != "power" or not held.has(kinds[i])
+	return kind != "power" or (str(kinds[i]) != "" and not held.has(kinds[i]))
 
 
 func close() -> void:
@@ -217,7 +221,9 @@ func _draw() -> void:
 		draw_polyline(rim, Color(color.lightened(0.3), a) if i == sel else Color(EDGE, EDGE.a * a), (4.0 if i == sel else 2.0) * k, true)
 		var tex: Texture2D = icons[i] if i < icons.size() else null
 		var at := Vector2.from_angle(mid) * (inner + outer) * 0.5
-		if tex != null:
+		if kind == "power" and i < kinds.size() and str(kinds[i]) == "":
+			draw_circle(at, 6.0 * k, Color(EDGE, EDGE.a * a))  # (an empty storage slot)
+		elif tex != null:
 			var sz := ICON * k * (1.0 + 0.3 * g)
 			draw_texture_rect(tex, Rect2(at - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), false, Color(1, 1, 1, a * (0.4 if mine else 1.0)))
 		else:  # (no picture: its name, in the slice)
@@ -228,26 +234,34 @@ func _draw() -> void:
 	draw_arc(Vector2.ZERO, (R_IN - 6.0) * k, 0.0, TAU, 40, Color(color, a), 3.0 * k, true)
 	var small := 24 if Styles.of("hud") != "3d" else 18
 	if kind == "power":
-		var now := str(held.back()) if not held.is_empty() else ""
 		_text(font, "NOW", Vector2(0, -22.0 * k), small, Color(UiKit.HINT_COLOR, a))
-		if now != "":
-			var t := PowerLooks.icon(now)
-			if t != null:
-				var sz := 40.0 * k
-				draw_texture_rect(t, Rect2(Vector2(-sz * 0.5, -10.0 * k), Vector2(sz, sz)), false, Color(1, 1, 1, a))
+		if not held.is_empty():  # (everything held: they stack)
+			var m := mini(held.size(), 4)
+			var sz := (40.0 if m == 1 else (30.0 if m == 2 else 22.0)) * k
+			var cols := mini(m, 2)
+			var rows := ceili(m / 2.0)
+			for j in m:
+				var t := PowerLooks.icon(str(held[held.size() - m + j]))
+				if t == null:
+					continue
+				var cx := (float(j % cols) - (cols - 1) * 0.5) * (sz + 2.0 * k)
+				var cy := -6.0 * k + float(j / cols) * (sz + 2.0 * k) - (rows - 1) * sz * 0.25
+				draw_texture_rect(t, Rect2(Vector2(cx - sz * 0.5, cy), Vector2(sz, sz)), false, Color(1, 1, 1, a))
 		else:
 			_text(font, "-", Vector2(0, 16.0 * k), small, Color(UiKit.DIM_COLOR, a))
 	else:
 		_text(font, "BOTS" if kind == "bots" else "DANCE", Vector2(0, small * 0.36), small, Color(UiKit.HEAD_COLOR, a))
 	# under the ring: the name of the one pointed at (or what to do)
-	var words := "Nothing stored" if n == 0 else str({"power": "Aim, let go to swap", "bots": "Aim, let go to signal",
+	var empty := kind == "power" and not kinds.any(func(x: Variant) -> bool: return str(x) != "")
+	var words := "Nothing stored" if n == 0 or empty else str({"power": "Aim, let go to use", "bots": "Aim, let go to signal",
 		"dance": "Aim, let go to dance"}.get(kind, ""))
 	var ink := UiKit.HINT_COLOR
 	if sel >= 0 and sel < n:
 		words = str(labels[sel])
 		ink = UiKit.HEAD_COLOR
 		if not _usable(sel):
-			words += " (held)"
+			if str(kinds[sel]) != "":
+				words += " (held)"
 			ink = UiKit.DIM_COLOR
 	var size := 24 if Styles.of("hud") != "3d" else 22
 	var w := font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 28.0

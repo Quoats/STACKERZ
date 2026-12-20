@@ -20,7 +20,7 @@ const OTHER_MS := 120      # the other wheels have no tap to tell apart: they op
 const AIM_MIN := 0.5       # the stick pushed this far points at a slice (back to the middle keeps it)
 const STILL := InputFrame.JUMP | InputFrame.JUMP_RETRIGGER | InputFrame.DOWN  # (held back while it's open)
 const KINDS: Array[String] = ["power", "bots", "dance"]
-const ACTIONS := {"bots": "bot_wheel", "dance": "dance_wheel"}  # (power: the Storage bit)
+const ACTIONS := {"bots": "bot_wheel", "dance": "dance_wheel"}  # (power: "power_wheel" where bound, else the Storage bit)
 
 ## The bot commands, slice by slice: the signal each presses, its name and its bubble (PassHints.signal_texture).
 const BOT_BITS: Array[int] = [InputFrame.SIG_ATTACK, InputFrame.SIG_STACK, InputFrame.SIG_THROW]
@@ -41,7 +41,9 @@ static var last_pick := {}
 
 static func filter(device: int, v: Vector3) -> Vector3:
 	var b := int(v.z)
-	var down := {"power": b & InputFrame.STORAGE != 0}
+	# (a device with a power-up wheel key of its own (a keyboard's V) opens it there, and Storage is just Storage)
+	var own := not Bindings.get_binds(device, "power_wheel").is_empty()
+	var down := {"power": InputHub.action_held(device, "power_wheel") if own else b & InputFrame.STORAGE != 0}
 	for k: String in ACTIONS:
 		down[k] = InputHub.action_held(device, ACTIONS[k])
 	var waits: Dictionary = _wait.get(device, {})
@@ -58,7 +60,7 @@ static func filter(device: int, v: Vector3) -> Vector3:
 		_wait[device] = waits
 		return v
 	_wait[device] = waits
-	if waits.has("power"):
+	if waits.has("power") and not own:
 		b &= ~InputFrame.STORAGE
 	if s.is_empty():
 		for k: String in KINDS:
@@ -70,10 +72,11 @@ static func filter(device: int, v: Vector3) -> Vector3:
 		if s.is_empty():
 			return Vector3(v.x, v.y, b)
 	var kind := str(s.kind)
-	if kind == "power":
+	var storage_hold := kind == "power" and not own
+	if storage_hold:
 		b &= ~InputFrame.STORAGE
 	if down[kind]:
-		if str(s.phase) == "down" and Time.get_ticks_msec() - int(s.from) >= (HOLD_MS if kind == "power" else OTHER_MS):
+		if str(s.phase) == "down" and Time.get_ticks_msec() - int(s.from) >= (HOLD_MS if storage_hold else OTHER_MS):
 			s.phase = "open"
 		if str(s.phase) != "open":
 			return Vector3(v.x, v.y, b)
@@ -84,7 +87,7 @@ static func filter(device: int, v: Vector3) -> Vector3:
 		return Vector3(0.0, 0.0, b & ~STILL)
 	_st.erase(device)
 	if str(s.phase) == "down":
-		return Vector3(v.x, v.y, b | InputFrame.STORAGE if kind == "power" else b)  # (a tap: Storage, for this one tick)
+		return Vector3(v.x, v.y, b | InputFrame.STORAGE if storage_hold else b)  # (a tap: Storage, for this one tick)
 	_pick(s)
 	var sel := int(s.sel)
 	last_pick[device] = {"kind": kind, "sel": sel, "n": int(s.n), "frame": Engine.get_physics_frames()}

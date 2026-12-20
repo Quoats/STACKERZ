@@ -192,6 +192,107 @@ static func wear(slot: int, key: String) -> String:
 	return ""
 
 
+## The quick lists (the little inventory's rows, a lobby card's colour and hat) offer only what's worn now and the
+## favourites: anything else is put on or starred in the full inventory first. `kind`: "look", "hat", "costume"
+## or "trail"; each is a key (an id of "" is none: hat, costume and trail can be taken off), none first, then
+## what's worn if it isn't starred, then the starred ones in the order they were starred.
+static func choices(slot: int, kind: String) -> Array[String]:
+	var out: Array[String] = []
+	if kind != "look":
+		out.append(kind + ":")
+	for key in list(slot):
+		if kind_of(key) == kind and not out.has(key):
+			out.append(key)
+	var cur := current_key(slot, kind)  # (one worn that isn't starred: just after none, so the order holds still)
+	if cur != "" and not out.has(cur):
+		out.insert(0 if kind == "look" else 1, cur)
+	return out
+
+
+## The key of what `slot` wears now of `kind` ("hat:" etc. for none; "" for a colour of their own not saved).
+static func current_key(slot: int, kind: String) -> String:
+	match kind:
+		"look":
+			var c := Session.color_index_of(slot)
+			if c < Session.COLORS.size():
+				return "look:%d" % c
+			var key := "look:saved:" + Session.look_name(c)
+			return key if _valid(key) else ""
+		"hat":
+			var h := Session.hat_of(slot)
+			return "hat:" + (Hats.id_of(h) if h >= 0 else "")
+		"costume":
+			return "costume:" + Session.costume_of(slot)
+		"trail":
+			return "trail:" + Session.trail_of(slot)
+	return ""
+
+
+## The next of choices(slot, kind) along (dir +1 / -1) that can be put on (a colour someone else wears is
+## skipped), put on. Only Session changes (the caller shows it). Returns "" when done, or why not.
+static func cycle(slot: int, kind: String, dir: int) -> String:
+	var opts := choices(slot, kind)
+	var cur := current_key(slot, kind)
+	var at := opts.find(cur)
+	if at < 0:
+		at = -1 if dir > 0 else 0  # (a look of their own, not saved: the list from its start)
+	for step in range(1, opts.size() + 1):
+		var key := opts[wrapi(at + dir * step, 0, opts.size())]
+		if key == cur:
+			continue
+		if put(slot, key) == "":
+			return ""
+	return "Star or put on more in the full inventory"
+
+
+## Puts `key` on (an id of "": that kind taken off). Unlike wear(), one already on stays on.
+static func put(slot: int, key: String) -> String:
+	var kind := kind_of(key)
+	if id_of(key) == "":
+		match kind:
+			"hat":
+				for r in Session.roster:
+					if int(r.slot) == slot:
+						r.hat = -1
+				return ""
+			"costume", "trail":
+				var o: Dictionary = Session.owned_of(slot).duplicate(true)
+				o[kind] = ""
+				Session.set_owned(slot, o)
+				return ""
+		return "Nothing to put on"
+	if worn(slot, key):
+		return ""
+	return wear(slot, key)
+
+
+## The pets for the little inventory's rows: the favourite ones, then any following that aren't.
+static func pet_keys(slot: int) -> Array[String]:
+	var out: Array[String] = []
+	for key in list(slot):
+		if kind_of(key) == "pet":
+			out.append(key)
+	for v in Session.parade.get(slot, []):
+		var key := "pet:%d" % int(v)
+		if not out.has(key):
+			out.append(key)
+	return out
+
+
+## The hat after `current` (dir +1 / -1) among none, `current` and `slot`'s favourite hats they have (a lobby
+## card's up / down; Session.next_hat is every hat).
+static func next_hat(slot: int, current: int, dir: int) -> int:
+	var opts: Array[int] = [-1]
+	for key in list(slot):
+		var h := Hats.index_of(id_of(key))
+		if kind_of(key) == "hat" and not opts.has(h) and Session.hats_for(slot).has(h):
+			opts.append(h)
+	if current >= 0 and not opts.has(current):
+		opts.insert(1, current)
+	var at := opts.find(current)
+	return opts[wrapi((at if at >= 0 else 0) + dir, 0, opts.size())]
+
+
 ## Its little picture ({texture, material, modulate, scale}), as the inventory draws it.
 static func icon(slot: int, key: String) -> Dictionary:
 	var id := id_of(key)

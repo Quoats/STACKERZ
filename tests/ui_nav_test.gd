@@ -843,6 +843,15 @@ func _chat(w: World) -> void:
 		Chat.close()
 	Chat.say("/me waves")
 	check(Chat.lines_text()[-1].begins_with("* ") and Chat.lines_text()[-1].ends_with(" waves"), "chat: /me (%s)" % Chat.lines_text()[-1])
+	var bubbled := func() -> Array:
+		return w.players.filter(func(pl: Player) -> bool: return pl.find_children("ChatBubble_*", "", true, false).size() > 0)
+	check(bubbled.call().size() == 1, "chat: a bubble over the player who said it (%d)" % bubbled.call().size())
+	Session.settings["chat_bubbles"] = false
+	await ticks(2)
+	Chat.say("hello")
+	await ticks(2)
+	check(bubbled.call().is_empty(), "chat: Graphics > Chat bubbles off: none (and the one up goes)")
+	Session.settings["chat_bubbles"] = true
 	Chat.say("/help")
 	check(Chat.lines_text()[-1].contains("/clear"), "chat: /help lists the commands")
 	for i in 10:
@@ -854,8 +863,8 @@ func _chat(w: World) -> void:
 	await ticks(10)
 
 
-## The little inventory's favourites: none yet says how to get some; starred ones are listed under the four
-## lists, grouped by kind with their pictures, and a press puts one on.
+## The little inventory switches only between what's worn and the favourites (starred in the full inventory),
+## and says so; a starred colour is then one press away on the Colour row, and nothing else is.
 func _mini_favourites(host: Node, where: String) -> void:
 	var keep: Dictionary = Session.owned_of(0).duplicate(true)
 	var o: Dictionary = keep.duplicate(true)
@@ -864,24 +873,29 @@ func _mini_favourites(host: Node, where: String) -> void:
 	var mp: MiniPause = host._mini
 	mp._show(0, 1)
 	var menu: MiniMenu = mp.menus[0].menu
-	check(menu.lines.has(MiniPause.NO_FAVS) and menu._note.visible and menu._note.text.contains("Star things"),
-		"%s: no favourites yet, and how to get some" % where)
 	var colour := Session.color_index_of(0)
+	check(menu._note.visible and menu._note.text.contains("full inventory") and Favourites.choices(0, "look") == (["look:%d" % colour] as Array[String]),
+		"%s: no favourites: only what's worn, and where to get more" % where)
+	mp._cycle(0, 0, 1)
+	check(Session.color_index_of(0) == colour, "%s: ...so the Colour row stays put" % where)
 	var look := 5 if colour != 5 else 6
 	Favourites.toggle(0, "look:%d" % look)
 	Favourites.toggle(0, "trail:nope")  # (not a real one: left out)
 	mp._show(0, 1)
-	var row := MiniPause.INV_ROWS.size()
-	check(not menu.lines.has(MiniPause.NO_FAVS) and str(menu.lines[row]).begins_with("Colour   " + Session.look_name(look))
-		and menu.icons.has(row) and menu.lines.size() == row + 2 + int(host.mini_has_full_inventory()), "%s: the favourite is listed, with its picture (%s)" % [where, str(menu.lines)])
+	check(Favourites.choices(0, "look") == (["look:%d" % colour, "look:%d" % look] as Array[String])
+		and Favourites.choices(0, "trail").size() == (1 if Session.trail_of(0) == "" else 2)
+		and menu.lines.size() == MiniPause.INV_ROWS.size() + Favourites.pet_keys(0).size() + 1 + int(host.mini_has_full_inventory()),
+		"%s: a starred colour joins the Colour row's choices (%s)" % [where, str(menu.lines)])
 	await ticks(16)
 	shot("%s small inventory favourites" % where)
-	for i in row - 1:
-		await press("down")
+	for i in menu.sel:
+		await press("up")
 	await press("ok")
 	await ticks(3)
-	check(Session.color_index_of(0) == look and host._mini.is_open(0), "%s: one press puts it on (%d)" % [where, Session.color_index_of(0)])
-	check(str(menu.lines[row]).ends_with("(on)"), "%s: ...and it says so" % where)
+	check(Session.color_index_of(0) == look and host._mini.is_open(0) and str(menu.lines[0]).contains(Session.look_name(look)),
+		"%s: one press on Colour puts it on (%d)" % [where, Session.color_index_of(0)])
+	check(Favourites.choices(0, "look") == (["look:%d" % look] as Array[String]),
+		"%s: ...and the one worn before, not starred, isn't on the row any more" % where)
 	Session.roster[0].color = colour
 	host.mini_apply(0)
 	Session.set_owned(0, keep)

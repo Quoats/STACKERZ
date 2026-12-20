@@ -3250,7 +3250,7 @@ func _thing_tests() -> void:
 	await ticks(3)
 	await _press(0, InputFrame.STORAGE)
 	var owned_before: Dictionary = Session.owned.duplicate(true)
-	Session.owned[0] = {"hats": ["cap"], "trails": [], "trail": "", "costumes": ["tiger"], "costume": ""}
+	Session.owned[0] = {"hats": ["cap"], "trails": [], "trail": "", "costumes": ["tiger"], "costume": "", "favs": ["costume:tiger"]}
 	map_node._mini._cycle(0, 2, 1)
 	check(Session.costume_of(0) == "tiger" and map_node.players[0].costume == "tiger", "...and a costume goes on you live")
 	map_node._mini.close(0)

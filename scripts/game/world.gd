@@ -2877,6 +2877,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and StageCamera.zoom_key(event, self):  # (the mouse wheel: the same)
+		get_viewport().set_input_as_handled()
+
+
 func _pause_options() -> Array[String]:
 	var opts: Array[String] = ["Resume", "Restart level", "Controls", "Bots"]  # (online, Bots is your own page)
 	opts.append("Graphics")  # (yours: the screen and how everything looks; under Bots, over Settings)

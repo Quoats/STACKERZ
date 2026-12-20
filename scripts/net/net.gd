@@ -1769,6 +1769,7 @@ func _editor_down(from: int, msg: Dictionary) -> void:
 # message: a guest's goes up to the host, which names and colours it from its roster and sends it to everyone.
 
 signal chat_heard(who: String, colour: int, text: String, kind: String)   # kind: "say" or "me"
+signal chat_from(slot: int, text: String, kind: String)   # ...and whose it was (-1: nobody playing): ChatBubbles
 const CHAT_MAX := 120
 const CHAT_RATE := 6           # lines a machine may send...
 const CHAT_RATE_MSEC := 8000   # ...in this long (more are dropped: no flooding)
@@ -1828,23 +1829,34 @@ func _chat_host(peer: int, device: int, text: String, kind: String) -> void:
 			if lobby[j].peer == peer and not BotBrain.is_bot(int(lobby[j].device)):
 				i = j
 				break
+	if i < 0 and mode == Mode.OFFLINE:  # (a level or island started without the lobby: the roster says who)
+		for e in Session.roster:
+			if int(e.get("device", -999999)) == device:
+				i = int(e.slot)
 	var who := "Player" if mode == Mode.OFFLINE else machine_name(peer).capitalize()
 	var colour := -1
 	if i >= 0:
-		var n := Session.clean_name(str(lobby[i].get("name", "")))
+		var e: Dictionary = lobby[i] if i < lobby.size() else {}
+		if e.is_empty():
+			for r in Session.roster:
+				if int(r.slot) == i:
+					e = r
+		var n := Session.clean_name(str(e.get("name", "")))
 		who = n if n != "" else "P%d" % (i + 1)
-		colour = int(lobby[i].color)
+		colour = int(e.get("color", -1))
 	kind = "me" if kind == "me" else "say"
 	chat_heard.emit(who, colour, text, kind)
+	chat_from.emit(i, text, kind)
 	if mode == Mode.HOSTING:
-		_chat_down.rpc(who, colour, text, kind)
+		_chat_down.rpc(who, colour, text, kind, i)
 
 
 @rpc("authority", "call_remote", "reliable")
-func _chat_down(who: String, colour: int, text: String, kind: String) -> void:
+func _chat_down(who: String, colour: int, text: String, kind: String, slot: int) -> void:
 	text = chat_clean(text)
 	if text != "":
 		chat_heard.emit(Session.clean_name(who), colour, text, "me" if kind == "me" else "say")
+		chat_from.emit(slot, text, "me" if kind == "me" else "say")
 
 
 ## A level's 3D section (World.enter_section) reads Up as walk forward, like the map, until it hands back.

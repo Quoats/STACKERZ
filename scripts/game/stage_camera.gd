@@ -62,8 +62,9 @@ func show_view() -> void:
 
 ## The extra zoom from the setting (-100% to 100%): 1 (off) up to 2 (in), down to 1/4 (out: the camera four times
 ## as far, mostly for looking round while making things).
-static func extra_zoom() -> float:
-	var v := clampf(float(Session.settings.get("cam_zoom", 0.0)), ZOOM_LOW, 1.0)
+## `slot`: that player's own (Session.zoom_of: their own splitscreen view), -1 the shared camera's.
+static func extra_zoom(slot := -1) -> float:
+	var v := Session.zoom_of(slot)
 	return 1.0 + v if v >= 0.0 else 1.0 / (1.0 - 3.0 * v)
 
 
@@ -73,27 +74,49 @@ const ZOOM_LOW := -1.0  # (the setting's lowest: -100%)
 const ZOOM_STEP := 0.1
 
 
-## The zoom hotkeys, in levels and on the islands: - zooms out, + or = zooms in, a step of the camera zoom
-## setting at a time (held: it keeps going), with a moment's "Zoom 30%" on screen. True when it was one.
+## The zoom hotkeys, in levels and on the islands: - or the mouse wheel down zooms out, + / = or the wheel up
+## zooms in, a step of the camera zoom setting at a time (held: it keeps going), with a moment's "Zoom 30%" on
+## screen. They're the keyboard player's: their own zoom (Session.set_zoom), not anyone else's here. `where`:
+## the World or WorldMap. True when it was one.
 static func zoom_key(event: InputEvent, where: Node) -> bool:
-	var k := event as InputEventKey
-	if k == null or not k.pressed or k.ctrl_pressed or k.alt_pressed or k.meta_pressed:
-		return false
 	var step := 0
-	match k.keycode:
-		KEY_MINUS, KEY_KP_SUBTRACT: step = -1
-		KEY_PLUS, KEY_KP_ADD, KEY_EQUAL: step = 1  # (= is the + key without Shift)
+	var k := event as InputEventKey
+	var mb := event as InputEventMouseButton
+	if k != null:
+		if not k.pressed or k.ctrl_pressed or k.alt_pressed or k.meta_pressed:
+			return false
+		match k.keycode:
+			KEY_MINUS, KEY_KP_SUBTRACT: step = -1
+			KEY_PLUS, KEY_KP_ADD, KEY_EQUAL: step = 1  # (= is the + key without Shift)
+	elif mb != null and mb.pressed and not mb.ctrl_pressed:
+		match mb.button_index:
+			MOUSE_BUTTON_WHEEL_UP: step = 1
+			MOUSE_BUTTON_WHEEL_DOWN: step = -1
 	if step == 0 or where.get_viewport().gui_get_focus_owner() is LineEdit:
 		return false
-	var was := clampf(float(Session.settings.get("cam_zoom", 0.0)), ZOOM_LOW, 1.0)
+	if mb != null and (Chat.is_open() or not WheelInput.open_kind(InputHub.KB_A).is_empty()):
+		return false  # (the wheel scrolls the chat; a radial wheel's open)
+	var slot := keyboard_slot(where)
+	var was := Session.zoom_of(slot)
 	var now := clampf(snappedf(was + step * ZOOM_STEP, ZOOM_STEP), ZOOM_LOW, 1.0)
 	if now != was:
-		Session.set_setting("cam_zoom", now)
-	_zoom_note(where, now)
+		Session.set_zoom(slot, now)
+	_zoom_note(where, now, slot)
 	return true
 
 
-static func _zoom_note(where: Node, v: float) -> void:
+## The slot the first keyboard plays here (-1: nobody does: the shared zoom).
+static func keyboard_slot(host: Node) -> int:
+	var list: Variant = host.get("players")
+	if not list is Array:
+		return -1
+	for p: Variant in list:
+		if p is Node and PowerWheel.device_for(host, int((p as Node).get("slot"))) == InputHub.KB_A:
+			return int((p as Node).get("slot"))
+	return -1
+
+
+static func _zoom_note(where: Node, v: float, slot := -1) -> void:
 	var tree := where.get_tree()
 	var layer := tree.root.get_node_or_null("ZoomNote") as CanvasLayer
 	if layer == null:
@@ -110,7 +133,8 @@ static func _zoom_note(where: Node, v: float) -> void:
 		layer.add_child(label)
 		tree.root.add_child(layer)
 	var l := layer.get_node("Label") as Label
-	l.text = "Zoom %d%%   (- / +)" % roundi(v * 100.0) if not is_zero_approx(v) else "Zoom off   (- / +)"
+	var who := (Session.tag_of(slot) + " ") if slot >= 0 and Session.roster.size() > 1 else ""
+	l.text = who + ("Zoom %d%%   (- / +, mouse wheel)" % roundi(v * 100.0) if not is_zero_approx(v) else "Zoom off   (- / +, mouse wheel)")
 	l.modulate.a = 1.0
 	var tw := l.create_tween()
 	tw.tween_interval(1.0)

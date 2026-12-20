@@ -10,18 +10,19 @@ const SETTING_KEYS: Array[String] = ["volume", "music", "sfx", "ambience", "ui_s
 ## Graphics: the screen and the look - Quality sets every part's style at once (Styles), each part can then
 ## be set on its own, and Performance mode draws far things in a lighter style (3D near, ink, pixel far).
 const GRAPHICS_KEYS: Array[String] = ["quality", "players_style", "hats_style", "pets_style", "enemies_style", "items_style", "hud_style", "art_style",
-	"models", "performance", "render_scale", "lighting", "shadows", "cam_zoom", "shake", "rumble", "fullscreen", "allow_portrait"]
+	"models", "performance", "render_scale", "lighting", "shadows", "cam_zoom", "shake", "rumble", "chat_bubbles", "fullscreen", "allow_portrait"]
 const RULE_KEYS: Array[String] = ["pvp", "teams", "coin_drop", "player_collision", "lives", "spin_kills", "enemies_follow", "offscreen_ko", "infinite_lives", "idle_dances", "any_start"]
 ## Both, in page order (the lobby's panel shows them all).
 const KEYS: Array[String] = ["volume", "music", "sfx", "ambience", "ui_size",
 	"mini_pause", "touch_controls", "touch_size", "touch_alpha", "stick_pound", "stick_jump", "double_tap_sprint", "wii_tilt", "separate_keyboards", "cam_p1", "cam_p2", "cam_p3", "cam_p4", "auto_update",
 	"quality", "players_style", "hats_style", "pets_style", "enemies_style", "items_style", "hud_style", "art_style",
-	"models", "performance", "render_scale", "lighting", "shadows", "cam_zoom", "shake", "rumble", "fullscreen", "allow_portrait",
+	"models", "performance", "render_scale", "lighting", "shadows", "cam_zoom", "shake", "rumble", "chat_bubbles", "fullscreen", "allow_portrait",
 	"pvp", "teams", "coin_drop", "player_collision", "lives", "spin_kills", "enemies_follow", "offscreen_ko", "infinite_lives", "idle_dances", "any_start"]
 const TITLES := {"settings": "Settings", "rules": "Game rules", "graphics": "Graphics"}
 ## A pause menu's option -> its page.
 const PAGES := {"Settings": "settings", "Game rules": "rules", "Graphics": "graphics"}
 static var group := "settings"
+static var _who := -1  # (whose rows: the camera zoom row is each player's own, Session.zoom_of)
 
 
 ## A row's name: on a phone without the keyboard keys in it (a phone has no keyboard).
@@ -42,7 +43,7 @@ const LABELS := {"volume": "Volume (everything)", "music": "Music", "sfx": "Soun
 	"cam_zoom": "Camera zoom: closer on your own player, or below 0% further out (keys: - and +)",
 	"ui_size": "UI size: menus and HUD (Auto: bigger on phones)",
 	"render_scale": "3D resolution (Auto: lower when it's slow, in a browser)",
-	"shake": "Screen shake", "rumble": "Controller rumble", "lighting": "Lighting effects (next level)",
+	"shake": "Screen shake", "rumble": "Controller rumble", "chat_bubbles": "Chat bubbles over players when they chat", "lighting": "Lighting effects (next level)",
 	"lives": "Lives + bubbles (next level)", "pvp": "PvP: players can hurt each other",
 	"teams": "Teams: pick a side (teammates can't hurt each other)",
 	"mini_pause": "Mini pause: a small pop-up from your card, the game keeps going",
@@ -74,7 +75,7 @@ const LABELS := {"volume": "Volume (everything)", "music": "Music", "sfx": "Soun
 	"performance": "Performance mode: far things lighter (3D close, ink further, pixel far out)",
 	"shadows": "Shadows in 3D (the islands and 3D levels; next island)"}
 ## The same, short enough for the little menus.
-const SHORT := {"volume": "Volume", "music": "Music", "sfx": "Sound", "ambience": "Ambience", "cam_zoom": "Zoom", "ui_size": "UI size", "render_scale": "3D res", "shake": "Shake",
+const SHORT := {"volume": "Volume", "music": "Music", "sfx": "Sound", "ambience": "Ambience", "cam_zoom": "Zoom", "ui_size": "UI size", "render_scale": "3D res", "shake": "Shake", "chat_bubbles": "Chat bubbles",
 	"rumble": "Rumble", "lighting": "Lighting", "models": "3D models", "hats_3d": "3D hats", "art_style": "Everything else",
 	"quality": "Quality", "players_style": "Players", "hats_style": "Hats", "pets_style": "Pets", "enemies_style": "Enemies", "items_style": "Items", "hud_style": "HUD",
 	"performance": "Performance", "shadows": "Shadows", "lives": "Lives", "pvp": "PvP", "teams": "Teams",
@@ -108,6 +109,8 @@ static func value_text(key: String) -> String:
 
 ## A row's value: a game rule as the room has it (online: the same on every machine), else this machine's setting.
 static func value_of(key: String) -> Variant:
+	if key == "cam_zoom":
+		return Session.zoom_of(_who)
 	return Session.rule(key) if Session.RULES.has(key) else Session.settings.get(key)
 
 
@@ -124,6 +127,7 @@ static func game_row(index: int, colour_slot := -1) -> bool:
 ## The rows a menu shows (then "Back"). A pause menu passes who paused as
 ## `colour_slot`: that player's colour comes first, cycled with left / right.
 static func lines(colour_slot := -1, short := false) -> Array:
+	_who = colour_slot
 	var out: Array = []
 	if colour_slot >= 0 and group == "settings":
 		if short:
@@ -158,6 +162,7 @@ static func count(colour_slot := -1) -> int:
 ## `colour_slot`) moves to the next colour nobody else has. Returns true when
 ## it changed a colour (the caller repaints that player).
 static func change(index: int, dir: int, colour_slot := -1) -> bool:
+	_who = colour_slot
 	if colour_slot >= 0 and group == "settings":
 		if index == 0:
 			return Session.cycle_color(colour_slot, dir) >= 0
@@ -182,6 +187,8 @@ static func change(index: int, dir: int, colour_slot := -1) -> bool:
 		nv = clampf(snappedf(float(v) + 0.1 * dir, 0.1), StageCamera.ZOOM_LOW if k == "cam_zoom" else 0.0, 1.0)
 	if Session.RULES.has(k):
 		Net.set_rule(k, nv)  # (online: the room's rule, for everyone)
+	elif k == "cam_zoom":
+		Session.set_zoom(colour_slot, nv)  # (that player's own; the shared one too)
 	else:
 		Session.set_setting(k, nv)
 	return false

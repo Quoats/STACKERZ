@@ -235,7 +235,9 @@ func update(gs: Array, on: bool, dt: float) -> void:
 		var key := (g[0] as MapPlayer).slot
 		var yaw := float(host.cam_yaw) if i == 0 else float(_abs[(g[0] as MapPlayer).slot])
 		var want_at := middle_of(g) - Vector3(0, 0.5, 0)
-		var want_d := clampf(21.0 + spread_of(g) * 0.6, 21.0, 42.0) / maxf(float(host.get("_zoom_k")), 0.1)
+		# (each view its own player's zoom (Session.zoom_of), eased as the shared one is when a cinematic steps it aside)
+		var zk := float(host.get("_zoom_k")) * StageCamera.extra_zoom(key) / maxf(StageCamera.extra_zoom(), 0.01)
+		var want_d := clampf(21.0 + spread_of(g) * 0.6, 21.0, 42.0) / maxf(zk, 0.1)
 		var follow: Array = _cam.get(key, [want_at, want_d])
 		var at: Vector3 = (follow[0] as Vector3).lerp(want_at, 1.0 - exp(-6.0 * dt))
 		var d: float = lerpf(float(follow[1]), want_d, 1.0 - exp(-2.5 * dt))

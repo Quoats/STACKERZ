@@ -1880,7 +1880,7 @@ func _show_devices() -> void:
 
 
 ## The next look along: the preset colours, then the looks saved on this machine. Each
-## comes with the name and cosmetics it last had. Ones someone else has are skipped.
+## comes with the name, cosmetics and favourites it last had (a colour is a player). Ones someone else has are skipped.
 func scroll_look(i: int, device: int, dir: int) -> void:
 	var saved := LookEditor.saved()
 	var n := Session.COLORS.size()
@@ -2022,7 +2022,7 @@ func _handle(i: int, device: int, f: InputFrame) -> void:
 		scroll_look(i, device, dir)
 	_axis[device] = dir
 	if vdir != _vaxis.get(device, 0) and vdir != 0 and not s.ready:
-		Net.lobby_input(device, Net.HAT, Session.next_hat(i, int(s.get("hat", -1)), vdir))
+		Net.lobby_input(device, Net.HAT, Favourites.next_hat(i, int(s.get("hat", -1)), vdir))  # (what's on and the favourites)
 	_vaxis[device] = vdir
 
 	if f.just(InputFrame.CROUCH) and not s.ready:

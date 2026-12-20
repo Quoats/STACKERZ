@@ -171,7 +171,7 @@ var stats: Dictionary = {}
 ## decide what's unlocked on the map (a guest's own stats stay its save).
 var host_stats = null
 ## Player options, saved with progress. Volumes are 0..1.
-const DEFAULT_SETTINGS := {"volume": 1.0, "music": 0.7, "sfx": 0.9, "ambience": 0.8, "shake": true, "lighting": true, "fullscreen": false, "allow_portrait": false,
+const DEFAULT_SETTINGS := {"volume": 1.0, "music": 0.7, "sfx": 0.9, "ambience": 0.8, "shake": true, "chat_bubbles": true, "lighting": true, "fullscreen": false, "allow_portrait": false,
 	"editor_scale": 1.0, "editor_left_w": 300.0, "editor_right_w": 350.0, "editor_contrast": false,
 	"world_editor_edit3d": true, "world_editor_view": 2, "join_code": "", "names": {}, "cloud_code": "", "_styles_migrated": false, "_art3d": false, "lives": true, "rumble": true, "host_port": 7777, "join_ip": "127.0.0.1", "join_port": 7777,
 	"mode_3d": false, "pvp": false, "teams": false, "player_collision": true, "models": "auto", "art_style": "3d", "coin_drop": false,
@@ -1109,10 +1109,11 @@ func give_stored(owner: int, i: int, recipient: int) -> String:
 	return kind
 
 
-## The power-up wheel's swap (WheelInput): stored power-up `i` becomes the newest of `held` (`slot`'s power-ups
-## in play), and the one it takes over from goes into storage in its place - the spin weapon they hold when it's
-## a weapon (one at a time), else their newest. Nothing held: it just leaves storage. Returns [the one taken
-## out of storage, the one put in ("" none)], or [] when nothing changes (no such slot, or held already).
+## The power-up wheel's pick (WheelInput): stored power-up `i` joins `held` (`slot`'s power-ups in play) as its
+## newest. Power-ups stack as they do in play (Player.give): only one that can't be held with it goes into
+## storage in its place - the spin weapon they hold when it's a weapon (one at a time), else, when they already
+## hold the most there's room for (Tuning.MAX_POWERS), the oldest. Otherwise it just leaves storage. Returns
+## [the one taken out of storage, the one put in ("" none)], or [] when nothing changes (no such slot, or held already).
 ## Every machine makes it from the same input on the same tick (online the guests play the host's storage).
 func swap_stored(slot: int, i: int, held: Array) -> Array:
 	var s: Array = stored(slot).duplicate()
@@ -1126,8 +1127,8 @@ func swap_stored(slot: int, i: int, held: Array) -> Array:
 		for k in held:
 			if str(k) in Player.WEAPONS:
 				out = str(k)
-	if out == "" and not held.is_empty():
-		out = str(held.back())
+	if out == "" and kind not in ["star", "twin"] and held.size() >= Tuning.MAX_POWERS:
+		out = str(held.front())
 	if out == "":
 		s.remove_at(i)
 	else:
@@ -2030,7 +2031,7 @@ func save_name(device: int, n: String) -> void:
 ## What a lobby entry has on: hat, name, costume, trail.
 func wear_of_entry(slot: int, e: Dictionary) -> Dictionary:
 	return {hat = int(e.get("hat", -1)), name = clean_name(str(e.get("name", ""))), costume = costume_of(slot), trail = trail_of(slot),
-		pets = (owned_of(slot).get("pets_on", []) as Array).duplicate()}
+		pets = (owned_of(slot).get("pets_on", []) as Array).duplicate(), favs = (owned_of(slot).get("favs", []) as Array).duplicate()}
 
 
 ## A saved player (the Look menu's) brings what it has on into this save: that hat, costume, trail
@@ -2126,12 +2127,39 @@ func remembered_wear(color: int) -> Dictionary:
 	return (settings.get("wear", {}) as Dictionary).get(str(color), {})
 
 
-## Puts on the costume and trail of an outfit, if `slot` owns them.
+## `slot`'s own camera zoom (the "cam_zoom" setting, -100% to 100%), -1 the shared one: a camera everyone here
+## shares (a 2D level, the island before it splits) uses that; a player's own splitscreen view uses theirs.
+func zoom_of(slot := -1) -> float:
+	var v: Variant = settings.get("cam_zoom", 0.0)
+	if slot >= 0:
+		v = (settings.get("cam_zoom_by", {}) as Dictionary).get(str(slot), v)
+	return clampf(float(v), -1.0, 1.0)
+
+
+## Sets `slot`'s zoom (-1: just the shared one). The shared one follows the last change made here, and everyone
+## else playing here keeps what they had: P1 zooming never changes P2's own view.
+func set_zoom(slot: int, v: float) -> void:
+	if slot >= 0:
+		var by: Dictionary = (settings.get("cam_zoom_by", {}) as Dictionary).duplicate()
+		var shared := zoom_of(-1)
+		for e in roster:
+			if not by.has(str(int(e.slot))):
+				by[str(int(e.slot))] = shared
+		by[str(slot)] = v
+		settings["cam_zoom_by"] = by
+	set_setting("cam_zoom", v)
+
+
+## Puts on the costume and trail of an outfit, if `slot` owns them, and brings back its player's favourites
+## (Favourites: they go with the player - a colour or a saved player - like what they wear).
 func put_on(slot: int, outfit: Dictionary) -> void:
 	var o: Dictionary = owned_of(slot).duplicate(true)
 	var costume := str(outfit.get("costume", ""))
 	var trail := str(outfit.get("trail", ""))
 	var changed := false
+	if outfit.get("favs") is Array and outfit.favs != o.get("favs", []):
+		o.favs = (outfit.favs as Array).duplicate()
+		changed = true
 	if (costume == "" or owns_costume(slot, costume)) and str(o.get("costume", "")) != costume:
 		o.costume = costume
 		changed = true

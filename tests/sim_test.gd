@@ -3293,10 +3293,12 @@ func _wheel_tests() -> void:
 	var r := Session.swap_stored(5, 1, ["jump", "cutlass"])
 	check(r == ["lasso", "cutlass"] and Session.stored(5) == ["speed", "cutlass", "wings"], "a weapon picked swaps for the weapon held")
 	r = Session.swap_stored(5, 0, ["jump"])
-	check(r == ["speed", "jump"] and Session.stored(5) == ["jump", "cutlass", "wings"], "...anything else for the newest held, into its place")
-	r = Session.swap_stored(5, 2, [])
-	check(r == ["wings", ""] and Session.stored(5) == ["jump", "cutlass"], "...and with nothing held it just leaves storage")
-	check(Session.swap_stored(5, 0, ["jump"]).is_empty() and Session.swap_stored(5, 7, []).is_empty() and Session.stored(5).size() == 2,
+	check(r == ["speed", ""] and Session.stored(5) == ["cutlass", "wings"], "...anything else stacks with what's held, leaving storage")
+	r = Session.swap_stored(5, 1, ["jump", "hover", "speed", "moon_boots"])
+	check(r == ["wings", "jump"] and Session.stored(5) == ["cutlass", "jump"], "...unless they hold the most already: then the oldest goes in its place")
+	r = Session.swap_stored(5, 0, [])
+	check(r == ["cutlass", ""] and Session.stored(5) == ["jump"], "...and with nothing held it just leaves storage")
+	check(Session.swap_stored(5, 0, ["jump"]).is_empty() and Session.swap_stored(5, 7, []).is_empty() and Session.stored(5).size() == 1,
 		"one already held, or no such slice: nothing changes")
 	Session.storage.erase(5)
 	check(WheelInput.slice_at(Vector2(0, -1), 8) == 0 and WheelInput.slice_at(Vector2(1, 0), 4) == 1
@@ -3333,8 +3335,8 @@ func _wheel_tests() -> void:
 	await ticks(1)
 	press(0, 0)
 	await ticks(2)
-	check(p(0).powers == ["speed"] and Session.stored(0) == ["wings", "jump"],
-		"a pick swaps the power-up held for the stored one, which takes its place (%s, %s)" % [str(p(0).powers), str(Session.stored(0))])
+	check(p(0).powers == ["jump", "speed"] and Session.stored(0) == ["wings"],
+		"a pick stacks the stored power-up with the one held (%s, %s)" % [str(p(0).powers), str(Session.stored(0))])
 	# the wheel itself, over this machine's player's card
 	var pad := int(world._devices.get(0, -1))
 	for i in 4:
@@ -3343,8 +3345,8 @@ func _wheel_tests() -> void:
 		if i == 0:
 			OS.delay_msec(WheelInput.HOLD_MS + 20)
 	var w: PowerWheel = world._wheels.get(0)
-	check(w != null and w.is_inside_tree() and w.kinds == ["wings", "jump"] and w.held == ["speed"] and WheelInput.selected(pad) == 0,
-		"holding Storage opens the wheel over your card: your storage in slices, what you hold in the middle")
+	check(w != null and w.is_inside_tree() and w.kinds == ["wings", "", "", "", "", "", "", ""] and w.held == ["jump", "speed"] and WheelInput.selected(pad) == 0,
+		"holding Storage opens the wheel over your card: every storage slot in slices, all you hold in the middle")
 	WheelInput.filter(pad, Vector3.ZERO)
 	await ticks(1)
 	check(world._wheels.is_empty(), "...and letting go closes it")
@@ -3353,7 +3355,8 @@ func _wheel_tests() -> void:
 	Session.storage.erase(0)
 	WheelInput.reset()
 	# the other two wheels: their own buttons, rebindable like the rest
-	check(Bindings.get_binds(InputHub.KB_A, "bot_wheel") == [KEY_B] and Bindings.get_binds(InputHub.KB_A, "dance_wheel") == [KEY_G]
+	check(Bindings.get_binds(InputHub.KB_A, "bot_wheel") == [KEY_B] and Bindings.get_binds(InputHub.KB_A, "dance_wheel") == [KEY_N]
+		and Bindings.get_binds(InputHub.KB_A, "power_wheel") == [KEY_V] and Bindings.get_binds(InputHub.KB_A, "sig_attack").is_empty()
 		and Bindings.get_binds(0, "bot_wheel") == [JOY_BUTTON_DPAD_DOWN] and Bindings.get_binds(0, "dance_wheel") == [JOY_BUTTON_RIGHT_STICK]
 		and Bindings.KEY_ACTIONS.all(func(a: String) -> bool: return Bindings.LABELS.has(a))
 		and Bindings.PAD_ACTIONS.has("bot_wheel") and Bindings.PAD_ACTIONS.has("dance_wheel"),
@@ -3466,8 +3469,8 @@ func _level3d_tests() -> void:
 	cur[0] = Vector3.ZERO
 	await ticks(2)
 	sec.input_provider = Callable()
-	check(Session.map_powers_for(0) == ["lasso"] and Session.stored(0) == ["wings", "speed"] and sec.players[0].powers == ["lasso"],
-		"3D: a wheel pick swaps the power-up held for the stored one, in its place (%s, %s)" % [str(Session.map_powers_for(0)), str(Session.stored(0))])
+	check(Session.map_powers_for(0) == ["speed", "lasso"] and Session.stored(0) == ["wings"] and sec.players[0].powers == ["speed", "lasso"],
+		"3D: a wheel pick stacks the stored power-up with the map's own (%s, %s)" % [str(Session.map_powers_for(0)), str(Session.stored(0))])
 	cur[0] = Vector3(0, 0, (WheelInput.DANCE_BASE + 3) << InputFrame.SWAP_SHIFT)
 	sec.input_provider = _provider
 	await ticks(1)

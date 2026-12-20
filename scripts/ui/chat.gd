@@ -80,6 +80,7 @@ func _ready() -> void:
 	_edit.text_submitted.connect(_submit)
 	_box.add_child(_edit)
 	Net.chat_heard.connect(_heard)
+	Net.chat_from.connect(func(slot: int, text: String, kind: String) -> void: ChatBubbles.show(get_tree(), slot, text, kind))
 	Net.changed.connect(_roster_changed)
 
 

@@ -1439,8 +1439,8 @@ func _stick_camera(dt: float) -> void:
 			turners.append(p.slot)
 	for slot in turners:
 		var d := int(_devices.get(slot, -1))
-		if Bindings.is_keyboard(d) or _in_a_menu(slot):
-			continue
+		if Bindings.is_keyboard(d) or _in_a_menu(slot) or WheelInput.is_open(d):
+			continue  # (a wheel open: the camera holds still behind it)
 		var look := InputHub.shaped(InputHub.raw_stick(d, true), InputHub.deadzone(true, false))
 		var x := look.x
 		var y := look.y
@@ -1495,12 +1495,19 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and get_node_or_null("MapScreen") == null and StageCamera.zoom_key(event, self):
+		get_viewport().set_input_as_handled()  # (the mouse wheel: the same)
+
+
 func look_around(moved: Vector2) -> void:
 	var by := -1  # (the mouse is the keyboard player's: their own view, in splitscreen)
 	for p in players:
 		if Bindings.is_keyboard(int(_devices.get(p.slot, -1))) and _is_mine(p.slot):
 			by = p.slot
 			break
+	if WheelInput.is_open(InputHub.KB_A):
+		return  # (the mouse is aiming the wheel, not the camera)
 	_turn(by, -moved.x * MOUSE_TURN)
 	_tilt(by, moved.y * MOUSE_TURN)
 	if moved.length() > 0.5:
