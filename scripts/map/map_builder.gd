@@ -710,6 +710,7 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 	if MERGE_STATICS or bool(state.get("merge", false)):
 		HitchLog.mark("  build: props placed")
 		merge_static(statics)
+		HitchLog.mark("    merge_static done")
 		var holds: Array[Node3D] = []  # (the loose ones too, while they lie where they grew: LooseMerge)
 		for h in loose.get_children():
 			holds.append(h as Node3D)
@@ -1657,9 +1658,32 @@ static func bake_surface(into: Array, mesh: Mesh, surf: int, t: Transform3D, mat
 	into[3] = idx
 
 
+## Merged props already made this session, by what they were made from (merge_static's sig): coming back to an
+## island, its props are the same meshes in the same places - their merge too.
+static var _merged := {}
+static var _mesh_keys := {}  # a mesh's instance id -> its content's hash (props' meshes never change once made)
+
+
+## What a mesh holds, as a number: the same shape made afresh (a fence's box, a world tree's crown) gives the same.
+static func _content_key(mesh: Mesh) -> int:
+	var id := mesh.get_instance_id()
+	if _mesh_keys.has(id):
+		return _mesh_keys[id]
+	var all: Array = [mesh.get_class()]
+	for s in mesh.get_surface_count():
+		all.append(mesh.surface_get_arrays(s))
+	var h := hash(all)
+	if _mesh_keys.size() > 20000:
+		_mesh_keys.clear()
+	_mesh_keys[id] = h
+	return h
+
+
 static func merge_static(root: Node3D) -> void:
 	var parts := {}  # region -> [verts, norms, cols, idx]
 	var done: Array[MeshInstance3D] = []
+	var todo: Array = []  # [the part, its transform into root's space, its material, its region]
+	var sig: Array = []   # (what the merge is made from: the same as on an earlier visit, its meshes again - _merged)
 	for node in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		var mat := mi.material_override as StandardMaterial3D
@@ -1673,29 +1697,43 @@ static func merge_static(root: Node3D) -> void:
 			up = up.get_parent()
 		var mid := t * mi.mesh.get_aabb().get_center()
 		var region := Vector2i(floori(mid.x / MERGE_REGION), floori(mid.z / MERGE_REGION))
-		if not parts.has(region):
-			parts[region] = [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()]
-		for surf in mi.mesh.get_surface_count():
-			bake_surface(parts[region], mi.mesh, surf, t, mat)
+		todo.append([mi, t, mat, region])
+		sig.append([_content_key(mi.mesh), mat.albedo_color, mat.vertex_color_use_as_albedo, t])
 		done.append(mi)
 	if done.size() < 2:
 		return
+	var key := hash(sig)
+	var made: Dictionary = _merged.get(key, {})  # region -> its mesh
+	HitchLog.mark("    merge: %d parts, %s" % [done.size(), "reused" if not made.is_empty() else "built"])
+	if made.is_empty():
+		for job: Array in todo:
+			var mi: MeshInstance3D = job[0]
+			if not parts.has(job[3]):
+				parts[job[3]] = [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()]
+			for surf in mi.mesh.get_surface_count():
+				bake_surface(parts[job[3]], mi.mesh, surf, job[1], job[2])
+		for region: Vector2i in parts:
+			var part: Array = parts[region]
+			var arrays := []
+			arrays.resize(Mesh.ARRAY_MAX)
+			arrays[Mesh.ARRAY_VERTEX] = part[0]
+			arrays[Mesh.ARRAY_NORMAL] = part[1]
+			arrays[Mesh.ARRAY_COLOR] = part[2]
+			arrays[Mesh.ARRAY_INDEX] = part[3]
+			var built := ArrayMesh.new()
+			built.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			made[region] = built
+		if _merged.size() >= 8:
+			_merged.clear()
+		_merged[key] = made
 	for mi in done:
 		mi.get_parent().remove_child(mi)
 		mi.queue_free()
 	var m := see_through()
-	var regions := parts.keys()
+	var regions := made.keys()
 	regions.sort()
 	for region: Vector2i in regions:
-		var part: Array = parts[region]
-		var arrays := []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = part[0]
-		arrays[Mesh.ARRAY_NORMAL] = part[1]
-		arrays[Mesh.ARRAY_COLOR] = part[2]
-		arrays[Mesh.ARRAY_INDEX] = part[3]
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var mesh: ArrayMesh = made[region]
 		var merged := MeshInstance3D.new()
 		merged.name = "MergedStatics_%d_%d" % [region.x, region.y]
 		merged.mesh = mesh

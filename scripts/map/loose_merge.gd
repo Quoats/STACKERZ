@@ -8,6 +8,7 @@ extends Node3D
 
 var _pieces := {}   # a prop's node -> [region, its merged parts (hidden), its triangles: indices into its region's vertices]
 var _regions := {}  # Vector2i -> [the region's MeshInstance3D, the props' nodes in it, its vertex arrays (never change)]
+static var _baked := {}  # merges made this session, by what they're made of: an island visited again, again at once
 
 
 ## Merges what it can of each prop under `root` (the LooseProps node; parts the still props' merge would skip - a
@@ -15,14 +16,15 @@ var _regions := {}  # Vector2i -> [the region's MeshInstance3D, the props' nodes
 static func build(root: Node3D, holds: Array[Node3D]) -> LooseMerge:
 	var lm := LooseMerge.new()
 	lm.name = "LooseMerge"
+	# (first what each prop's merge is made of, then - unless an earlier visit this session made the very same: _baked -
+	# the baking itself)
+	var jobs: Array = []  # per prop: [its region, its parts, [[mesh, surface, transform, material]...]]
+	var sig: Array = []
 	for hold in holds:
 		var parts: Array[MeshInstance3D] = []
+		var bakes: Array = []
 		var region := Vector2i(floori(hold.position.x / MapBuilder.MERGE_REGION), floori(hold.position.z / MapBuilder.MERGE_REGION))
-		if not lm._regions.has(region):
-			lm._regions[region] = [null, [], [PackedVector3Array(), PackedVector3Array(), PackedColorArray()]]
-		var vs: Array = lm._regions[region][2]
-		var into: Array = [vs[0], vs[1], vs[2], PackedInt32Array()]  # (its own triangles, into the region's vertices)
-		vs.fill(null)
+		sig.append(region)
 		for node in hold.find_children("*", "MeshInstance3D", true, false):
 			var mi := node as MeshInstance3D
 			var mat := mi.material_override as StandardMaterial3D
@@ -37,18 +39,43 @@ static func build(root: Node3D, holds: Array[Node3D]) -> LooseMerge:
 			for surf in mi.mesh.get_surface_count():
 				if mi.mesh is ArrayMesh and (mi.mesh as ArrayMesh).surface_get_primitive_type(surf) != Mesh.PRIMITIVE_TRIANGLES:
 					continue
-				MapBuilder.bake_surface(into, mi.mesh, surf, t, mat)
+				bakes.append([mi.mesh, surf, t, mat])
+				sig.append([MapBuilder._content_key(mi.mesh), surf, t, mat.albedo_color, mat.vertex_color_use_as_albedo])
 			parts.append(mi)
-		vs[0] = into[0]
-		vs[1] = into[1]
-		vs[2] = into[2]
-		var tris: PackedInt32Array = into[3]
+		jobs.append([region, parts, bakes])
+	var key := hash(sig)
+	var made: Array = _baked.get(key, [])  # [region -> its vertex arrays, per prop: its triangles]
+	if made.is_empty():
+		var verts := {}
+		var tris_of: Array = []
+		for job: Array in jobs:
+			if not verts.has(job[0]):
+				verts[job[0]] = [PackedVector3Array(), PackedVector3Array(), PackedColorArray()]
+			var vs: Array = verts[job[0]]
+			var into: Array = [vs[0], vs[1], vs[2], PackedInt32Array()]  # (its own triangles, into the region's vertices)
+			vs.fill(null)
+			for b: Array in job[2]:
+				MapBuilder.bake_surface(into, b[0], b[1], b[2], b[3])
+			vs[0] = into[0]
+			vs[1] = into[1]
+			vs[2] = into[2]
+			tris_of.append(into[3])
+		made = [verts, tris_of]
+		if _baked.size() >= 8:
+			_baked.clear()
+		_baked[key] = made
+	for i in jobs.size():
+		var region: Vector2i = jobs[i][0]
+		var parts: Array[MeshInstance3D] = jobs[i][1]
+		var tris: PackedInt32Array = made[1][i]
+		if not lm._regions.has(region):
+			lm._regions[region] = [null, [], made[0][region]]  # (the vertex arrays are only read: shared is fine)
 		if parts.is_empty() or tris.is_empty():
 			continue
 		for mi in parts:
 			mi.visible = false
-		lm._pieces[hold] = [region, parts, tris]
-		(lm._regions[region][1] as Array).append(hold)
+		lm._pieces[holds[i]] = [region, parts, tris]
+		(lm._regions[region][1] as Array).append(holds[i])
 	if lm._pieces.size() < 2:
 		for hold: Node3D in lm._pieces:
 			for mi: MeshInstance3D in lm._pieces[hold][1]:
