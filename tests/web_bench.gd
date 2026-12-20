@@ -468,6 +468,8 @@ func _roster() -> void:
 
 func _case(quality: String, label: String, what: String) -> void:
 	_roster()
+	if exps.has("disk"):  # (the props' meshes kept between visits, as an exported build does: FlowerModels.disk_read)
+		FlowerModels.disk_test = true
 	var load_t0 := Time.get_ticks_usec()
 	var scene: Node
 	if what == "map":

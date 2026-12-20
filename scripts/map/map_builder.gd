@@ -706,6 +706,7 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 				parent.add_child(sp)
 				out.coins.append({"node": sp, "key": key, "kind": "coin", "look": look})
 
+	FlowerModels.disk_write()  # (what was built for the first time: kept for the next visit)
 	if MERGE_STATICS or bool(state.get("merge", false)):
 		HitchLog.mark("  build: props placed")
 		merge_static(statics)
@@ -2091,6 +2092,9 @@ static func mushroom(parent: Node3D, at: Vector3, c: Vector2i) -> void:
 	var key := "mushroom|%s|%d" % [purple, v]
 	var cache := FlowerModels.meshes  # (cleared with the flowers' on shutdown)
 	if not cache.has(key):
+		FlowerModels.disk_read()
+	if not cache.has(key):
+		FlowerModels.built_new()
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var rng := RandomNumberGenerator.new()

@@ -37,6 +37,78 @@ static func clear_cache() -> void:
 	meshes.clear()
 
 
+## The meshes kept between visits too (an exported build only: its BuildInfo.ID is a hash of all the game's code
+## and data, so a file only ever matches the very build that wrote it). Building an island's few hundred different
+## wildflowers was most of the time its props took to put in, on every first visit; read back, a few milliseconds.
+const DISK_DIR := "user://cache"
+static var _disk_read := false
+static var _disk_new := false
+static var disk_test := false  # (tests: on in a dev run too)
+
+
+static func _disk_path() -> String:
+	return "%s/props_%s.bin" % [DISK_DIR, BuildInfo.ID.left(16)]
+
+
+static func _disk_on() -> bool:
+	return BuildInfo.ID != "dev" or disk_test
+
+
+## Reads what an earlier visit kept (once a run).
+static func disk_read() -> void:
+	if _disk_read or not _disk_on():
+		return
+	_disk_read = true
+	var f := FileAccess.open_compressed(_disk_path(), FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+	if f == null:
+		return
+	HitchLog.mark("    props cache: opened")
+	var d: Variant = f.get_var()
+	f.close()
+	HitchLog.mark("    props cache: read")
+	if not d is Dictionary:
+		return
+	for part: String in ["flowers", "meshes"]:
+		var into: Dictionary = _cache if part == "flowers" else meshes
+		var got: Variant = (d as Dictionary).get(part)
+		if not got is Dictionary:
+			continue
+		for key: Variant in got:
+			if into.has(key) or not got[key] is Array:
+				continue
+			var mesh := ArrayMesh.new()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, got[key])
+			into[key] = mesh
+	HitchLog.mark("    props cache: meshes made")
+
+
+## Keeps them for the next visit, if any were built this time.
+static func disk_write() -> void:
+	if not _disk_new or not _disk_on():
+		return
+	_disk_new = false
+	var d := {"flowers": {}, "meshes": {}}
+	for part: String in ["flowers", "meshes"]:
+		var from: Dictionary = _cache if part == "flowers" else meshes
+		for key: Variant in from:
+			var mesh := from[key] as ArrayMesh
+			if mesh != null and mesh.get_surface_count() == 1:
+				d[part][key] = mesh.surface_get_arrays(0)
+	DirAccess.make_dir_recursive_absolute(DISK_DIR)
+	for old in DirAccess.get_files_at(DISK_DIR):  # (an older build's: never read again)
+		if old.begins_with("props_") and DISK_DIR + "/" + old != _disk_path():
+			DirAccess.remove_absolute(DISK_DIR + "/" + old)
+	var f := FileAccess.open_compressed(_disk_path(), FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+	if f != null:
+		f.store_var(d)
+		f.close()
+
+
+## A mesh was built that the disk doesn't have yet.
+static func built_new() -> void:
+	_disk_new = true
+
+
 ## Which flower grows at `c`: Vector2i(kind, colour), indexes into FLOWER_KINDS / FLOWER_COLOURS.
 static func pick(c: Vector2i) -> Vector2i:
 	return Vector2i(absi(hash(c * 13 + Vector2i(5, 2))) % FLOWER_KINDS.size(),
@@ -67,7 +139,10 @@ static func instance(c: Vector2i) -> MeshInstance3D:
 	var v := absi(hash(c * 7 + Vector2i(1, 9))) % VARIANTS
 	var key := Vector3i(kc.x, kc.y, v)
 	if not _cache.has(key):
+		disk_read()
+	if not _cache.has(key):
 		_cache[key] = _build(kc.x, kc.y, v)
+		built_new()
 	var mi := MeshInstance3D.new()
 	mi.mesh = _cache[key]
 	mi.material_override = TreeModels.material()
