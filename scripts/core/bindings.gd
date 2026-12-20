@@ -291,6 +291,8 @@ static func counts(device: int, action: String, b: int, menu: bool) -> bool:
 		if get_binds(device, other).has(b) and (defaults(device).get(other, []) as Array).has(b) and not (defaults(device).get(action, []) as Array).has(b):
 			return false
 	var spin := action == "spin" or action == "spin_map"
+	if spin and menu and b >= MOUSE:
+		return false  # (a click on Spin is play only: in a menu it's a click on the menu, and Spin there closes it)
 	if (not spin and action != "prev" and action != "next") or not shared(device, b):
 		return true
 	return not spin if menu else spin

@@ -203,14 +203,16 @@ static func _shader() -> Shader:
 		_shader_res = Shader.new()
 		_shader_res.code = """
 shader_type spatial;
-render_mode unshaded, depth_test_disabled, cull_disabled, blend_premul_alpha, skip_vertex_transform, shadows_disabled, fog_disabled;
+render_mode unshaded, cull_disabled, blend_premul_alpha, skip_vertex_transform, shadows_disabled, fog_disabled;
 uniform sampler2D atlas : source_color, filter_linear;
 uniform float pixel_size = 0.0004;
 void vertex() {
 	vec4 c = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
-	// as a fixed-size billboard: by the depth (perspective), or the view's height (orthogonal)
-	float sc = PROJECTION_MATRIX[3][3] != 0.0 ? 1.0 / abs(PROJECTION_MATRIX[1][1]) : -c.z;
+	// in the world: a billboard of a set size (its size on the screen at the usual camera distance), hidden behind
+	// what stands in front of it; a little toward the camera, so the player's own hat never cuts it
+	float sc = PROJECTION_MATRIX[3][3] != 0.0 ? 1.0 / abs(PROJECTION_MATRIX[1][1]) : 14.0;
 	c.xy += UV2 * pixel_size * sc;
+	c.z += 0.3;
 	VERTEX = c.xyz;
 }
 void fragment() {

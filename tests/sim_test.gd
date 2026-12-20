@@ -3356,7 +3356,9 @@ func _wheel_tests() -> void:
 	WheelInput.reset()
 	# the other two wheels: their own buttons, rebindable like the rest
 	check(Bindings.get_binds(InputHub.KB_A, "bot_wheel") == [KEY_B] and Bindings.get_binds(InputHub.KB_A, "dance_wheel") == [KEY_N]
-		and Bindings.get_binds(InputHub.KB_A, "power_wheel") == [KEY_V, Bindings.MOUSE + MOUSE_BUTTON_MIDDLE] and Bindings.get_binds(InputHub.KB_A, "sig_attack").is_empty()
+		and Bindings.get_binds(InputHub.KB_A, "power_wheel") == [KEY_V, Bindings.MOUSE + MOUSE_BUTTON_MIDDLE]
+		and Bindings.counts(InputHub.KB_A, "spin", Bindings.MOUSE + MOUSE_BUTTON_LEFT, false)
+		and not Bindings.counts(InputHub.KB_A, "spin", Bindings.MOUSE + MOUSE_BUTTON_LEFT, true)  # (a click in a menu isn't Back) and Bindings.get_binds(InputHub.KB_A, "sig_attack").is_empty()
 		and Bindings.get_binds(0, "bot_wheel") == [JOY_BUTTON_DPAD_DOWN] and Bindings.get_binds(0, "dance_wheel") == [JOY_BUTTON_RIGHT_STICK]
 		and Bindings.KEY_ACTIONS.all(func(a: String) -> bool: return Bindings.LABELS.has(a))
 		and Bindings.PAD_ACTIONS.has("bot_wheel") and Bindings.PAD_ACTIONS.has("dance_wheel"),

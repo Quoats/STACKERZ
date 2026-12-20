@@ -9,11 +9,17 @@ const SHOW_SEC := 6.0
 const FADE_SEC := 0.8
 const POP_SEC := 0.16
 const WRAP := 260.0          # (the widest a line runs before it wraps, in screen pixels)
-const SIZE := 24             # (the pixel font's 12 px steps stay crisp)
+const SIZE := 22
+const SHARP := 2.0           # (an island's bubble is drawn this many times bigger, then shown at its size: crisp text)
 const PAD := Vector2(14, 9)
 const TAIL := 12.0
 const INK := Color(0.1, 0.08, 0.15)
 const PAPER := Color(1, 1, 1, 0.96)
+
+
+## A clean, smooth font for the words (the HUD's pixel font smears at this size on a bubble).
+static func font() -> Font:
+	return Hud.bold_font()
 
 
 static func on() -> bool:
@@ -92,7 +98,7 @@ class Bubble extends Node2D:
 		text = p_text
 		colour = p_colour
 		me = p_me
-		var font := Hud.toast_font()
+		var font := ChatBubbles.font()
 		var w := minf(font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE).x, WRAP)
 		var sz := font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, ceilf(w) + 1.0, SIZE)
 		box = Vector2(ceilf(maxf(sz.x, w)) + 1.0, sz.y) + PAD * 2.0
@@ -123,7 +129,7 @@ class Bubble extends Node2D:
 		draw_colored_polygon(PackedVector2Array([tail[0] + Vector2(-3, 0), tail[1] + Vector2(3, 0), Vector2(0, 4)]), edge)
 		draw_style_box(UiKit.box(PAPER if not me else PAPER.lerp(colour, 0.18), edge, 3, 14), r)
 		draw_colored_polygon(tail, PAPER if not me else PAPER.lerp(colour, 0.18))
-		var font := Hud.toast_font()
+		var font := ChatBubbles.font()
 		var at := r.position + Vector2(PAD.x, PAD.y + font.get_ascent(SIZE))
 		draw_multiline_string(font, at, text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - PAD.x * 2.0, SIZE, -1,
 			INK if not me else INK.lerp(colour.darkened(0.5), 0.6))
@@ -143,24 +149,25 @@ class Bubble3D extends Sprite3D:
 		_vp.transparent_bg = true
 		_vp.disable_3d = true
 		_vp.gui_disable_input = true
-		_vp.size = Vector2i(ceili(ext.x), ceili(ext.y))
+		_vp.size = Vector2i(ceili(ext.x * SHARP), ceili(ext.y * SHARP))
 		_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
-		_b.position = Vector2(ext.x * 0.5, ext.y - 4.0)
+		_b.scale = Vector2(SHARP, SHARP)
+		_b.position = Vector2(ext.x * 0.5, ext.y - 4.0) * SHARP
 		_vp.add_child(_b)
 		add_child(_vp)
 		texture = _vp.get_texture()
 		billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		fixed_size = true
-		pixel_size = 0.0008       # (the name tag's: MapPlayer.tag)
-		no_depth_test = true
+		fixed_size = false         # (in the world: smaller far away, hidden behind walls and hills, like the name tags)
+		pixel_size = 0.0008 * 14.0 / SHARP  # (the name tag's size at the usual camera distance: MapTags)
+		no_depth_test = false
 		shaded = false
 		double_sided = true
 		render_priority = 11      # (over the name tags: MapTags)
 		alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
-		texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		centered = true
-		offset = Vector2(0, ext.y * 0.5 + 30.0)   # (its tail's tip just over the name)
+		offset = Vector2(0, ext.y * 0.5 + 30.0) * SHARP   # (its tail's tip just over the name)
 
 	func _process(delta: float) -> void:
 		_t += delta
