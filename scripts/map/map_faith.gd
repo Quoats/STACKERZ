@@ -53,6 +53,8 @@ const DESERT := "res://maps/sunscorch_desert.json"
 const FRUIT_PRICE := 10        # a market stall's fruit, paid at its honesty box (Grab)
 const THROWN_BLAME := 150      # ticks after a throw that harm still counts as the thrower's doing
 const NEGLECT_TIME := 20.0     # a friend in a bubble this long with you near and no help: neglect
+const HOLD_TIME := 1.0         # a verse found or a sin done: the island holds still this long (and it's read aloud)
+const KNEEL_AFTER := 0.25      # standing still in a chapel this long: down on their knees
 
 const FRUITS: Array[Array] = [  # [the fruit's virtue, its colour, its shape: 0 round, 1 long, 2 bunch]
 	["Love", Color(0.9, 0.15, 0.2), 0], ["Joy", Color(1.0, 0.6, 0.1), 0], ["Peace", Color(0.55, 0.3, 0.75), 2],
@@ -103,11 +105,13 @@ var chest := {}                          # his chest: {at, open}
 var stall := {}                          # the market stall: {at, box, fruit: [Vector3 or null], paid: {slot: n}}
 var thrown_by: Dictionary = {}           # slot thrown -> [thrower's slot, the tick]
 var bubble_t: Dictionary = {}            # slot -> seconds in a bubble with a friend near
+var hold := 0.0                          # seconds the island still holds still (WorldMap._tick: a verse, a sin)
 ## Offline, a sin from chat waits here for the next tick (online it's a lockstep event: sin_event).
 static var pending: Array = []
 # presentation
 var _nodes: Dictionary = {}              # what each sim thing is drawn with
 var _lamps: Dictionary = {}              # slot -> the light round a player who carries it
+var _auras: Dictionary = {}              # slot -> their soul's aura: light, or dark
 var _t := 0.0
 
 
@@ -289,12 +293,16 @@ func _chapel_tick(dt: float) -> void:
 		if not in_chapel(p.global_position):
 			pray_t.erase(p.slot)
 			prayed.erase(p.slot)
+			p.praying = false
 			continue
 		var flat := Vector2(p.velocity.x, p.velocity.z).length()
 		if flat > 0.6 or not p.grounded():
 			pray_t[p.slot] = 0.0
+			p.praying = false
 			continue
 		pray_t[p.slot] = float(pray_t.get(p.slot, 0.0)) + dt
+		p.praying = float(pray_t[p.slot]) >= KNEEL_AFTER  # (on their knees, hands together, facing the altar)
+		p.pray_yaw = PI * 0.5  # (the altar's at the chapel's -z)
 		if float(pray_t[p.slot]) >= PRAY_TIME and not prayed.has(p.slot):
 			prayed[p.slot] = true
 			light_t[p.slot] = LIGHT_TIME
@@ -416,6 +424,7 @@ func _take(u: Dictionary, p: MapPlayer) -> void:
 			Session.faith_add_scroll(map.path, int(u.k))
 			var v: Array = scroll_verse(int(u.n))
 			_say("A verse scroll! (%d / %d, in the Book)\n%s" % [Session.faith_scrolls(), MapScreen.LAYOUT.size() * 3, Scripture.line(v)], 5.0)
+			_read(v)
 			_light(p.slot)
 		"fruit":
 			var f := int(u.n)
@@ -429,6 +438,7 @@ func _take(u: Dictionary, p: MapPlayer) -> void:
 			Session.save_economy()
 			_say("Fruit of the Spirit: %s! (%d / 9)%s\n%s" % [FRUITS[f][0], Session.faith_count("fruit", 9),
 				"  Shared with a friend: 25 coins each!" if shared > 0 else "", Scripture.line(FRUIT_VERSE)], 5.0)
+			_read(FRUIT_VERSE, "The fruit of the Spirit: %s." % FRUITS[f][0])
 			_light(p.slot)
 		"armor":
 			var a := int(u.n)
@@ -437,6 +447,7 @@ func _take(u: Dictionary, p: MapPlayer) -> void:
 			MapPlayer.faith_speed = Tuning.FAITH_SHOES if Session.faith_armor(2) else 1.0
 			_say("The Armor of God: the %s! (%d / 6) - %s.\n%s" % [ARMOR[a][0], Session.faith_count("armor", 6), ARMOR[a][1],
 				Scripture.line(ARMOR_VERSE)], 5.0)
+			_read(ARMOR_VERSE, "The Armor of God: the %s." % ARMOR[a][0])
 
 
 static func scroll_verse(n: int) -> Array:
@@ -669,6 +680,7 @@ static func sin_event(on: Node, slot: int, why: String) -> void:
 		f._dark(slot, why)
 		return
 	Session.faith_deed(slot, false)
+	Voice.say(why)
 	var hud = on.get("hud") if on != null else null
 	if hud != null:
 		hud.flash("%s\nA heavy heart: repent at a chapel, then do something good." % why, 4.0, null, Color(0.55, 0.35, 0.75))
@@ -686,27 +698,84 @@ func _light(slot: int) -> void:
 
 ## A dark deed by `slot`: kept, and a burden to carry until they repent and do something good.
 func _dark(slot: int, text: String) -> void:
+	if _bot(slot):
+		return  # (a bot has no soul to stain: it only follows)
 	Session.faith_deed(slot, false)
 	if text != "":
-		_say("%s\nA heavy heart: repent at a chapel, then do something good, to carry on." % text, 4.5, true)
+		_say("%s\nDarkness taints the soul - but the light is greater: repent at a chapel, then do something good." % text, 4.5, true)
+		hold = maxf(hold, HOLD_TIME)
+		Voice.say(text)
+
+
+## A verse found: the island holds still a moment while it's read aloud.
+func _read(v: Array, before := "") -> void:
+	hold = maxf(hold, HOLD_TIME)
+	Voice.say(("%s " % before if before != "" else "") + "%s. %s" % [v[1], v[0]])
+
+
+func _bot(slot: int) -> bool:
+	var devs = world.get("_devices")
+	return devs is Dictionary and BotBrain.is_bot(int((devs as Dictionary).get(slot, 0)))
+
+
+## Where `slot` stands between the Dark (-1) and the Light (1), by their deeds - and the light is always greater:
+## a good deed counts double, and a forgiven heart stands in the light whatever it did before.
+static func soul(slot: int) -> float:
+	var d: Array = Session.faith_deeds(slot)
+	var s := clampf((2.0 * float(d[0]) - float(d[1])) / (2.0 * float(d[0]) + float(d[1]) + 2.0), -1.0, 1.0)
+	return minf(s, -0.2) if Session.faith_burdened(slot) else maxf(s, 0.2)
+
+
+## The players who count for the party's Light or Dark (bots don't: they only follow).
+func party() -> Array[MapPlayer]:
+	var out: Array[MapPlayer] = []
+	for p: MapPlayer in world.players:
+		if not p.out and not _bot(p.slot):
+			out.append(p)
+	return out
+
+
+## The party all in the Dark (every one of them burdened): their levels are the Dark versions.
+func party_dark() -> bool:
+	var ps := party()
+	if ps.is_empty():
+		return false
+	for p in ps:
+		if not Session.faith_burdened(p.slot):
+			return false
+	return true
 
 
 func _flash_burden(slot: int) -> void:
 	if not Session.faith_burdened(slot):
 		_say("%s repented and is forgiven!\n%s" % [Session.tag_of(slot), Scripture.line(FORGIVEN)], 5.0)
+		Voice.say("%s is forgiven. %s. %s" % [Session.tag_of(slot), FORGIVEN[1], FORGIVEN[0]])
 	elif Session.faith_repented(slot):
 		_say("%s repented. Now do something good: rescue a friend, find a scroll, drive away a shadow." % Session.tag_of(slot), 4.0)
 	else:
 		_say("%s did something good. Now repent at a chapel (stand still in it to pray)." % Session.tag_of(slot), 4.0)
 
 
-## Held back by a burden (WorldMap: levels, pipes and fast travel): a word on why, and true.
-func blocked(p: MapPlayer) -> bool:
-	if not Session.faith_burdened(p.slot):
+## Held back (WorldMap: levels, pipes and fast travel) while the party is split between the Light and the Dark:
+## they go on together, all in the Light or all in the Dark (and a Dark party plays the Dark version). True when held.
+func blocked(_p: MapPlayer) -> bool:
+	var dark: Array[String] = []
+	var light: Array[String] = []
+	for q in party():
+		(dark if Session.faith_burdened(q.slot) else light).append(Session.tag_of(q.slot))
+	if dark.is_empty() or light.is_empty():
 		return false
 	Sfx.play(&"ui_back")
-	_say("%s's heart is heavy. Repent at a chapel and do something good to carry on." % Session.tag_of(p.slot), 3.0, true)
+	_say("Go on together: everyone in the Light, or everyone in the Dark.\nIn the Dark: %s. Repent at a chapel and do something good - the light is always greater."
+		% ", ".join(dark), 3.5, true)
 	return true
+
+
+## WorldMap._tick while a verse or a sin holds the island still.
+func hold_tick(dt: float) -> void:
+	hold = maxf(hold - dt, 0.0)
+	for p: MapPlayer in world.players:
+		p.input = InputFrame.empty()
 
 
 ## A hit (WorldMap.hurt_player): true when it's stopped here - the sanctuary, or the breastplate.
@@ -771,7 +840,7 @@ func state_values() -> PackedFloat64Array:
 		keys.sort()
 		for k in keys:
 			v.append_array(PackedFloat64Array([k, d[k]]))
-	v.append_array(PackedFloat64Array([prayed.size(), helmet_used.size()]))
+	v.append_array(PackedFloat64Array([prayed.size(), helmet_used.size(), hold]))
 	if not dec.is_empty():
 		v.append_array(PackedFloat64Array([dec.hp, dec.t, dec.hurt_t, int(dec.awake), dec.cycle, (dec.decoys as Array).size(),
 			(dec.fakes as Array).size(), dec.at.x, dec.at.z]))
@@ -854,7 +923,70 @@ func _process(delta: float) -> void:
 				lamp.position = p.global_position
 				var left := float(light_t.get(p.slot, 0.0))
 				lamp.scale = Vector3.ONE * (0.75 + 0.25 * clampf(left / 5.0, 0.0, 1.0))
+	_auras_present(delta)
 	_deceiver_present(delta)
+
+
+## Each soul's aura: a warm gold glow with motes rising round someone in the Light; a smoky violet dark with
+## wisps circling round someone in the Dark, deeper the further they've gone - and the light's always the
+## bigger and the brighter of the two.
+func _auras_present(delta: float) -> void:
+	for p: MapPlayer in world.players:
+		var a: Node3D = _auras.get(p.slot)
+		if p.out or _bot(p.slot):
+			if a != null:
+				a.visible = false
+			continue
+		var s := soul(p.slot)
+		var dark := s < 0.0
+		if a == null or bool(a.get_meta(&"dark")) != dark:
+			if a != null:
+				a.queue_free()
+			a = _aura(dark)
+			add_child(a)
+			_auras[p.slot] = a
+		a.visible = true
+		a.position = p.global_position + Vector3.UP * 0.1
+		var k := absf(s)
+		var glow := a.get_child(0) as Node3D
+		glow.scale = Vector3.ONE * ((0.8 + 0.5 * k) if not dark else (0.6 + 0.35 * k))
+		var motes := a.get_child(1) as Node3D
+		motes.rotation.y += delta * (1.2 if not dark else -0.8)
+		var n := motes.get_child_count()
+		for i in n:
+			var m := motes.get_child(i) as Node3D
+			var ph := fposmod(_t * (0.6 if not dark else 0.9) + float(i) / float(n), 1.0)
+			if dark:
+				m.position.y = 0.7 + sin(_t * 2.0 + i) * 0.35
+				m.scale = Vector3.ONE * (0.7 + 0.5 * k)
+			else:
+				m.position.y = ph * 1.9
+				m.scale = Vector3.ONE * (1.0 - ph * 0.7)
+
+
+func _aura(dark: bool) -> Node3D:
+	var a := Node3D.new()
+	a.set_meta(&"dark", dark)
+	var g := Glow.new(2.6 if not dark else 2.0, Color(1.0, 0.86, 0.45) if not dark else Color(0.16, 0.05, 0.24),
+		0.42 if not dark else 0.55, dark)
+	g.position = Vector3.UP * 0.75
+	a.add_child(g)
+	var motes := Node3D.new()
+	a.add_child(motes)
+	for i in 6:
+		var ang := TAU * float(i) / 6.0
+		var m := Node3D.new()
+		var r := 0.65 if dark else 0.55
+		motes.add_child(m)
+		var holder := Node3D.new()
+		holder.position = Vector3(cos(ang), 0.0, sin(ang)) * r
+		m.add_child(holder)
+		if dark:
+			_part(holder, MapBuilder._ball(0.07, 0.14), Vector3.ZERO, Color(0.12, 0.03, 0.18))
+			_part(holder, MapBuilder._ball(0.04, 0.08), Vector3(0, 0.12, 0), Color(0.3, 0.1, 0.4))
+		else:
+			_part(holder, MapBuilder._ball(0.035, 0.07), Vector3.ZERO, Color(1.0, 0.95, 0.7), Vector3.ZERO, true)
+	return a
 
 
 func _deceiver_present(_delta: float) -> void:
@@ -973,15 +1105,41 @@ func _chapel_model(at: Vector3) -> void:
 	for side in [-1.0, 1.0]:
 		_part(c, MapBuilder._slab(Vector3(0.26, 0.04, 0.34)), Vector3(side * 0.13, 1.07, -1.4), Color(0.98, 0.96, 0.9), Vector3(0, 0, -side * 0.15))
 	_part(c, MapBuilder._slab(Vector3(0.02, 0.05, 0.34)), Vector3(0, 1.07, -1.4), Color(0.6, 0.1, 0.1))
-	for z in [0.3, 1.2]:  # two pews
-		_part(c, MapBuilder._slab(Vector3(1.6, 0.1, 0.4)), Vector3(-1.0, 0.55, z), wood)
-		_part(c, MapBuilder._slab(Vector3(1.6, 0.5, 0.08)), Vector3(-1.0, 0.8, z + 0.2), wood.darkened(0.15))
-		_part(c, MapBuilder._slab(Vector3(1.6, 0.1, 0.4)), Vector3(1.0, 0.55, z), wood)
-		_part(c, MapBuilder._slab(Vector3(1.6, 0.5, 0.08)), Vector3(1.0, 0.8, z + 0.2), wood.darkened(0.15))
+	for z in [0.3, 1.2]:  # two rows of pews, an aisle between up to the altar
+		for x in [-1.1, 1.1]:
+			_part(c, MapBuilder._slab(Vector3(1.3, 0.1, 0.4)), Vector3(x, 0.55, z), wood)
+			_part(c, MapBuilder._slab(Vector3(1.3, 0.5, 0.08)), Vector3(x, 0.8, z + 0.2), wood.darkened(0.15))
+			for e in [-0.55, 0.55]:
+				_part(c, MapBuilder._slab(Vector3(0.08, 0.5, 0.4)), Vector3(x + e, 0.3, z), wood.darkened(0.25))
+	_chapel_solids(c)
 	_words(c, Vector3(0, 7.0, 0), "Chapel\nStand still inside to pray", 22)
 	var glow := Glow.new(1.6, Color(1.0, 0.85, 0.45), 0.45)
 	glow.position = Vector3(0, 1.3, -1.4)
 	c.add_child(glow)
+
+
+## The chapel's solid parts (MapCollide finds them: fixed boxes): its four posts, the altar, the pews.
+## The middle's open, the aisle down it wide enough to walk up to the altar and kneel.
+func _chapel_solids(c: Node3D) -> void:
+	var body := StaticBody3D.new()
+	body.name = "ChapelSolid"
+	body.set_meta(&"fixed", true)
+	c.add_child(body)
+	var boxes: Array = []
+	for x in [-1.0, 1.0]:
+		for z in [-1.0, 1.0]:
+			boxes.append([Vector3(x * 2.0, 1.4, z * 2.0), Vector3(0.42, 2.8, 0.42)])
+	boxes.append([Vector3(0, 0.6, -1.4), Vector3(0.9, 1.2, 0.5)])
+	for z in [0.3, 1.2]:
+		for x in [-1.1, 1.1]:
+			boxes.append([Vector3(x, 0.52, z + 0.05), Vector3(1.3, 1.04, 0.5)])
+	for b: Array in boxes:
+		var cs := CollisionShape3D.new()
+		var sh := BoxShape3D.new()
+		sh.size = b[1]
+		cs.shape = sh
+		cs.position = b[0]
+		body.add_child(cs)
 
 
 func _pickup_model(i: int) -> void:
@@ -1221,8 +1379,9 @@ func _lamp() -> Node3D:
 ## A soft round glow (camera-facing, added light, no real light: cheap on a phone).
 class Glow extends MeshInstance3D:
 	static var _shader: Shader
+	static var _dark_shader: Shader
 
-	func _init(size: float, col: Color, strength: float) -> void:
+	func _init(size: float, col: Color, strength: float, dark := false) -> void:
 		var q := QuadMesh.new()
 		q.size = Vector2(size, size)
 		mesh = q
@@ -1244,8 +1403,12 @@ void fragment() {
 	ALBEDO = col.rgb * k * strength;
 }
 """
+		if dark and _dark_shader == null:  # (a shadow can't be added light: it's laid over, soft-edged)
+			_dark_shader = Shader.new()
+			_dark_shader.code = _shader.code.replace("blend_add", "blend_mix").replace(
+				"ALBEDO = col.rgb * k * strength;", "ALBEDO = col.rgb;\n\tALPHA = clamp(k * strength, 0.0, 1.0);")
 		var m := ShaderMaterial.new()
-		m.shader = _shader
+		m.shader = _dark_shader if dark else _shader
 		m.set_shader_parameter(&"col", col)
 		m.set_shader_parameter(&"strength", strength)
 		material_override = m
@@ -1263,11 +1426,14 @@ class Book extends MapMenu:
 		var out: Array = []
 		var d: Array = Session.faith_deeds(slot)
 		out.append("%s   Light: %d    Dark: %d" % [Session.tag_of(slot), int(d[0]), int(d[1])])
+		var s := MapFaith.soul(slot)
+		var mark := clampi(roundi((s + 1.0) * 0.5 * 20.0), 0, 20)
+		out.append("Dark [%s|%s] Light" % ["-".repeat(mark), "-".repeat(20 - mark)])
 		if Session.faith_burdened(slot):
 			out.append("A heavy heart: %s" % ("repented - now do something good" if Session.faith_repented(slot)
 				else "repent at a chapel, and do something good"))
 		else:
-			out.append("Walking in the light.")
+			out.append("Walking in the light. Fear not: the light is always greater than the dark.")
 		out.append("")
 		out.append("The Armor of God  (%d / 6)" % Session.faith_count("armor", 6))
 		for a in ARMOR.size():

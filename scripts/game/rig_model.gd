@@ -294,6 +294,52 @@ static func _add_bubble(d: Dictionary) -> void:
 	d.anims["bubble"] = [start, CURL_FRAMES, 3, true]
 
 
+## Praying (a chapel, MapFaith): down on both knees, upright, the head bowed, the hands together in front of the
+## chest, breathing slowly. Made from "idle" (the same capsules, the same lengths). Rig space: +x ahead, +y up.
+const PRAY_FRAMES := 4
+const PRAY_BOW := -0.45    # the head turned down (about the neck)
+const PRAY_HANDS := Vector3(5.2, -3.4, 0.35)  # from the upper chest's top: ahead, down, and just apart
+
+
+static func _add_pray(d: Dictionary) -> void:
+	var a: Array = d.anims.get("idle", [])
+	if a.is_empty():
+		return
+	var frames: Array = d.frames
+	var src: PackedVector3Array = frames[int(a[0])]
+	var ln := func(i: int) -> float: return src[i * 2].distance_to(src[i * 2 + 1])
+	var leg0: Array = LEGS[0]
+	var thigh := float(ln.call(int(leg0[0])))
+	var shin := float(ln.call(int(leg0[1])))
+	var knee_y: float = minf(src[int(leg0[1]) * 2 + 1].y, src[int(LEGS[1][1]) * 2 + 1].y) + 0.5  # (the knee down where the ankle was)
+	var drop: float = src[int(leg0[0]) * 2].y - (knee_y + thigh)
+	var start := frames.size()
+	for k in PRAY_FRAMES:
+		var br := sin(TAU * float(k) / float(PRAY_FRAMES)) * 0.25
+		var f := src.duplicate()
+		for i in f.size():  # (everything down by the thighs' fold: then the legs are put right)
+			f[i] = src[i] - Vector3(0.0, drop - br, 0.0)
+		for leg: Array in LEGS:
+			var hip: Vector3 = f[int(leg[0]) * 2]
+			var knee := hip + Vector3(0.6, -thigh, 0.0).normalized() * thigh
+			var ankle := knee + Vector3(-1.0, -0.05, 0.0).normalized() * shin
+			f[int(leg[0]) * 2 + 1] = knee
+			f[int(leg[1]) * 2] = knee
+			f[int(leg[1]) * 2 + 1] = ankle
+			f[int(leg[2]) * 2] = ankle
+			f[int(leg[2]) * 2 + 1] = ankle + Vector3(-1.0, -0.3, 0.0).normalized() * float(ln.call(int(leg[2])))
+		var neck: Vector3 = f[9]
+		var bow := Basis(Vector3.BACK, PRAY_BOW)
+		f[10] = neck + bow * (f[10] - neck)
+		f[11] = neck + bow * (f[11] - neck)
+		var top: Vector3 = f[7]
+		for side in 2:
+			var zs := 1.0 if side == 0 else -1.0
+			grip_arm(f, side, top + Vector3(PRAY_HANDS.x, PRAY_HANDS.y, PRAY_HANDS.z * zs), Vector3(-0.2, -1.0, 0.9 * zs))
+		frames.append(f)
+	d.anims["pray"] = [start, PRAY_FRAMES, 2, true]
+
+
 ## Bends arm `side` (0: +z, 1: -z) of the capsule ends `f` so its hand is at `target` (two-bone reach, the
 ## elbow toward `pole`); the upper arm and forearm keep their lengths. The hand ball sits just past the wrist.
 static func grip_arm(f: PackedVector3Array, side: int, target: Vector3, pole: Vector3) -> void:
@@ -337,6 +383,7 @@ static func data() -> Dictionary:
 		parsed.frames = frames
 		_add_ride_map(parsed)
 		_add_bubble(parsed)
+		_add_pray(parsed)
 		_meshes.clear()
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)

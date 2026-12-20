@@ -171,7 +171,7 @@ var stats: Dictionary = {}
 ## decide what's unlocked on the map (a guest's own stats stay its save).
 var host_stats = null
 ## Player options, saved with progress. Volumes are 0..1.
-const DEFAULT_SETTINGS := {"volume": 1.0, "music": 0.7, "sfx": 0.9, "ambience": 0.8, "shake": true, "chat_bubbles": true, "lighting": true, "fullscreen": false, "allow_portrait": false,
+const DEFAULT_SETTINGS := {"volume": 1.0, "music": 0.7, "sfx": 0.9, "ambience": 0.8, "shake": true, "chat_bubbles": true, "read_aloud": true, "lighting": true, "fullscreen": false, "allow_portrait": false,
 	"editor_scale": 1.0, "editor_left_w": 300.0, "editor_right_w": 350.0, "editor_contrast": false,
 	"world_editor_edit3d": true, "world_editor_view": 2, "join_code": "", "names": {}, "cloud_code": "", "_styles_migrated": false, "_art3d": false, "lives": true, "rumble": true, "host_port": 7777, "join_ip": "127.0.0.1", "join_port": 7777,
 	"mode_3d": false, "pvp": false, "teams": false, "player_collision": true, "models": "auto", "art_style": "3d", "coin_drop": false,
@@ -1910,6 +1910,8 @@ func _save_greens() -> void:
 #   scrolls {island: bits}, fruit bits, armor bits, deceiver / chest 0-1, deeds {slot: [light, dark]},
 #   burden {slot: [repented 0-1, a good deed since 0-1]}
 var faith: Dictionary = {}
+## The level now being played, as the party came into it from an island: "light", "dark" (all burdened), or "".
+var level_realm := ""
 var _own_faith = null
 
 

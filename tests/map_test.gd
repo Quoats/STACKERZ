@@ -2812,6 +2812,8 @@ func _pet_grab_tests(q: MapPlayer) -> void:
 		check(pg_it.state == MapCarry.State.REST and not pg_pet.flying and not pg_pet.held and pg_pet.item < 0
 			and (pg_off < 1.0 or pg_home < 3.0), "...it comes down again and goes back into the line (%s, %s, %s, %s, %.2f off, %.2f from you)" % [
 				pg_it.state, pg_pet.flying, pg_pet.held, pg_pet.item, pg_off, pg_home])
+		if map_node.faith != null:
+			map_node.faith.hold = 0.0  # (lost off the edge: a sin, and the island held still a moment)
 		await ticks(30)
 		cur[q.slot] = Vector3(0, 0, InputFrame.CROUCH)
 		await ticks(10)
@@ -3064,18 +3066,41 @@ func _faith_tests() -> void:
 	await ticks(3)
 	check(bool(scrolls[0].taken) and Session.faith_scrolls() == 1 and int(Session.faith_deeds(0)[0]) == 1,
 		"a scroll picked up: in the Book, and a good deed (%d scrolls, %s)" % [Session.faith_scrolls(), str(Session.faith_deeds(0))])
+	f.hold = 0.0
 	# a dark deed: a burden - no levels, no fast travel - until you repent and do something good
 	f._dark(0, "")
-	check(Session.faith_burdened(0) and f.blocked(p), "a dark deed leaves a burden that holds you back")
+	check(Session.faith_burdened(0) and f.blocked(p) == (map_node.players.size() > 1),
+		"a dark deed leaves a burden: the party, split between the Light and the Dark, can't go on")
+	check(MapFaith.soul(0) < 0.0, "...that soul's in the Dark on the scale (%.2f)" % MapFaith.soul(0))
 	p.global_position = f.chapel + Vector3(0, MapPlayer.FEET + 0.1, 0)
 	p.velocity = Vector3.ZERO
 	await ticks(130)
 	check(Session.faith_repented(0) and Session.faith_burdened(0) and float(f.light_t.get(0, 0.0)) > 0.0,
 		"standing still in the chapel is a prayer: repented, and the light (repented %s, light %.1f)" % [str(Session.faith_repented(0)), float(f.light_t.get(0, 0.0))])
 	check(f.on_hurt(p), "...and no harm comes to you in the sanctuary")
+	check(p.praying and RigModel.data().anims.has("pray"), "...on your knees, hands together (praying %s)" % str(p.praying))
+	check(f.find_child("ChapelSolid", true, false) != null and map_node.collide != null
+		and not map_node.collide.clear_at(f.chapel.x + 2.0, f.chapel.y + 0.5, f.chapel.z + 2.0, 1.0)
+		and map_node.collide.clear_at(f.chapel.x, f.chapel.y + 0.3, f.chapel.z - 0.4, 1.0),
+		"the chapel's posts, pews and altar are solid; its aisle's open")
 	take.call(scrolls[1])
 	await ticks(3)
 	check(not Session.faith_burdened(0) and not f.blocked(p), "...then a good deed: forgiven, free to carry on")
+	check(float(f.hold) > 0.0 and MapFaith.soul(0) > 0.0, "a verse found: the island holds still a moment while it's read aloud")
+	var held := p.global_position
+	cur[0] = Vector3(1, 0, 0)
+	await ticks(10)
+	cur[0] = Vector3.ZERO
+	check(p.global_position.distance_to(held) < 0.01, "...nobody moves while it holds")
+	f.hold = 0.0
+	check(Voice.spoken("\"For God so loved the world\"  - John 3:16") == "For God so loved the world. John chapter 3, verse 16",
+		"verses are read as words (%s)" % Voice.spoken("\"For God so loved the world\"  - John 3:16"))
+	if map_node.players.size() > 1:
+		for q in map_node.players:
+			Session.faith_deed(q.slot, false)
+		check(not f.blocked(p) and f.party_dark(), "all in the Dark together: on they go, into the level's Dark version")
+		Session.faith["burden"] = {}
+		check(not f.party_dark(), "...all in the Light: its Light version")
 	# shadows: a spin passes through; the light drives them off
 	var s: Dictionary = f.shadows[0]
 	f.light_t.clear()
@@ -3093,6 +3118,7 @@ func _faith_tests() -> void:
 	take.call(armor[0])
 	await ticks(3)
 	check(Session.faith_armor(0) and Session.faith_count("armor", 6) == 1, "the Belt of Truth picked up: the team wears it")
+	f.hold = 0.0
 	# sins: stealing from the stall, throwing a friend into harm, unkind words
 	f.light_t.clear()
 	Session.faith["burden"] = {}
@@ -3102,6 +3128,7 @@ func _faith_tests() -> void:
 		p.velocity = Vector3.ZERO
 		await ticks(3)
 		check(f.stall.fruit[0] == null and Session.faith_burdened(0), "a fruit taken without paying: stealing, a burden")
+		f.hold = 0.0
 	Session.faith["burden"] = {}
 	if map_node.players.size() > 1:
 		var q: MapPlayer = map_node.players[1]

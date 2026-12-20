@@ -338,7 +338,7 @@ func _ready() -> void:
 	for peer: int in _cam_order():
 		var who := _players_of(peer)
 		(cams[peer] as StageCamera).track(who if not who.is_empty() else players, 0.0, true)
-	Lighting.build(self)  # presentation only
+	Lighting.build(self)  # presentation only (in a level's Dark or Light version too: Lighting.realm)
 	add_child(OffscreenLens.new(self))  # presentation only: the stragglers' magnifying lenses
 
 	hud = Hud.new()
@@ -361,6 +361,11 @@ func _ready() -> void:
 		hud.flash("SPEEDRUN: the clock starts when you move.  Back restarts.", 2.4, null, Hud.GOOD)
 	var label := "Playtest" if from_editor else (Session.level_label() if Session.LEVELS.has(level_key) or not Session.levels_override.is_empty() else ("Secret" if level_key == Session.SECRET_LEVEL else (Session.island_label(level_key) if Session.island_label(level_key) != "" else "Bonus")))
 	_title_base = "%s  %s" % [label, level.title]
+	if Lighting.realm() == "dark":
+		_title_base += "  (in the Dark)"
+		hud.flash("In the Dark: all of you carry a heavy heart.\n\"The light shines in the darkness, and the darkness can never extinguish it.\" - John 1:5", 3.5, null, Color(0.6, 0.45, 0.85))
+	elif Lighting.realm() == "light":
+		_title_base += "  (in the Light)"
 	hud.set_title(_title_base)
 	var saved_medals := 0 if from_editor else int(Session.stats.get(level_key, {}).get("medals", 0))  # (which ones: bits)
 	hud.intro("Playtest" if from_editor else "World " + label, "" if from_editor else Session.world_name(),

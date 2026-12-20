@@ -445,8 +445,37 @@ func _build_environment() -> void:
 		if map.extra.has("game") and n is WorldEnvironment and (n as WorldEnvironment).environment != null:
 			var env := (n as WorldEnvironment).environment  # (a party arena: lit to be read, as its 2D level is)
 			env.ambient_light_energy = maxf(env.ambient_light_energy, 1.0) * 1.6
+	var realm := Lighting.realm() if in_section() else ""
+	if realm != "":
+		_realm_look(realm)
 	if Session.settings.get("lighting", true):  # the levels' vignette, under the HUD
-		add_child(Lighting.vignette_layer(float(Lighting.THEMES.get(map.theme, Lighting.THEMES.meadow).vignette) * 0.8))
+		var vig := float(Lighting.THEMES.get(map.theme, Lighting.THEMES.meadow).vignette) * 0.8
+		add_child(Lighting.vignette_layer(0.85 if realm == "dark" else (vig * 0.5 if realm == "light" else vig)))
+
+
+## A level's 3D part in its Dark version (dim, cold, colour drained, thick violet haze) or its Light one (warm,
+## bright, golden): as the party came into the level (Session.level_realm). Presentation only.
+func _realm_look(realm: String) -> void:
+	var dark := realm == "dark"
+	for n in get_children():
+		if n is WorldEnvironment and (n as WorldEnvironment).environment != null:
+			var env := (n as WorldEnvironment).environment
+			env.adjustment_enabled = true
+			env.ambient_light_energy *= 0.45 if dark else 1.2
+			env.ambient_light_color = env.ambient_light_color.lerp(Color(0.45, 0.35, 0.7) if dark else Color(1.0, 0.92, 0.7), 0.5)
+			env.adjustment_saturation *= 0.55 if dark else 1.1
+			env.adjustment_brightness = 0.72 if dark else 1.06
+			if dark:
+				env.fog_enabled = true
+				env.fog_light_color = Color(0.16, 0.1, 0.24)
+				env.fog_density = maxf(env.fog_density, 0.0024) * 6.0
+			else:
+				env.glow_enabled = true
+				env.glow_intensity += 0.15
+		elif n is DirectionalLight3D:
+			var sun := n as DirectionalLight3D
+			sun.light_energy *= 0.35 if dark else 1.15
+			sun.light_color = sun.light_color.lerp(Color(0.55, 0.5, 0.95) if dark else Color(1.0, 0.88, 0.6), 0.5)
 
 
 func _build_world() -> void:
@@ -512,6 +541,7 @@ func _build_world() -> void:
 	MapPlayer.faith_speed = 1.0
 	MapFaith.shield_on = false
 	if MapFaith.wanted(self, map):
+		Session.level_realm = ""  # (back on an island: no level's version till the next one's chosen)
 		faith = MapFaith.new(self, map)
 		add_child(faith)
 	for id: String in made.medals:
@@ -1680,6 +1710,9 @@ func _tick(dt: float) -> void:
 	if not _pop.is_empty():
 		_tick_pop(dt)
 		return
+	if faith != null and faith.hold > 0.0:
+		faith.hold_tick(dt)  # (a verse found, a sin done: everyone holds still a moment while it's read aloud)
+		return
 	if _opening_wait:
 		for p in players:
 			p.input = InputFrame.empty()  # (held still behind the screen, as during the opening)
@@ -1962,6 +1995,7 @@ func _activate(n: Dictionary, p: MapPlayer) -> void:
 func _enter_level(path: String, node_id: String) -> void:
 	Sfx.play(&"ui_confirm")
 	Session.play_path = path
+	Session.level_realm = ("dark" if faith.party_dark() else "light") if faith != null else ""  # (its Dark or Light version)
 	var idx := Session.LEVELS.find(path)
 	if idx >= 0:
 		Session.level_index = idx

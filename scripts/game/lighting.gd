@@ -198,9 +198,13 @@ static func make_light(color: Color, energy: float, radius: float, flicker := fa
 ## for slower PCs: then the stage looks exactly as it did before lighting).
 static func build(world: World) -> void:
 	if not Session.settings.get("lighting", true):
+		if realm() != "":  # (the Lighting setting off: still its Dark or Light version, plainly)
+			var plain := CanvasModulate.new()
+			plain.color = Color(0.5, 0.45, 0.62) if realm() == "dark" else Color(1.0, 0.98, 0.92)
+			world.add_child(plain)
 		return
 	var theme := world.level.theme
-	var s := spec(theme)
+	var s := realm_spec(spec(theme))
 	var cm := CanvasModulate.new()
 	cm.color = s.ambient
 	world.add_child(cm)
@@ -234,6 +238,40 @@ static func build(world: World) -> void:
 		glow.add_child(glow.halo)
 		p.add_child(glow)
 	_post(world, s)
+
+
+## The level's version as the party came into it from an island: "dark", "light", or "" (from the lobby).
+static func realm() -> String:
+	return Session.level_realm if Session.from_map else ""
+
+
+## A theme's look in the level's Dark version (dim, cold, drained, the players' own light all there is to see
+## by) or its Light one (warm, golden, bright). Presentation only.
+static func realm_spec(s: Dictionary) -> Dictionary:
+	var r := realm()
+	if r == "":
+		return s
+	s = s.duplicate()
+	var amb: Color = s.ambient
+	if r == "dark":
+		s.ambient = Color(amb.r * 0.42, amb.g * 0.38, amb.b * 0.55)
+		s.backdrop = Color(0.42, 0.38, 0.55)
+		s.sun = float(s.sun) * 0.3
+		s.sun_color = Color(0.6, 0.5, 0.95)
+		s.vignette = 0.8
+		s.saturation = float(s.saturation) * 0.55
+		s.contrast = float(s.contrast) + 0.08
+		s.players = maxf(float(s.players), 1.3)
+		s.pickups = maxf(float(s.pickups), 0.8)
+		s.glow = float(s.glow) + 0.2
+	else:
+		s.ambient = amb.lerp(Color(1.0, 0.97, 0.88), 0.6)
+		s.sun = float(s.sun) + 0.12
+		s.sun_color = Color(1.0, 0.88, 0.6)
+		s.vignette = float(s.vignette) * 0.4
+		s.saturation = float(s.saturation) + 0.08
+		s.glow = float(s.glow) + 0.2
+	return s
 
 
 ## A light for an entity that gives one off (World._create calls this).

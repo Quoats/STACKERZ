@@ -86,6 +86,9 @@ var cheer_t := 0.0    # a crown just found: held up overhead this long (no contr
 const CHEER_TIME := 1.7
 var dance := ""     # a dance done by hand (the dance wheel: Player.dance's rules), and how long it has left
 var dance_t := 0.0
+var praying := false  # kneeling in prayer in a chapel (MapFaith sets it, on every machine)
+var pray_yaw := 0.0   # ...turned this way, to the altar
+var _pray_t := 0.0
 var facing := 1.0
 var face_dir := Vector3(0, 0, 1)   # last horizontal movement direction (toward camera = +z)
 const DIR_NAMES := ["S", "SSE", "SE", "ESE", "E", "ENE", "NE", "NNE", "N", "NNW", "NW", "WNW", "W", "WSW", "SW", "SSW"]
@@ -1659,6 +1662,10 @@ func _process(_delta: float) -> void:
 			var gait := 0.35 if hs < 0.3 or not grounded() else clampf(hs / WALK, 0.8, 2.2)
 			_ride_t += _delta * float(ra[2]) * gait
 			rig.pose("ride_map", int(_ride_t) % maxi(int(ra[1]), 1), _ride_t - floorf(_ride_t))
+		elif praying and grounded():  # knelt in prayer, hands together, head bowed (RigModel "pray"), breathing slowly
+			var pa: Array = RigModel.data().anims.get("pray", [0, 1, 2, true])
+			_pray_t += _delta * float(pa[2])
+			rig.pose("pray", int(_pray_t) % maxi(int(pa[1]), 1), _pray_t - floorf(_pray_t))
 		elif dance.begins_with("dance_") and grounded():  # danced by hand (the dance wheel), facing the camera
 			var dn: Array = RigModel.data().anims.get(dance, [0, 8, 8, true])
 			var dcf := (Player.DANCE_TIME - dance_t) * float(dn[2])
@@ -1676,6 +1683,8 @@ func _process(_delta: float) -> void:
 		if (cheer_t > 0.0 or dive_face_cam or (dance != "" and hs < 0.5)) and cam != null:  # (dancing along: the way they walk)
 			var to := cam.global_position - global_position
 			rig.rotation.y = atan2(-to.z, to.x)
+		if praying and grounded():
+			rig.rotation.y = pray_yaw
 		rig.rotation.y += dive_spin
 		_lean_rig(_delta)
 		if bubble:  # (turning slowly over as it floats)
