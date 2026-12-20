@@ -1601,6 +1601,7 @@ func hurt() -> void:
 		world.scatter_coins(self)  # (the coin drop rule)
 	if world != null and world.minigame != null and world.minigame.on_hurt(self):
 		return  # Battle: it cost a heart (or your power-up) instead
+	SoulLight.hurt(slot)  # (darker round them a moment)
 	if mount != "":  # the mount takes the hit and runs off
 		if mount == "turtle":
 			paddle_t = Tuning.PADDLE_TIME  # (in the water you tread water instead of sinking at once)

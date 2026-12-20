@@ -1074,6 +1074,7 @@ func add_coins(slot: int, n: int) -> void:
 	if slot < 0 or n == 0:
 		return
 	wallets[slot] = maxi(coins_of(slot) + n, 0)
+	SoulLight.coins(slot, n)  # (each coin a little brighter round them: presentation only)
 
 
 ## Pay `n` from `slot`'s wallet. False (and nothing paid) when they can't afford it.

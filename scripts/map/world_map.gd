@@ -251,6 +251,16 @@ func _ready() -> void:
 	ears.make_current()
 	split = MapSplit.new(self, camera)
 	add_child(split)
+	add_child(SoulLight.new(func() -> Array:  # (each player's circle of Light or Dark, in their own view: not in a party game)
+		var out: Array = []
+		if game != null:
+			return out
+		for p in players:
+			if p.out or BotBrain.is_bot(int(_devices.get(p.slot, 0))):
+				continue
+			var at := p.global_position + Vector3.UP * 0.8
+			out.append([p.slot, split.on_screen(at) if split != null else (Vector2.INF if camera.is_position_behind(at) else camera.unproject_position(at))])
+		return out))
 	course_yaw = _course_yaw()  # (a level's 3D part: the course camera)
 	if not is_nan(course_yaw):
 		for pt in _portals:  # (its portals turned to the camera's way on: seen face on, swirl and all)
@@ -450,7 +460,7 @@ func _build_environment() -> void:
 		_realm_look(realm)
 	if Session.settings.get("lighting", true):  # the levels' vignette, under the HUD
 		var vig := float(Lighting.THEMES.get(map.theme, Lighting.THEMES.meadow).vignette) * 0.8
-		add_child(Lighting.vignette_layer(0.85 if realm == "dark" else (vig * 0.5 if realm == "light" else vig)))
+		add_child(Lighting.vignette_layer(0.6 if realm == "dark" else (vig * 0.5 if realm == "light" else vig)))
 
 
 ## A level's 3D part in its Dark version (dim, cold, colour drained, thick violet haze) or its Light one (warm,
@@ -2153,6 +2163,7 @@ func hurt_player(p: MapPlayer, from: Vector3) -> void:
 		if faith.on_hurt(p):
 			return  # (the sanctuary, or the Breastplate of Righteousness)
 	p.invuln = HURT_INVULN
+	SoulLight.hurt(p.slot)  # (darker round them a moment)
 	if p.mount != "" and mounts != null:  # the mount takes the hit and runs off (as in a level)
 		mounts.dismount(p, true, from)
 		Vfx.sound(&"hurt", p.global_position, p.color, 1.2, p.facing)

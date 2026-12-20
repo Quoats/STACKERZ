@@ -340,6 +340,13 @@ func _ready() -> void:
 		(cams[peer] as StageCamera).track(who if not who.is_empty() else players, 0.0, true)
 	Lighting.build(self)  # presentation only (in a level's Dark or Light version too: Lighting.realm)
 	add_child(OffscreenLens.new(self))  # presentation only: the stragglers' magnifying lenses
+	if level.minigame.is_empty():  # (each player's circle of Light or Dark: not in a versus game)
+		add_child(SoulLight.new(func() -> Array:
+			var out: Array = []
+			for p in players:
+				if not p.out and not p.is_a_bot() and is_instance_valid(p):
+					out.append([p.slot, p.get_global_transform_with_canvas() * Vector2(0, -40)])
+			return out))
 
 	hud = Hud.new()
 	_mini = MiniPause.new(self)
@@ -1692,6 +1699,7 @@ func one_up(p: Player, at: Vector2) -> void:
 	if p.out:
 		return
 	p.lives = mini(p.lives + 1, Tuning.MAX_LIVES)
+	SoulLight.lift(p.slot, SoulLight.ONE_UP)
 	Vfx.sound(&"one_up", at, p.color)
 	float_text("1UP", at, Color(0.45, 1.0, 0.4))
 
@@ -2519,6 +2527,8 @@ func section_ko(slot: int) -> void:
 		section.leave_section("", -1)  # (it goes at the end of its tick, on every machine alike)
 
 func collect_seed(n: int, at: Vector2) -> void:
+	for p in players:
+		SoulLight.lift(p.slot, SoulLight.FIND)
 	if seeds_found & (1 << (n - 1)) == 0:
 		seeds_found |= 1 << (n - 1)
 		Achievements.add("seeds")
@@ -2540,6 +2550,8 @@ func _seed_bits_count() -> int:
 ## The world's golden sprout: it joins whoever found it straight away (and everyone playing has
 ## met it: it's saved there and then, not at the goal).
 func collect_golden(e: Entity, p: Player) -> void:
+	if p != null:
+		SoulLight.lift(p.slot, SoulLight.FIND)
 	var v := Followers.golden_of_world(int(e.prop("world", maxi(Session.world_index_of(level_key), 0))))
 	var fresh := false
 	for q in players:
@@ -2556,6 +2568,9 @@ func collect_golden(e: Entity, p: Player) -> void:
 
 
 func collect_medal(n: int, at: Vector2, who: Player = null) -> void:
+	for p in players:
+		if who == null or p == who:
+			SoulLight.lift(p.slot, SoulLight.FIND)
 	if n == CoinKinds.GREEN_CROWN:
 		_collect_green_crown(at, who)
 		return
@@ -2617,6 +2632,8 @@ var _green_crown_out := false   # the green crown's out (or taken) this run
 
 
 func collect_green(n: int, at: Vector2, p: Player) -> void:
+	if p != null:
+		SoulLight.lift(p.slot, SoulLight.FIND)
 	var was_out := _green_crown_out
 	var text := green_got(n, p.slot if p != null else -1)
 	Sfx.play(&"coin", at, CoinKinds.pitch(CoinKinds.GREEN))

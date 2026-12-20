@@ -254,11 +254,11 @@ static func realm_spec(s: Dictionary) -> Dictionary:
 	s = s.duplicate()
 	var amb: Color = s.ambient
 	if r == "dark":
-		s.ambient = Color(amb.r * 0.42, amb.g * 0.38, amb.b * 0.55)
+		s.ambient = Color(amb.r * 0.55, amb.g * 0.5, amb.b * 0.66)  # (each player's own circle darkens round them: SoulLight)
 		s.backdrop = Color(0.42, 0.38, 0.55)
 		s.sun = float(s.sun) * 0.3
 		s.sun_color = Color(0.6, 0.5, 0.95)
-		s.vignette = 0.8
+		s.vignette = 0.6
 		s.saturation = float(s.saturation) * 0.55
 		s.contrast = float(s.contrast) + 0.08
 		s.players = maxf(float(s.players), 1.3)

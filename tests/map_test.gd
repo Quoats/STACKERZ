@@ -3095,6 +3095,18 @@ func _faith_tests() -> void:
 	f.hold = 0.0
 	check(Voice.spoken("\"For God so loved the world\"  - John 3:16") == "For God so loved the world. John chapter 3, verse 16",
 		"verses are read as words (%s)" % Voice.spoken("\"For God so loved the world\"  - John 3:16"))
+	SoulLight._boost.clear()
+	var rest := SoulLight.level(0)
+	SoulLight.hurt(0)
+	var hurt_lv := SoulLight.level(0)
+	SoulLight._boost.clear()
+	Session.add_coins(0, 1)
+	Session.add_coins(0, 1)
+	var coin_lv := SoulLight.level(0)
+	Session.add_coins(0, -2)
+	SoulLight._boost.clear()
+	check(map_node.find_child("SoulLight", false, false) != null and hurt_lv < rest - 0.5 and coin_lv > rest,
+		"each player's circle of Light or Dark: a hit darkens it, coins brighten it (%.2f rest, %.2f hurt, %.2f coins)" % [rest, hurt_lv, coin_lv])
 	if map_node.players.size() > 1:
 		for q in map_node.players:
 			Session.faith_deed(q.slot, false)
