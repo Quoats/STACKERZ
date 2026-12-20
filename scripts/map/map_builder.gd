@@ -315,7 +315,8 @@ static func coin_model(sp: Sprite3D, on: bool) -> void:
 			mi.mesh = part[0]
 			mi.material_override = part[1]
 			mi.rotation.x = PI * 0.5  # (its faces to the front)
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			# (the rim only: the face sits inside it, so its shadow is the same - one shadow draw a coin, not two)
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if part[0] == _coin_mesh else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			holder.add_child(mi)
 		Vfx.ambient(holder, "chest")  # (and a twinkle now and then)
 		have = holder
@@ -355,13 +356,16 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 		"arenas": [], "crumbles": [], "loose": []}
 	var chunked: bool = state.get("chunked", false)  # (the World Editor: terrain in chunks it rebuilds one by one)
 	var t := {"mesh": terrain_chunks(m), "body": null} if chunked else terrain(m, collide, Rect2i(), true, SHORES)
+	HitchLog.mark("  build: terrain()")
 	if not chunked and SPLIT_LAND:  # (drawn in regions, so what's off screen is culled; its collision stays whole)
 		t.mesh = split_regions(t.mesh as MeshInstance3D)
 		(t.mesh as Node3D).name = "TerrainMesh"
+	HitchLog.mark("  build: split_regions")
 	parent.add_child(t.mesh)
 	var occ := ground_occluder(m)
 	if occ != null:
 		parent.add_child(occ)
+	HitchLog.mark("  build: occluder")
 	var tufts := grass(m)
 	if tufts != null:
 		parent.add_child(tufts)
@@ -372,6 +376,7 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 		for x in m.width:
 			if m.is_crumble(x, z):
 				out.crumbles.append(crumble_slab(parent, m, Vector2i(x, z), collide))
+	HitchLog.mark("  build: terrain, grass, crumbles")
 	parent.add_child(water(m))
 	var pools := pool_water(m)
 	if pools != null:
@@ -452,6 +457,7 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 		rim_regions.name = "RailRims"
 		parent.add_child(rim_regions)
 
+	HitchLog.mark("  build: water, pools")
 	for n: Dictionary in m.nodes:
 		var c := m.node_cell(n)
 		var top := m.cell_top(c)
@@ -561,6 +567,7 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 	loose.name = "LooseProps"
 	parent.add_child(loose)
 	var lift: bool = state.get("loose", true)
+	HitchLog.mark("  build: nodes and paths")
 	for p: Dictionary in m.props + m.entity_props():  # (and the Decor pieces: an Island Prop, a Scenery picture)
 		var c := m.node_cell(p)
 		var top := m.cell_top(c)
@@ -700,11 +707,13 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 				out.coins.append({"node": sp, "key": key, "kind": "coin", "look": look})
 
 	if MERGE_STATICS or bool(state.get("merge", false)):
+		HitchLog.mark("  build: props placed")
 		merge_static(statics)
 		var holds: Array[Node3D] = []  # (the loose ones too, while they lie where they grew: LooseMerge)
 		for h in loose.get_children():
 			holds.append(h as Node3D)
 		LooseMerge.build(loose, holds)
+		HitchLog.mark("  build: props merged")
 	for entity_index in m.entities.size():
 		var entity: Dictionary = m.entities[entity_index]
 		var type := str(entity.get("type", ""))
@@ -850,6 +859,7 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 	mi.mesh = st.commit()
 	mi.material_override = atlas_material()
 	parent.add_child(mi)
+	HitchLog.mark("  build: entities")
 	return out
 
 
@@ -2310,6 +2320,15 @@ static func terrain(m: MapData, with_body := true, rect := Rect2i(), fresh := tr
 		m.refresh_shape()
 		_chunk_sea = [m, m.sea_y() - 0.85, null]
 	var area := rect.intersection(Rect2i(0, 0, m.width, m.depth)) if rect.has_area() else Rect2i(0, 0, m.width, m.depth)
+	var whole_key := 0
+	if not rect.has_area() and fresh:  # (the whole island, as built before this session: again at once - _whole)
+		whole_key = whole_key_of(m, [with_body, shores])
+		var hit: Dictionary = _whole.get(whole_key, {})
+		if not hit.is_empty():
+			if m._kstore.is_empty():  # (and the cells' corners, worked out from the same: kept with it)
+				m._kstore = (hit.k as Array).duplicate()
+				m._vval = hit.v
+			return _from_whole(hit)
 	var sea_bottom: float = _chunk_sea[1]
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -2441,6 +2460,44 @@ static func terrain(m: MapData, with_body := true, rect := Rect2i(), fresh := tr
 				whole = mesh.duplicate() as ArrayMesh
 				whole.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, left)
 		cs.shape = whole.create_trimesh_shape()
+		body.add_child(cs)
+	if whole_key != 0:
+		if _whole.size() >= 8:
+			_whole.clear()
+		_whole[whole_key] = {"mesh": mesh, "blend": _chunk_sea[2] if has_blend else null, "k": m._kstore, "v": m._vval,
+			"shape": (body.get_child(0) as CollisionShape3D).shape if body != null else null}
+	return {"mesh": mi, "body": body}
+
+
+## Whole islands' terrain already built this session (key: whole_key_of): coming back to an island from a level
+## builds it all again, and the ground's mesh and its collision shape - the same as last time unless the island
+## changed - were a big part of the wait. {mesh, blend: its blended ground's material or null, shape}.
+static var _whole := {}
+
+
+## A key for everything an island's ground is built from (and `more`): any change to it, a different key.
+static func whole_key_of(m: MapData, more: Array) -> int:
+	return hash([m.path, m.theme, m.width, m.depth, m.heights, m.relief, m.ground, m.nodes, m.props, m.extra, Art.map_path(), more])
+
+
+static func _from_whole(hit: Dictionary) -> Dictionary:
+	var mi := MeshInstance3D.new()
+	var mesh: ArrayMesh = hit.mesh
+	if mesh != null:
+		var blend: ShaderMaterial = hit.blend
+		if blend != null:  # (the materials as they'd be made now: the style may have changed since)
+			if mesh.get_surface_count() > 1:
+				mesh.surface_set_material(0, atlas_ao_material())
+			restyle_terrain_material(blend)
+			_chunk_sea[2] = blend
+		else:
+			mi.material_override = atlas_ao_material()
+		mi.mesh = mesh
+	var body: StaticBody3D = null
+	if hit.shape != null:
+		body = StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		cs.shape = hit.shape
 		body.add_child(cs)
 	return {"mesh": mi, "body": body}
 

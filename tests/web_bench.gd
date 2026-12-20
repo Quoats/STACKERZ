@@ -195,6 +195,36 @@ func _bisect_2d(scene: Node) -> void:
 			groups[key] = []
 		(groups[key] as Array).append(n)
 	var live := await _busy(90)
+	var all_live := scene.find_children("*", "Node", true, false)
+	var runs := {  # (while it runs: each turned off and on three times, the drift cancelling)
+		"physics interpolation": [func(on: bool) -> void: get_tree().physics_interpolation = on],
+		"animated sprites play": [func(on: bool) -> void:
+			for n in all_live:
+				if n is AnimatedSprite2D and is_instance_valid(n):
+					n.process_mode = Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED],
+		"particles emit": [func(on: bool) -> void:
+			for n in all_live:
+				if (n is CPUParticles2D or n is GPUParticles2D) and is_instance_valid(n):
+					n.process_mode = Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED],
+		"overlays process": [func(on: bool) -> void:
+			for n in all_live:
+				if n is CanvasLayer and not n is ParallaxBackground and is_instance_valid(n):
+					n.process_mode = Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED],
+		"entities process": [func(on: bool) -> void:
+			for e: Node in (scene.get("entities") as Array):
+				if is_instance_valid(e):
+					e.process_mode = Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED],
+	}
+	for rk: String in runs:
+		var f: Callable = runs[rk][0]
+		var gain := 0.0
+		for round in 3:
+			var on := await _busy(30)
+			f.call(false)
+			var off := await _busy(30)
+			f.call(true)
+			gain += (on.y - off.y) / 3.0
+		print("BENCH 2d-running %6.2f ms  %s" % [gain, rk])
 	scene.process_mode = Node.PROCESS_MODE_DISABLED  # (held still: what's left is drawing, steady enough to split)
 	for k in 10:
 		await get_tree().process_frame
@@ -220,6 +250,7 @@ func _bisect_2d(scene: Node) -> void:
 		"overlays (canvas layers)": all.filter(func(n: Node) -> bool: return n is CanvasLayer and not n is ParallaxBackground),
 		"sprites (Sprite2D/AnimatedSprite2D)": all.filter(func(n: Node) -> bool: return n is Sprite2D or n is AnimatedSprite2D),
 		"Polygon2D + Line2D": all.filter(func(n: Node) -> bool: return n is Polygon2D or n is Line2D),
+		"EVERYTHING (the floor)": scene.get_children().filter(func(n: Node) -> bool: return n is CanvasItem or n is CanvasLayer or n is WorldEnvironment),
 	}
 	for tk: String in toggles:
 		var list: Array = toggles[tk]
@@ -437,6 +468,7 @@ func _roster() -> void:
 
 func _case(quality: String, label: String, what: String) -> void:
 	_roster()
+	var load_t0 := Time.get_ticks_usec()
 	var scene: Node
 	if what == "map":
 		Session.map_path = "res://maps/world_1.json"
@@ -455,6 +487,15 @@ func _case(quality: String, label: String, what: String) -> void:
 			return Vector3(1 if (t / 40) % 2 == 0 else -1, 0, 0) if t % 40 < 6 else Vector3.ZERO
 		return Vector3(1, 0, 2) if run else Vector3.ZERO)
 	get_tree().root.add_child(scene)
+	var load_t1 := Time.get_ticks_usec()
+	var firsts: Array = []
+	for k in 8:
+		var f0 := Time.get_ticks_usec()
+		await get_tree().process_frame
+		var f1 := Time.get_ticks_usec()
+		await RenderingServer.frame_post_draw
+		firsts.append("%d+%d" % [(f1 - f0) / 1000, (Time.get_ticks_usec() - f1) / 1000])
+	print("BENCH load %s: %.0f ms to build, %.0f ms to 8 frames drawn; frames (to process + to drawn) %s" % [what, (load_t1 - load_t0) / 1000.0, (Time.get_ticks_usec() - load_t0) / 1000.0, " ".join(firsts)])
 	for x in exps:  # (`costume-vampire`: everyone in that costume, a look at it)
 		if x.begins_with("costume-"):
 			await get_tree().process_frame
@@ -551,6 +592,14 @@ func _case(quality: String, label: String, what: String) -> void:
 			await get_tree().process_frame
 		var base := await _measure(40)
 		print("BENCH draws-bisect base %d draws (held still)" % base.x)
+		var hid: Array = scene.find_children("*", "SpriteBase3D", true, false).filter(func(s: Node) -> bool:
+			return (s as VisualInstance3D).layers == 0 and (s as GeometryInstance3D).cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and (s as Node3D).is_visible_in_tree())
+		for s: GeometryInstance3D in hid:
+			s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var nohid := await _measure(40)
+		for s: GeometryInstance3D in hid:
+			s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		print("BENCH draws-bisect hidden sprites' shadows off (x%d): %d draws" % [hid.size(), nohid.x])
 		var casters := {}
 		for gi in scene.find_children("*", "GeometryInstance3D", true, false):
 			if (gi as GeometryInstance3D).is_visible_in_tree() and (gi as GeometryInstance3D).cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
@@ -563,6 +612,13 @@ func _case(quality: String, label: String, what: String) -> void:
 					up = up.get_parent()
 				var ck: String = gi.get_class() + " under " + owner_key
 				casters[ck] = int(casters.get(ck, 0)) + 1
+				if owner_key == "world_map.gd":
+					var named: Node = gi
+					while named.get_parent() != null and named.get_parent().get_script() == null:
+						named = named.get_parent()
+					var mesh_kind: String = (gi as MeshInstance3D).mesh.get_class() if gi is MeshInstance3D and (gi as MeshInstance3D).mesh != null else "-"
+					var fk: String = "  ...%s %s top %s (%s)" % [gi.get_class(), mesh_kind, String(named.name).rstrip("0123456789@"), String(gi.name).rstrip("0123456789@")]
+					casters[fk] = int(casters.get(fk, 0)) + 1
 		for bm in scene.find_children("*", "Node3D", true, false).filter(func(x: Node) -> bool: return x.get_script() == BossModel):
 			var sizes: Array[float] = []
 			var whole := AABB()
@@ -643,6 +699,43 @@ func _case(quality: String, label: String, what: String) -> void:
 			scene.set("cam_pitch", deg_to_rad(18.0))
 			scene.set("_zoom_k", 2.6)
 			await get_tree().process_frame
+	if exps.has("shaders"):  # (how many different shaders the scene's 3D things use, and from what)
+		var by_shader := {}  # shader rid -> [count, a description]
+		var walk := func(m: Material, who: String, self_ref: Callable) -> void:
+			if m == null:
+				return
+			var rid: RID = m.get_shader_rid()
+			var desc: String = ""
+			if m is ShaderMaterial:
+				desc = "Shader " + ((m as ShaderMaterial).shader.resource_path if (m as ShaderMaterial).shader != null and (m as ShaderMaterial).shader.resource_path != "" else "inline:" + str(hash((m as ShaderMaterial).shader.code if (m as ShaderMaterial).shader != null else "")))
+			elif m is BaseMaterial3D:
+				var b := m as BaseMaterial3D
+				desc = "%s transp%d shade%d vcol%d emis%d tex%d cull%d billb%d depth%d spec%d rim%d nofog%d alphasc%d prox%d grow%d" % [m.get_class(), b.transparency, b.shading_mode, int(b.vertex_color_use_as_albedo), int(b.emission_enabled),
+					int(b.albedo_texture != null), b.cull_mode, b.billboard_mode, b.depth_draw_mode, b.specular_mode, int(b.rim_enabled), int(b.disable_fog), b.alpha_scissor_threshold * 100, int(b.proximity_fade_enabled), int(b.grow)]
+			else:
+				desc = m.get_class()
+			var key := desc
+			if not by_shader.has(key):
+				by_shader[key] = [0, desc, who]
+			by_shader[key][0] += 1
+			if m.next_pass != null:
+				self_ref.call(m.next_pass, who + ">next", self_ref)
+		for gi: GeometryInstance3D in scene.find_children("*", "GeometryInstance3D", true, false):
+			var who := gi.get_class() + ":" + String(gi.name).rstrip("0123456789@") + "<" + String(gi.get_parent().name).rstrip("0123456789@")
+			walk.call(gi.material_override, who, walk)
+			walk.call(gi.material_overlay, who + "(overlay)", walk)
+			if gi is MeshInstance3D and (gi as MeshInstance3D).mesh != null:
+				var mi := gi as MeshInstance3D
+				for s in mi.mesh.get_surface_count():
+					walk.call(mi.get_surface_override_material(s), who, walk)
+					walk.call(mi.mesh.surface_get_material(s), who, walk)
+			if gi is SpriteBase3D:
+				walk.call((gi as SpriteBase3D).get("material_override"), who, walk)
+		var keys := by_shader.keys()
+		keys.sort_custom(func(a: String, b: String) -> bool: return str(by_shader[a][1]) < str(by_shader[b][1]))
+		print("BENCH shaders %s: %d different" % [what, keys.size()])
+		for k: String in keys:
+			print("BENCH shader x%-4d %s   e.g. %s" % [by_shader[k][0], by_shader[k][1], by_shader[k][2]])
 	if exps.has("warm"):  # (the loading screen's shader warming, timed: a phone's light one or the full one)
 		var t0 := Time.get_ticks_msec()
 		var holder := ShaderWarm.build(scene)

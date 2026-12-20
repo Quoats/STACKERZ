@@ -747,6 +747,7 @@ func corners(x: int, z: int) -> PackedFloat32Array:
 	if x >= 0 and z >= 0 and x < width and z < depth:
 		if _kstore.is_empty():
 			_kstore.resize(width * depth)
+			_coast_reset()
 		var i := z * width + x
 		if _kstore[i] == null:
 			_kstore[i] = _corners_now(x, z)
@@ -755,14 +756,62 @@ func corners(x: int, z: int) -> PackedFloat32Array:
 
 
 func _corners_now(x: int, z: int) -> PackedFloat32Array:
-	var out := _relief_corners(x, z)
+	if _kstore.is_empty():
+		_coast_reset()  # (whatever changed since: its grid corners worked out again)
+	var out := _relief_corners_k(x, z).duplicate()
 	if not relief.is_empty() and has_land(x, z):  # (the coast: never a notch down into the sea - _coast_floor)
 		var vx := [x, x + 1, x + 1, x]
 		var vz := [z, z, z + 1, z + 1]
 		for i in 4:
-			if _coast_corner(vx[i], vz[i]):
-				out[i] = maxf(out[i], _coast_floor(vx[i], vz[i]))
+			if _coast_corner_k(vx[i], vz[i]):
+				out[i] = maxf(out[i], _coast_floor_k(vx[i], vz[i]))
 	return out
+
+
+## _coast_corner and _coast_floor for each grid corner, worked out once: four cells share a grid corner, and each
+## asked the same (with the four cells round it, and their corners in turn) - most of an island's build time.
+## Kept as long as the cells' corners are (_kstore: whatever changes those clears it, and this with it).
+var _coast_k := PackedByteArray()      # per grid corner: 0 not worked out yet, 1 not the coast, 2 the coast
+var _coast_f := PackedFloat64Array()   # per grid corner: its floor (NAN: not worked out yet)
+var _rel_k: Array = []                 # per cell: _relief_corners (null: not worked out yet)
+
+
+func _coast_reset() -> void:
+	var n := (width + 1) * (depth + 1)
+	_coast_k.resize(n)
+	_coast_k.fill(0)
+	_coast_f.resize(n)
+	_coast_f.fill(NAN)
+	_rel_k.resize(width * depth)
+	_rel_k.fill(null)
+
+
+## _relief_corners, kept (don't change what it gives back: a copy, if it's to be changed).
+func _relief_corners_k(x: int, z: int) -> PackedFloat32Array:
+	if x < 0 or z < 0 or x >= width or z >= depth or _rel_k.is_empty():
+		return _relief_corners(x, z)
+	var i := z * width + x
+	if _rel_k[i] == null:
+		_rel_k[i] = _relief_corners(x, z)
+	return _rel_k[i]
+
+
+func _coast_corner_k(vx: int, vz: int) -> bool:
+	if vx < 0 or vz < 0 or vx > width or vz > depth or _coast_k.is_empty():
+		return _coast_corner(vx, vz)
+	var i := vz * (width + 1) + vx
+	if _coast_k[i] == 0:
+		_coast_k[i] = 2 if _coast_corner(vx, vz) else 1
+	return _coast_k[i] == 2
+
+
+func _coast_floor_k(vx: int, vz: int) -> float:
+	if vx < 0 or vz < 0 or vx > width or vz > depth or _coast_f.is_empty():
+		return _coast_floor(vx, vz)
+	var i := vz * (width + 1) + vx
+	if is_nan(_coast_f[i]):
+		_coast_f[i] = _coast_floor(vx, vz)
+	return _coast_f[i]
 
 
 func _relief_corners(x: int, z: int) -> PackedFloat32Array:
@@ -799,12 +848,12 @@ func _coast_floor(vx: int, vz: int) -> float:
 	for c: Vector2i in [Vector2i(vx - 1, vz - 1), Vector2i(vx, vz - 1), Vector2i(vx - 1, vz), Vector2i(vx, vz)]:
 		if not has_land(c.x, c.y):
 			continue
-		var k := _relief_corners(c.x, c.y)
+		var k := _relief_corners_k(c.x, c.y)
 		var cx := [c.x, c.x + 1, c.x + 1, c.x]
 		var cz := [c.y, c.y, c.y + 1, c.y + 1]
 		var lo := INF
 		for j in 4:
-			if not _coast_corner(cx[j], cz[j]):
+			if not _coast_corner_k(cx[j], cz[j]):
 				lo = minf(lo, k[j])
 		if lo < INF:
 			f = maxf(f, lo - COAST_DROP)

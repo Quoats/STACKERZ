@@ -1028,16 +1028,24 @@ func _corr_deltas(mine: PackedInt32Array, host: PackedInt32Array, at: int, n: in
 
 func _snap_bodies() -> void:
 	var vs := SNAP / Net.TICK_HZ  # (speed steps: 1/256 px a tick)
+	# (a position set only when snapping moves it: setting one tells the physics engine and everything that follows
+	# the body - a still body, most of them, already sits on the grid)
 	for p in bodies():
-		p.position = (p.position * SNAP).round() / SNAP
+		var at := (p.position * SNAP).round() / SNAP
+		if at != p.position:
+			p.position = at
 		p.velocity = (p.velocity * vs).round() / vs
 		p.last_ground = (p.last_ground * SNAP).round() / SNAP
 	for e in entities:
 		if e is CharacterBody2D:
-			e.position = (e.position * SNAP).round() / SNAP
+			var eat := (e.position * SNAP).round() / SNAP
+			if eat != e.position:
+				e.position = eat
 			e.velocity = (e.velocity * vs).round() / vs
 	for c: StageCamera in cams.values():
-		c.position = (c.position * SNAP).round() / SNAP
+		var cat := (c.position * SNAP).round() / SNAP
+		if cat != c.position:
+			c.position = cat
 		c.zoom = (c.zoom * ZOOM_SNAP).round() / ZOOM_SNAP
 
 

@@ -27,17 +27,28 @@ const DRY_DIP := 0.15
 const PAD := 4
 
 
+static var _made := {}  # whole_key_of -> the skirt's mesh (null: none)
+
+
 ## The skirt for the sea round `m`'s land and the banks of its pools; `blend_mat`: the blended ground's material (an
 ## open island's: the skirt picks up the coast's ground from its field), else the atlas, tiled with the land's ground.
 static func build(m: MapData, blend_mat: Material) -> MeshInstance3D:
-	var b := _Build.new(m, blend_mat == null)
-	b.run()
-	if b.empty:
+	var key := MapBuilder.whole_key_of(m, ["shores", blend_mat == null])
+	if not _made.has(key):  # (built once a session per island as it is: coming back from a level, at once)
+		var b := _Build.new(m, blend_mat == null)
+		b.run()
+		var mesh: ArrayMesh = null
+		if not b.empty:
+			b.st.generate_normals()
+			mesh = b.st.commit()
+		if _made.size() >= 8:
+			_made.clear()
+		_made[key] = mesh
+	if _made[key] == null:
 		return null
-	b.st.generate_normals()
 	var mi := MeshInstance3D.new()
 	mi.name = "Shores"
-	mi.mesh = b.st.commit()
+	mi.mesh = _made[key]
 	mi.material_override = blend_mat if blend_mat != null else MapBuilder.atlas_ao_material()
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi

@@ -455,6 +455,7 @@ func _build_world() -> void:
 		"medal": Session.has_medal,
 		"taken": func(key: String) -> bool: return Session.map_taken.has(key) or Session.has_island_crown(key),
 	})
+	HitchLog.mark("  world: MapBuilder.build done")
 	_blocks.assign(made.blocks)
 	_coins.assign(made.coins)
 	_chests.assign(made.chests)
@@ -463,6 +464,7 @@ func _build_world() -> void:
 	for c in _coins:
 		if _coinish(c):
 			MapBuilder.coin_model(c.node, Styles.models("items"))  # (shiny 3D coins likewise)
+	HitchLog.mark("  world: chest and coin models")
 	cave = MapCave.of(map)  # (an island's hidden flooded cave: its warps and its cage go in with the rest)
 	MapCave.current = cave
 	if cave != null:
@@ -474,6 +476,7 @@ func _build_world() -> void:
 	grounds = MapGrounds.new(self, made.crumbles)  # (crumble, bounce pads, conveyors, molten lava)
 	MapEnemies.models_on = Styles.models("enemies")  # (enemies and bosses as 3D models: their style)
 	Session.setting_changed.connect(_on_setting_changed)
+	HitchLog.mark("  world: cave, greens, grounds")
 	enemies = MapEnemies.new(map, self, self)
 	weapons = MapWeapons.new(self, enemies, self)
 	carry = MapCarry.new(self, made.get("loose", []))
@@ -493,13 +496,16 @@ func _build_world() -> void:
 		var c := map.cell_of(at)
 		return MapPlayer.ICE_GRIP if map.ground_at(c.x, c.y) == "i" else 1.0
 	enemies.add_from(made.enemies)
+	HitchLog.mark("  world: enemies")
 	things = MapThings.new(map, self, self)
 	things.add_from(made.things)
+	HitchLog.mark("  world: things")
 	arenas = MapArenas.new(self, map, made.get("arenas", []), enemies)
 	props = MapProps.new(self)
 	add_child(props)
 	props.models_on = MapEnemies.models_on
 	props.add_from(made.props, map.theme, things)
+	HitchLog.mark("  world: props")
 	mounts = MapMounts.new(self, map, props)
 	bubbles = MapBubbles.new(self)
 	for id: String in made.medals:
