@@ -246,6 +246,7 @@ func _ready() -> void:
 		await _bridge_tests()
 		await _dais_tests()
 		await _island_seed_tests()
+		await _faith_tests()
 		await _cave_tests()
 		_swap_fade_tests()
 		await _water_tests()
@@ -3032,6 +3033,94 @@ func _island_seed_tests() -> void:
 	Session.map_arrive = keep[1]
 	Session.map_return = keep[2]
 	Session.map_taken = keep[3]
+
+
+## Light against darkness (MapFaith) on real islands: the chapel, scrolls, a dark deed's burden and repenting,
+## shadows only the light drives off, the Armor of God, and the Deceiver in the desert with his chest.
+func _faith_tests() -> void:
+	print("== light against darkness")
+	var keep := [Session.map_path, Session.map_arrive, Session.map_return, Session.map_taken.duplicate(true), Session.faith.duplicate(true)]
+	Session.faith = {}
+	await _load_map("res://maps/world_2.json")
+	var f: MapFaith = map_node.faith
+	check(f != null and f.chapel != Vector3.INF, "an island has its chapel")
+	if f == null or f.chapel == Vector3.INF:
+		return
+	var kinds := {}
+	for u in f.pickups:
+		kinds[str(u.kind)] = int(kinds.get(str(u.kind), 0)) + 1
+	check(int(kinds.get("scroll", 0)) == 3 and int(kinds.get("fruit", 0)) == 1 and int(kinds.get("armor", 0)) == 1 and f.shadows.size() >= 3,
+		"...three verse scrolls, a fruit, a piece of armor and shadows on World 2 (%s, %d shadows)" % [str(kinds), f.shadows.size()])
+	var p: MapPlayer = map_node.players[0]
+	for q in map_node.players:
+		if q != p:
+			_park(q, Vector3(0, 0, 400))
+	var take := func(u: Dictionary) -> void:
+		p.global_position = (u.at as Vector3) + Vector3(0, MapPlayer.FEET - 0.85, 0)
+		p.velocity = Vector3.ZERO
+	var scrolls: Array = f.pickups.filter(func(u: Dictionary) -> bool: return str(u.kind) == "scroll")
+	take.call(scrolls[0])
+	await ticks(3)
+	check(bool(scrolls[0].taken) and Session.faith_scrolls() == 1 and int(Session.faith_deeds(0)[0]) == 1,
+		"a scroll picked up: in the Book, and a good deed (%d scrolls, %s)" % [Session.faith_scrolls(), str(Session.faith_deeds(0))])
+	# a dark deed: a burden - no levels, no fast travel - until you repent and do something good
+	f._dark(0, "")
+	check(Session.faith_burdened(0) and f.blocked(p), "a dark deed leaves a burden that holds you back")
+	p.global_position = f.chapel + Vector3(0, MapPlayer.FEET + 0.1, 0)
+	p.velocity = Vector3.ZERO
+	await ticks(130)
+	check(Session.faith_repented(0) and Session.faith_burdened(0) and float(f.light_t.get(0, 0.0)) > 0.0,
+		"standing still in the chapel is a prayer: repented, and the light (repented %s, light %.1f)" % [str(Session.faith_repented(0)), float(f.light_t.get(0, 0.0))])
+	check(f.on_hurt(p), "...and no harm comes to you in the sanctuary")
+	take.call(scrolls[1])
+	await ticks(3)
+	check(not Session.faith_burdened(0) and not f.blocked(p), "...then a good deed: forgiven, free to carry on")
+	# shadows: a spin passes through; the light drives them off
+	var s: Dictionary = f.shadows[0]
+	f.light_t.clear()
+	p.global_position = (s.at as Vector3) + Vector3(1.0, MapPlayer.FEET - MapFaith.SHADOW_HOVER, 0)
+	p.velocity = Vector3.ZERO
+	p.invuln = 5.0
+	p.spin_t = Tuning.SPIN_TIME
+	await ticks(2)
+	check(bool(s.alive), "a spin can't hurt a shadow (without the Sword of the Spirit)")
+	f.light_t[0] = 30.0
+	await ticks(90)
+	check(not bool(s.alive) and int(Session.faith_deeds(0)[0]) >= 3, "...but the light drives it away: a good deed (%s)" % str(Session.faith_deeds(0)))
+	# the armor: World 2's is the Belt of Truth
+	var armor: Array = f.pickups.filter(func(u: Dictionary) -> bool: return str(u.kind) == "armor")
+	take.call(armor[0])
+	await ticks(3)
+	check(Session.faith_armor(0) and Session.faith_count("armor", 6) == 1, "the Belt of Truth picked up: the team wears it")
+	var book := MapFaith.Book.new(map_node, 0)
+	check(str(book.lines()[0]).contains("Light: ") and book.lines().any(func(l) -> bool: return str(l).contains("Belt of Truth")),
+		"the Book shows your light and dark, and the armor")
+	# the Deceiver in the desert: his chest is a dark deed, a stomp hurts him
+	await _load_map(MapFaith.DESERT)
+	f = map_node.faith
+	check(f != null and not f.dec.is_empty() and not f.chest.is_empty(), "the Deceiver and his chest wait in the desert")
+	if f != null and not f.chest.is_empty():
+		p = map_node.players[0]
+		for q in map_node.players:
+			if q != p:
+				_park(q, Vector3(0, 0, 400))
+		var coins: int = Session.coins_of(0)
+		p.global_position = (f.chest.at as Vector3) + Vector3(0, MapPlayer.FEET + 0.1, 0.8)
+		p.velocity = Vector3.ZERO
+		await ticks(2)
+		await _press(0, InputFrame.GRAB)
+		check(bool(f.chest.open) and Session.coins_of(0) == coins + MapFaith.CHEST_COINS and Session.faith_burdened(0),
+			"taking his gold: the coins, and a dark deed's burden (%d -> %d)" % [coins, Session.coins_of(0)])
+		f.dec.awake = true
+		var hp := int(f.dec.hp)
+		f.dec.hurt_t = 0.0
+		f._hit_deceiver(p)
+		check(int(f.dec.hp) == hp - 1, "a hit hurts the Deceiver (%d -> %d)" % [hp, int(f.dec.hp)])
+	Session.map_path = keep[0]
+	Session.map_arrive = keep[1]
+	Session.map_return = keep[2]
+	Session.map_taken = keep[3]
+	Session.faith = keep[4]
 
 
 ## The ponds on a real island, deep; and World 1's and World 2's hidden flooded caves (MapCave): down at the bottom

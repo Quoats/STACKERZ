@@ -321,6 +321,7 @@ func load_progress() -> void:
 	unlocked = 1
 	stats = {}
 	greens = {}
+	faith = {}
 	coin_bank = 0
 	wallets = {}
 	storage = {}
@@ -342,6 +343,7 @@ func load_progress() -> void:
 		unlocked = clampi(int(cfg.get_value("progress", "unlocked", 1)), 1, LEVELS.size())
 		stats = cfg.get_value("progress", "stats", {})
 		greens = cfg.get_value("progress", "greens", {})
+		faith = cfg.get_value("progress", "faith", {})
 		coin_bank = int(cfg.get_value("progress", "bank", 0))
 		wallets = cfg.get_value("economy", "wallets", {})
 		storage = cfg.get_value("economy", "storage", {})
@@ -1900,6 +1902,128 @@ func _save_greens() -> void:
 	cfg.set_value("progress", "greens", greens)
 	if save_ok:
 		write_save(cfg)
+
+
+# --- Faith (MapFaith): the verse scrolls, Fruit of the Spirit and Armor of God found, the Deceiver beaten, and
+# each player's light and dark deeds, with the burden of a dark deed not yet repented. Saved as it changes;
+# online, the host's (the same on every machine: it changes the game).
+#   scrolls {island: bits}, fruit bits, armor bits, deceiver / chest 0-1, deeds {slot: [light, dark]},
+#   burden {slot: [repented 0-1, a good deed since 0-1]}
+var faith: Dictionary = {}
+var _own_faith = null
+
+
+func faith_bit(key: String, i: int) -> bool:
+	return int(faith.get(key, 0)) & (1 << i) != 0
+
+
+func faith_set_bit(key: String, i: int) -> void:
+	faith[key] = int(faith.get(key, 0)) | (1 << i)
+	_save_faith()
+
+
+func faith_count(key: String, n: int) -> int:
+	var c := 0
+	for i in n:
+		c += int(faith_bit(key, i))
+	return c
+
+
+func faith_armor(i: int) -> bool:
+	return faith_bit("armor", i)
+
+
+func faith_flag(key: String) -> bool:
+	return int(faith.get(key, 0)) != 0
+
+
+func faith_set_flag(key: String) -> void:
+	faith[key] = 1
+	_save_faith()
+
+
+func faith_scroll(island: String, k: int) -> bool:
+	return int((faith.get("scrolls", {}) as Dictionary).get(island, 0)) & (1 << k) != 0
+
+
+func faith_add_scroll(island: String, k: int) -> void:
+	var s: Dictionary = faith.get("scrolls", {})
+	s[island] = int(s.get(island, 0)) | (1 << k)
+	faith["scrolls"] = s
+	_save_faith()
+
+
+func faith_scrolls() -> int:
+	var n := 0
+	for k in (faith.get("scrolls", {}) as Dictionary).values():
+		for i in 3:
+			n += int(int(k) & (1 << i) != 0)
+	return n
+
+
+## [light, dark] deeds of `slot`.
+func faith_deeds(slot: int) -> Array:
+	return (faith.get("deeds", {}) as Dictionary).get(slot, [0, 0])
+
+
+## A deed: light (good) or dark (a sin). A dark one leaves a burden until they repent and do something good.
+func faith_deed(slot: int, light: bool) -> void:
+	var deeds: Dictionary = faith.get("deeds", {})
+	var d: Array = (deeds.get(slot, [0, 0]) as Array).duplicate()
+	d[0 if light else 1] = int(d[0 if light else 1]) + 1
+	deeds[slot] = d
+	faith["deeds"] = deeds
+	var burden: Dictionary = faith.get("burden", {})
+	if not light:
+		burden[slot] = [0, 0]
+	elif burden.has(slot):
+		burden[slot] = [int(burden[slot][0]), 1]
+		if int(burden[slot][0]) == 1:
+			burden.erase(slot)
+	faith["burden"] = burden
+	_save_faith()
+
+
+func faith_burdened(slot: int) -> bool:
+	return (faith.get("burden", {}) as Dictionary).has(slot)
+
+
+func faith_repented(slot: int) -> bool:
+	return faith_burdened(slot) and int(faith.burden[slot][0]) == 1
+
+
+## Prayed at a chapel with a burden: repented (forgiven once they've also done something good).
+func faith_repent(slot: int) -> void:
+	var burden: Dictionary = faith.get("burden", {})
+	if not burden.has(slot):
+		return
+	burden[slot] = [1, int(burden[slot][1])]
+	if int(burden[slot][1]) == 1:
+		burden.erase(slot)
+	faith["burden"] = burden
+	_save_faith()
+
+
+func _save_faith() -> void:
+	if not persist or host_stats != null:
+		return  # (tests; online guests play the host's game)
+	var cfg := ConfigFile.new()
+	var save_ok := open_save(cfg)
+	cfg.set_value("progress", "faith", faith)
+	if save_ok:
+		write_save(cfg)
+
+
+func use_host_faith(f: Dictionary) -> void:
+	if _own_faith == null:
+		_own_faith = faith
+	faith = f.duplicate(true)
+
+
+func restore_own_faith() -> void:
+	if _own_faith is Dictionary:
+		faith = _own_faith
+	_own_faith = null
 
 
 ## Online: a guest plays with the host's green coins (the same ones out on every machine), its own kept aside.

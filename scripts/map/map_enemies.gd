@@ -621,7 +621,7 @@ func fire(from: Vector3, at: Vector3, kind: String, vel := Vector3.ZERO, grav :=
 	_parent.add_child(s)
 	var aim := at + Vector3.UP * 0.5 - from
 	shots.append({"at": from, "vel": vel if vel != Vector3.ZERO else aim.normalized() * SHOT_SPEED, "t": SHOT_LIFE,
-		"grav": grav, "node": s})
+		"grav": grav, "node": s, "kind": kind})
 	Sfx.play(&"throw", from, 1.25, true, -5.0)  # (as a level's thrower: a light whoosh, under the players' own sounds)
 
 
@@ -915,8 +915,8 @@ func _tick_shots(dt: float) -> void:
 		var gone: bool = s.t <= 0.0 or s.at.y < _ground(s.at)
 		for p: MapPlayer in world.players:
 			if p.global_position.distance_to(s.at) < SHOT_REACH + 0.3:
-				if p.spin_t > 0.0:
-					gone = true  # a spin bats it away
+				if p.spin_t > 0.0 or (MapFaith.shield_on and str(s.get("kind", "")) == "fire"):
+					gone = true  # a spin bats it away (and the Shield of Faith stops fire)
 				else:
 					world.hurt_player(p, s.at)
 					gone = true

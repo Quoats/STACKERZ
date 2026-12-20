@@ -167,6 +167,7 @@ const SPURS_TIME := 0.2         # ...for this long, once per jump
 const CUTLASS_REACH := 1.9      # Cutlass: the spin's reach times this, and it beats anything
 const PARROT_FLAPS := 3         # Parrot: this many extra flaps after your jumps...
 const PARROT_FLAP := -560.0     # ...each this strong
+const FAITH_SHOES := 1.1         # the Shoes of Peace (MapFaith): this much faster on your feet
 const ANKH_INVULN := 2.0        # Ankh: saved from a knock-out / pit, back on solid ground, blinking
 const DISC_SPEED := 760.0       # Sun Disc (spin): flies out...
 const DISC_OUT := 0.42          # ...this long, then comes back to you

@@ -548,6 +548,7 @@ const GLIDE_FALL := Tuning.GLIDE_FALL * MAP_SCALE
 
 ## The world map's MapWeapons.fire (func(p) -> bool: true if a power-up fired, so no spin).
 static var weapon_hook := Callable()
+static var faith_speed := 1.0  # the Shoes of Peace (MapFaith): the whole team's, from the host's progress
 ## The world map's water: func(at: Vector3) -> float, a Pool's surface there (world y), or -INF.
 static var water_hook := Callable()
 ## How grippy the ground under a position is (WorldMap sets it: Ice ground slides, as ice does in a level).
@@ -593,7 +594,7 @@ func has_star() -> bool:
 
 
 func speed_mult() -> float:
-	var m := Tuning.SPEED_MULT if has_power("speed") or has_star() else 1.0
+	var m := (Tuning.SPEED_MULT if has_power("speed") or has_star() else 1.0) * faith_speed
 	match mount:
 		"yak": m *= Tuning.YAK_SPEED
 		"horse": m *= Tuning.HORSE_SPEED

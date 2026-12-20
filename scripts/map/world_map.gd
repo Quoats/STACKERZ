@@ -112,6 +112,7 @@ var cave: MapCave = null  # the island's hidden flooded cave, or none (MapCave)
 var props: MapProps  # the guides, the helper, caged sprouts, signs and mounts as 3D models
 var arenas: MapArenas  # boss arenas: walls up round a boss fight, with its intro
 var mounts: MapMounts  # the mounts, ridden as in the levels
+var faith: MapFaith      # light against darkness: chapels, shadows, scrolls, fruit, armor, the Deceiver (islands only)
 var bubbles: MapBubbles  # NSMBW bubbles: knocked out, a friend pops you back in
 var game: MapGame = null  # a party game's 3D version (Battle, a minigame): its rules (World.minigame keeps the scores)
 var _game_results_t := -1.0  # ...over: the results showing this much longer (simulation)
@@ -508,6 +509,11 @@ func _build_world() -> void:
 	HitchLog.mark("  world: props")
 	mounts = MapMounts.new(self, map, props)
 	bubbles = MapBubbles.new(self)
+	MapPlayer.faith_speed = 1.0
+	MapFaith.shield_on = false
+	if MapFaith.wanted(self, map):
+		faith = MapFaith.new(self, map)
+		add_child(faith)
 	for id: String in made.medals:
 		_node_vis[id] = {"medals": made.medals[id], "door": made.get("doors", {}).get(id)}
 
@@ -1592,6 +1598,8 @@ func state_values() -> PackedFloat64Array:
 			p.last_safe.x, p.last_safe.y, p.last_safe.z, int(p.splashed), int(p.in_water), int(p.surfaced),
 			int(p.dashed), p.dash_t, p.dash_dir.x, p.dash_dir.z, p.jet_fuel, p.held_item, p.lift_t, p.catch_t]))
 	v.append_array(enemies.state_values())
+	if faith != null:
+		v.append_array(faith.state_values())
 	v.append_array(weapons.state_values())
 	if carry != null:
 		v.append_array(carry.state_values())
@@ -1795,6 +1803,9 @@ func _tick(dt: float) -> void:
 	if World.laps_on:
 		World._lap("entity contacts")
 	enemies.tick(dt)
+	if faith != null:
+		faith.tick(dt)
+		faith.keep_out(enemies.foes)
 	if World.laps_on:
 		World._lap("enemies")
 	weapons.tick(dt)
@@ -1851,6 +1862,8 @@ func _node_centres() -> Array:
 
 
 func _activate(n: Dictionary, p: MapPlayer) -> void:
+	if str(n.get("type", "")) in ["level", "minigame", "pipe"] and faith != null and faith.blocked(p):
+		return  # (a heavy heart: repent and do something good first)
 	if str(n.get("type", "")) in ["level", "minigame", "pipe"] and not may_start(p):
 		Sfx.play(&"ui_back")
 		hud.flash("Only P1 can start levels (Game rules: Anyone can start levels)", 1.6)
@@ -2101,6 +2114,8 @@ func hurt_player(p: MapPlayer, from: Vector3) -> void:
 		return
 	if game != null and game.on_hurt(p, from):
 		return
+	if faith != null and faith.on_hurt(p):
+		return  # (the sanctuary, or the Breastplate of Righteousness)
 	p.invuln = HURT_INVULN
 	if p.mount != "" and mounts != null:  # the mount takes the hit and runs off (as in a level)
 		mounts.dismount(p, true, from)
@@ -2115,6 +2130,8 @@ func hurt_player(p: MapPlayer, from: Vector3) -> void:
 		return
 	if not held.is_empty():
 		held.pop_back()
+		return
+	if faith != null and faith.helmet_save(p):
 		return
 	bubbles.knocked_out(p)  # (NSMBW: into a bubble a friend pops; in a level's 3D part, a life first)
 
@@ -3574,6 +3591,8 @@ func _pause_options() -> Array[String]:
 		options.append("Drop out")  # (as in a level's pause menu)
 	if in_section() and _has_side_on():
 		options.insert(1, "Back to the level")
+	if faith != null:
+		options.append("Book")  # (light and dark, the armor, the fruit, the verses found)
 	options.append("Back to island editor" if Session.map_test else "Back to lobby")
 	return options
 
@@ -3636,6 +3655,8 @@ func _pause_run(option: String) -> void:
 		"Resume": _close_pause()
 		"Shop":
 			_open_menu(MapMenus.Shop.new(self, _pause_by), true)
+		"Book":
+			_open_menu(MapFaith.Book.new(self, maxi(_pause_by, 0)), true)
 		"Controls":
 			_open_controls()
 		"Bots":
@@ -3782,6 +3803,8 @@ func _tick_travel(dt: float, grab_used: Dictionary) -> bool:
 		_travel_t = 0.0
 		_travel_spent = true
 		_show_travel_ring()
+		if faith != null and faith.blocked(p0):
+			return false  # (a heavy heart: repent and do something good first)
 		_fast_travel_world(p0, dir)
 		return true
 	return false

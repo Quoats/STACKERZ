@@ -1,0 +1,1135 @@
+class_name MapFaith extends Node3D
+
+## Light against darkness on the islands: the story's first pieces, real life in a game - Jesus is love, light
+## and peace; the devil is darkness, destruction and lies.
+##
+##   Chapel ........... one on every island: a sanctuary (no harm comes to you inside it, no enemy comes in).
+##                      Stand still in it a moment to pray: you carry the Light of the World (a lantern) for a
+##                      while, and a burdened heart repents there.
+##   Shadows .......... dark things that whisper lies. Nothing you hit them with hurts them; the light does
+##                      (a lantern near them, or the Sword of the Spirit's spin). They can't touch whoever
+##                      carries the light, and they flee from it.
+##   Verse scrolls .... three on every island, each with its verse, gathered in the Book (pause: Book).
+##   Fruit of the Spirit  nine fruits (Galatians 5:22-23), one on each island and two on the first; picked with a
+##                      friend near, both get coins.
+##   Armor of God ..... six pieces (Ephesians 6), one on six islands, worn by the whole team from then on:
+##                      belt (the Deceiver's lies show), breastplate (a hit blocked now and then), shoes (a little
+##                      faster), shield (fire can't hurt you), helmet (one save from being knocked out each
+##                      island), sword (a spin drives shadows away, and hits the Deceiver twice as hard).
+##   The Deceiver ..... a serpent in the desert (Sunscorch) who fights with lies: copies of himself, fake gold.
+##                      By his lair, his chest: "I will give it all to you". Beaten, the darkness there lifts.
+##   Deeds ............ every player's light and dark deeds are kept (the story's end judges them). A dark deed
+##                      leaves a burden: no levels, pipes or fast travel until you've repented at a chapel and
+##                      done something good (rescued a friend, found a scroll, driven away a shadow).
+##   Nativity ......... in Christmas time (1 December - 6 January), a stable with the newborn King on World 1.
+##
+## Everything that changes the game is in tick(), deterministic and in state_values() (lockstep safe); the
+## progress is Session.faith, the host's online. Models, glows and whispers are presentation (_process).
+
+const CHAPEL_R := 2.6          # the sanctuary's reach round the chapel's middle
+const PRAY_TIME := 1.5         # standing still this long in it: a prayer
+const LIGHT_TIME := 60.0       # how long a prayer's light lasts
+const LIGHT_R := 3.6           # the light's reach (shadows fade in it; decoys vanish)
+const SHADOW_SEE := 9.0
+const SHADOW_SPEED := 1.5
+const SHADOW_FLEE := 2.3
+const SHADOW_FADE := 1.1       # seconds in the light before a shadow's gone
+const SHADOW_HOVER := 0.7
+const PICK_R := 0.95
+const SPACING := 7             # cells between the things placed on an island
+const BREAST_CD := 30.0
+const DECEIVER_HP := 6
+const DECEIVER_WAKE := 11.0
+const DECEIVER_ORBIT := 3.0
+const DECEIVER_CYCLE := 6.0
+const DECEIVER_REACH := 0.8
+const CHEST_COINS := 300
+const STOMP_BOUNCE := 8.5
+const DESERT := "res://maps/sunscorch_desert.json"
+
+const FRUITS: Array[Array] = [  # [the fruit's virtue, its colour, its shape: 0 round, 1 long, 2 bunch]
+	["Love", Color(0.9, 0.15, 0.2), 0], ["Joy", Color(1.0, 0.6, 0.1), 0], ["Peace", Color(0.55, 0.3, 0.75), 2],
+	["Patience", Color(0.6, 0.8, 0.25), 1], ["Kindness", Color(1.0, 0.7, 0.55), 0], ["Goodness", Color(0.45, 0.2, 0.45), 0],
+	["Faithfulness", Color(1.0, 0.9, 0.25), 1], ["Gentleness", Color(0.85, 0.05, 0.2), 2], ["Self-control", Color(0.75, 0.1, 0.25), 0],
+]
+const FRUIT_VERSE := ["But the Holy Spirit produces this kind of fruit in our lives: love, joy, peace, patience, kindness, goodness, faithfulness, gentleness, and self-control.", "Galatians 5:22-23"]
+const ARMOR: Array[Array] = [  # [name, what it does]
+	["Belt of Truth", "the Deceiver's lies show for what they are"],
+	["Breastplate of Righteousness", "a hit blocked every %d seconds" % int(BREAST_CD)],
+	["Shoes of Peace", "a little faster on your feet"],
+	["Shield of Faith", "fire can't hurt you"],
+	["Helmet of Salvation", "one save from being knocked out on each island"],
+	["Sword of the Spirit", "a spin drives shadows away and hits the Deceiver twice as hard"],
+]
+const ARMOR_VERSE := ["Put on all of God's armor so that you will be able to stand firm against all strategies of the devil.", "Ephesians 6:11"]
+const LIES: Array[String] = [
+	"You're not good enough.", "Nobody cares about you.", "God could never forgive you.", "You're on your own.",
+	"Just one more hour won't hurt.", "It doesn't matter what you do.", "Nobody will ever know.", "Give up.",
+	"You have to earn love.", "Take it - you deserve it.",
+]
+const TRUTHS: Array[String] = [
+	"You are loved.", "You are forgiven.", "You are never alone.", "God made you on purpose.",
+	"The light always wins.", "Jesus is with you.",
+]
+const FORGIVEN := ["But if we confess our sins to him, he is faithful and just to forgive us our sins and to cleanse us from all wickedness.", "1 John 1:9"]
+const TEMPTED := ["I will give it all to you, if you will kneel down and worship me.", "Matthew 4:9"]
+const ANSWER := ["You must worship the LORD your God and serve only him.", "Matthew 4:10"]
+const BORN := ["The Savior - yes, the Messiah, the Lord - has been born today in Bethlehem, the city of David!", "Luke 2:11"]
+
+## The whole team's armor (Session.faith): set as an island is built, read by the sim's hooks (MapPlayer, MapEnemies).
+static var shield_on := false
+static var current: MapFaith = null
+
+var world: Node
+var map: MapData
+var island := -1
+var chapel := Vector3.INF
+var shadows: Array[Dictionary] = []      # {at, home, alive, fade}
+var pickups: Array[Dictionary] = []      # {kind: scroll / fruit / armor, n, at, taken}
+var light_t: Dictionary = {}             # slot -> seconds of light left
+var pray_t: Dictionary = {}              # slot -> seconds standing still in the chapel
+var prayed: Dictionary = {}              # slot -> true: prayed this stay (leaving the chapel re-arms it)
+var breast_cd: Dictionary = {}           # slot -> seconds before the breastplate blocks again
+var helmet_used: Dictionary = {}         # slot -> true: the helmet's save is spent on this island
+var dec := {}                            # the Deceiver: {lair, at, hp, t, hurt_t, awake, cycle, decoys, fakes}
+var chest := {}                          # his chest: {at, open}
+# presentation
+var _nodes: Dictionary = {}              # what each sim thing is drawn with
+var _lamps: Dictionary = {}              # slot -> the light round a player who carries it
+var _t := 0.0
+
+
+func _init(p_world: Node, p_map: MapData) -> void:
+	world = p_world
+	map = p_map
+	name = "Faith"
+	island = MapScreen.LAYOUT.keys().find(map.path)
+	current = self
+	shield_on = Session.faith_armor(3)
+	MapPlayer.faith_speed = Tuning.FAITH_SHOES if Session.faith_armor(2) else 1.0
+
+
+## Only on the islands (not a level's 3D part, not a party game).
+static func wanted(w: Node, m: MapData) -> bool:
+	return MapScreen.LAYOUT.has(m.path) and not bool(w.call(&"in_section")) and w.get("game") == null
+
+
+func _ready() -> void:
+	_place()
+
+
+func _exit_tree() -> void:
+	if current == self:
+		current = null
+		shield_on = false
+		MapPlayer.faith_speed = 1.0
+
+
+# ============================================================================
+# Placing (the same on every machine: by the island's own cells)
+# ============================================================================
+
+func _place() -> void:
+	var cells := _free_cells()
+	var spots: Array[Vector2i] = []
+	var take := func(gap := SPACING) -> Vector2i:
+		for c: Vector2i in cells:
+			var ok := true
+			for s in spots:
+				if absi(s.x - c.x) + absi(s.y - c.y) < gap:
+					ok = false
+					break
+			if ok:
+				spots.append(c)
+				return c
+		return Vector2i(-1, -1)
+	var c: Vector2i = take.call()
+	if c.x >= 0:
+		chapel = map.cell_top(c)
+		_chapel_model(chapel)
+	if map.path == DESERT and not Session.faith_flag("deceiver"):
+		c = take.call()
+		if c.x >= 0:
+			var lair := map.cell_top(c)
+			dec = {lair = lair, at = lair + Vector3(DECEIVER_ORBIT, 0, 0), hp = DECEIVER_HP, t = 0.0, hurt_t = 0.0,
+				awake = false, cycle = -1, decoys = [], fakes = [], spin = 0.0}
+			_deceiver_model()
+			if not Session.faith_flag("chest"):
+				var cc: Vector2i = take.call()
+				if cc.x >= 0:
+					chest = {at = map.cell_top(cc), open = false}
+					_chest_model()
+	for k in 3:
+		c = take.call()
+		if c.x >= 0 and not Session.faith_scroll(map.path, k):
+			_add_pickup("scroll", island * 3 + k, map.cell_top(c), k)
+	for f in ([island, 8] if island == 0 else [island]):
+		c = take.call()
+		if c.x >= 0 and f < FRUITS.size() and not Session.faith_bit("fruit", f):
+			_add_pickup("fruit", f, map.cell_top(c))
+	if island >= 1 and island <= ARMOR.size():
+		c = take.call()
+		if c.x >= 0 and not Session.faith_armor(island - 1):
+			_add_pickup("armor", island - 1, map.cell_top(c))
+	var n_shadows := 2 if island == 0 else 3 + island / 2
+	if map.path == DESERT:
+		n_shadows = 0 if Session.faith_flag("deceiver") else 6
+	for i in n_shadows:
+		c = take.call(4)  # (shadows may wander closer together)
+		if c.x < 0:
+			break
+		var at := map.cell_top(c) + Vector3.UP * SHADOW_HOVER
+		shadows.append({at = at, home = at, alive = true, fade = 0.0})
+		_shadow_model(shadows.size() - 1)
+	if island == 0 and christmas():  # (last: nothing else's spot depends on the date)
+		c = take.call()
+		if c.x >= 0:
+			_nativity(map.cell_top(c))
+
+
+## Christmas time on this machine's calendar (the nativity is only scenery: no harm if two machines disagree).
+static func christmas() -> bool:
+	var d := Time.get_date_dict_from_system()
+	return int(d.month) == 12 or (int(d.month) == 1 and int(d.day) <= 6)
+
+
+## Level, dry, empty land, away from everything already there, in an order of its own (each island's differs).
+func _free_cells() -> Array[Vector2i]:
+	var used := {}
+	for p: Dictionary in map.props + map.entity_props():
+		used[map.node_cell(p)] = true
+	for n: Dictionary in map.nodes:
+		used[map.node_cell(n)] = true
+	for e: Dictionary in map.entities:
+		used[map.node_cell(e)] = true
+	var hill := MapBuilder.hilltop(map)
+	var out: Array[Vector2i] = []
+	for z in range(2, map.depth - 2):
+		for x in range(2, map.width - 2):
+			if not map.has_land(x, z):
+				continue
+			var near := false
+			for dz in range(-2, 3):
+				for dx in range(-2, 3):
+					if used.has(Vector2i(x + dx, z + dz)) or not map.has_land(x + dx, z + dz):
+						near = true
+			if near or (absi(x - hill.x) <= 3 and absi(z - hill.y) <= 3):
+				continue
+			var k := map.corners(x, z)
+			if maxf(maxf(k[0], k[1]), maxf(k[2], k[3])) - minf(minf(k[0], k[1]), minf(k[2], k[3])) > 0.4:
+				continue
+			out.append(Vector2i(x, z))
+	var key := map.path
+	out.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		var ha := hash("%s|%d|%d" % [key, a.x, a.y])
+		var hb := hash("%s|%d|%d" % [key, b.x, b.y])
+		return ha < hb or (ha == hb and (a.y < b.y or (a.y == b.y and a.x < b.x))))
+	return out
+
+
+func _add_pickup(kind: String, n: int, at: Vector3, k := 0) -> void:
+	pickups.append({kind = kind, n = n, at = at + Vector3.UP * 0.9, taken = false, k = k})
+	_pickup_model(pickups.size() - 1)
+
+
+# ============================================================================
+# The sim
+# ============================================================================
+
+func tick(dt: float) -> void:
+	var lit: Array[MapPlayer] = []
+	for p: MapPlayer in world.players:
+		if p.out or p.bubble:
+			continue
+		if float(light_t.get(p.slot, 0.0)) > 0.0:
+			light_t[p.slot] = maxf(float(light_t[p.slot]) - dt, 0.0)
+			lit.append(p)
+		if float(breast_cd.get(p.slot, 0.0)) > 0.0:
+			breast_cd[p.slot] = maxf(float(breast_cd[p.slot]) - dt, 0.0)
+	_chapel_tick(dt)
+	_shadows_tick(dt, lit)
+	_pickups_tick()
+	if not dec.is_empty():
+		_deceiver_tick(dt, lit)
+	if not chest.is_empty() and not bool(chest.open):
+		_chest_tick()
+
+
+func _chapel_tick(dt: float) -> void:
+	if chapel == Vector3.INF:
+		return
+	for p: MapPlayer in world.players:
+		if p.out or p.bubble:
+			continue
+		if not in_chapel(p.global_position):
+			pray_t.erase(p.slot)
+			prayed.erase(p.slot)
+			continue
+		var flat := Vector2(p.velocity.x, p.velocity.z).length()
+		if flat > 0.6 or not p.grounded():
+			pray_t[p.slot] = 0.0
+			continue
+		pray_t[p.slot] = float(pray_t.get(p.slot, 0.0)) + dt
+		if float(pray_t[p.slot]) >= PRAY_TIME and not prayed.has(p.slot):
+			prayed[p.slot] = true
+			light_t[p.slot] = LIGHT_TIME
+			Sfx.play(&"secret", p.global_position, 1.2)
+			Vfx.spawn("sparkle", p.global_position + Vector3.UP, -1, {scale = 1.4})
+			if Session.faith_burdened(p.slot):
+				Session.faith_repent(p.slot)
+				_flash_burden(p.slot)
+			else:
+				var v: Array = Scripture.VERSES[posmod(int(world.tick) + p.slot * 7, Scripture.VERSES.size())]
+				_say("%s prayed - the Light of the World is with you!\n%s" % [Session.tag_of(p.slot), Scripture.line(v)], 4.0)
+
+
+func in_chapel(at: Vector3) -> bool:
+	return chapel != Vector3.INF and Vector2(at.x - chapel.x, at.z - chapel.z).length() < CHAPEL_R \
+		and absf(at.y - chapel.y) < 2.5
+
+
+func _shadows_tick(dt: float, lit: Array[MapPlayer]) -> void:
+	var sword := Session.faith_armor(5)
+	for i in shadows.size():
+		var s: Dictionary = shadows[i]
+		if not bool(s.alive):
+			continue
+		var at: Vector3 = s.at
+		# the light: it fades in it, and the Sword of the Spirit's spin drives it off at once
+		var in_light: MapPlayer = null
+		for p in lit:
+			if _flat(p.global_position, at) < LIGHT_R:
+				in_light = p
+				break
+		var struck: MapPlayer = null
+		if sword:
+			for p: MapPlayer in world.players:
+				if p.spin_t > Tuning.SPIN_TIME - MapEnemies.SPIN_HIT_TIME and _flat(p.global_position, at) < MapEnemies.SPIN_BOX + 0.4 \
+						and absf(p.global_position.y - at.y) < 1.6:
+					struck = p
+					break
+		if in_light != null:
+			s.fade = float(s.fade) + dt
+		else:
+			s.fade = maxf(float(s.fade) - dt * 0.5, 0.0)
+		if struck != null or float(s.fade) >= SHADOW_FADE:
+			_dispel(i, struck if struck != null else in_light)
+			continue
+		# where it goes: from the light, to the nearest player who hasn't got it, else home
+		var target: MapPlayer = null
+		var best := SHADOW_SEE
+		for p: MapPlayer in world.players:
+			if p.out or p.bubble:
+				continue
+			var d := _flat(p.global_position, at)
+			if d < best:
+				best = d
+				target = p
+		var to := Vector3.ZERO
+		var speed := SHADOW_SPEED
+		if target != null and float(light_t.get(target.slot, 0.0)) > 0.0:
+			to = at - target.global_position
+			speed = SHADOW_FLEE
+		elif target != null:
+			to = target.global_position - at
+		else:
+			to = (s.home as Vector3) - at
+			speed = SHADOW_SPEED * 0.6
+			if Vector2(to.x, to.z).length() < 0.2:
+				to = Vector3.ZERO
+		to.y = 0.0
+		if to.length_squared() > 0.0001:
+			var next: Vector3 = at + to.normalized() * speed * dt
+			var c := map.cell_of(next)
+			if map.has_land(c.x, c.y) and not in_chapel(next):  # (never over the sea, never into a sanctuary)
+				next.y = map.cell_top(c).y + SHADOW_HOVER
+				s.at = at.lerp(next, 1.0) if absf(next.y - at.y) < 1.6 else at
+		# a touch hurts whoever doesn't carry the light
+		for p: MapPlayer in world.players:
+			if p.out or p.bubble or float(light_t.get(p.slot, 0.0)) > 0.0:
+				continue
+			if _flat(p.global_position, s.at) < 0.7 and absf(p.global_position.y - (s.at as Vector3).y) < 1.3:
+				world.hurt_player(p, s.at)
+
+
+func _dispel(i: int, by: MapPlayer) -> void:
+	var s: Dictionary = shadows[i]
+	s.alive = false
+	Sfx.play(&"secret", s.at, 1.5)
+	Vfx.spawn("sparkle", s.at, -1, {scale = 1.3})
+	world.pop_coins(s.at, 3)
+	if by != null:
+		_light(by.slot)
+	var node: Node3D = _nodes.get("shadow%d" % i)
+	if node != null:
+		node.set_meta(&"truth", TRUTHS[i % TRUTHS.size()])
+
+
+func _pickups_tick() -> void:
+	for i in pickups.size():
+		var u: Dictionary = pickups[i]
+		if bool(u.taken):
+			continue
+		for p: MapPlayer in world.players:
+			if p.out or p.bubble or p.global_position.distance_to(u.at) > PICK_R + 0.3:
+				continue
+			u.taken = true
+			_take(u, p)
+			var node: Node3D = _nodes.get("pickup%d" % i)
+			if node != null:
+				node.queue_free()
+				_nodes.erase("pickup%d" % i)
+			break
+
+
+func _take(u: Dictionary, p: MapPlayer) -> void:
+	var at: Vector3 = u.at
+	Sfx.play(&"medal", at)
+	Vfx.spawn("sparkle", at, -1, {scale = 1.4})
+	match str(u.kind):
+		"scroll":
+			Session.faith_add_scroll(map.path, int(u.k))
+			var v: Array = scroll_verse(int(u.n))
+			_say("A verse scroll! (%d / %d, in the Book)\n%s" % [Session.faith_scrolls(), MapScreen.LAYOUT.size() * 3, Scripture.line(v)], 5.0)
+			_light(p.slot)
+		"fruit":
+			var f := int(u.n)
+			Session.faith_set_bit("fruit", f)
+			var shared := 0
+			for q: MapPlayer in world.players:
+				if q != p and not q.out and q.global_position.distance_to(at) < 6.0:
+					Session.add_coins(q.slot, 25)
+					shared += 1
+			Session.add_coins(p.slot, 25)
+			Session.save_economy()
+			_say("Fruit of the Spirit: %s! (%d / 9)%s\n%s" % [FRUITS[f][0], Session.faith_count("fruit", 9),
+				"  Shared with a friend: 25 coins each!" if shared > 0 else "", Scripture.line(FRUIT_VERSE)], 5.0)
+			_light(p.slot)
+		"armor":
+			var a := int(u.n)
+			Session.faith_set_bit("armor", a)
+			shield_on = Session.faith_armor(3)
+			MapPlayer.faith_speed = Tuning.FAITH_SHOES if Session.faith_armor(2) else 1.0
+			_say("The Armor of God: the %s! (%d / 6) - %s.\n%s" % [ARMOR[a][0], Session.faith_count("armor", 6), ARMOR[a][1],
+				Scripture.line(ARMOR_VERSE)], 5.0)
+
+
+static func scroll_verse(n: int) -> Array:
+	return Scripture.VERSES[posmod(n * 5 + 3, Scripture.VERSES.size())]
+
+
+# --- The Deceiver ----------------------------------------------------------
+
+func _deceiver_tick(dt: float, lit: Array[MapPlayer]) -> void:
+	var lair: Vector3 = dec.lair
+	if not bool(dec.awake):
+		for p: MapPlayer in world.players:
+			if not p.out and _flat(p.global_position, lair) < DECEIVER_WAKE:
+				dec.awake = true
+				Sfx.play(&"secret", lair, 0.6)
+				_say("The Deceiver: \"Did God really say...?\"  Don't believe his lies!", 3.0)
+				break
+		if not bool(dec.awake):
+			return
+	dec.t = float(dec.t) + dt
+	dec.hurt_t = maxf(float(dec.hurt_t) - dt, 0.0)
+	var cycle := int(float(dec.t) / DECEIVER_CYCLE)
+	var turn: float = float(dec.t) * 0.55 + TAU / 3.0 * float(cycle % 3)  # (each new lie: he's somewhere else on the ring)
+	dec.at = lair + Vector3(DetMath.cos(turn), 0, DetMath.sin(turn)) * DECEIVER_ORBIT
+	if cycle != int(dec.cycle):  # a new lie: two copies of himself round the ring, and fake gold
+		dec.cycle = cycle
+		dec.decoys = [1, 2]
+		dec.fakes = []
+		for k in 3:
+			var a := TAU * float(k) / 3.0 + float(cycle) * 0.9
+			dec.fakes.append(lair + Vector3(DetMath.cos(a), 0, DetMath.sin(a)) * 1.4 + Vector3.UP * 0.6)
+	# his copies: each a third of the ring on from him (the light, or a touch, shows what they are)
+	for d in (dec.decoys as Array).duplicate():
+		var at := decoy_at(int(d))
+		var gone := false
+		for p in lit:
+			if _flat(p.global_position, at) < LIGHT_R:
+				gone = true
+		for p: MapPlayer in world.players:
+			if gone or p.out or p.bubble:
+				continue
+			if _flat(p.global_position, at) < DECEIVER_REACH + 0.3 and absf(p.global_position.y - at.y) < 1.8:
+				gone = true
+				world.hurt_player(p, at)  # (a lie bites whoever believes it)
+		if gone:
+			(dec.decoys as Array).erase(d)
+			Vfx.spawn("sparkle", at + Vector3.UP * 0.6, -1, {scale = 0.9})
+			Sfx.play(&"pop", at)
+	# his fake gold: a lie that costs you
+	for i in range((dec.fakes as Array).size() - 1, -1, -1):
+		var at: Vector3 = dec.fakes[i]
+		for p: MapPlayer in world.players:
+			if p.out or p.bubble or p.global_position.distance_to(at) > PICK_R:
+				continue
+			(dec.fakes as Array).remove_at(i)
+			Session.add_coins(p.slot, -mini(10, Session.coins_of(p.slot)))
+			Session.save_economy()
+			Sfx.play(&"ui_back", at)
+			_dark(p.slot, "%s took the Deceiver's fake gold - a lie!" % Session.tag_of(p.slot))
+			break
+	# him: a stomp, a pound or a spin hurts him; anything else, he bites
+	var me: Vector3 = dec.at
+	for p: MapPlayer in world.players:
+		if p.out or p.bubble or p.carrier != null:
+			continue
+		var at := p.global_position
+		var flat := _flat(at, me)
+		var feet := at.y - MapPlayer.FEET
+		var spun := p.spin_t > Tuning.SPIN_TIME - MapEnemies.SPIN_HIT_TIME and flat < MapEnemies.SPIN_BOX and absf(at.y - me.y) < 1.8
+		var touch := flat < DECEIVER_REACH + MapEnemies.PLAYER_R and feet < me.y + 1.6 and at.y + 0.9 > me.y
+		if not spun and not touch:
+			continue
+		var from_above := p.velocity.y < 0.0 and feet > me.y + 0.7
+		var pounding: bool = p.pound != MapPlayer.Pound.NONE
+		if spun or from_above or pounding or p.has_star():
+			if float(dec.hurt_t) <= 0.0:
+				_hit_deceiver(p)
+			if from_above:
+				p.bounce(STOMP_BOUNCE)
+		elif float(dec.hurt_t) <= 0.0:
+			world.hurt_player(p, me)
+
+
+func decoy_at(d: int) -> Vector3:
+	var lair: Vector3 = dec.lair
+	var off: Vector3 = (dec.at as Vector3) - lair
+	var a := TAU / 3.0 * float(d)
+	return lair + Vector3(off.x * DetMath.cos(a) - off.z * DetMath.sin(a), off.y, off.x * DetMath.sin(a) + off.z * DetMath.cos(a))
+
+
+func _hit_deceiver(p: MapPlayer) -> void:
+	dec.hp = int(dec.hp) - (2 if Session.faith_armor(5) else 1)
+	dec.hurt_t = 1.0
+	Sfx.play(&"stomp", dec.at)
+	Vfx.spawn("sparkle", (dec.at as Vector3) + Vector3.UP * 0.6, -1, {scale = 1.2})
+	if int(dec.hp) > 0:
+		return
+	# beaten: the darkness lifts
+	Session.faith_set_flag("deceiver")
+	for i in shadows.size():
+		if bool(shadows[i].alive):
+			_dispel(i, null)
+	for q: MapPlayer in world.players:
+		Session.add_coins(q.slot, 100)
+		if not q.out:
+			_light(q.slot)
+	Session.save_economy()
+	world.pop_coins(dec.at, 10)
+	Sfx.play(&"medal", dec.at)
+	Vfx.spawn("sparkle", dec.at, -1, {scale = 3.0})
+	var lair: Vector3 = dec.lair
+	dec = {}
+	chest = {}  # (his offer's gone with him)
+	_free_node("deceiver")
+	_free_node("chest")
+	_say("The Deceiver is beaten - the darkness lifts! 100 coins each.\n%s" % Scripture.line(Scripture.VERSES[46]), 6.0)
+	var burst := Glow.new(4.0, Color(1.0, 0.9, 0.55), 2.0)
+	burst.position = lair + Vector3.UP
+	add_child(burst)
+
+
+func _chest_tick() -> void:
+	var at: Vector3 = chest.at
+	for p: MapPlayer in world.players:
+		if p.out or p.bubble or p.global_position.distance_to(at + Vector3.UP * 0.5) > 1.4:
+			continue
+		if p.input == null or not p.input.just(InputFrame.GRAB):
+			continue
+		chest.open = true
+		Session.faith_set_flag("chest")
+		Session.add_coins(p.slot, CHEST_COINS)
+		Session.save_economy()
+		if not dec.is_empty():
+			dec.hp = DECEIVER_HP  # (his strength back: what you gave him)
+		Sfx.play(&"ui_back", at, 0.6)
+		_dark(p.slot, "%s took the Deceiver's gold (%d coins)." % [Session.tag_of(p.slot), CHEST_COINS])
+		_dark(p.slot, "")
+		_dark(p.slot, "")
+		_free_node("chest")
+		return
+
+
+# --- Deeds ---------------------------------------------------------------------
+
+## A good deed by `slot` (a burdened heart that has repented: forgiven).
+func _light(slot: int) -> void:
+	var was := Session.faith_burdened(slot)
+	Session.faith_deed(slot, true)
+	if was:
+		_flash_burden(slot)
+
+
+## A dark deed by `slot`: kept, and a burden to carry until they repent and do something good.
+func _dark(slot: int, text: String) -> void:
+	Session.faith_deed(slot, false)
+	if text != "":
+		_say("%s\nA heavy heart: repent at a chapel, then do something good, to carry on." % text, 4.5, true)
+
+
+func _flash_burden(slot: int) -> void:
+	if not Session.faith_burdened(slot):
+		_say("%s repented and is forgiven!\n%s" % [Session.tag_of(slot), Scripture.line(FORGIVEN)], 5.0)
+	elif Session.faith_repented(slot):
+		_say("%s repented. Now do something good: rescue a friend, find a scroll, drive away a shadow." % Session.tag_of(slot), 4.0)
+	else:
+		_say("%s did something good. Now repent at a chapel (stand still in it to pray)." % Session.tag_of(slot), 4.0)
+
+
+## Held back by a burden (WorldMap: levels, pipes and fast travel): a word on why, and true.
+func blocked(p: MapPlayer) -> bool:
+	if not Session.faith_burdened(p.slot):
+		return false
+	Sfx.play(&"ui_back")
+	_say("%s's heart is heavy. Repent at a chapel and do something good to carry on." % Session.tag_of(p.slot), 3.0, true)
+	return true
+
+
+## A hit (WorldMap.hurt_player): true when it's stopped here - the sanctuary, or the breastplate.
+func on_hurt(p: MapPlayer) -> bool:
+	if in_chapel(p.global_position):
+		return true
+	if Session.faith_armor(1) and float(breast_cd.get(p.slot, 0.0)) <= 0.0:
+		breast_cd[p.slot] = BREAST_CD
+		p.invuln = maxf(p.invuln, 1.0)
+		Sfx.play(&"bump", p.global_position, 1.4)
+		Vfx.spawn("sparkle", p.global_position + Vector3.UP * 0.5, -1, {scale = 0.8})
+		return true
+	return false
+
+
+## Knocked out (WorldMap.hurt_player): the Helmet of Salvation saves you once an island.
+func helmet_save(p: MapPlayer) -> bool:
+	if not Session.faith_armor(4) or helmet_used.has(p.slot):
+		return false
+	helmet_used[p.slot] = true
+	p.global_position = map.safe_spot(p.last_safe, p.slot)
+	p.velocity = Vector3.ZERO
+	p.invuln = maxf(p.invuln, Tuning.ANKH_INVULN)
+	Sfx.play(&"powerup", p.global_position, 1.1)
+	Vfx.spawn("sparkle", p.global_position)
+	_say("The Helmet of Salvation saved %s!" % Session.tag_of(p.slot), 2.5)
+	return true
+
+
+## Enemies can't come into the sanctuary (after they move: pushed back out to its edge).
+func keep_out(foes: Array) -> void:
+	if chapel == Vector3.INF:
+		return
+	for f in foes:
+		if not f.alive or f.ai == MapEnemies.AI.BOSS:
+			continue
+		var d := Vector3(f.at.x - chapel.x, 0, f.at.z - chapel.z)
+		var l := d.length()
+		if l < CHAPEL_R + 0.5 and absf(f.at.y - chapel.y) < 3.0:
+			var out := d / l if l > 0.001 else Vector3.RIGHT
+			f.at = Vector3(chapel.x, f.at.y, chapel.z) + out * (CHAPEL_R + 0.5)
+
+
+func _say(text: String, seconds: float, dark := false) -> void:
+	var hud = world.get("hud")
+	if hud != null:
+		hud.flash(text, seconds, null, Color(0.55, 0.35, 0.75) if dark else Color(1.0, 0.85, 0.4))
+
+
+static func _flat(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
+
+
+func state_values() -> PackedFloat64Array:
+	var v := PackedFloat64Array([shadows.size(), pickups.size(), int(dec.is_empty()), int(chest.is_empty())])
+	for s in shadows:
+		v.append_array(PackedFloat64Array([int(s.alive), s.at.x, s.at.y, s.at.z, s.fade]))
+	for u in pickups:
+		v.append(int(u.taken))
+	for d: Dictionary in [light_t, pray_t, breast_cd]:
+		var keys := d.keys()
+		keys.sort()
+		for k in keys:
+			v.append_array(PackedFloat64Array([k, d[k]]))
+	v.append_array(PackedFloat64Array([prayed.size(), helmet_used.size()]))
+	if not dec.is_empty():
+		v.append_array(PackedFloat64Array([dec.hp, dec.t, dec.hurt_t, int(dec.awake), dec.cycle, (dec.decoys as Array).size(),
+			(dec.fakes as Array).size(), dec.at.x, dec.at.z]))
+	if not chest.is_empty():
+		v.append(int(chest.open))
+	return v
+
+
+# ============================================================================
+# Presentation: models, glows, whispers
+# ============================================================================
+
+func _process(delta: float) -> void:
+	_t += delta
+	# shadows: where the sim has them, fading in the light; a dispelled one leaves its truth a moment
+	for i in shadows.size():
+		var node: Node3D = _nodes.get("shadow%d" % i)
+		if node == null:
+			continue
+		var s: Dictionary = shadows[i]
+		if not bool(s.alive):
+			var truth: Label3D = node.get_node_or_null("Words")
+			if truth != null and node.has_meta(&"truth"):
+				truth.text = str(node.get_meta(&"truth"))
+				truth.modulate = Color(1.0, 0.95, 0.7)
+				node.remove_meta(&"truth")
+				node.set_meta(&"gone_t", 0.0)
+			for ch in node.get_children():
+				if ch != truth and ch is Node3D:
+					(ch as Node3D).visible = false
+			var g := float(node.get_meta(&"gone_t", 0.0)) + delta
+			node.set_meta(&"gone_t", g)
+			node.position.y += delta * 0.4
+			if g > 2.5:
+				node.queue_free()
+				_nodes.erase("shadow%d" % i)
+			continue
+		node.position = node.position.lerp(s.at, minf(delta * 12.0, 1.0)) + Vector3.UP * sin(_t * 2.0 + i) * 0.003
+		node.scale = Vector3.ONE * (1.0 - float(s.fade) / SHADOW_FADE * 0.6)
+		var words: Label3D = node.get_node_or_null("Words")
+		if words != null:  # its whisper: a lie every few seconds while someone's near
+			var near := false
+			for p: MapPlayer in world.players:
+				if _flat(p.global_position, s.at) < 7.0:
+					near = true
+			words.visible = near
+			words.text = LIES[(int(_t / 4.0) + i * 3) % LIES.size()]
+	# pickups bob and turn
+	for i in pickups.size():
+		var node: Node3D = _nodes.get("pickup%d" % i)
+		if node != null:
+			node.position = (pickups[i].at as Vector3) + Vector3.UP * sin(_t * 2.2 + i) * 0.12
+			node.rotation.y = _t * 1.4 + i
+	# the light round whoever carries it
+	for p: MapPlayer in world.players:
+		var on := float(light_t.get(p.slot, 0.0)) > 0.0 and not p.out
+		var lamp: Node3D = _lamps.get(p.slot)
+		if on and lamp == null:
+			lamp = _lamp()
+			add_child(lamp)
+			_lamps[p.slot] = lamp
+		if lamp != null:
+			lamp.visible = on
+			if on:
+				lamp.position = p.global_position
+				var left := float(light_t.get(p.slot, 0.0))
+				lamp.scale = Vector3.ONE * (0.75 + 0.25 * clampf(left / 5.0, 0.0, 1.0))
+	_deceiver_present(delta)
+
+
+func _deceiver_present(_delta: float) -> void:
+	var node: Node3D = _nodes.get("deceiver")
+	if node == null or dec.is_empty():
+		return
+	var me: Vector3 = dec.at
+	node.position = me
+	var lair: Vector3 = dec.lair
+	var tangent := Vector3(-(me.z - lair.z), 0, me.x - lair.x)
+	if tangent.length_squared() > 0.001:
+		node.look_at(node.global_position + tangent, Vector3.UP)
+	node.visible = float(dec.hurt_t) <= 0.0 or int(_t * 12.0) % 2 == 0
+	_wiggle(node)
+	var truth := Session.faith_armor(0)  # the Belt of Truth: his copies and his gold show for what they are
+	for d in [1, 2]:
+		var cp: Node3D = _nodes.get("decoy%d" % d)
+		if cp == null:
+			continue
+		cp.visible = bool(dec.awake) and (dec.decoys as Array).has(d)
+		if cp.visible:
+			cp.position = decoy_at(d)
+			cp.rotation = node.rotation
+			cp.rotation.y += TAU / 3.0 * d
+			_wiggle(cp)
+			for mi in cp.find_children("*", "MeshInstance3D", true, false):
+				(mi as GeometryInstance3D).transparency = 0.6 if truth else 0.0
+	var fakes: Array = dec.fakes
+	for k in 3:
+		var f: Node3D = _nodes.get("fake%d" % k)
+		if f == null:
+			continue
+		f.visible = k < fakes.size() and bool(dec.awake)
+		if f.visible:
+			f.position = fakes[k]
+			f.rotation.y = _t * 3.0
+			(f.get_child(0) as GeometryInstance3D).transparency = 0.55 if truth else 0.0
+
+
+func _wiggle(node: Node3D) -> void:
+	var i := 0
+	for seg in node.get_children():
+		if seg is Node3D and (seg as Node3D).has_meta(&"seg"):
+			(seg as Node3D).position.x = sin(_t * 4.0 - float(i) * 0.7) * 0.12 * float(i) / 6.0
+			i += 1
+
+
+func _free_node(key: String) -> void:
+	var n: Node = _nodes.get(key)
+	if n != null:
+		n.queue_free()
+	_nodes.erase(key)
+	if key == "deceiver":
+		for k in ["decoy1", "decoy2", "fake0", "fake1", "fake2", "lair"]:
+			_free_node(k)
+
+
+# --- Models (each a little built thing: many parts, many colours) -----------------
+
+func _part(parent: Node3D, mesh: Mesh, at: Vector3, col: Color, rot := Vector3.ZERO, glow := false) -> MeshInstance3D:
+	var mi := MapBuilder._part(parent, mesh, at, col, rot, glow)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+func _words(parent: Node3D, at: Vector3, text: String, size := 20, col := Color(1, 0.95, 0.75)) -> Label3D:
+	var l := MapBuilder.label(parent, at, text, size)
+	l.modulate = col
+	l.width = 560.0
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return l
+
+
+## A little white chapel, open on all sides so you walk in: four posts, a pitched roof, a bell tower with
+## a gold cross, an altar with a candle each side and an open Bible, two pews, stained glass in its gable.
+func _chapel_model(at: Vector3) -> void:
+	var c := Node3D.new()
+	c.name = "Chapel"
+	c.position = at
+	add_child(c)
+	var white := Color(0.95, 0.93, 0.88)
+	var stone := Color(0.62, 0.6, 0.6)
+	var roof := Color(0.55, 0.22, 0.18)
+	var wood := Color(0.5, 0.32, 0.18)
+	var gold := Color(1.0, 0.82, 0.35)
+	_part(c, MapBuilder._slab(Vector3(4.6, 0.18, 4.6)), Vector3(0, 0.09, 0), stone)
+	_part(c, MapBuilder._slab(Vector3(4.2, 0.05, 4.2)), Vector3(0, 0.2, 0), Color(0.7, 0.2, 0.2))  # (a red carpet)
+	for x in [-1.0, 1.0]:
+		for z in [-1.0, 1.0]:
+			_part(c, MapBuilder._slab(Vector3(0.32, 2.6, 0.32)), Vector3(x * 2.0, 1.4, z * 2.0), white)
+			_part(c, MapBuilder._slab(Vector3(0.42, 0.2, 0.42)), Vector3(x * 2.0, 0.28, z * 2.0), stone)
+			_part(c, MapBuilder._slab(Vector3(0.42, 0.16, 0.42)), Vector3(x * 2.0, 2.72, z * 2.0), stone)
+	for side in [-1.0, 1.0]:  # the roof's two slopes
+		_part(c, MapBuilder._slab(Vector3(4.9, 0.14, 2.75)), Vector3(0, 3.35, side * 1.15), roof, Vector3(side * 0.55, 0, 0))
+	_part(c, MapBuilder._slab(Vector3(4.9, 0.12, 0.2)), Vector3(0, 3.92, 0), roof.darkened(0.3))  # (the ridge)
+	for x in [-2.35, 2.35]:  # the gables, with stained glass
+		_part(c, MapBuilder._slab(Vector3(0.1, 0.9, 2.8)), Vector3(x, 3.15, 0), white)
+		for k in 4:
+			_part(c, MapBuilder._slab(Vector3(0.12, 0.28, 0.28)), Vector3(x, 3.1 + (k / 2) * 0.32, -0.16 + (k % 2) * 0.32),
+				[Color(0.3, 0.5, 1.0), Color(1.0, 0.8, 0.2), Color(0.9, 0.2, 0.3), Color(0.3, 0.8, 0.4)][k], Vector3.ZERO, true)
+	# the bell tower and its cross
+	_part(c, MapBuilder._slab(Vector3(0.9, 0.9, 0.9)), Vector3(0, 4.35, 0), white)
+	_part(c, MapBuilder._cyl(0.0, 0.7, 0.9, 4), Vector3(0, 5.25, 0), roof, Vector3(0, PI * 0.25, 0))
+	_part(c, MapBuilder._cyl(0.18, 0.26, 0.3, 8), Vector3(0, 4.25, 0), gold)  # (the bell)
+	_part(c, MapBuilder._slab(Vector3(0.1, 0.9, 0.1)), Vector3(0, 6.05, 0), gold, Vector3.ZERO, true)
+	_part(c, MapBuilder._slab(Vector3(0.5, 0.1, 0.1)), Vector3(0, 6.2, 0), gold, Vector3.ZERO, true)
+	# the altar: a cloth, candles, an open Bible
+	_part(c, MapBuilder._slab(Vector3(0.9, 0.8, 0.5)), Vector3(0, 0.6, -1.4), wood)
+	_part(c, MapBuilder._slab(Vector3(0.95, 0.04, 0.55)), Vector3(0, 1.02, -1.4), white)
+	_part(c, MapBuilder._slab(Vector3(0.12, 0.6, 0.02)), Vector3(0, 0.75, -1.14), gold)  # (the cloth's gold cross)
+	_part(c, MapBuilder._slab(Vector3(0.3, 0.02, 0.12)), Vector3(0, 0.85, -1.14), gold)
+	for x in [-0.36, 0.36]:
+		_part(c, MapBuilder._cyl(0.04, 0.04, 0.22, 6), Vector3(x, 1.15, -1.4), Color(1.0, 0.97, 0.9))
+		_part(c, MapBuilder._ball(0.04, 0.08), Vector3(x, 1.3, -1.4), Color(1.0, 0.7, 0.2), Vector3.ZERO, true)
+	for side in [-1.0, 1.0]:
+		_part(c, MapBuilder._slab(Vector3(0.26, 0.04, 0.34)), Vector3(side * 0.13, 1.07, -1.4), Color(0.98, 0.96, 0.9), Vector3(0, 0, -side * 0.15))
+	_part(c, MapBuilder._slab(Vector3(0.02, 0.05, 0.34)), Vector3(0, 1.07, -1.4), Color(0.6, 0.1, 0.1))
+	for z in [0.3, 1.2]:  # two pews
+		_part(c, MapBuilder._slab(Vector3(1.6, 0.1, 0.4)), Vector3(-1.0, 0.55, z), wood)
+		_part(c, MapBuilder._slab(Vector3(1.6, 0.5, 0.08)), Vector3(-1.0, 0.8, z + 0.2), wood.darkened(0.15))
+		_part(c, MapBuilder._slab(Vector3(1.6, 0.1, 0.4)), Vector3(1.0, 0.55, z), wood)
+		_part(c, MapBuilder._slab(Vector3(1.6, 0.5, 0.08)), Vector3(1.0, 0.8, z + 0.2), wood.darkened(0.15))
+	_words(c, Vector3(0, 7.0, 0), "Chapel\nStand still inside to pray", 22)
+	var glow := Glow.new(1.6, Color(1.0, 0.85, 0.45), 0.45)
+	glow.position = Vector3(0, 1.3, -1.4)
+	c.add_child(glow)
+
+
+func _pickup_model(i: int) -> void:
+	var u: Dictionary = pickups[i]
+	var n := Node3D.new()
+	n.position = u.at
+	add_child(n)
+	_nodes["pickup%d" % i] = n
+	var gold := Color(1.0, 0.82, 0.35)
+	match str(u.kind):
+		"scroll":  # rolled parchment, gold knobs, a red ribbon and seal
+			var paper := Color(0.95, 0.88, 0.7)
+			_part(n, MapBuilder._cyl(0.14, 0.14, 0.62, 10), Vector3.ZERO, paper, Vector3(0, 0, PI * 0.5))
+			for s in [-1.0, 1.0]:
+				_part(n, MapBuilder._cyl(0.17, 0.17, 0.06, 10), Vector3(s * 0.3, 0, 0), paper.darkened(0.15), Vector3(0, 0, PI * 0.5))
+				_part(n, MapBuilder._ball(0.06, 0.12), Vector3(s * 0.38, 0, 0), gold)
+			_part(n, MapBuilder._cyl(0.15, 0.15, 0.08, 10), Vector3.ZERO, Color(0.8, 0.1, 0.15), Vector3(0, 0, PI * 0.5))
+			_part(n, MapBuilder._cyl(0.06, 0.06, 0.03, 8), Vector3(0, 0, 0.15), Color(0.65, 0.05, 0.1), Vector3(PI * 0.5, 0, 0))
+			for s in [-1.0, 1.0]:
+				_part(n, MapBuilder._slab(Vector3(0.05, 0.22, 0.02)), Vector3(s * 0.04, -0.18, 0.13), Color(0.8, 0.1, 0.15), Vector3(0, 0, s * 0.3))
+		"fruit":
+			var f: Array = FRUITS[int(u.n)]
+			var col: Color = f[1]
+			match int(f[2]):
+				0:
+					_part(n, MapBuilder._ball(0.24, 0.46), Vector3.ZERO, col)
+					_part(n, MapBuilder._ball(0.1, 0.16), Vector3(0.08, 0.08, 0.14), col.lightened(0.35))  # (its shine)
+				1:
+					_part(n, MapBuilder._ball(0.18, 0.56), Vector3.ZERO, col)
+					_part(n, MapBuilder._ball(0.08, 0.16), Vector3(0.06, 0.12, 0.1), col.lightened(0.35))
+				2:
+					for k in 7:
+						var a := float(k) * 1.1
+						_part(n, MapBuilder._ball(0.1, 0.2), Vector3(cos(a) * 0.11, 0.1 - float(k) * 0.05, sin(a) * 0.11), col.lightened(0.08 * float(k % 3)))
+			_part(n, MapBuilder._cyl(0.02, 0.03, 0.16, 6), Vector3(0, 0.28, 0), Color(0.4, 0.26, 0.12))
+			_part(n, MapBuilder._slab(Vector3(0.18, 0.02, 0.09)), Vector3(0.09, 0.32, 0), Color(0.3, 0.7, 0.25), Vector3(0, 0, 0.4))
+			_words(n, Vector3(0, 0.7, 0), str(f[0]), 18, col.lightened(0.4))
+		"armor":
+			var steel := Color(0.78, 0.8, 0.86)
+			match int(u.n):
+				0:  # the belt
+					_part(n, MapBuilder._cyl(0.32, 0.32, 0.12, 14), Vector3.ZERO, Color(0.5, 0.32, 0.18))
+					_part(n, MapBuilder._slab(Vector3(0.2, 0.16, 0.06)), Vector3(0, 0, 0.33), gold, Vector3.ZERO, true)
+				1:  # the breastplate
+					_part(n, MapBuilder._slab(Vector3(0.6, 0.7, 0.18)), Vector3.ZERO, steel)
+					_part(n, MapBuilder._slab(Vector3(0.08, 0.5, 0.04)), Vector3(0, 0, 0.1), gold, Vector3.ZERO, true)
+					_part(n, MapBuilder._slab(Vector3(0.34, 0.08, 0.04)), Vector3(0, 0.1, 0.1), gold, Vector3.ZERO, true)
+				2:  # the shoes
+					for s in [-1.0, 1.0]:
+						_part(n, MapBuilder._slab(Vector3(0.2, 0.16, 0.42)), Vector3(s * 0.15, 0, 0), Color(0.55, 0.36, 0.2))
+						_part(n, MapBuilder._slab(Vector3(0.21, 0.04, 0.43)), Vector3(s * 0.15, -0.08, 0), gold)
+				3:  # the shield
+					_part(n, MapBuilder._cyl(0.42, 0.42, 0.08, 16), Vector3.ZERO, steel, Vector3(PI * 0.5, 0, 0))
+					_part(n, MapBuilder._slab(Vector3(0.1, 0.56, 0.04)), Vector3(0, 0, 0.06), gold, Vector3.ZERO, true)
+					_part(n, MapBuilder._slab(Vector3(0.4, 0.1, 0.04)), Vector3(0, 0.08, 0.06), gold, Vector3.ZERO, true)
+				4:  # the helmet
+					_part(n, MapBuilder._ball(0.3, 0.6, true), Vector3.ZERO, steel)
+					_part(n, MapBuilder._slab(Vector3(0.08, 0.2, 0.5)), Vector3(0, 0.3, 0), gold, Vector3.ZERO, true)
+				5:  # the sword
+					_part(n, MapBuilder._slab(Vector3(0.08, 0.8, 0.03)), Vector3(0, 0.2, 0), steel.lightened(0.2), Vector3.ZERO, true)
+					_part(n, MapBuilder._slab(Vector3(0.36, 0.06, 0.06)), Vector3(0, -0.22, 0), gold)
+					_part(n, MapBuilder._slab(Vector3(0.06, 0.22, 0.06)), Vector3(0, -0.36, 0), Color(0.45, 0.28, 0.15))
+			_part(n, MapBuilder._cyl(0.5, 0.6, 0.12, 12), Vector3(0, -0.85, 0), Color(0.6, 0.6, 0.62))  # (its stone)
+			_words(n, Vector3(0, 0.9, 0), str(ARMOR[int(u.n)][0]), 18, gold.lightened(0.3))
+	var glow := Glow.new(1.3, gold, 0.5)
+	n.add_child(glow)
+
+
+## A shadow: dark smoke round two pale eyes, its lie over it.
+func _shadow_model(i: int) -> void:
+	var n := Node3D.new()
+	n.position = shadows[i].at
+	add_child(n)
+	_nodes["shadow%d" % i] = n
+	var ink := Color(0.06, 0.04, 0.1)
+	for k in 7:
+		var a := float(k) * 0.9
+		var mi := _part(n, MapBuilder._ball(0.22 + 0.04 * float(k % 3), 0.42), Vector3(cos(a) * 0.18, float(k) * 0.08 - 0.15, sin(a) * 0.18),
+			ink.lightened(0.05 * float(k % 3)))
+		mi.transparency = 0.25
+	_part(n, MapBuilder._ball(0.3, 0.6), Vector3(0, 0.3, 0), ink)
+	for s in [-1.0, 1.0]:
+		_part(n, MapBuilder._ball(0.05, 0.08), Vector3(s * 0.1, 0.38, 0.26), Color(0.9, 0.2, 0.25), Vector3.ZERO, true)
+	var words := _words(n, Vector3(0, 1.1, 0), "", 16, Color(0.75, 0.6, 0.85))
+	words.name = "Words"
+
+
+## The Deceiver: a long dark serpent, purple and black bands, gold eyes, a forked tongue; his copies alike.
+func _deceiver_model() -> void:
+	_nodes["deceiver"] = _serpent()
+	for d in [1, 2]:
+		var cp := _serpent()
+		cp.visible = false
+		_nodes["decoy%d" % d] = cp
+	for k in 3:  # his fake gold
+		var f := Node3D.new()
+		add_child(f)
+		_part(f, MapBuilder._cyl(0.22, 0.22, 0.06, 14), Vector3.ZERO, Color(1.0, 0.8, 0.2), Vector3(PI * 0.5, 0, 0), true)
+		f.visible = false
+		_nodes["fake%d" % k] = f
+	var lair := Node3D.new()  # his lair: a dark ring on the sand
+	lair.position = dec.lair
+	add_child(lair)
+	_nodes["lair"] = lair
+	for k in 12:
+		var a := TAU * float(k) / 12.0
+		_part(lair, MapBuilder._slab(Vector3(0.5, 0.1, 0.3)), Vector3(cos(a) * DECEIVER_ORBIT, 0.05, sin(a) * DECEIVER_ORBIT),
+			Color(0.15, 0.08, 0.2), Vector3(0, -a, 0))
+	_words(lair, Vector3(0, 3.2, 0), "The Deceiver's lair\n\"%s\" - %s" % ANSWER, 20, Color(1.0, 0.9, 0.7))
+
+
+func _serpent() -> Node3D:
+	var n := Node3D.new()
+	add_child(n)
+	var dark := Color(0.16, 0.08, 0.22)
+	var band := Color(0.38, 0.12, 0.45)
+	for k in 7:  # the body, tail to neck
+		var seg := _part(n, MapBuilder._ball(0.3 - float(k) * 0.015, 0.5), Vector3(0, 0.3, 1.4 - float(k) * 0.38), dark if k % 2 == 0 else band)
+		seg.set_meta(&"seg", true)
+	_part(n, MapBuilder._ball(0.36, 0.5), Vector3(0, 0.55, -1.3), dark)                 # the head
+	_part(n, MapBuilder._slab(Vector3(0.34, 0.12, 0.3)), Vector3(0, 0.5, -1.62), band)    # the snout
+	for s in [-1.0, 1.0]:
+		_part(n, MapBuilder._ball(0.07, 0.12), Vector3(s * 0.17, 0.7, -1.5), Color(1.0, 0.8, 0.1), Vector3.ZERO, true)
+		_part(n, MapBuilder._slab(Vector3(0.02, 0.02, 0.14)), Vector3(s * 0.03, 0.46, -1.85), Color(0.85, 0.1, 0.2), Vector3(0, s * 0.3, 0))
+	_part(n, MapBuilder._slab(Vector3(0.03, 0.02, 0.16)), Vector3(0, 0.46, -1.74), Color(0.85, 0.1, 0.2))
+	return n
+
+
+func _chest_model() -> void:
+	var n := Node3D.new()
+	n.position = chest.at
+	add_child(n)
+	_nodes["chest"] = n
+	var gold := Color(1.0, 0.78, 0.2)
+	var dark := Color(0.2, 0.1, 0.25)
+	_part(n, MapBuilder._slab(Vector3(1.0, 0.6, 0.7)), Vector3(0, 0.3, 0), dark)
+	_part(n, MapBuilder._slab(Vector3(1.04, 0.3, 0.74)), Vector3(0, 0.75, 0), dark.lightened(0.1))
+	for x in [-0.4, 0.0, 0.4]:
+		_part(n, MapBuilder._slab(Vector3(0.08, 0.92, 0.76)), Vector3(x, 0.46, 0), gold, Vector3.ZERO, true)
+	for k in 5:  # the gold spilling out
+		_part(n, MapBuilder._cyl(0.12, 0.12, 0.04, 10), Vector3(-0.3 + float(k) * 0.15, 0.95, 0.1 * float(k % 2)), gold, Vector3(0.3, 0, 0.2), true)
+	_words(n, Vector3(0, 2.0, 0), "\"%s\" - %s\n(Grab to take it)" % TEMPTED, 18, Color(0.85, 0.7, 1.0))
+
+
+## The Christmas stable: a manger with the newborn King, Mary and Joseph, a star over it, sheep near.
+func _nativity(at: Vector3) -> void:
+	var n := Node3D.new()
+	n.name = "Nativity"
+	n.position = at
+	add_child(n)
+	var wood := Color(0.5, 0.33, 0.18)
+	var straw := Color(0.9, 0.78, 0.4)
+	for x in [-1.3, 1.3]:
+		for z in [-0.9, 0.9]:
+			_part(n, MapBuilder._slab(Vector3(0.18, 2.0, 0.18)), Vector3(x, 1.0, z), wood)
+	for side in [-1.0, 1.0]:
+		_part(n, MapBuilder._slab(Vector3(3.0, 0.12, 1.3)), Vector3(0, 2.25, side * 0.5), straw.darkened(0.2), Vector3(side * 0.45, 0, 0))
+	_part(n, MapBuilder._slab(Vector3(2.8, 0.1, 2.0)), Vector3(0, 0.05, 0), straw)
+	_part(n, MapBuilder._slab(Vector3(0.8, 0.35, 0.45)), Vector3(0, 0.3, -0.2), wood.lightened(0.1))  # the manger
+	_part(n, MapBuilder._slab(Vector3(0.75, 0.08, 0.4)), Vector3(0, 0.5, -0.2), straw)
+	_part(n, MapBuilder._ball(0.14, 0.24), Vector3(0, 0.6, -0.2), Color(0.97, 0.95, 0.9))       # swaddled
+	_part(n, MapBuilder._ball(0.09, 0.16), Vector3(0.18, 0.64, -0.2), Color(0.95, 0.78, 0.62))  # his face
+	var halo := Glow.new(0.9, Color(1.0, 0.9, 0.5), 0.8)
+	halo.position = Vector3(0.1, 0.7, -0.2)
+	n.add_child(halo)
+	for f: Array in [[Vector3(-0.8, 0, -0.3), Color(0.25, 0.4, 0.8), Color(0.95, 0.95, 1.0)],  # Mary
+			[Vector3(0.8, 0, -0.3), Color(0.5, 0.35, 0.2), Color(0.75, 0.6, 0.4)]]:           # Joseph
+		var p: Vector3 = f[0]
+		_part(n, MapBuilder._cyl(0.18, 0.3, 1.0, 10), p + Vector3(0, 0.5, 0), f[1])
+		_part(n, MapBuilder._ball(0.15, 0.3), p + Vector3(0, 1.15, 0), Color(0.93, 0.76, 0.6))
+		_part(n, MapBuilder._ball(0.18, 0.3, true), p + Vector3(0, 1.2, 0), f[2])
+	_part(n, MapBuilder._cyl(0.025, 0.025, 1.4, 6), Vector3(1.05, 0.7, -0.3), wood)  # Joseph's staff
+	for k in 2:  # sheep
+		var s := Vector3(-1.9 + float(k) * 3.8, 0, 0.6)
+		_part(n, MapBuilder._ball(0.3, 0.45), s + Vector3(0, 0.38, 0), Color(0.96, 0.95, 0.92))
+		_part(n, MapBuilder._ball(0.12, 0.2), s + Vector3(0.3, 0.45, 0), Color(0.2, 0.18, 0.18))
+	var star := Node3D.new()  # the star over it
+	star.position = Vector3(0, 4.2, 0)
+	n.add_child(star)
+	for k in 4:
+		_part(star, MapBuilder._slab(Vector3(0.9, 0.12, 0.08)), Vector3.ZERO, Color(1.0, 0.9, 0.4), Vector3(0, 0, PI * 0.25 * k), true)
+	var sg := Glow.new(2.4, Color(1.0, 0.88, 0.5), 0.9)
+	star.add_child(sg)
+	_words(n, Vector3(0, 3.0, 0), "Merry Christmas!\n\"%s\" - %s" % BORN, 20)
+
+
+func _lamp() -> Node3D:
+	var n := Node3D.new()
+	var glow := Glow.new(LIGHT_R * 1.5, Color(1.0, 0.88, 0.55), 0.55)
+	glow.position = Vector3.UP * 0.6
+	n.add_child(glow)
+	var lantern := Node3D.new()  # a little lantern over the shoulder
+	lantern.position = Vector3(0.3, 1.25, 0)
+	n.add_child(lantern)
+	_part(lantern, MapBuilder._slab(Vector3(0.16, 0.2, 0.16)), Vector3.ZERO, Color(1.0, 0.92, 0.6), Vector3.ZERO, true)
+	_part(lantern, MapBuilder._slab(Vector3(0.2, 0.04, 0.2)), Vector3(0, 0.12, 0), Color(0.3, 0.25, 0.2))
+	_part(lantern, MapBuilder._slab(Vector3(0.2, 0.04, 0.2)), Vector3(0, -0.12, 0), Color(0.3, 0.25, 0.2))
+	_part(lantern, MapBuilder._cyl(0.05, 0.05, 0.02, 8), Vector3(0, 0.18, 0), Color(0.3, 0.25, 0.2), Vector3(PI * 0.5, 0, 0))
+	return n
+
+
+## A soft round glow (camera-facing, added light, no real light: cheap on a phone).
+class Glow extends MeshInstance3D:
+	static var _shader: Shader
+
+	func _init(size: float, col: Color, strength: float) -> void:
+		var q := QuadMesh.new()
+		q.size = Vector2(size, size)
+		mesh = q
+		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if _shader == null:
+			_shader = Shader.new()
+			_shader.code = """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, shadows_disabled, depth_draw_never, fog_disabled;
+uniform vec4 col : source_color = vec4(1.0);
+uniform float strength = 0.6;
+void vertex() {
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(length(MODEL_MATRIX[0].xyz), 0, 0, 0), vec4(0, length(MODEL_MATRIX[1].xyz), 0, 0), vec4(0, 0, 1, 0), vec4(0, 0, 0, 1));
+}
+void fragment() {
+	float r = length(UV * 2.0 - 1.0);
+	float k = pow(clamp(1.0 - r, 0.0, 1.0), 2.0) * (0.85 + 0.15 * sin(TIME * 2.0));
+	ALBEDO = col.rgb * k * strength;
+}
+"""
+		var m := ShaderMaterial.new()
+		m.shader = _shader
+		m.set_shader_parameter(&"col", col)
+		m.set_shader_parameter(&"strength", strength)
+		material_override = m
+
+
+# ============================================================================
+# The Book (pause: Book): your light and dark, the armor, the fruit, the verses found
+# ============================================================================
+
+class Book extends MapMenu:
+	func title() -> String:
+		return "The Book"
+
+	func _rows() -> Array:
+		var out: Array = []
+		var d: Array = Session.faith_deeds(slot)
+		out.append("%s   Light: %d    Dark: %d" % [Session.tag_of(slot), int(d[0]), int(d[1])])
+		if Session.faith_burdened(slot):
+			out.append("A heavy heart: %s" % ("repented - now do something good" if Session.faith_repented(slot)
+				else "repent at a chapel, and do something good"))
+		else:
+			out.append("Walking in the light.")
+		out.append("")
+		out.append("The Armor of God  (%d / 6)" % Session.faith_count("armor", 6))
+		for a in ARMOR.size():
+			out.append(("  %s - %s" % ARMOR[a]) if Session.faith_armor(a) else "  ???")
+		out.append("")
+		var fruit: Array[String] = []
+		for f in FRUITS.size():
+			fruit.append(str(FRUITS[f][0]) if Session.faith_bit("fruit", f) else "?")
+		out.append("Fruit of the Spirit  (%d / 9):  %s" % [Session.faith_count("fruit", 9), ", ".join(fruit)])
+		out.append("")
+		out.append("Verse scrolls  (%d / %d)" % [Session.faith_scrolls(), MapScreen.LAYOUT.size() * 3])
+		var paths := MapScreen.LAYOUT.keys()
+		for i in paths.size():
+			for k in 3:
+				if Session.faith_scroll(str(paths[i]), k):
+					out.append("  " + Scripture.line(MapFaith.scroll_verse(i * 3 + k)))
+		out.append("")
+		out.append("Scripture quotations: Holy Bible, New Living Translation, Catholic Edition (Tyndale).")
+		return out
+
+	func lines() -> Array:
+		return _rows()
+
+	func selected() -> int:
+		return sel
+
+	func step(f: InputFrame) -> bool:
+		if _back(f) or _confirm(f):
+			MapMenus.sfx(&"ui_back")
+			return true
+		var dy := _vertical(f)
+		if dy != 0:
+			sel = clampi(sel + dy, 0, _rows().size() - 1)
+			MapMenus.sfx(&"ui_move")
+		return false

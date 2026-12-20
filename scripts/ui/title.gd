@@ -785,6 +785,13 @@ func _make_blessing() -> Control:
 	words.text = "God bless this game"
 	row.add_child(words)
 	col.add_child(row)
+	if MapFaith.christmas():  # Christmas time: the reason for the season, over the blessing
+		var xmas := Hud.make_label(22, Color(1.0, 0.85, 0.45, 0.9))
+		xmas.text = "Merry Christmas! Jesus is born.  \"%s\"  - %s" % MapFaith.BORN
+		xmas.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		xmas.custom_minimum_size.x = 760.0
+		col.add_child(xmas)
+		col.move_child(xmas, 0)
 	var verse := Hud.make_label(18, Color(1.0, 0.95, 0.8, 0.55))
 	verse.text = "\"May the LORD bless you and protect you.\"  - Numbers 6:24\nToday: " + Scripture.line(Scripture.of_the_day())
 	verse.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

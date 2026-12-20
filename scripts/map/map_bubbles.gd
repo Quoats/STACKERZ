@@ -103,6 +103,9 @@ func pop(p: MapPlayer, by: MapPlayer = null) -> void:
 	p.invuln = maxf(p.invuln, 1.2)
 	p.splashed = false
 	Sfx.play(&"pop", p.global_position)
+	var faith: MapFaith = map.get("faith")
+	if by != null and by != p and faith != null:
+		faith._light(by.slot)  # (a friend rescued: a good deed)
 	if by != null and BotBrain.is_bot(int(map._devices.get(by.slot, 0))) != BotBrain.is_bot(int(map._devices.get(p.slot, 0))):
 		Achievements.add("bot_rescues" if BotBrain.is_bot(int(map._devices.get(by.slot, 0))) else "bots_rescued")
 
