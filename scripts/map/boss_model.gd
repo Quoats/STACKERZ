@@ -926,8 +926,109 @@ func _init(p_type: String) -> void:
 			s.scale = Vector3.ONE * 4.5
 			_stars.add_child(s)
 			_paint.append([s, Color("#f2c84b"), false, true, {}])
+	_part_count = _paint.size()
+	if MERGE:
+		_small_shadows_off()
+		_merge_parts()
 	_repaint()
 	play("", 0.0)
+
+
+## A part under a tenth of the whole model's size (an eye, a beak, a feather, a spot) casts no shadow: one that small is
+## lost in the body's own, and each is drawn again for every shadow split - most of a model's shadow pass. Drawn and
+## outlined as ever.
+const SMALL_SHADOW := 0.1
+
+
+func _small_shadows_off() -> void:
+	var parts: Array = []  # [the part, its box in the model's own space]
+	var whole := AABB()
+	for node in find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.mesh == null or mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			continue
+		var t := mi.transform
+		var up := mi.get_parent()
+		while up != self and up is Node3D:
+			t = (up as Node3D).transform * t
+			up = up.get_parent()
+		var box := t * mi.get_aabb()
+		whole = box if parts.is_empty() else whole.merge(box)
+		parts.append([mi, box])
+	var small := whole.get_longest_axis_size() * SMALL_SHADOW
+	for pb: Array in parts:
+		if (pb[1] as AABB).get_longest_axis_size() < small:
+			(pb[0] as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## Parts that never move against each other and look the same drawn as one mesh: a part goes into the nearest pivot
+## at or above it that an animation moves or shows and hides (or the top of its branch, so a burst still flies apart
+## as before), with the others there of its colour, pattern and shadow. Each part was three draws (its fill and two
+## ink lines) and one more for every shadow split: a model of forty parts was over a hundred and fifty. Its pattern
+## is the same (worked out from its size, not where it is) and so are its lines (pushed out along its own normals).
+## Every model of a type comes out the same, so each mesh is made once (_merged) and shared.
+var _part_count := 0
+static var MERGE := true  # (tests/web_bench `no-model-merge`: every part on its own, a look at what merging changes)
+static var _merged := {}  # type|anchor|look -> the merged ArrayMesh
+
+
+func _merge_parts() -> void:
+	var moving := {}  # (the pivots that move, or show and hide: nothing merges across them)
+	for anim_name: String in def_of(type).get("anims", {}):
+		for tr: Array in _tracks_of(type, anim_name):
+			for p: Node3D in _pivots.get(tr[0], []):
+				moving[p] = true
+	for p: Node3D in _shows:
+		moving[p] = true
+	var groups := {}  # key -> [anchor, [paint entries]]
+	var order: Array = []
+	for entry: Array in _paint:
+		var mi := entry[0] as MeshInstance3D
+		if mi.mesh == null or mi.get_child_count() > 0 or (_stars != null and _stars.is_ancestor_of(mi)):
+			continue  # (the dazed stars: shown and spun on their own)
+		var anchor := mi.get_parent() as Node3D
+		while anchor != _root and not moving.has(anchor) and anchor.get_parent() != _root:
+			anchor = anchor.get_parent() as Node3D
+		var key := "%s|%s|%s|%s|%s|%s|%s" % [type, anchor.name, (entry[1] as Color).to_html(), entry[2], entry[3], str(entry[4]),
+			mi.cast_shadow]
+		if not groups.has(key):
+			groups[key] = [anchor, []]
+			order.append(key)
+		(groups[key][1] as Array).append(entry)
+	for key: String in order:
+		var anchor: Node3D = groups[key][0]
+		var members: Array = groups[key][1]
+		if members.size() < 2:
+			continue
+		if not _merged.has(key):
+			var into := [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()]
+			for entry: Array in members:
+				var mi := entry[0] as MeshInstance3D
+				var t := mi.transform  # (into the anchor's space: every pivot between is at rest, and stays there)
+				var up := mi.get_parent()
+				while up != anchor:
+					t = (up as Node3D).transform * t
+					up = up.get_parent()
+				for surf in mi.mesh.get_surface_count():
+					MapBuilder.bake_surface(into, mi.mesh, surf, t, null)
+			var arrays := []
+			arrays.resize(Mesh.ARRAY_MAX)
+			arrays[Mesh.ARRAY_VERTEX] = into[0]
+			arrays[Mesh.ARRAY_NORMAL] = into[1]
+			arrays[Mesh.ARRAY_INDEX] = into[3]
+			var mesh := ArrayMesh.new()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			_merged[key] = mesh
+		var first: Array = members[0]
+		var merged := MeshInstance3D.new()
+		merged.name = "Merged"
+		merged.mesh = _merged[key]
+		merged.cast_shadow = (first[0] as MeshInstance3D).cast_shadow
+		anchor.add_child(merged)
+		for entry: Array in members:
+			_paint.erase(entry)
+			(entry[0] as MeshInstance3D).free()
+		_paint.append([merged, first[1], first[2], first[3], first[4]])
 
 
 ## One part (and its mirror image, if it has one or its parent does).
@@ -1586,7 +1687,7 @@ static func footprint(key: String) -> Vector2:
 
 ## Every part's mesh (tests).
 func mesh_count() -> int:
-	return _paint.size()
+	return _part_count  # (the parts it's built from, merged or not)
 
 
 ## The animations it has (tests: one for each of its sprite's).

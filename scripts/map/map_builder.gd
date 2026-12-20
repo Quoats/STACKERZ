@@ -1591,7 +1591,7 @@ const MERGE_REGION := 24.0
 
 
 ## One surface of `mesh` added to a merge's arrays (`into`: [verts, normals, colours, indices]), `t` taking it into the
-## merge's space, coloured as `mat` draws it (TreeModels: per vertex). The sums are on whole arrays - the engine's - but
+## merge's space, coloured as `mat` draws it (TreeModels: per vertex; no `mat`, no colours: BossModel's tint is a uniform). The sums are on whole arrays - the engine's - but
 ## for the indices' offset (and the rare prop scaled unevenly, its normals evened one by one): an island merges ~1M.
 static func bake_surface(into: Array, mesh: Mesh, surf: int, t: Transform3D, mat: StandardMaterial3D) -> void:
 	var arr := mesh.surface_get_arrays(surf)
@@ -1616,8 +1616,10 @@ static func bake_surface(into: Array, mesh: Mesh, surf: int, t: Transform3D, mat
 		var basis_n := t.basis.inverse().transposed()
 		for n: Vector3 in (nn as PackedVector3Array):
 			norms.append((basis_n * n).normalized())
-	var vc: Variant = arr[Mesh.ARRAY_COLOR] if mat.vertex_color_use_as_albedo else null
-	if vc != null and (vc as PackedColorArray).size() == v.size():
+	var vc: Variant = arr[Mesh.ARRAY_COLOR] if mat != null and mat.vertex_color_use_as_albedo else null
+	if mat == null:
+		pass
+	elif vc != null and (vc as PackedColorArray).size() == v.size():
 		if mat.albedo_color == Color.WHITE:
 			cols.append_array(vc)
 		else:

@@ -138,6 +138,8 @@ func _ready() -> void:
 		Session.rig_fallback = false
 		if exps.has("no-interp"):
 			get_tree().physics_interpolation = false
+		if exps.has("no-model-merge"):
+			BossModel.MERGE = false
 		if exps.has("no-merge"):  # (every prop drawn on its own, still and loose: a look at what merging changes)
 			MapBuilder.MERGE_STATICS = false
 		if exps.has("whole-land"):  # (the island's land and path rails as one mesh each, as before v103)
@@ -159,6 +161,115 @@ func _ready() -> void:
 
 
 ## Each piece of the overlay hidden in turn: the draws and frame time it costs (BENCH hud lines, window.__hud).
+## A frame's own work (not the wait for the screen): from the process step's start to the end of drawing, averaged.
+var _busy_t0 := 0
+var _busy_sum := 0
+var _busy_n := 0
+
+
+func _busy(n: int) -> Vector2:
+	_busy_sum = 0
+	_busy_n = 0
+	var on_start := func() -> void: _busy_t0 = Time.get_ticks_usec()
+	var on_drawn := func() -> void:
+		if _busy_t0 > 0:
+			_busy_sum += Time.get_ticks_usec() - _busy_t0
+			_busy_n += 1
+	get_tree().process_frame.connect(on_start)
+	RenderingServer.frame_post_draw.connect(on_drawn)
+	var d := 0.0
+	for i in n:
+		await get_tree().process_frame
+		d += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+	get_tree().process_frame.disconnect(on_start)
+	RenderingServer.frame_post_draw.disconnect(on_drawn)
+	_busy_t0 = 0
+	return Vector2(d / n, _busy_sum / 1000.0 / maxi(_busy_n, 1))
+
+
+func _bisect_2d(scene: Node) -> void:
+	var groups := {}  # kind -> its CanvasItems (script file, else class)
+	for n in scene.find_children("*", "CanvasItem", true, false):
+		var key: String = (n.get_script() as Script).resource_path.get_file() if n.get_script() != null and (n.get_script() as Script).resource_path != "" else n.get_class()
+		if not groups.has(key):
+			groups[key] = []
+		(groups[key] as Array).append(n)
+	var live := await _busy(90)
+	scene.process_mode = Node.PROCESS_MODE_DISABLED  # (held still: what's left is drawing, steady enough to split)
+	for k in 10:
+		await get_tree().process_frame
+	var base := await _busy(60)
+	var base2 := await _busy(60)
+	print("BENCH 2d-bisect running %.2f ms; held still %.2f ms / again %.2f ms, %d draws, %d kinds" % [live.y, base.y, base2.y, base.x, groups.size()])
+	var layers_off: Array[CanvasLayer] = []
+	for c in scene.find_children("*", "CanvasLayer", true, false):
+		if (c as CanvasLayer).visible:
+			(c as CanvasLayer).visible = false
+			layers_off.append(c)
+	var no_hud := await _busy(60)
+	for c in layers_off:
+		c.visible = true
+	print("BENCH 2d-bisect overlays (canvas layers) hidden: %.2f ms, %d draws" % [no_hud.y, no_hud.x])
+	var all := scene.find_children("*", "Node", true, false)
+	var toggles := {
+		"lights (Light2D + CanvasModulate)": all.filter(func(n: Node) -> bool: return n is Light2D or n is CanvasModulate),
+		"particles": all.filter(func(n: Node) -> bool: return n is CPUParticles2D or n is GPUParticles2D),
+		"parallax back": all.filter(func(n: Node) -> bool: return n is ParallaxBackground or n is Parallax2D),
+		"tile layers": all.filter(func(n: Node) -> bool: return n is TileMapLayer),
+		"world environment (glow)": all.filter(func(n: Node) -> bool: return n is WorldEnvironment),
+		"overlays (canvas layers)": all.filter(func(n: Node) -> bool: return n is CanvasLayer and not n is ParallaxBackground),
+		"sprites (Sprite2D/AnimatedSprite2D)": all.filter(func(n: Node) -> bool: return n is Sprite2D or n is AnimatedSprite2D),
+		"Polygon2D + Line2D": all.filter(func(n: Node) -> bool: return n is Polygon2D or n is Line2D),
+	}
+	for tk: String in toggles:
+		var list: Array = toggles[tk]
+		if list.is_empty():
+			continue
+		var gain := 0.0
+		var dd := 0.0
+		for round in 3:  # (off then on, three times: the drift between them cancels)
+			var on := await _busy(30)
+			for n: Node in list:
+				_set_shown(n, false)
+			var off := await _busy(30)
+			for n: Node in list:
+				_set_shown(n, true)
+			gain += (on.y - off.y) / 3.0
+			dd += (on.x - off.x) / 3.0
+		print("BENCH 2d-toggle %6.2f ms %5d draws  %s (x%d)" % [gain, dd, tk, list.size()])
+	var rows: Array = []
+	for key: String in groups:
+		var list: Array = (groups[key] as Array).filter(func(n: CanvasItem) -> bool: return is_instance_valid(n) and n.visible)
+		if list.is_empty():
+			continue
+		for n: CanvasItem in list:
+			n.visible = false
+		var m := await _busy(40)
+		for n: CanvasItem in list:
+			if is_instance_valid(n):
+				n.visible = true
+		rows.append([(base.y + base2.y) * 0.5 - m.y, key, list.size(), base.x - m.x])
+	rows.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+	for r: Array in rows.slice(0, 25):
+		print("BENCH 2d-bisect %6.2f ms %5d draws  %-28s x%d" % [r[0], r[3], r[1], r[2]])
+	scene.process_mode = Node.PROCESS_MODE_INHERIT
+
+
+func _set_shown(n: Node, on: bool) -> void:
+	if n is WorldEnvironment:
+		var env := (n as WorldEnvironment).environment
+		if env != null:
+			if not on:
+				n.set_meta(&"glow_was", env.glow_enabled)
+			env.glow_enabled = bool(n.get_meta(&"glow_was", true)) if on else false
+	elif n is CanvasLayer:
+		(n as CanvasLayer).visible = on
+	elif n is CanvasItem:
+		(n as CanvasItem).visible = on
+	elif n is Light2D:
+		(n as Light2D).enabled = on
+
+
 func _hud_bisect(scene: Node) -> void:
 	var groups := {}  # kind -> [CanvasItem]: every overlay item of that kind (script, else class + its parent's kind)
 	for layer in scene.find_children("*", "CanvasLayer", true, false):
@@ -352,7 +463,30 @@ func _case(quality: String, label: String, what: String) -> void:
 					p.call("set_costume", x.substr(8))
 	for i in WARM:
 		await get_tree().process_frame
-	if exps.has("shot-island") and what == "map":  # (a look: the island held still, one shot; with no-merge, the A/B)
+	if exps.has("shot-models"):  # (a look: a row of models close up by the start, for the merge's A/B)
+		var wmn: Node = scene.find_child("WorldMap", true, false)
+		if wmn == null:
+			wmn = scene
+		var pl3: Variant = wmn.get("players")
+		var p0: Node3D = (pl3 as Array)[0] if pl3 is Array and not (pl3 as Array).is_empty() and (pl3 as Array)[0] is Node3D else null
+		print("BENCH shot-models: player %s in %s" % [str(p0), wmn.name])
+		if p0 != null:
+			var cam := get_viewport().get_camera_3d()
+			var right := cam.global_basis.x.normalized() if cam != null else Vector3.RIGHT
+			var toward := (cam.global_position - p0.global_position) if cam != null else Vector3.BACK
+			toward.y = 0.0
+			toward = toward.normalized()
+			var types := ["boss_chicken", "chick", "walker_slime", "seed_acorn", "boss_bull", "hopper_frog"]
+			for i in types.size():
+				if not BossModel.has_model(types[i]):
+					continue
+				var bm := BossModel.new(types[i])
+				wmn.add_child(bm)
+				bm.global_position = p0.global_position + toward * 2.5 + right * (float(i) - 2.5) * 1.6 + Vector3(0, -0.6, 0)
+				bm.scale *= 0.55 if types[i].begins_with("boss_") else 1.0
+				bm.face_now(toward)
+				bm.play("idle", 0.0)
+	if exps.has("shot-island"):  # (a look: the island held still, one shot; with no-merge, the A/B)
 		scene.process_mode = Node.PROCESS_MODE_DISABLED
 		for k in 5:
 			await get_tree().process_frame
@@ -402,7 +536,9 @@ func _case(quality: String, label: String, what: String) -> void:
 					b.x - m2.x, b.y - m2.y])
 		_js("window.__hud = %s;" % JSON.stringify("
 ".join(info)))
-	if exps.has("draws-bisect") and what == "map":  # (each 3D group on the island hidden in turn: the draws it costs)
+	if exps.has("2d-bisect") and what != "map":  # (each kind of 2D node turned off in turn: the frame's work it costs)
+		await _bisect_2d(scene)
+	if exps.has("draws-bisect"):  # (each 3D group hidden in turn: the draws it costs)
 		var groups: Array[Node3D] = []
 		for c in scene.get_children():
 			if c is Node3D and c.get_child_count() > 0:
@@ -410,8 +546,63 @@ func _case(quality: String, label: String, what: String) -> void:
 				for g in c.get_children():
 					if g is Node3D and g.get_child_count() > 3:
 						groups.append(g)
+		scene.process_mode = Node.PROCESS_MODE_DISABLED  # (held still: the draws steady)
+		for k in 10:
+			await get_tree().process_frame
 		var base := await _measure(40)
-		print("BENCH draws-bisect base %d draws" % base.x)
+		print("BENCH draws-bisect base %d draws (held still)" % base.x)
+		var casters := {}
+		for gi in scene.find_children("*", "GeometryInstance3D", true, false):
+			if (gi as GeometryInstance3D).is_visible_in_tree() and (gi as GeometryInstance3D).cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				var up: Node = gi.get_parent()
+				var owner_key := ""
+				while up != null and up != scene:
+					if up.get_script() != null and (up.get_script() as Script).resource_path != "":
+						owner_key = (up.get_script() as Script).resource_path.get_file()
+						break
+					up = up.get_parent()
+				var ck: String = gi.get_class() + " under " + owner_key
+				casters[ck] = int(casters.get(ck, 0)) + 1
+		for bm in scene.find_children("*", "Node3D", true, false).filter(func(x: Node) -> bool: return x.get_script() == BossModel):
+			var sizes: Array[float] = []
+			var whole := AABB()
+			for mi: MeshInstance3D in bm.find_children("*", "MeshInstance3D", true, false):
+				if mi.is_visible_in_tree() and mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+					var ab := mi.global_transform * mi.get_aabb()
+					sizes.append(ab.get_longest_axis_size())
+					whole = ab if sizes.size() == 1 else whole.merge(ab)
+			sizes.sort()
+			var shown: Array = bm.find_children("*", "GeometryInstance3D", true, false).filter(func(g: Node) -> bool: return (g as GeometryInstance3D).is_visible_in_tree())
+			print("BENCH bossparts %s type %s (in %s) in tree %s at %s: %d shown, %d casters, model %.2f" % [bm.name, str(bm.get("type")), bm.get_parent().name,
+				str((bm as Node3D).is_visible_in_tree()), str((bm as Node3D).global_position.snapped(Vector3.ONE)), shown.size(), sizes.size(), whole.get_longest_axis_size()])
+		var ckeys := casters.keys()
+		ckeys.sort_custom(func(a: String, b: String) -> bool: return casters[a] > casters[b])
+		for ck: String in ckeys.slice(0, 15):
+			print("BENCH casters %4d  %s" % [casters[ck], ck])
+		var kinds := {}  # (the world's own children, by kind: many small ones hidden together)
+		var wm: Node = scene.find_child("WorldMap", true, false)
+		if wm == null:
+			wm = scene
+		for c in wm.get_children():
+			if c is Node3D:
+				var key := c.get_class() + ":" + str(c.name).rstrip("0123456789@_").lstrip("@")
+				if c.get_script() != null and (c.get_script() as Script).resource_path != "":
+					key = (c.get_script() as Script).resource_path.get_file() + ":" + key
+				if not kinds.has(key):
+					kinds[key] = []
+				(kinds[key] as Array).append(c)
+		for key: String in kinds:
+			var list: Array = (kinds[key] as Array).filter(func(n: Node3D) -> bool: return n.visible)
+			if list.is_empty():
+				continue
+			for n: Node3D in list:
+				n.visible = false
+			var m := await _measure(20)
+			for n: Node3D in list:
+				n.visible = true
+			if base.x - m.x >= 3:
+				print("BENCH draws-kind %4d draws  %-44s x%d" % [base.x - m.x, key, list.size()])
+		scene.process_mode = Node.PROCESS_MODE_INHERIT
 		for g in groups:
 			var was := g.visible
 			g.visible = false

@@ -22,6 +22,16 @@ const AIR_DAMP := 10.0    # (...that settles in about half a second)
 
 var _level: Level = null
 var _still_at := Vector2.INF  # where the body stood when its lean last settled (it rests until it moves)
+var _placing := false  # (our own lean being set: not the body moving)
+
+
+func _ready() -> void:
+	set_notify_transform(true)  # (settled, it sleeps - no call a frame - till the body moves it: _notification)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSFORM_CHANGED and not _placing and not is_processing():
+		set_process(true)
 
 
 func _process(delta: float) -> void:
@@ -60,10 +70,15 @@ func _process(delta: float) -> void:
 		_spin += (-AIR_STIFF * _angle - AIR_DAMP * _spin) * delta
 		_angle += _spin * delta
 		_gap = lerpf(_gap, 0.0, 1.0 - exp(-8.0 * delta))
+	_placing = true
 	rotation = _angle
 	position = pivot + Vector2(0.0, _gap) - pivot.rotated(_angle)  # turn about the feet
-	var settled := on_ground and absf(_angle - target_a) < 0.0005 and absf(_gap - target_gap) < 0.05
+	_placing = false
+	var settled := on_ground and absf(_angle - target_a) < 0.0005 and absf(_gap - target_gap) < 0.05 \
+		or not on_ground and absf(_angle) < 0.0005 and absf(_spin) < 0.01 and _gap < 0.05  # (upright in the air: a coin, a flyer)
 	_still_at = body.global_position if settled else Vector2.INF
+	if settled:
+		set_process(false)  # (asleep till the body moves)
 
 
 ## Standing on something: a moving body on the floor, or one placed on the ground for good
