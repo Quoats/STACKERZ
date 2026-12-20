@@ -712,6 +712,7 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 			var at := m.cell_top(hill)
 			cross(statics, at, Scripture.short_for(str(m.path)))
 			box_collider(solids, at + Vector3(0, 1.3, 0), Vector3(0.3, 2.6, 0.3))
+			parent.add_child(Glory.new(at))  # (its soft golden light and doves: moving, so not merged into the statics)
 	FlowerModels.disk_write()  # (what was built for the first time: kept for the next visit)
 	if MERGE_STATICS or bool(state.get("merge", false)):
 		HitchLog.mark("  build: props placed")
@@ -2356,6 +2357,70 @@ static func cross(parent: Node3D, at: Vector3, verse: Array = []) -> void:
 		over.width = 520.0
 		over.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		over.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+
+## The hilltop cross's glory: a soft golden glow behind it (a camera-facing quad, additive, no light: cheap on a
+## phone) and three white doves circling over it. Presentation only.
+class Glory extends Node3D:
+	var _doves: Array[Node3D] = []
+	var _t := 0.0
+
+	func _init(at: Vector3) -> void:
+		name = "Glory"
+		position = at
+		var glow := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(4.2, 4.2)
+		glow.mesh = q
+		glow.position = Vector3(0, 2.1, 0)
+		glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mat := ShaderMaterial.new()
+		mat.shader = _glow_shader()
+		glow.material_override = mat
+		add_child(glow)
+		for i in 3:
+			var dove := Node3D.new()
+			var white := Color(0.98, 0.98, 1.0)
+			MapBuilder._part(dove, MapBuilder._slab(Vector3(0.26, 0.12, 0.12)), Vector3.ZERO, white)                       # body
+			MapBuilder._part(dove, MapBuilder._slab(Vector3(0.1, 0.1, 0.1)), Vector3(0.16, 0.05, 0), white)                # head
+			MapBuilder._part(dove, MapBuilder._slab(Vector3(0.06, 0.03, 0.04)), Vector3(0.23, 0.04, 0), Color(1.0, 0.7, 0.3))  # beak
+			MapBuilder._part(dove, MapBuilder._slab(Vector3(0.1, 0.03, 0.12)), Vector3(-0.17, 0.02, 0), white.darkened(0.08))  # tail
+			for side in [-1.0, 1.0]:
+				MapBuilder._part(dove, MapBuilder._slab(Vector3(0.14, 0.03, 0.26)), Vector3(0.0, 0.05, side * 0.18), white.darkened(0.04))  # wings
+			add_child(dove)
+			_doves.append(dove)
+
+	func _process(delta: float) -> void:
+		_t += delta
+		for i in _doves.size():
+			var a := _t * 0.55 + TAU * float(i) / float(_doves.size())
+			var r := 1.7 + 0.25 * sin(_t * 0.8 + float(i))
+			var d := _doves[i]
+			d.position = Vector3(cos(a) * r, 3.4 + 0.3 * sin(_t * 1.3 + float(i) * 2.0), sin(a) * r)
+			d.rotation = Vector3(0.0, -a - PI * 0.5 + PI, 0.25 * sin(_t * 7.0 + float(i)))
+
+	static var _shader_res: Shader
+
+	static func _glow_shader() -> Shader:
+		if _shader_res == null:
+			_shader_res = Shader.new()
+			_shader_res.code = """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, shadows_disabled, depth_draw_never, fog_disabled;
+void vertex() {
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+}
+void fragment() {
+	vec2 q = UV * 2.0 - 1.0;
+	float r = length(q);
+	float glow = pow(clamp(1.0 - r, 0.0, 1.0), 2.2);
+	float a = atan(q.y, q.x);
+	float rays = 0.5 + 0.5 * sin(a * 12.0 + TIME * 0.6);
+	float k = glow * (0.55 + 0.45 * rays * smoothstep(0.1, 0.5, r));
+	ALBEDO = vec3(1.0, 0.82, 0.4) * k * 0.7;
+}
+"""
+		return _shader_res
 
 
 ## The island's highest dry, flat cell with nothing on it (Vector2i(-1, -1): none): where its cross stands.

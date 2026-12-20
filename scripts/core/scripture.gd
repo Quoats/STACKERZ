@@ -28,6 +28,34 @@ const VERSES: Array[Array] = [
 	["Come unto me, all ye that labour and are heavy laden, and I will give you rest.", "Matthew 11:28"],
 	["He is not here: for he is risen, as he said.", "Matthew 28:6"],
 	["The grace of our Lord Jesus Christ be with you all. Amen.", "Revelation 22:21"],
+	["The LORD is my light and my salvation; whom shall I fear?", "Psalm 27:1"],
+	["Be still, and know that I am God.", "Psalm 46:10"],
+	["O taste and see that the LORD is good: blessed is the man that trusteth in him.", "Psalm 34:8"],
+	["Make a joyful noise unto the LORD, all ye lands.", "Psalm 100:1"],
+	["Delight thyself also in the LORD; and he shall give thee the desires of thine heart.", "Psalm 37:4"],
+	["Blessed are the peacemakers: for they shall be called the children of God.", "Matthew 5:9"],
+	["Blessed are the pure in heart: for they shall see God.", "Matthew 5:8"],
+	["With God all things are possible.", "Matthew 19:26"],
+	["Lo, I am with you alway, even unto the end of the world.", "Matthew 28:20"],
+	["Suffer little children to come unto me, and forbid them not: for of such is the kingdom of God.", "Mark 10:14"],
+	["I am the light of the world: he that followeth me shall not walk in darkness.", "John 8:12"],
+	["A new commandment I give unto you, That ye love one another.", "John 13:34"],
+	["If God be for us, who can be against us?", "Romans 8:31"],
+	["Be not overcome of evil, but overcome evil with good.", "Romans 12:21"],
+	["And now abideth faith, hope, charity, these three; but the greatest of these is charity.", "1 Corinthians 13:13"],
+	["Let all your things be done with charity.", "1 Corinthians 16:14"],
+	["Be kind one to another, tenderhearted, forgiving one another.", "Ephesians 4:32"],
+	["Children, obey your parents in the Lord: for this is right.", "Ephesians 6:1"],
+	["Casting all your care upon him; for he careth for you.", "1 Peter 5:7"],
+	["God is love.", "1 John 4:8"],
+	["They that wait upon the LORD shall renew their strength; they shall mount up with wings as eagles.", "Isaiah 40:31"],
+	["Fear thou not; for I am with thee.", "Isaiah 41:10"],
+	["Rejoice not against me, O mine enemy: when I fall, I shall arise.", "Micah 7:8"],
+]
+
+## Said when a course is cleared (with a verse under it).
+const PRAISE: Array[String] = [
+	"Thanks be to God!", "Praise the Lord!", "Glory to God in the highest!", "Hallelujah!", "God is good!",
 ]
 
 ## Now and then on the loading screen instead of a verse (about one load in three).
@@ -71,6 +99,16 @@ static func loading_line() -> String:
 	if randi() % 3 == 0:
 		return REMINDERS[randi() % REMINDERS.size()]
 	return line(any())
+
+
+## Today's verse (the same one all day, a new one tomorrow): the title's.
+static func of_the_day() -> Array:
+	return VERSES[posmod(int(Time.get_unix_time_from_system() / 86400.0), VERSES.size())]
+
+
+## A course clear's praise: "Praise the Lord!"
+static func praise() -> String:
+	return PRAISE[randi() % PRAISE.size()]
 
 
 ## A verse as one line of text: "words" - Where.

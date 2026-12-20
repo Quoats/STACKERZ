@@ -21,8 +21,12 @@ const KINDS := ["fire", "laser", "bubble", "hammer", "arrow", "sun_disc"]
 ## How close a shot has to pass to hit, in map units: wider than a level's (out here a shot has a whole extra
 ## axis to miss by), and every shot is aimed a little (AIM_CONE) at an enemy ahead of you.
 const REACH := {"fire": 0.5, "laser": 0.45, "bubble": 0.65, "hammer": 0.55, "arrow": 0.45, "sun_disc": 0.6}
-const AIM_CONE := 0.78       # cos of how far off your facing a shot still turns toward an enemy (about 40 degrees)
-const AIM_RANGE := 11.0      # ...this close
+const AIM_CONE := 0.64       # cos of how far off your facing a shot still turns toward an enemy (about 50 degrees)
+const AIM_KEEP := 0.3        # ...and once your shot has locked on, it stays locked this far off (about 72 degrees)
+const AIM_RANGE := 11.0      # ...this close (a lock holds a little further: AIM_HOLD)
+const AIM_HOLD := 1.25
+const AIM_UP := 5.0          # targets this far above or below you still count
+const AIM_SIDE := 1.6        # how much being off-centre counts against a target, against being near (the best: both)
 const FEW_FOES := 2          # this few enemies in a throw's range: it locks on the nearest, even behind you
 const BUBBLE_R := 0.32       # a bubble's size flying (it grows round an enemy it catches)
 const ARROW_LIFE := 3.0
@@ -35,6 +39,7 @@ var world: Node            # the WorldMap
 var enemies: MapEnemies
 var bolts: Array[Dictionary] = []
 var cooldown: Dictionary = {}   # slot -> seconds before their next shot
+var lock: Dictionary = {}       # slot -> {foe} or {player}: what their last shot locked onto (it sticks while it stays in reach)
 var _parent: Node3D
 
 
@@ -64,6 +69,12 @@ func fire(p: MapPlayer) -> bool:
 	fwd = fwd.normalized() if fwd.length_squared() > 0.0001 else Vector3.RIGHT
 	var from := p.global_position + Vector3.UP * 0.25 + fwd * 0.45
 	var target := aim_target(p, fwd, from, pvp_on())
+	if target.has("foe"):  # (the next shot sticks to it: AIM_KEEP)
+		lock[p.slot] = {foe = target.foe}
+	elif target.has("player"):
+		lock[p.slot] = {player = target.player}
+	else:
+		lock.erase(p.slot)
 	if not target.is_empty():  # (a little help: toward the enemy - or with PvP on, the player - you're facing)
 		var aim_at: Vector3 = target.mid
 		var to := Vector3(aim_at.x - from.x, 0.0, aim_at.z - from.z)
@@ -144,15 +155,18 @@ func pvp_on() -> bool:
 ## What a shot or a throw helps itself toward: the nearest live enemy - and with `players_too`, player or bot
 ## that isn't on your side - within `range` and AIM_CONE of `fwd`. {mid (its middle), vel, foe | player}, or {}.
 func aim_target(p: MapPlayer, fwd: Vector3, from: Vector3, players_too: bool, range := AIM_RANGE, any_side := false) -> Dictionary:
+	var held := _held_lock(p, fwd, from, players_too, range)
+	if not held.is_empty():
+		return held
 	var out := {}
-	var best_d := range
+	var best := INF
 	if any_side and enemies != null:  # (a throw: with only one or two enemies about, the nearest, whichever way you face)
 		var near: Array = []
 		for f in enemies.foes:
 			if not f.alive or f.state == MapEnemies.State.DYING or f.state == MapEnemies.State.HIDDEN or f.bubbled:
 				continue
 			var dist := Vector2(f.at.x - from.x, f.at.z - from.z).length()
-			if dist >= 0.05 and dist <= range and absf(f.at.y - p.global_position.y) <= 4.0:
+			if dist >= 0.05 and dist <= range and absf(f.at.y - p.global_position.y) <= AIM_UP:
 				near.append([dist, f])
 		if near.size() >= 1 and near.size() <= FEW_FOES:
 			near.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
@@ -164,24 +178,69 @@ func aim_target(p: MapPlayer, fwd: Vector3, from: Vector3, players_too: bool, ra
 				continue
 			var d := Vector3(f.at.x - from.x, 0.0, f.at.z - from.z)
 			var dist := d.length()
-			if dist < 0.05 or dist > best_d or absf(f.at.y - p.global_position.y) > 4.0:
+			if dist < 0.05 or dist > range or absf(f.at.y - p.global_position.y) > AIM_UP:
 				continue
-			if d.normalized().dot(fwd) >= AIM_CONE:
+			var dot := d.normalized().dot(fwd)
+			var score := _aim_score(dist, dot)
+			if dot >= AIM_CONE and score < best:
 				out = {mid = f.at + Vector3.UP * f.tall * 0.5, vel = Vector3.ZERO, foe = f}
-				best_d = dist
+				best = score
 	if players_too:
 		for q: MapPlayer in world.players:
-			if q == p or q.out or q.bubble or q.carrier != null or q.is_queued_for_deletion() or MapStacking.same_stack(p, q):
-				continue
-			if Session.teams_on() and Session.team_of(p.slot) != 0 and Session.team_of(p.slot) == Session.team_of(q.slot):
+			if not _player_aimable(p, q):
 				continue
 			var d := Vector3(q.global_position.x - from.x, 0.0, q.global_position.z - from.z)
 			var dist := d.length()
-			if dist < 0.05 or dist > best_d or absf(q.global_position.y - p.global_position.y) > 4.0:
+			if dist < 0.05 or dist > range or absf(q.global_position.y - p.global_position.y) > AIM_UP:
 				continue
-			if d.normalized().dot(fwd) >= AIM_CONE:
+			var dot := d.normalized().dot(fwd)
+			var score := _aim_score(dist, dot)
+			if dot >= AIM_CONE and score < best:
 				out = {mid = q.global_position, vel = q.velocity, player = q}
-				best_d = dist
+				best = score
+	return out
+
+
+## Near and straight ahead beats far, or near but off to the side (lower is better).
+static func _aim_score(dist: float, dot: float) -> float:
+	return dist * (1.0 + (1.0 - dot) * AIM_SIDE)
+
+
+static func _foe_aimable(f) -> bool:
+	return f.alive and f.state != MapEnemies.State.DYING and f.state != MapEnemies.State.HIDDEN and not f.bubbled
+
+
+func _player_aimable(p: MapPlayer, q: MapPlayer) -> bool:
+	if q == p or q.out or q.bubble or q.carrier != null or q.is_queued_for_deletion() or MapStacking.same_stack(p, q):
+		return false
+	return not (Session.teams_on() and Session.team_of(p.slot) != 0 and Session.team_of(p.slot) == Session.team_of(q.slot))
+
+
+## What `p`'s last shot locked onto, while it's still there, in reach and not too far off their facing ({} if not).
+func _held_lock(p: MapPlayer, fwd: Vector3, from: Vector3, players_too: bool, range: float) -> Dictionary:
+	var l: Dictionary = lock.get(p.slot, {})
+	if l.is_empty():
+		return {}
+	var at := Vector3.ZERO
+	var out := {}
+	if l.has("foe"):
+		var f = l.foe
+		if enemies == null or not enemies.foes.has(f) or not _foe_aimable(f):
+			return {}
+		at = f.at
+		out = {mid = f.at + Vector3.UP * f.tall * 0.5, vel = Vector3.ZERO, foe = f}
+	elif l.has("player"):
+		var q: MapPlayer = l.player
+		if not players_too or not is_instance_valid(q) or not world.players.has(q) or not _player_aimable(p, q):
+			return {}
+		at = q.global_position
+		out = {mid = q.global_position, vel = q.velocity, player = q}
+	var d := Vector3(at.x - from.x, 0.0, at.z - from.z)
+	var dist := d.length()
+	if dist < 0.05 or dist > range * AIM_HOLD or absf(at.y - p.global_position.y) > AIM_UP:
+		return {}
+	if d.normalized().dot(fwd) < AIM_KEEP:
+		return {}
 	return out
 
 
@@ -846,4 +905,10 @@ func state_values() -> PackedFloat64Array:
 	slots.sort()
 	for slot in slots:
 		v.append_array(PackedFloat64Array([slot, cooldown[slot]]))
+	var locked := lock.keys()
+	locked.sort()
+	for slot in locked:
+		var l: Dictionary = lock[slot]
+		v.append_array(PackedFloat64Array([slot, enemies.foes.find(l.foe) if l.has("foe") else -1,
+			(l.player as MapPlayer).slot if l.has("player") and is_instance_valid(l.player) else -1]))
 	return v

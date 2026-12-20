@@ -1662,6 +1662,7 @@ func _show_game_over() -> void:
 	Sfx.play(&"game_over")
 	hud.show_panel("GAME OVER", ["Everyone is out of lives!", "",
 		"Lives are back to %d - your progress is kept." % Tuning.START_LIVES, "",
+		"\"When I fall, I shall arise.\"  - Micah 7:8", "",
 		"Back to the map..." if _to_map() else "Back to the lobby..."])
 
 
@@ -3587,6 +3588,8 @@ func _show_results() -> void:
 		ranks.append("%d.  %s  %s" % [i + 1, Session.tag_of(_finish_order[i]), Session.look_name(_player(_finish_order[i]).color)])
 	lines.append_array(ranked_rows(ranks))
 	var next := "Back to the editor..." if from_editor else ("Back to the map..." if _to_map() else ("Next level..." if Session.has_next_level() else "All levels clear!"))
+	lines.append("")
+	lines.append(Scripture.praise())
 	lines.append("")
 	lines.append(next)
 	hud.show_panel("Course Clear!", lines)

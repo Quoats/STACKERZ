@@ -779,6 +779,8 @@ func _make_blessing() -> Control:
 	row.add_child(words)
 	col.add_child(row)
 	var verse := Hud.make_label(18, Color(1.0, 0.95, 0.8, 0.55))
-	verse.text = Scripture.line(["The LORD bless thee, and keep thee.", "Numbers 6:24"])
+	verse.text = "\"The LORD bless thee, and keep thee.\"  - Numbers 6:24\nToday: " + Scripture.line(Scripture.of_the_day())
+	verse.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	verse.custom_minimum_size.x = 760.0
 	col.add_child(verse)
 	return col
