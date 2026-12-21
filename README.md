@@ -2818,3 +2818,12 @@ are saved in the progress file's "achievements" section.
 
 - **Light and Dark move with play**: your circle of Light now grows from what you do: beating enemies and bosses, collecting coins, finds and 1-UPs, and exploring somewhere new. That light stays. Hits, lost lives and sins darken it, and the darkness fades again by itself, because the light is always greater. A sin's burden still keeps you in the Dark until you repent at a chapel and do something good.
 - **The dark bubble**: run out of lives and you come back to the island in a dark bubble at the chapel, with 0 lives. A player in the Light with a life to spare can lift you out by touching it, giving you one of their lives. A player in the Dark has to repent first. If no one can come for you, grace lifts you out with your lives back.
+
+## v121 notes
+
+- **Day and night**: a clock now runs on the islands and in levels (a whole day takes 16 minutes of play). At night the islands turn moonlit, and the time shows at the top of the screen. A level's version is picked at its door: the Dark version by sin or by night, the Light version otherwise.
+- **Each version's own look**: the Dark version drains and dims the level under a cold violet, its torches and coins still glowing through. The Light version lifts the shadows and turns purples into sky and teal under a warm sun, so the same cave becomes a bright crystal cave. Inside each player's circle their own side shows: a burdened player carries the Dark round them even in a Light level, and a player of Light carries the Light into a Dark one, while everyone still plays together.
+- **Light and Dark coins**: three of each in every level, in different places. Light coins show in the Light version (or round a player of Light), Dark coins in the Dark version (or round a burdened player). Find all three of a kind for a 1-UP.
+- **More good deeds and sins**: rescuing a friend's bubble, freeing a caged sprout and beating a boss are good deeds in levels too, and so are kind words in chat ("thank you", "sorry", "God bless"). Knocking out a friend in a level is a sin: "Love your neighbor as yourself."
+- **The soul orb**: each player's HUD card has a pearl that shifts live between violet dark and orange sun with their Light and Dark.
+- **Smaller download**: the GitHub page's pictures no longer go into the game.
