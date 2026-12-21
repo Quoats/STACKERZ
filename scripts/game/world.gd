@@ -209,6 +209,9 @@ func _ready() -> void:
 		level = Level.load_file(level_key)
 		if Session.race and Session.play_path == "" and not Session.from_map and level.minigame.is_empty():
 			level.minigame = Session.race_rules()  # (Race mode: this campaign level, as a race to its goal)
+	if not Session.from_map:  # (from the lobby: the Dark version by night, the Light by day - fixed for this run)
+		Session.level_realm = "" if not Session.experimental() or from_editor or not level.minigame.is_empty() or level.width < 24 \
+			else ("dark" if Session.is_night() else "light")
 	Styles.set_level_style(level.play_style())  # (players, HUD and the rest drawn as the level is, not in 3D)
 	level.process_mode = Node.PROCESS_MODE_PAUSABLE
 	level.block_hit.connect(_on_block_hit)
@@ -341,7 +344,7 @@ func _ready() -> void:
 		(cams[peer] as StageCamera).track(who if not who.is_empty() else players, 0.0, true)
 	Lighting.build(self)  # presentation only (in a level's Dark or Light version too: Lighting.realm)
 	add_child(OffscreenLens.new(self))  # presentation only: the stragglers' magnifying lenses
-	if level.minigame.is_empty():  # (each player's circle of Light or Dark: not in a versus game)
+	if level.minigame.is_empty() and Session.experimental():  # (each player's circle of Light or Dark: not in a versus game)
 		var soul_light := SoulLight.new(func() -> Array:
 			var out: Array = []
 			for p in players:
@@ -1273,6 +1276,7 @@ func _tick(dt: float) -> void:
 			elapsed += dt
 			if minigame == null:
 				Session.day_tick(dt)  # (the day goes by in a level too)
+				_deeds_tick(dt)
 			if speedrun and tick_count % GhostRunner.RATE == 0 and not players.is_empty():
 				_ghost_rec.append(players[0].position)
 	hud.set_time(minigame.clock() if minigame != null else elapsed)
@@ -1556,6 +1560,7 @@ func _bubble_requests() -> void:
 		if asked and not p.dead and not p.is_warping() and not p.finished:
 			if players.any(func(o: Player) -> bool: return o != p and not o.dead):
 				p.enter_bubble(p.position + Vector2(0, -24))
+				_neglect_t[p.slot] = -1e9  # (in on purpose, to be carried: no one's neglecting them)
 				Sfx.play(&"bubble", p.position)
 
 
@@ -1683,7 +1688,7 @@ func _show_game_over() -> void:
 	Music.stop(0.3)
 	Sfx.play(&"game_over")
 	hud.show_panel("GAME OVER", ["Everyone is out of lives!", "",
-		("You'll wake in dark bubbles at the chapel - but the light is always greater." if _to_map()
+		("You'll wake in dark bubbles at the chapel - but the light is always greater." if _to_map() and Session.experimental()
 			else "Lives are back to %d - your progress is kept." % Tuning.START_LIVES), "",
 		"\"Though I fall, I will rise again.\"  - Micah 7:8", "",
 		"Back to the map..." if _to_map() else "Back to the lobby..."])
@@ -1697,11 +1702,11 @@ func _save_lives(revive: bool) -> void:
 	if not lives_on:
 		return
 	Session.coin_meter = coin_meter
-	if _game_over and not _to_map():
+	if _game_over and not (_to_map() and Session.experimental()):
 		Session.lives.clear()
 		return
 	for p in players:
-		Session.lives[p.slot] = (0 if _to_map() else Tuning.START_LIVES) if revive and p.lives <= 0 else p.lives
+		Session.lives[p.slot] = (0 if _to_map() and Session.experimental() else Tuning.START_LIVES) if revive and p.lives <= 0 else p.lives
 
 
 ## An extra life. Out players stay out (a 1-up can't bring them back mid-level).
@@ -2663,10 +2668,44 @@ func faith_deed(p: Player, light: bool, text: String) -> void:
 		hud.flash("%s's burden is lifted - forgiven!" % Session.tag_of(p.slot), 2.5, null, Hud.GOOD)
 
 
+const CARRY_DEED := 4.0     # carrying a friend on your head this long (on the move): a good deed, once a level
+const NEGLECT_REACH := 640.0
+var _carry_t := {}          # slot -> seconds carrying a friend this level (-1: its deed's done)
+var _neglect_t := {}        # slot of a friend in a bubble -> seconds with someone near and no help
+
+## The deeds a level watches for as it goes (as MapFaith's on the islands): carrying a friend along, a good deed;
+## leaving a friend in their bubble with you right there, neglect ("Share each other's burdens").
+func _deeds_tick(dt: float) -> void:
+	for p in players:
+		if float(_carry_t.get(p.slot, 0.0)) >= 0.0 and p.carried != null and not p.dead and absf(p.velocity.x) > 40.0:
+			_carry_t[p.slot] = float(_carry_t.get(p.slot, 0.0)) + dt
+			if float(_carry_t[p.slot]) >= CARRY_DEED:
+				_carry_t[p.slot] = -1.0
+				faith_deed(p, true, "")
+				if not p.is_a_bot():
+					hud.flash("%s carried a friend along: a good deed.  \"Carry each other's burdens.\" - Galatians 6:2"
+						% Session.tag_of(p.slot), 2.5, null, Color(1.0, 0.82, 0.4))
+		if not p.bubble:
+			_neglect_t.erase(p.slot)
+			continue
+		var near: Array[Player] = []
+		for q in players:
+			if q != p and not q.dead and not q.bubble and q.position.distance_to(p.position) < NEGLECT_REACH:
+				near.append(q)
+		if near.is_empty():
+			continue
+		var was := float(_neglect_t.get(p.slot, 0.0))
+		_neglect_t[p.slot] = was + dt
+		if was < MapFaith.NEGLECT_TIME and was + dt >= MapFaith.NEGLECT_TIME:
+			for q in near:
+				faith_deed(q, false, "%s left %s in their bubble with no help: neglect. \"Share each other's burdens.\" - Galatians 6:2"
+					% [Session.tag_of(q.slot), Session.tag_of(p.slot)])
+
+
 ## Three Light coins and three Dark ones in every level (each version its own): the level's own if it has any, else
 ## placed here on its ground, spread along it - the Light ones in every other sixth, the Dark ones between.
 func _place_realm_coins() -> void:
-	if not level.minigame.is_empty() or level.width < 24:
+	if not level.minigame.is_empty() or level.width < 24 or not Session.experimental():
 		return
 	if level.entity_defs.any(func(d: Dictionary) -> bool: return str(d.get("type", "")) in ["light_coin", "dark_coin"]):
 		return

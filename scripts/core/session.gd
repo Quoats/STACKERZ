@@ -175,13 +175,13 @@ const DEFAULT_SETTINGS := {"volume": 1.0, "music": 0.7, "sfx": 0.9, "ambience": 
 	"editor_scale": 1.0, "editor_left_w": 300.0, "editor_right_w": 350.0, "editor_contrast": false,
 	"world_editor_edit3d": true, "world_editor_view": 2, "join_code": "", "names": {}, "cloud_code": "", "_styles_migrated": false, "_art3d": false, "lives": true, "rumble": true, "host_port": 7777, "join_ip": "127.0.0.1", "join_port": 7777,
 	"mode_3d": false, "pvp": false, "teams": false, "player_collision": true, "models": "auto", "art_style": "3d", "coin_drop": false,
-	"mini_pause": true, "idle_dances": true, "any_start": true, "spin_kills": false, "enemies_follow": false, "offscreen_ko": false, "infinite_lives": false, "stick_pound": false, "stick_jump": false, "touch_controls": "auto", "touch_size": "t_100", "touch_alpha": 0.5, "hats_3d": true, "quality": "high", "performance": false, "shadows": true,
+	"mini_pause": true, "idle_dances": true, "any_start": true, "spin_kills": false, "enemies_follow": false, "offscreen_ko": false, "infinite_lives": false, "experimental": false, "stick_pound": false, "stick_jump": false, "touch_controls": "auto", "touch_size": "t_100", "touch_alpha": 0.5, "hats_3d": true, "quality": "high", "performance": false, "shadows": true,
 	"players_style": "3d", "hats_style": "3d", "pets_style": "3d", "enemies_style": "3d", "items_style": "3d", "hud_style": "3d", "cam_zoom": 0.0, "ui_size": "ui_auto", "render_scale": "res_auto", "double_tap_sprint": false, "wii_tilt": true, "cam_p1": true, "cam_p2": false, "cam_p3": false, "cam_p4": false,
 	"separate_keyboards": false, "main_keyboard": "", "mouse_links": {}, "phone_defaults": false, "auto_update": true,
 	"players": {}, "wear": {}}
 ## Settings that change the game itself, not just this machine: online, the host's decide (host_rules).
 const RULES: Array[String] = ["lives", "pvp", "teams", "player_collision", "coin_drop", "spin_kills", "enemies_follow", "any_start",
-	"offscreen_ko", "infinite_lives", "mode_3d"]
+	"offscreen_ko", "infinite_lives", "mode_3d", "experimental"]
 ## Teams (the "teams" rule): name, colour. Team 0 is nobody's, so it's against everyone.
 const TEAMS := [["No team", Color(0.8, 0.82, 0.88)], ["Red", Color(0.95, 0.27, 0.27)], ["Blue", Color(0.3, 0.55, 1.0)],
 	["Green", Color(0.3, 0.85, 0.4)], ["Yellow", Color(1.0, 0.85, 0.25)]]
@@ -1943,15 +1943,26 @@ func realm_coins_found(place: String, dark: bool) -> int:
 	return c
 
 
+## The "experimental" rule: the Day and Night and Light and Dark update (the clock, the levels' versions and their
+## look, each player's circle and orb, Light and Dark coins, the dark bubble). Off: none of it; the blessings,
+## verses, chapels, deeds and the story stay. Online, the host's.
+func experimental() -> bool:
+	return bool(rule("experimental"))
+
+
 func day_clock() -> float:
 	return float(faith.get("clock", 0.32))
 
 
 func day_tick(dt: float) -> void:
+	if not experimental():
+		return
 	faith["clock"] = fposmod(day_clock() + dt / DAY_LENGTH, 1.0)
 
 
 func is_night() -> bool:
+	if not experimental():
+		return false
 	var h := day_clock() * 24.0
 	return h >= 19.0 or h < 5.0
 

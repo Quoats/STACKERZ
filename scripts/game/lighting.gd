@@ -242,7 +242,7 @@ static func build(world: World) -> void:
 
 ## The level's version as the party came into it from an island: "dark", "light", or "" (from the lobby).
 static func realm() -> String:
-	return Session.level_realm if Session.from_map else ""
+	return Session.level_realm  # (set as the level starts: by sin or night from an island, by the clock from the lobby)
 
 
 ## A theme's look in the level's Dark version (dim, cold, drained, the players' own light all there is to see

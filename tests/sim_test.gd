@@ -22,6 +22,7 @@ var left_to := ""              # the scene the World tried to change to
 func _ready() -> void:
 	Session.persist = false
 	Session.settings = Session.DEFAULT_SETTINGS.duplicate()  # (not whatever this machine's player last chose)
+	Session.settings["experimental"] = true  # (the Day and Night, Light and Dark update's own checks too)
 	Session.skip_intros = true
 	Session.unlocked = 1
 	Session.settings["lives"] = false  # classic respawns; _lives_tests turns NSMBW lives on
@@ -2620,8 +2621,11 @@ func _lives_tests() -> void:
 	check(world.level.width < 24 or rcoins.size() >= 2, "Light and Dark coins placed in a level without any (%d)" % rcoins.size())
 	var keep_faith: Dictionary = Session.faith.duplicate(true)
 	Session.faith["burden"] = {0: [0, 0]}
+	var keep_realm := Session.level_realm
+	Session.level_realm = ""  # (no version all round: only their own sides)
 	check(world.realm_coin_for(p(0), true) and not world.realm_coin_for(p(0), false) and world.realm_coin_for(p(1), false)
 		and not world.realm_coin_for(p(1), true), "...a burdened player takes Dark ones, a player of Light the Light ones")
+	Session.level_realm = keep_realm
 	Session.faith["clock"] = 0.5
 	Session.day_tick(Session.DAY_LENGTH * 0.4)
 	check(Session.is_night() and absf(Session.day_clock() - 0.9) < 0.001 and Session.clock_text().begins_with("9:3") and Session.clock_text().ends_with("PM"),
@@ -2633,6 +2637,29 @@ func _lives_tests() -> void:
 	check(Session.faith_burdened(0), "knocking a friend out in a level: a sin (hurting others)")
 	world.faith_deed(p(0), true, "")
 	check(Session.faith_deeds(0)[0] == 1, "...and good deeds count in levels too")
+	Session.faith = {}
+	world._carry_t.clear()
+	p(0).carried = p(1)
+	p(0).velocity.x = 300.0
+	for i in 250:
+		world._deeds_tick(1.0 / 60.0)
+	p(0).carried = null
+	check(Session.faith_deeds(0)[0] == 1, "carrying a friend along a while: a good deed (%s)" % str(Session.faith_deeds(0)))
+	world._neglect_t[1] = -1e9
+	p(1).bubble = true
+	for i in 30:
+		world._deeds_tick(1.0)
+	p(1).bubble = false
+	check(not Session.faith_burdened(0), "...a friend in a bubble on purpose isn't neglected")
+	check((Lighting.realm() in ["light", "dark"]) == (world.level.width >= 24 and world.level.minigame.is_empty()),
+		"a level from the lobby has its version by the clock (%s)" % Lighting.realm())
+	Session.settings["experimental"] = false
+	var c_off := Session.day_clock()
+	Session.day_tick(600.0)
+	Session.faith["clock"] = 0.95
+	check(Session.day_clock() == 0.95 and not Session.is_night() and c_off == c_off,
+		"the Experimental rule off: no clock, no night (nor the rest of the update)")
+	Session.settings["experimental"] = true
 	check(Sins.kind("thank you so much!") and Sins.kind("God bless") and not Sins.kind("thanks idiot") and not Sins.kind("hello"),
 		"kind words in chat are a good deed")
 	Session.faith = keep_faith

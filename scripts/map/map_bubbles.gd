@@ -105,6 +105,11 @@ func _sit_out(p: MapPlayer) -> void:
 func place_dark() -> void:
 	if not Session.lives_enabled() or map.in_section() or map.game != null:
 		return
+	if not Session.experimental():  # (the dark bubble's the experimental update's: lives back, as before)
+		for p: MapPlayer in map.players:
+			if Session.lives_of(p.slot) <= 0:
+				Session.lives[p.slot] = Tuning.START_LIVES
+		return
 	var home := _home()
 	for p: MapPlayer in map.players:
 		if Session.lives_of(p.slot) > 0:
@@ -205,6 +210,9 @@ func tick(dt: float) -> void:
 		else:
 			if t > 0.0 and t < TAP and free_player(p) and map.players.any(func(o: MapPlayer) -> bool: return o != p and free_player(o)):
 				enter(p)  # (a tap: in on purpose)
+				var f: MapFaith = map.get("faith")
+				if f != null:
+					f.bubble_t[p.slot] = -1e9  # (no one's neglecting them)
 				Sfx.play(&"bubble", p.global_position)
 			_held[p.slot] = 0.0
 	for s in _hint.keys():

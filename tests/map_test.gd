@@ -36,6 +36,7 @@ func _ready() -> void:
 		return
 	Session.persist = false
 	Session.settings = Session.DEFAULT_SETTINGS.duplicate()  # (not whatever this machine's player last chose)
+	Session.settings["experimental"] = true  # (the Day and Night, Light and Dark update's own checks too)
 	Session.settings.mini_pause = false  # (the little menus have their own tests)
 	Session.skip_intros = true
 	Session.stats.clear()
@@ -3135,6 +3136,14 @@ func _faith_tests() -> void:
 	check(dark_lit < 0.0, "...but light earned never takes a burden away: that's a chapel's (%.2f)" % dark_lit)
 	await _dark_bubble_tests()
 	check(map_node.find_child("DayNight", false, false) != null, "an island has its day and night")
+	if not f.shadows.is_empty():
+		Session.faith["clock"] = 0.5
+		f._shadows_tick(0.0, [])
+		f.shadows[0].alive = false
+		Session.faith["clock"] = 0.9
+		f._shadows_tick(0.0, [])
+		check(bool(f.shadows[0].alive), "nightfall brings the shadows back")
+		f.hold = 0.0
 	var keep_clock := Session.day_clock()
 	Session.faith["clock"] = 0.95
 	check(Session.is_night() and DayNight.darkness(0.95) == 1.0 and DayNight.darkness(0.5) == 0.0, "...night at 10:48 PM, day at noon")

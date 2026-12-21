@@ -2827,3 +2827,12 @@ are saved in the progress file's "achievements" section.
 - **More good deeds and sins**: rescuing a friend's bubble, freeing a caged sprout and beating a boss are good deeds in levels too, and so are kind words in chat ("thank you", "sorry", "God bless"). Knocking out a friend in a level is a sin: "Love your neighbor as yourself."
 - **The soul orb**: each player's HUD card has a pearl that shifts live between violet dark and orange sun with their Light and Dark.
 - **Smaller download**: the GitHub page's pictures no longer go into the game.
+
+## v122 notes
+
+- **Experimental game rule**: everything from the Day and Night and Light and Dark updates is now behind a new "Experimental" toggle in Game rules, off by default while it's being worked on: the day and night clock, each level's Light and Dark versions and their look, the players' circles of Light and Dark and the HUD orb, the auras, Light and Dark coins, the night shadows and the dark bubble. The blessings, verses read aloud, chapels and prayer, deeds and sins, the Book and the Great White Throne all stay for everyone. Online, the host's setting decides.
+- **Fixed the broken look**: with Experimental on, bright parts of the screen (the sky, sunlit leaves, the water's shine) no longer turn black, and the Light version's look is much gentler. On the islands only the Dark shows round a burdened player.
+- **The shadows come out at night** (Experimental): nightfall brings back every shadow you drove away, and they see further and move faster. Pray at the chapel to carry the Light through the night.
+- **Your progress in Light and Dark** (Experimental): each level's card shows its Light and Dark coins and which version it is today, and the Book counts them and tells the time.
+- **More deeds in levels**: carrying a friend along is a good deed ("Carry each other's burdens"), and leaving a friend in their bubble with you right there is neglect. A bubble you hide in on purpose never counts, and nor does a dark bubble.
+- **Every level has its version** (Experimental): levels from the lobby play their Dark version by night and their Light version by day.

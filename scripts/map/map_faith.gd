@@ -87,6 +87,7 @@ const BORN := ["The Savior - yes, the Messiah, the Lord - has been born today in
 
 ## The whole team's armor (Session.faith): set as an island is built, read by the sim's hooks (MapPlayer, MapEnemies).
 static var shield_on := false
+var _night_was := false  # (the shadows' last tick was in the night: nightfall brings them back)
 static var current: MapFaith = null
 
 var world: Node
@@ -334,6 +335,18 @@ func in_chapel(at: Vector3) -> bool:
 
 func _shadows_tick(dt: float, lit: Array[MapPlayer]) -> void:
 	var sword := Session.faith_armor(5)
+	var night := Session.is_night()
+	if night and not _night_was:  # (nightfall: the shadows driven off come back, bolder - carry the light)
+		for s: Dictionary in shadows:
+			if not bool(s.alive):
+				s.alive = true
+				s.at = s.home
+				s.fade = 0.0
+		if not shadows.is_empty():
+			_say("Night falls, and the shadows come out. Pray at the chapel to carry the Light.\n\"The light shines in the darkness, and the darkness can never extinguish it.\" - John 1:5", 4.0)
+	_night_was = night
+	var see := SHADOW_SEE * (1.5 if night else 1.0)
+	var bold := 1.25 if night else 1.0
 	for i in shadows.size():
 		var s: Dictionary = shadows[i]
 		if not bool(s.alive):
@@ -361,7 +374,7 @@ func _shadows_tick(dt: float, lit: Array[MapPlayer]) -> void:
 			continue
 		# where it goes: from the light, to the nearest player who hasn't got it, else home
 		var target: MapPlayer = null
-		var best := SHADOW_SEE
+		var best := see
 		for p: MapPlayer in world.players:
 			if p.out or p.bubble:
 				continue
@@ -370,7 +383,7 @@ func _shadows_tick(dt: float, lit: Array[MapPlayer]) -> void:
 				best = d
 				target = p
 		var to := Vector3.ZERO
-		var speed := SHADOW_SPEED
+		var speed := SHADOW_SPEED * bold
 		if target != null and float(light_t.get(target.slot, 0.0)) > 0.0:
 			to = at - target.global_position
 			speed = SHADOW_FLEE
@@ -667,7 +680,7 @@ func pet_harmed(by: MapPlayer) -> void:
 ## A friend left in their bubble a long while, with you right there: neglect (each who was near, once).
 func _neglect_tick(dt: float) -> void:
 	for p: MapPlayer in world.players:
-		if not p.bubble:
+		if not p.bubble or p.dark:  # (a dark bubble waits for a player of Light: no one's neglecting it)
 			bubble_t.erase(p.slot)
 			continue
 		var near: Array[MapPlayer] = []
@@ -855,7 +868,7 @@ static func _flat(a: Vector3, b: Vector3) -> float:
 
 
 func state_values() -> PackedFloat64Array:
-	var v := PackedFloat64Array([shadows.size(), pickups.size(), int(dec.is_empty()), int(chest.is_empty()), Session.day_clock()])
+	var v := PackedFloat64Array([shadows.size(), pickups.size(), int(dec.is_empty()), int(chest.is_empty()), Session.day_clock(), int(_night_was)])
 	for s in shadows:
 		v.append_array(PackedFloat64Array([int(s.alive), s.at.x, s.at.y, s.at.z, s.fade]))
 	for u in pickups:
@@ -901,8 +914,15 @@ func _process(delta: float) -> void:
 	for i in shadows.size():
 		var node: Node3D = _nodes.get("shadow%d" % i)
 		if node == null:
+			if bool(shadows[i].alive):
+				_shadow_model(i)  # (back at nightfall)
 			continue
 		var s: Dictionary = shadows[i]
+		if bool(s.alive) and node.has_meta(&"gone_t"):  # (driven off, and back before its truth had faded: whole again)
+			node.remove_meta(&"gone_t")
+			for ch in node.get_children():
+				if ch is Node3D:
+					(ch as Node3D).visible = true
 		if not bool(s.alive):
 			var truth: Label3D = node.get_node_or_null("Words")
 			if truth != null and node.has_meta(&"truth"):
@@ -960,7 +980,7 @@ func _process(delta: float) -> void:
 func _auras_present(delta: float) -> void:
 	for p: MapPlayer in world.players:
 		var a: Node3D = _auras.get(p.slot)
-		if p.out or _bot(p.slot):
+		if p.out or _bot(p.slot) or not Session.experimental():
 			if a != null:
 				a.visible = false
 			continue
@@ -1471,6 +1491,17 @@ class Book extends MapMenu:
 			fruit.append(str(FRUITS[f][0]) if Session.faith_bit("fruit", f) else "?")
 		out.append("Fruit of the Spirit  (%d / 9):  %s" % [Session.faith_count("fruit", 9), ", ".join(fruit)])
 		out.append("")
+		var lc := 0
+		var dc := 0
+		var exp_on := Session.experimental()
+		for place: String in (Session.faith.get("realm_coins", {}) as Dictionary):
+			lc += Session.realm_coins_found(place, false)
+			dc += Session.realm_coins_found(place, true)
+		if exp_on:
+			out.append("Light coins found: %d     Dark coins found: %d     (three of each in every level)" % [lc, dc])
+			out.append("It's %s now: %s" % [Session.clock_text(), "night - the levels are in the Dark, and the shadows are out"
+				if Session.is_night() else "day - the levels are in the Light"])
+			out.append("")
 		out.append("Verse scrolls  (%d / %d)" % [Session.faith_scrolls(), MapScreen.LAYOUT.size() * 3])
 		var paths := MapScreen.LAYOUT.keys()
 		for i in paths.size():

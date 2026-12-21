@@ -93,6 +93,9 @@ func _outline_flag() -> void:
 func setup() -> void:
 	super()
 	set_process(type == "light_coin" or type == "dark_coin")  # (only those look round for whose side they're on)
+	if (type == "light_coin" or type == "dark_coin") and not Session.experimental():
+		alive = false  # (the experimental update's: not there without it)
+		visible = false
 	match type:
 		"spring":
 			size = Vector2(36, 30)

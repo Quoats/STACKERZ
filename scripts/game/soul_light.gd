@@ -52,10 +52,11 @@ vec3 rgb(vec3 c) {
 vec3 to_light(vec3 c, float k) {
 	vec3 h = hsv(c);
 	float purple = smoothstep(0.64, 0.72, h.x) * (1.0 - smoothstep(0.93, 0.99, h.x));
-	h.x = mix(h.x, 0.52, purple * 0.75 * k);
-	h.z = mix(h.z, 1.0 - pow(1.0 - h.z, 2.4), 0.6 * k);
+	h.x = mix(h.x, 0.52, purple * 0.6 * k);
+	float v = clamp(h.z, 0.0, 1.0);
+	h.z = mix(v, 1.0 - (1.0 - v) * (1.0 - v), 0.3 * k);
 	vec3 o = rgb(h);
-	return mix(o, o * vec3(1.07, 1.02, 0.9) + vec3(0.03, 0.02, 0.0), 0.6 * k);
+	return mix(o, o * vec3(1.05, 1.02, 0.94), 0.4 * k);
 }
 // The Dark version: drained and dimmed, cold violet over it, its lights (torches, coins) still burning through.
 vec3 to_dark(vec3 c, float k) {
@@ -69,7 +70,10 @@ vec3 grade(vec3 c, float s) {
 	return c;
 }
 void fragment() {
-	vec3 scr = textureLod(screen_tex, SCREEN_UV, 0.0).rgb;
+	vec3 raw = textureLod(screen_tex, SCREEN_UV, 0.0).rgb;
+	if (any(isnan(raw)) || any(isinf(raw))) { raw = vec3(0.0); }
+	vec3 scr = clamp(raw, 0.0, 1.0);       // (HDR: graded in 0-1, what's brighter kept on top)
+	vec3 extra = max(raw - 1.0, 0.0);
 	float best = 1e9;
 	float t = 0.0;
 	float sd = 0.0;
@@ -82,7 +86,8 @@ void fragment() {
 	}
 	// the level's own version, and inside each player's circle their own side's
 	float inside = 1.0 - smoothstep(0.8, 1.05, best);
-	vec3 col = mix(grade(scr, realm * on), grade(scr, sd * on), inside * on * step(0.5, abs(sd)));
+	float own = (realm == 0.0 && sd > 0.0) ? 0.0 : sd;  // (on an island only the Dark shows round a player)
+	vec3 col = mix(grade(scr, realm * on), grade(scr, own * on), inside * on * step(0.5, abs(own))) + extra;
 	vec4 over = vec4(0.0);
 	if (count > 0) {
 		if (t < 0.0) {

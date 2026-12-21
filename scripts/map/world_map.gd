@@ -267,7 +267,10 @@ func _ready() -> void:
 	if in_section():  # (a level's 3D part: its version all round, as its 2D level)
 		soul_light.realm = {"dark": -1.0, "light": 1.0}.get(Lighting.realm(), 0.0)
 		soul_light.theme_dark = float(Lighting.spec(map.theme).players) > 0.0
-	add_child(soul_light)
+	if Session.experimental():
+		add_child(soul_light)
+	else:
+		soul_light.free()
 	course_yaw = _course_yaw()  # (a level's 3D part: the course camera)
 	if not is_nan(course_yaw):
 		for pt in _portals:  # (its portals turned to the camera's way on: seen face on, swirl and all)
@@ -466,7 +469,7 @@ func _build_environment() -> void:
 	var realm := Lighting.realm() if in_section() else ""
 	if realm != "":
 		_realm_look(realm)
-	elif not in_section() and not map.extra.has("game"):  # (an island: its sky through the day and night)
+	elif not in_section() and not map.extra.has("game") and Session.experimental():  # (an island: its sky through the day and night)
 		var env: Environment = null
 		var sun: DirectionalLight3D = null
 		for n in get_children():
@@ -2026,7 +2029,7 @@ func _activate(n: Dictionary, p: MapPlayer) -> void:
 func _enter_level(path: String, node_id: String) -> void:
 	Sfx.play(&"ui_confirm")
 	Session.play_path = path
-	Session.level_realm = ("dark" if faith.party_dark() or Session.is_night() else "light") if faith != null else ""  # (its Dark or Light version: by sin, or by night)
+	Session.level_realm = ("dark" if faith.party_dark() or Session.is_night() else "light") if faith != null and Session.experimental() else ""  # (its Dark or Light version: by sin, or by night)
 	var idx := Session.LEVELS.find(path)
 	if idx >= 0:
 		Session.level_index = idx
@@ -3388,6 +3391,9 @@ func _update_card() -> void:
 					text += "   (BOSS)"
 				if not s.is_empty():
 					text += "\nBest %s     Sprouts rescued: %d" % [Hud.format_time(float(s.get("best", 0.0))), int(s.get("rescued", 0))]
+				if Session.experimental():
+					text += "\nLight coins %d / 3     Dark coins %d / 3     Today: the %s version" % [Session.realm_coins_found(path, false),
+					Session.realm_coins_found(path, true), "Dark" if Session.is_night() or (faith != null and faith.party_dark()) else "Light"]
 				action_text = "Play"
 				show_medals = true
 				for i in 3:
