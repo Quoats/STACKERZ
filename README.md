@@ -2813,3 +2813,8 @@ are saved in the progress file's "achievements" section.
 ## v119 notes
 
 - **The ending: the Great White Throne**: on World 1 stands the Great White Throne. Its narrow gate opens once the Deceiver is beaten and the whole Armor of God is found. Stand before it together: each player's Book is opened and their Light and Dark read out. Every heart ends up burdened, however good, because no good deed can lift it. Then the cross rises: Jesus died for our sins, and we are saved by grace through faith. Each player chooses for themselves, "I believe" or "Not yet", and the chains of those who believe fall away. The door stays open for anyone who isn't ready yet.
+
+## v120 notes
+
+- **Light and Dark move with play**: your circle of Light now grows from what you do: beating enemies and bosses, collecting coins, finds and 1-UPs, and exploring somewhere new. That light stays. Hits, lost lives and sins darken it, and the darkness fades again by itself, because the light is always greater. A sin's burden still keeps you in the Dark until you repent at a chapel and do something good.
+- **The dark bubble**: run out of lives and you come back to the island in a dark bubble at the chapel, with 0 lives. A player in the Light with a life to spare can lift you out by touching it, giving you one of their lives. A player in the Dark has to repent first. If no one can come for you, grace lifts you out with your lives back.
