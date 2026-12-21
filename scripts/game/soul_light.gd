@@ -26,34 +26,78 @@ const SIDE := 0.15        # in the Light it never dims past this; in the Dark it
 
 const SHADER := """
 shader_type canvas_item;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
 uniform int count = 0;
 uniform vec2 pos[24];
 uniform float tone[24];
+uniform float side[24];
 uniform float aspect = 1.7778;
 uniform float base_r = 0.36;
+uniform float realm = 0.0;       // the level's version: -1 Dark, 1 Light, 0 none (an island)
+uniform float theme_dark = 0.0;  // 1: its art is dark already (a cave, a castle): Light changes it most
+uniform float on = 1.0;          // the versions' look at all (setting: lighting)
+
+vec3 hsv(vec3 c) {
+	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+	vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+	vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+	float d = q.x - min(q.w, q.y);
+	return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + 1e-10)), d / (q.x + 1e-10), q.x);
+}
+vec3 rgb(vec3 c) {
+	vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+	return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
+}
+// The Light version: dark values lifted, purples and violets turned to sky and teal, a warm sun over it all.
+vec3 to_light(vec3 c, float k) {
+	vec3 h = hsv(c);
+	float purple = smoothstep(0.64, 0.72, h.x) * (1.0 - smoothstep(0.93, 0.99, h.x));
+	h.x = mix(h.x, 0.52, purple * 0.75 * k);
+	h.z = mix(h.z, 1.0 - pow(1.0 - h.z, 2.4), 0.6 * k);
+	vec3 o = rgb(h);
+	return mix(o, o * vec3(1.07, 1.02, 0.9) + vec3(0.03, 0.02, 0.0), 0.6 * k);
+}
+// The Dark version: drained and dimmed, cold violet over it, its lights (torches, coins) still burning through.
+vec3 to_dark(vec3 c, float k) {
+	float l = dot(c, vec3(0.3, 0.55, 0.15));
+	vec3 o = mix(c, vec3(l) * vec3(0.78, 0.66, 1.15), 0.55 * k) * mix(1.0, 0.55, k);
+	return o + max(c - 0.78, 0.0) * 0.9 * k;
+}
+vec3 grade(vec3 c, float s) {
+	if (s > 0.0) { return to_light(c, s * mix(0.5, 1.0, theme_dark)); }
+	if (s < 0.0) { return to_dark(c, -s * mix(1.0, 0.55, theme_dark)); }
+	return c;
+}
 void fragment() {
+	vec3 scr = textureLod(screen_tex, SCREEN_UV, 0.0).rgb;
 	float best = 1e9;
 	float t = 0.0;
+	float sd = 0.0;
 	for (int i = 0; i < 24; i++) {
 		if (i >= count) { break; }
 		float ti = tone[i];
 		float ri = base_r * (1.0 + 0.5 * max(ti, 0.0) - 0.45 * max(-ti, 0.0));
 		float k = length((UV - pos[i]) * vec2(aspect, 1.0)) / ri;
-		if (k < best) { best = k; t = ti; }
+		if (k < best) { best = k; t = ti; sd = side[i]; }
 	}
-	if (count == 0) {
-		COLOR = vec4(0.0);
-	} else if (t < 0.0) {
-		float d = -t;
-		float a = smoothstep(0.5, 1.2, best) * (0.32 + 0.6 * d);
-		float rim = exp(-pow((best - 1.0) * 5.0, 2.0)) * 0.3 * d;
-		vec3 c = mix(vec3(0.04, 0.015, 0.07), vec3(0.32, 0.1, 0.48), rim / max(a + rim, 0.001));
-		COLOR = vec4(c, clamp(a + rim, 0.0, 0.94));
-	} else {
-		float dusk = smoothstep(0.75, 1.7, best) * 0.2 * (1.0 - t);
-		float glow = (1.0 - smoothstep(0.0, 1.0, best)) * 0.1 * t + exp(-pow((best - 1.0) * 4.0, 2.0)) * 0.14 * t;
-		COLOR = glow > dusk ? vec4(1.0, 0.86, 0.5, glow) : vec4(0.05, 0.035, 0.07, dusk);
+	// the level's own version, and inside each player's circle their own side's
+	float inside = 1.0 - smoothstep(0.8, 1.05, best);
+	vec3 col = mix(grade(scr, realm * on), grade(scr, sd * on), inside * on * step(0.5, abs(sd)));
+	vec4 over = vec4(0.0);
+	if (count > 0) {
+		if (t < 0.0) {
+			float d = -t;
+			float a = smoothstep(0.5, 1.2, best) * (0.32 + 0.6 * d);
+			float rim = exp(-pow((best - 1.0) * 5.0, 2.0)) * 0.3 * d;
+			vec3 c = mix(vec3(0.04, 0.015, 0.07), vec3(0.32, 0.1, 0.48), rim / max(a + rim, 0.001));
+			over = vec4(c, clamp(a + rim, 0.0, 0.94));
+		} else {
+			float dusk = smoothstep(0.75, 1.7, best) * 0.2 * (1.0 - t);
+			float glow = (1.0 - smoothstep(0.0, 1.0, best)) * 0.1 * t + exp(-pow((best - 1.0) * 4.0, 2.0)) * 0.14 * t;
+			over = glow > dusk ? vec4(1.0, 0.86, 0.5, glow) : vec4(0.05, 0.035, 0.07, dusk);
+		}
 	}
+	COLOR = vec4(mix(col, over.rgb, over.a), 1.0);
 }
 """
 
@@ -64,7 +108,10 @@ static var dark_bubble := {}  # slot -> true: out of lives, in a dark bubble at 
 static var _shader: Shader
 
 var points: Callable      # () -> Array of [slot, screen position (pixels; Vector2.INF: off the screen)]
+var realm := 0.0          # the level's version here: -1 Dark, 1 Light, 0 none (an island)
+var theme_dark := false   # its art's dark already (a cave, a castle...)
 var _mat: ShaderMaterial
+var _rect: ColorRect
 
 
 static func hurt(slot: int) -> void:
@@ -111,6 +158,13 @@ static func coins(slot: int, n: int) -> void:
 		lift(slot, clampf(0.025 * sqrt(float(n)), 0.025, 0.2))
 
 
+## Which side they're on (-1 the Dark: a burden, or out of lives in a dark bubble; 1 the Light): the look round them.
+static func side(slot: int) -> float:
+	if dark_bubble.has(slot) and Session.lives_of(slot) <= 0:
+		return -1.0
+	return -1.0 if MapFaith.soul(slot) < 0.0 else 1.0
+
+
 ## Where they stand now (-1 the Dark .. 1 the Light): their soul's side, how deep in it their deeds of late put them.
 static func level(slot: int) -> float:
 	if dark_bubble.has(slot) and Session.lives_of(slot) <= 0:
@@ -133,6 +187,7 @@ func _init(p_points: Callable) -> void:
 		_shader = Shader.new()
 		_shader.code = SHADER
 	var r := ColorRect.new()
+	_rect = r
 	r.set_anchors_preset(Control.PRESET_FULL_RECT)
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_mat = ShaderMaterial.new()
@@ -160,15 +215,23 @@ func _process(delta: float) -> void:
 		return
 	var pos := PackedVector2Array()
 	var tone := PackedFloat32Array()
+	var sides := PackedFloat32Array()
 	for pt: Array in points.call():
 		var at: Vector2 = pt[1]
 		if pos.size() >= MAX or not at.is_finite():
 			continue
 		pos.append(at / size)
 		tone.append(level(int(pt[0])))
+		sides.append(side(int(pt[0])))
 	var n := pos.size()
+	_rect.visible = n > 0 or realm != 0.0
 	pos.resize(MAX)
 	tone.resize(MAX)
+	sides.resize(MAX)
+	_mat.set_shader_parameter(&"side", sides)
+	_mat.set_shader_parameter(&"realm", realm)
+	_mat.set_shader_parameter(&"theme_dark", 1.0 if theme_dark else 0.0)
+	_mat.set_shader_parameter(&"on", 1.0 if Session.settings.get("lighting", true) else 0.6)
 	_mat.set_shader_parameter(&"count", n)
 	_mat.set_shader_parameter(&"pos", pos)
 	_mat.set_shader_parameter(&"tone", tone)

@@ -288,7 +288,10 @@ func tick(dt: float) -> void:
 	if judgment != null:
 		judgment.tick(dt)
 	for ev in pending:
-		_dark(int(ev.slot), str(ev.why))
+		if bool(ev.get("light", false)):
+			MapFaith.sin_event(world, int(ev.slot), str(ev.why), true)
+		else:
+			_dark(int(ev.slot), str(ev.why))
 	pending.clear()
 
 
@@ -682,12 +685,21 @@ func _neglect_tick(dt: float) -> void:
 
 
 ## A sin from chat, on the same tick on every machine (RosterEvents "sin"; offline at once): kept, and a burden.
-static func sin_event(on: Node, slot: int, why: String) -> void:
+static func sin_event(on: Node, slot: int, why: String, light := false) -> void:
 	var f: MapFaith = on.get("faith") if on != null else null
+	if light:  # (kind words: a good deed)
+		var was := Session.faith_burdened(slot)
+		Session.faith_deed(slot, true)
+		SoulLight.lift(slot, SoulLight.FIND)
+		var hud_k = on.get("hud") if on != null else null
+		if hud_k != null:
+			hud_k.flash(why + ("\nForgiven - the burden is lifted!" if was and not Session.faith_burdened(slot) else ""), 3.0, null, Color(1.0, 0.82, 0.4))
+		return
 	if f != null:
 		f._dark(slot, why)
 		return
 	Session.faith_deed(slot, false)
+	SoulLight.sin(slot)
 	Voice.say(why)
 	var hud = on.get("hud") if on != null else null
 	if hud != null:
@@ -843,7 +855,7 @@ static func _flat(a: Vector3, b: Vector3) -> float:
 
 
 func state_values() -> PackedFloat64Array:
-	var v := PackedFloat64Array([shadows.size(), pickups.size(), int(dec.is_empty()), int(chest.is_empty())])
+	var v := PackedFloat64Array([shadows.size(), pickups.size(), int(dec.is_empty()), int(chest.is_empty()), Session.day_clock()])
 	for s in shadows:
 		v.append_array(PackedFloat64Array([int(s.alive), s.at.x, s.at.y, s.at.z, s.fade]))
 	for u in pickups:

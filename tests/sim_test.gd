@@ -2616,6 +2616,26 @@ func _lives_tests() -> void:
 	Session.lives = {0: 3, 1: 0}
 	await boot(2)
 	check(p(1).out and not p(0).out and p(0).lives == 3, "a player out of lives stays out on the next try")
+	var rcoins := world.entities.filter(func(e: Entity) -> bool: return e.type == "light_coin" or e.type == "dark_coin")
+	check(world.level.width < 24 or rcoins.size() >= 2, "Light and Dark coins placed in a level without any (%d)" % rcoins.size())
+	var keep_faith: Dictionary = Session.faith.duplicate(true)
+	Session.faith["burden"] = {0: [0, 0]}
+	check(world.realm_coin_for(p(0), true) and not world.realm_coin_for(p(0), false) and world.realm_coin_for(p(1), false)
+		and not world.realm_coin_for(p(1), true), "...a burdened player takes Dark ones, a player of Light the Light ones")
+	Session.faith["clock"] = 0.5
+	Session.day_tick(Session.DAY_LENGTH * 0.4)
+	check(Session.is_night() and absf(Session.day_clock() - 0.9) < 0.001 and Session.clock_text().begins_with("9:3") and Session.clock_text().ends_with("PM"),
+		"the day goes by: night at %s" % Session.clock_text())
+	Session.faith = {}
+	p(1).last_hit_by = 0
+	p(1).last_hit_t = 1.0
+	world.on_player_down(p(1))
+	check(Session.faith_burdened(0), "knocking a friend out in a level: a sin (hurting others)")
+	world.faith_deed(p(0), true, "")
+	check(Session.faith_deeds(0)[0] == 1, "...and good deeds count in levels too")
+	check(Sins.kind("thank you so much!") and Sins.kind("God bless") and not Sins.kind("thanks idiot") and not Sins.kind("hello"),
+		"kind words in chat are a good deed")
+	Session.faith = keep_faith
 	world._save_lives(true)
 	check(Session.lives_of(1) == Tuning.START_LIVES, "...and rejoins with full lives after the level")
 	var keep_from := Session.from_map

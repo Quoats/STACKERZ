@@ -1916,6 +1916,52 @@ var level_realm := ""
 var _own_faith = null
 
 
+## The day's clock (0 midnight .. 0.5 noon .. 1), in Session.faith so the host's is everyone's online. The sim moves
+## it on (World and WorldMap ticks): a whole day is DAY_LENGTH seconds of play. At night (7 PM - 5 AM, with dusk
+## and dawn round them for the look: DayNight) a level's Dark version is the one you go into.
+const DAY_LENGTH := 960.0
+
+## Light and Dark coins (World: three of each in every level, each version its own): found, per level.
+## Bits 0-2 the Light coins, 3-5 the Dark ones. In Session.faith, so the host's online.
+func realm_coin(place: String, dark: bool, n: int) -> bool:
+	return place != "" and int((faith.get("realm_coins", {}) as Dictionary).get(place, 0)) & (1 << ((3 if dark else 0) + n - 1)) != 0
+
+
+func add_realm_coin(place: String, dark: bool, n: int) -> void:
+	if place == "":
+		return
+	var all: Dictionary = faith.get("realm_coins", {})
+	all[place] = int(all.get(place, 0)) | (1 << ((3 if dark else 0) + n - 1))
+	faith["realm_coins"] = all
+	_save_faith()
+
+
+func realm_coins_found(place: String, dark: bool) -> int:
+	var c := 0
+	for i in 3:
+		c += int(realm_coin(place, dark, i + 1))
+	return c
+
+
+func day_clock() -> float:
+	return float(faith.get("clock", 0.32))
+
+
+func day_tick(dt: float) -> void:
+	faith["clock"] = fposmod(day_clock() + dt / DAY_LENGTH, 1.0)
+
+
+func is_night() -> bool:
+	var h := day_clock() * 24.0
+	return h >= 19.0 or h < 5.0
+
+
+func clock_text() -> String:
+	var m := int(day_clock() * 24.0 * 60.0)
+	var h := m / 60
+	return "%d:%02d %s" % [12 if h % 12 == 0 else h % 12, m % 60, "AM" if h < 12 else "PM"]
+
+
 func faith_bit(key: String, i: int) -> bool:
 	return int(faith.get(key, 0)) & (1 << i) != 0
 

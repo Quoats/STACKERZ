@@ -3134,6 +3134,11 @@ func _faith_tests() -> void:
 	SoulLight._glow.clear()
 	check(dark_lit < 0.0, "...but light earned never takes a burden away: that's a chapel's (%.2f)" % dark_lit)
 	await _dark_bubble_tests()
+	check(map_node.find_child("DayNight", false, false) != null, "an island has its day and night")
+	var keep_clock := Session.day_clock()
+	Session.faith["clock"] = 0.95
+	check(Session.is_night() and DayNight.darkness(0.95) == 1.0 and DayNight.darkness(0.5) == 0.0, "...night at 10:48 PM, day at noon")
+	Session.faith["clock"] = keep_clock
 	if map_node.players.size() > 1:
 		for q in map_node.players:
 			Session.faith_deed(q.slot, false)

@@ -242,6 +242,7 @@ func _ready() -> void:
 		_create(d)
 	for c in level.cells_with("o"):
 		_create({"type": "coin", "x": c.x, "y": c.y})
+	_place_realm_coins()
 	_count_section_finds()
 	_green_crown_waiting()
 	_spawn_props()
@@ -341,14 +342,17 @@ func _ready() -> void:
 	Lighting.build(self)  # presentation only (in a level's Dark or Light version too: Lighting.realm)
 	add_child(OffscreenLens.new(self))  # presentation only: the stragglers' magnifying lenses
 	if level.minigame.is_empty():  # (each player's circle of Light or Dark: not in a versus game)
-		add_child(SoulLight.new(func() -> Array:
+		var soul_light := SoulLight.new(func() -> Array:
 			var out: Array = []
 			for p in players:
 				if not p.out and not p.is_a_bot() and is_instance_valid(p):
 					out.append([p.slot, p.get_global_transform_with_canvas() * Vector2(0, -40)])
 					if not p.dead:
 						SoulLight.explore(p.slot, Vector2i((p.position / 384.0).floor()))  # (somewhere new: brighter)
-			return out))
+			return out)
+		soul_light.realm = {"dark": -1.0, "light": 1.0}.get(Lighting.realm(), 0.0)  # (the level's version, all round)
+		soul_light.theme_dark = float(Lighting.spec(level.theme).players) > 0.0
+		add_child(soul_light)
 
 	hud = Hud.new()
 	_mini = MiniPause.new(self)
@@ -1267,6 +1271,8 @@ func _tick(dt: float) -> void:
 			_run_started = players.any(func(p: Player) -> bool: return p.input.held != 0 or p.input.move_x != 0.0)
 		if not speedrun or _run_started:
 			elapsed += dt
+			if minigame == null:
+				Session.day_tick(dt)  # (the day goes by in a level too)
 			if speedrun and tick_count % GhostRunner.RATE == 0 and not players.is_empty():
 				_ghost_rec.append(players[0].position)
 	hud.set_time(minigame.clock() if minigame != null else elapsed)
@@ -1630,6 +1636,8 @@ func _bubble_target(p: Player) -> Player:
 
 
 func _pop_bubble(p: Player, by: Player = null) -> void:
+	if by != null and by != p:
+		faith_deed(by, true, "")  # (a friend rescued: a good deed)
 	if by != null and by.is_a_bot() != p.is_a_bot():
 		Achievements.add("bot_rescues" if by.is_a_bot() else "bots_rescued")
 	var at := _free_spot(p.position)
@@ -2373,6 +2381,9 @@ func on_player_down(p: Player) -> void:
 	if by >= 0 and by != p.slot:
 		pvp_kos[by] = int(pvp_kos.get(by, 0)) + 1
 		var a := _player(by)
+		if a != null and minigame == null:  # (knocked out by a friend - a throw into harm, a hit: hurting others)
+			faith_deed(a, false, "%s knocked out %s - hurting others. \"Love your neighbor as yourself.\" - Matthew 22:39"
+				% [Session.tag_of(a.slot), Session.tag_of(p.slot)])
 		hud.flash("%s knocked out %s!" % [Session.tag_of(by), Session.tag_of(p.slot)], 1.6, Hud.portrait(a.color, a.slot) if a != null else null,
 			Session.look_color(a.color) if a != null else Hud.BAD)
 		if a != null:
@@ -2636,6 +2647,83 @@ func green_got(n: int, slot: int) -> String:
 var _green_crown_out := false   # the green crown's out (or taken) this run
 
 
+## A deed in a level (as MapFaith's on an island): kept, a dark one a burden till they repent at a chapel and do
+## something good. Not in a versus game, the editor's playtest, or for a bot (it only follows). The sim's.
+func faith_deed(p: Player, light: bool, text: String) -> void:
+	if p == null or p.is_a_bot() or minigame != null or from_editor:
+		return
+	var was := Session.faith_burdened(p.slot)
+	Session.faith_deed(p.slot, light)
+	if not light:
+		SoulLight.sin(p.slot)
+		if text != "":
+			hud.flash("%s\nRepent at a chapel, then do something good - the light is always greater." % text, 4.0, null, Color(0.55, 0.35, 0.75))
+			Voice.say(text)
+	elif was and not Session.faith_burdened(p.slot):
+		hud.flash("%s's burden is lifted - forgiven!" % Session.tag_of(p.slot), 2.5, null, Hud.GOOD)
+
+
+## Three Light coins and three Dark ones in every level (each version its own): the level's own if it has any, else
+## placed here on its ground, spread along it - the Light ones in every other sixth, the Dark ones between.
+func _place_realm_coins() -> void:
+	if not level.minigame.is_empty() or level.width < 24:
+		return
+	if level.entity_defs.any(func(d: Dictionary) -> bool: return str(d.get("type", "")) in ["light_coin", "dark_coin"]):
+		return
+	for seg in 6:
+		var x0 := 4 + (level.width - 8) * seg / 6
+		var x1 := 4 + (level.width - 8) * (seg + 1) / 6
+		var spots: Array[Vector2i] = []
+		for cx in range(x0, x1):
+			var top := -1
+			for cy in level.height:
+				if Level.STANDABLE.contains(level.ch_str(cx, cy)):
+					top = cy
+					break
+			if top >= 3 and level.ch_str(cx, top - 1) == "." and level.ch_str(cx, top - 2) == "." \
+					and not level.in_water(Level.cell_rect(Vector2i(cx, top - 1)).get_center()) \
+					and absi(cx - level.spawn_cell.x) > 3:
+				spots.append(Vector2i(cx, top - 2))
+		if spots.is_empty():
+			continue
+		var c := spots[(seg * 7 + level.width * 3 + level.height) % spots.size()]
+		var at := Level.cell_rect(c).get_center() + Vector2(0, 20)
+		_create({"type": "dark_coin" if seg % 2 == 1 else "light_coin", "px": at.x, "py": at.y, "n": seg / 2 + 1})
+
+
+## The level's version: "light", "dark", or "" (from the lobby).
+func realm_name() -> String:
+	return Lighting.realm()
+
+
+## Does a Light (or Dark) coin show all round here? In its own version of the level.
+func realm_coin_shown(dark: bool) -> bool:
+	return realm_name() == ("dark" if dark else "light")
+
+
+## Can `p` take a Light (or Dark) coin? In its own version, or on its side (a burdened player: Dark ones; a
+## player of Light: Light ones) - their circle shows it. (The sim's: a burden is Session.faith's, the same everywhere.)
+func realm_coin_for(p: Player, dark: bool) -> bool:
+	return realm_coin_shown(dark) or Session.faith_burdened(p.slot) == dark
+
+
+func collect_realm_coin(dark: bool, n: int, at: Vector2, p: Player) -> void:
+	var place := green_place()
+	var fresh := not Session.realm_coin(place, dark, n)
+	Session.add_realm_coin(place, dark, n)
+	if p != null:
+		SoulLight.lift(p.slot, SoulLight.FIND)
+	Sfx.play(&"coin", at, 0.8 if dark else 1.6)
+	Vfx.spawn("sparkle", at, -1, {scale = 1.2})
+	var found := Session.realm_coins_found(place, dark)
+	var kind := "Dark" if dark else "Light"
+	hud.flash("%s coin!  (%d / 3)" % [kind, found], 1.8, Art.icon("coin_silver" if dark else "coin"),
+		Color(0.65, 0.45, 1.0) if dark else Color(1.0, 0.8, 0.35))
+	if fresh and found == 3 and p != null:
+		one_up(p, at)
+		hud.flash("All three %s coins! A 1-UP!" % kind, 2.2, null, Hud.GOOD)
+
+
 func collect_green(n: int, at: Vector2, p: Player) -> void:
 	if p != null:
 		SoulLight.lift(p.slot, SoulLight.FIND)
@@ -2678,6 +2766,12 @@ func _green_crown_waiting() -> void:
 
 func rescue(e: Entity) -> void:
 	rescued += 1
+	var freer: Player = null
+	for q in players:
+		if not q.dead and (freer == null or q.position.distance_squared_to(e.position) < freer.position.distance_squared_to(e.position)):
+			freer = q
+	if freer != null:
+		faith_deed(freer, true, "")  # (setting a captive free: a good deed)
 	Achievements.add("sprouts")
 	var v := posmod(int(e.get("variant")), Followers.CAGE_VARIANTS)
 	var leader := followers.nearest_leader(e.position)
@@ -2796,6 +2890,8 @@ func arena_end(_a: Entity) -> void:
 func boss_defeated(ch: int, at: Vector2, boss := "") -> void:
 	Achievements.add("bosses")
 	SoulLight.boss(players.map(func(q: Player) -> int: return q.slot))  # (everyone's circle bright)
+	for q in players:
+		faith_deed(q, true, "")  # (evil overcome: a good deed for all)
 	# two bosses in one arena (the islands' bonus rematches): the gates open when the last one's down
 	var left := 0
 	for e in entities:

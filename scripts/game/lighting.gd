@@ -254,18 +254,17 @@ static func realm_spec(s: Dictionary) -> Dictionary:
 	s = s.duplicate()
 	var amb: Color = s.ambient
 	if r == "dark":
-		s.ambient = Color(amb.r * 0.55, amb.g * 0.5, amb.b * 0.66)  # (each player's own circle darkens round them: SoulLight)
-		s.backdrop = Color(0.42, 0.38, 0.55)
-		s.sun = float(s.sun) * 0.3
+		s.ambient = Color(amb.r * 0.85, amb.g * 0.82, amb.b * 0.92)  # (the rest of the look is SoulLight's grade:
+		s.sun = float(s.sun) * 0.5                                    #  a player of Light's circle shows the level light)
 		s.sun_color = Color(0.6, 0.5, 0.95)
-		s.vignette = 0.6
-		s.saturation = float(s.saturation) * 0.55
+		s.vignette = 0.5
+		s.saturation = float(s.saturation) * 0.9
 		s.contrast = float(s.contrast) + 0.08
 		s.players = maxf(float(s.players), 1.3)
 		s.pickups = maxf(float(s.pickups), 0.8)
 		s.glow = float(s.glow) + 0.2
 	else:
-		s.ambient = amb.lerp(Color(1.0, 0.97, 0.88), 0.6)
+		s.ambient = amb.lerp(Color(1.0, 0.97, 0.88), 0.3)
 		s.sun = float(s.sun) + 0.12
 		s.sun_color = Color(1.0, 0.88, 0.6)
 		s.vignette = float(s.vignette) * 0.4

@@ -10,6 +10,11 @@ const STARTS := ["fuck", "shit", "bitch", "asshol", "bastard", "damn", "goddam"]
 const INSULTS := ["stupid", "idiot", "dumb", "dummy", "loser", "moron", "ugly", "trash", "worthless", "pathetic", "noob"]
 const PHRASES := ["shut up", "hate you", "kill yourself", "kys", "you suck", "nobody likes you",
 	"oh my god", "omg", "omfg", "god damn", "for christ's sake"]  # (never "Jesus Christ" alone: His name said in love is welcome)
+## Kind words (a good deed: Proverbs 16:24): thanks, sorry, encouragement, a blessing.
+const KIND := ["thank you", "thanks", "thx", "ty", "sorry", "god bless", "bless you", "love you", "good job", "gj",
+	"well done", "nice job", "great job", "you can do it", "amen", "praise god", "praise the lord", "jesus loves you",
+	"god loves you", "nice one", "you got this", "forgive me", "i forgive you"]
+const KIND_WHY := "Kind words: \"Kind words are like honey - sweet to the soul and healthy for the body.\" - Proverbs 16:24"
 const WHY := "Unkind words: \"Don't use foul or abusive language. Let everything you say be good and helpful.\" - Ephesians 4:29"
 
 
@@ -25,6 +30,17 @@ static func _bad_word(w: String) -> bool:
 		return true
 	for s in STARTS:
 		if w.begins_with(s):
+			return true
+	return false
+
+
+## A line with kind words in it (and none unkind)?
+static func kind(text: String) -> bool:
+	if unkind(text):
+		return false
+	var flat := " " + " ".join(_words(text)) + " "
+	for ph: String in KIND:
+		if flat.contains(" " + " ".join(_words(ph)) + " "):
 			return true
 	return false
 

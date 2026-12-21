@@ -92,6 +92,7 @@ func _outline_flag() -> void:
 
 func setup() -> void:
 	super()
+	set_process(type == "light_coin" or type == "dark_coin")  # (only those look round for whose side they're on)
 	match type:
 		"spring":
 			size = Vector2(36, 30)
@@ -113,6 +114,18 @@ func setup() -> void:
 				sprite.scale = Vector2.ONE * 1.15
 				if world.has_green(n):
 					sprite.modulate.a = 0.45  # already found on an earlier visit
+		"light_coin", "dark_coin":
+			if def.has("px"):
+				position = Vector2(float(def.px), float(def.py))
+			else:
+				position = Level.cell_rect(cell()).get_center() + Vector2(0, 12)
+			size = Vector2(34, 34)
+			n = clampi(int(prop("n", 1)), 1, 3)
+			look = "coin" if type == "light_coin" else "coin_silver"
+			set_sprite(look, "spin")
+			sprite.scale = Vector2.ONE * 1.2
+			sprite.self_modulate = Color(1.25, 1.05, 0.7) if type == "light_coin" else Color(0.62, 0.42, 1.15)
+			set_process(true)
 		"seed":
 			position.y -= 8.0
 			size = Vector2(34, 34)
@@ -292,6 +305,10 @@ func touch(p: Player) -> void:
 		"green_coin":
 			alive = false
 			world.collect_green(n, position + Vector2(0, -16), p)
+		"light_coin", "dark_coin":
+			if world.realm_coin_for(p, type == "dark_coin"):
+				alive = false
+				world.collect_realm_coin(type == "dark_coin", n, position + Vector2(0, -16), p)
 		"medal":
 			alive = false
 			world.collect_medal(n, position + Vector2(0, -22), p)
@@ -310,6 +327,19 @@ func touch(p: Player) -> void:
 			else:
 				p.give(kind)
 				world.powered_up(p, kind, position)
+
+
+## A Light or Dark coin shows in its own version of the level, and round the players on its side (presentation).
+func _process(_delta: float) -> void:
+	if type != "light_coin" and type != "dark_coin" or sprite == null or world == null:
+		return
+	var dark := type == "dark_coin"
+	var a := 1.0 if world.realm_coin_shown(dark) else 0.0
+	for p in world.players:
+		if is_instance_valid(p) and not p.dead and (SoulLight.side(p.slot) < 0.0) == dark:
+			a = maxf(a, 1.0 - smoothstep(220.0, 340.0, p.position.distance_to(position)))
+	var found := Session.realm_coin(world.green_place(), dark, n)
+	sprite.modulate.a = a * (0.45 if found else 1.0)
 
 
 func snapshot(out: PackedFloat64Array) -> void:

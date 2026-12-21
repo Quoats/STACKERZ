@@ -1220,8 +1220,10 @@ func _host_event(from: int, ev: Dictionary) -> void:
 
 
 ## A sin from chat (host or offline): online, a lockstep event everyone takes on the same tick; offline, at once.
-func sin_event(slot: int, why: String) -> void:
-	var ev := {op = "sin", slot = slot, why = why}
+var _kind_next := {}  # slot -> when kind words count as a good deed again (the host's: it sends the event)
+
+func sin_event(slot: int, why: String, light := false) -> void:
+	var ev := {op = "sin", slot = slot, why = why, light = light}
 	if lockstep != null and mode == Mode.HOSTING:
 		var at := lockstep.made + EVENT_MARGIN
 		_event_down.rpc(lockstep.round_id, at, ev)
@@ -1230,7 +1232,7 @@ func sin_event(slot: int, why: String) -> void:
 		if MapFaith.current != null:
 			MapFaith.pending.append(ev)  # (the island's next tick)
 		else:
-			MapFaith.sin_event(get_tree().current_scene if is_inside_tree() else null, slot, why)
+			MapFaith.sin_event(get_tree().current_scene if is_inside_tree() else null, slot, why, light)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -1865,6 +1867,9 @@ func _chat_host(peer: int, device: int, text: String, kind: String) -> void:
 		text = Sins.censor(text)
 		if i >= 0:
 			sin_event(i, "%s: %s" % [who, Sins.WHY])
+	elif i >= 0 and Sins.kind(text) and Time.get_ticks_msec() >= int(_kind_next.get(i, 0)):  # (kind words: a good deed, once a minute)
+		_kind_next[i] = Time.get_ticks_msec() + 60000
+		sin_event(i, "%s: %s" % [who, Sins.KIND_WHY], true)
 	chat_heard.emit(who, colour, text, kind)
 	chat_from.emit(i, text, kind)
 	if mode == Mode.HOSTING:

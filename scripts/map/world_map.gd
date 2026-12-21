@@ -251,7 +251,7 @@ func _ready() -> void:
 	ears.make_current()
 	split = MapSplit.new(self, camera)
 	add_child(split)
-	add_child(SoulLight.new(func() -> Array:  # (each player's circle of Light or Dark, in their own view: not in a party game)
+	var soul_light := SoulLight.new(func() -> Array:  # (each player's circle of Light or Dark, in their own view: not in a party game)
 		var out: Array = []
 		if game != null:
 			return out
@@ -263,7 +263,11 @@ func _ready() -> void:
 				var c: Vector2i = map.cell_of(p.global_position)
 				SoulLight.explore(p.slot, Vector2i(c.x / 3, c.y / 3))  # (somewhere new: brighter)
 			out.append([p.slot, split.on_screen(at) if split != null else (Vector2.INF if camera.is_position_behind(at) else camera.unproject_position(at))])
-		return out))
+		return out)
+	if in_section():  # (a level's 3D part: its version all round, as its 2D level)
+		soul_light.realm = {"dark": -1.0, "light": 1.0}.get(Lighting.realm(), 0.0)
+		soul_light.theme_dark = float(Lighting.spec(map.theme).players) > 0.0
+	add_child(soul_light)
 	course_yaw = _course_yaw()  # (a level's 3D part: the course camera)
 	if not is_nan(course_yaw):
 		for pt in _portals:  # (its portals turned to the camera's way on: seen face on, swirl and all)
@@ -462,6 +466,15 @@ func _build_environment() -> void:
 	var realm := Lighting.realm() if in_section() else ""
 	if realm != "":
 		_realm_look(realm)
+	elif not in_section() and not map.extra.has("game"):  # (an island: its sky through the day and night)
+		var env: Environment = null
+		var sun: DirectionalLight3D = null
+		for n in get_children():
+			if n is WorldEnvironment:
+				env = (n as WorldEnvironment).environment
+			elif n is DirectionalLight3D:
+				sun = n
+		add_child(DayNight.new(env, sun, func(text: String) -> void: _show_card_text(text)))
 	if Session.settings.get("lighting", true):  # the levels' vignette, under the HUD
 		var vig := float(Lighting.THEMES.get(map.theme, Lighting.THEMES.meadow).vignette) * 0.8
 		add_child(Lighting.vignette_layer(0.6 if realm == "dark" else (vig * 0.5 if realm == "light" else vig)))
@@ -475,10 +488,10 @@ func _realm_look(realm: String) -> void:
 		if n is WorldEnvironment and (n as WorldEnvironment).environment != null:
 			var env := (n as WorldEnvironment).environment
 			env.adjustment_enabled = true
-			env.ambient_light_energy *= 0.45 if dark else 1.2
+			env.ambient_light_energy *= 0.75 if dark else 1.1  # (the rest of the look: SoulLight's grade)
 			env.ambient_light_color = env.ambient_light_color.lerp(Color(0.45, 0.35, 0.7) if dark else Color(1.0, 0.92, 0.7), 0.5)
-			env.adjustment_saturation *= 0.55 if dark else 1.1
-			env.adjustment_brightness = 0.72 if dark else 1.06
+			env.adjustment_saturation *= 0.85 if dark else 1.05
+			env.adjustment_brightness = 0.92 if dark else 1.03
 			if dark:
 				env.fog_enabled = true
 				env.fog_light_color = Color(0.16, 0.1, 0.24)
@@ -488,7 +501,7 @@ func _realm_look(realm: String) -> void:
 				env.glow_intensity += 0.15
 		elif n is DirectionalLight3D:
 			var sun := n as DirectionalLight3D
-			sun.light_energy *= 0.35 if dark else 1.15
+			sun.light_energy *= 0.6 if dark else 1.1
 			sun.light_color = sun.light_color.lerp(Color(0.55, 0.5, 0.95) if dark else Color(1.0, 0.88, 0.6), 0.5)
 
 
@@ -1854,6 +1867,7 @@ func _tick(dt: float) -> void:
 		World._lap("entity contacts")
 	enemies.tick(dt)
 	if faith != null:
+		Session.day_tick(dt)  # (the day goes by: at night the levels are in the Dark)
 		faith.tick(dt)
 		faith.keep_out(enemies.foes)
 	if World.laps_on:
@@ -2012,7 +2026,7 @@ func _activate(n: Dictionary, p: MapPlayer) -> void:
 func _enter_level(path: String, node_id: String) -> void:
 	Sfx.play(&"ui_confirm")
 	Session.play_path = path
-	Session.level_realm = ("dark" if faith.party_dark() else "light") if faith != null else ""  # (its Dark or Light version)
+	Session.level_realm = ("dark" if faith.party_dark() or Session.is_night() else "light") if faith != null else ""  # (its Dark or Light version: by sin, or by night)
 	var idx := Session.LEVELS.find(path)
 	if idx >= 0:
 		Session.level_index = idx

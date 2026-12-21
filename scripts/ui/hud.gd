@@ -1179,6 +1179,7 @@ class Chip extends PanelContainer:
 		_name = Hud.number_label(22, _color.lightened(0.25))
 		_name.text = "P%d" % (slot + 1)
 		who.add_child(_name)
+		who.add_child(SoulOrb.new(slot, 26.0))  # (their Light and Dark, live)
 		var hearts := _section(row)
 		# (drawn bigger by the room its outline goes round it in, the heart itself the same size)
 		_heart = Hud._icon(HudArt.heart(), (30 if Styles.of("hud") == "3d" else 24) * Rainbow.OUTLINE_GROW)
