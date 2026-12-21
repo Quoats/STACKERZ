@@ -346,6 +346,8 @@ func _ready() -> void:
 			for p in players:
 				if not p.out and not p.is_a_bot() and is_instance_valid(p):
 					out.append([p.slot, p.get_global_transform_with_canvas() * Vector2(0, -40)])
+					if not p.dead:
+						SoulLight.explore(p.slot, Vector2i((p.position / 384.0).floor()))  # (somewhere new: brighter)
 			return out))
 
 	hud = Hud.new()
@@ -1673,23 +1675,25 @@ func _show_game_over() -> void:
 	Music.stop(0.3)
 	Sfx.play(&"game_over")
 	hud.show_panel("GAME OVER", ["Everyone is out of lives!", "",
-		"Lives are back to %d - your progress is kept." % Tuning.START_LIVES, "",
+		("You'll wake in dark bubbles at the chapel - but the light is always greater." if _to_map()
+			else "Lives are back to %d - your progress is kept." % Tuning.START_LIVES), "",
 		"\"Though I fall, I will rise again.\"  - Micah 7:8", "",
 		"Back to the map..." if _to_map() else "Back to the lobby..."])
 
 
 ## Lives (and the coin meter) go back to the Session when the stage ends. revive:
-## players who ran out come back with full lives (a new level, the map); a
+## players who ran out come back with full lives (a new level, the lobby) - but back to an island, they come back
+## with none, in a dark bubble at its chapel till a player of Light gives them a life (MapBubbles.place_dark); a
 ## retry or restart of this level keeps them sitting out.
 func _save_lives(revive: bool) -> void:
 	if not lives_on:
 		return
 	Session.coin_meter = coin_meter
-	if _game_over:
+	if _game_over and not _to_map():
 		Session.lives.clear()
 		return
 	for p in players:
-		Session.lives[p.slot] = Tuning.START_LIVES if revive and p.lives <= 0 else p.lives
+		Session.lives[p.slot] = (0 if _to_map() else Tuning.START_LIVES) if revive and p.lives <= 0 else p.lives
 
 
 ## An extra life. Out players stay out (a 1-up can't bring them back mid-level).
@@ -2522,6 +2526,7 @@ func section_ko(slot: int) -> void:
 		return
 	p.lives = maxi(p.lives - 1, 0)
 	Session.lives[slot] = p.lives
+	SoulLight.lost_life(slot)
 	if players.all(func(q: Player) -> bool: return q.lives <= 0) and not _section_game_over:
 		_section_game_over = true
 		section.leave_section("", -1)  # (it goes at the end of its tick, on every machine alike)
@@ -2790,6 +2795,7 @@ func arena_end(_a: Entity) -> void:
 
 func boss_defeated(ch: int, at: Vector2, boss := "") -> void:
 	Achievements.add("bosses")
+	SoulLight.boss(players.map(func(q: Player) -> int: return q.slot))  # (everyone's circle bright)
 	# two bosses in one arena (the islands' bonus rematches): the gates open when the last one's down
 	var left := 0
 	for e in entities:

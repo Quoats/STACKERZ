@@ -1651,6 +1651,7 @@ func die(pop: bool) -> void:
 	dizzy_t = 0.0
 	if use_lives and not finished and not bool(Session.rule("infinite_lives")):  # (the "infinite_lives" rule: never one less; past the goal it's free)
 		lives -= 1
+		SoulLight.lost_life(slot)  # (darker round them: it fades again)
 		if lives <= 0:
 			lives = 0
 			out = true  # that was the last one

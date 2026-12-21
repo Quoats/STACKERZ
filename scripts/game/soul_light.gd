@@ -1,18 +1,28 @@
 class_name SoulLight extends CanvasLayer
 
 ## Each player's own circle of Light or Dark on the screen, round them wherever they are (a level, an island, a
-## level's 3D part; each their own in splitscreen): where they stand by their deeds (MapFaith.soul: resting),
-## darker for a moment when they're hurt, brighter bit by bit with each coin, find and 1-UP (fading back to rest).
-## In the Dark, a shadow closes in round their circle; in the Light it's wide and golden-rimmed - and the light is
-## always the greater. Presentation only: the sim never reads it.
+## level's 3D part; each their own in splitscreen). It moves with what they do: beating enemies and bosses, coins,
+## finds, 1-UPs and going somewhere new make it brighter, and that light stays; a hit darkens it a moment, a life
+## lost or a sin darkens it more - and the darkness always fades again by itself, for the light is always greater.
+## Which side they're on is their soul's (MapFaith.soul: a burden keeps them in the Dark until they repent at a
+## chapel); this is how deep in it they are. Out of lives, in a dark bubble: all the Dark. Presentation only: the
+## sim never reads it.
 
 const MAX := 24
 const HURT := 0.65        # a hit: this much darker...
 const HURT_FADE := 0.32   # ...fading back this much a second
-const LIFT_FADE := 0.05   # brightness gained fades back this slowly
-const LIFT_MAX := 0.8
+const DAWN := 0.006       # the dark fades by itself this much a second (and the light grows, slowly)
+const GLOW_MAX := 1.2     # light earned on top of where their soul rests (it stays)
+const GLOW_MIN := -1.2
 const ONE_UP := 0.35
 const FIND := 0.15        # a medal, a golden sprout, a green coin, a seed
+const KILL := 0.05        # an enemy beaten
+const BOSS := 0.8         # a boss beaten: everyone
+const EXPLORE := 0.02     # somewhere new
+const LOST_LIFE := 0.35
+const SIN := 0.5
+const LIFT_MAX := GLOW_MAX
+const SIDE := 0.15        # in the Light it never dims past this; in the Dark it never brightens past -this
 
 const SHADER := """
 shader_type canvas_item;
@@ -47,7 +57,10 @@ void fragment() {
 }
 """
 
-static var _boost := {}   # slot -> what's on top of their resting light now (-1..1): a hit's dark, finds' light
+static var _glow := {}     # slot -> light earned (or dark taken) on top of their soul's rest: lasting, the dark fading
+static var _hurt := {}     # slot -> a hit's moment of dark (fading fast)
+static var _seen := {}     # slot -> {place: true}: where they've been in this level or island (EXPLORE)
+static var dark_bubble := {}  # slot -> true: out of lives, in a dark bubble at a chapel (MapBubbles)
 static var _shader: Shader
 
 var points: Callable      # () -> Array of [slot, screen position (pixels; Vector2.INF: off the screen)]
@@ -55,11 +68,41 @@ var _mat: ShaderMaterial
 
 
 static func hurt(slot: int) -> void:
-	_boost[slot] = maxf(minf(float(_boost.get(slot, 0.0)), 0.0) - HURT, -1.5)
+	_hurt[slot] = maxf(minf(float(_hurt.get(slot, 0.0)), 0.0) - HURT, -1.5)
 
 
 static func lift(slot: int, amount: float) -> void:
-	_boost[slot] = minf(float(_boost.get(slot, 0.0)) + amount, LIFT_MAX)
+	_glow[slot] = clampf(float(_glow.get(slot, 0.0)) + amount, GLOW_MIN, GLOW_MAX)
+
+
+## An enemy beaten by `slot` (-1: no one in particular).
+static func kill(slot: int) -> void:
+	if slot >= 0:
+		lift(slot, KILL)
+
+
+## A boss beaten: everyone's lit.
+static func boss(slots: Array) -> void:
+	for s: int in slots:
+		lift(s, BOSS)
+
+
+static func lost_life(slot: int) -> void:
+	lift(slot, -LOST_LIFE)
+
+
+static func sin(slot: int) -> void:
+	_glow[slot] = clampf(minf(float(_glow.get(slot, 0.0)), 0.0) - SIN, GLOW_MIN, GLOW_MAX)
+
+
+## `slot` is at `place` (a coarse square of the level or island): somewhere new, a little brighter.
+static func explore(slot: int, place: Vector2i) -> void:
+	var seen: Dictionary = _seen.get(slot, {})
+	if not seen.has(place):
+		seen[place] = true
+		_seen[slot] = seen
+		if seen.size() > 1:  # (not where they came in)
+			lift(slot, EXPLORE)
 
 
 ## A coin's worth (a bigger handful, a little more; never a lot at once).
@@ -68,13 +111,22 @@ static func coins(slot: int, n: int) -> void:
 		lift(slot, clampf(0.025 * sqrt(float(n)), 0.025, 0.2))
 
 
-## Where they stand now: their deeds' rest, and what's on top of it (-1 the Dark .. 1 the Light).
+## Where they stand now (-1 the Dark .. 1 the Light): their soul's side, how deep in it their deeds of late put them.
 static func level(slot: int) -> float:
-	return clampf(MapFaith.soul(slot) + float(_boost.get(slot, 0.0)), -1.0, 1.0)
+	if dark_bubble.has(slot) and Session.lives_of(slot) <= 0:
+		return -1.0
+	var rest := MapFaith.soul(slot)
+	if MapFaith.current != null and MapFaith.current.judgment != null and MapFaith.current.judgment.chained.has(slot):
+		return rest  # (chained before the throne)
+	var v := rest + float(_glow.get(slot, 0.0)) + float(_hurt.get(slot, 0.0))
+	if rest < 0.0:
+		return clampf(v, -1.0, -SIDE)
+	return clampf(v, -0.6 if _hurt.has(slot) else SIDE, 1.0)  # (a hit can dim even the Light a moment)
 
 
 func _init(p_points: Callable) -> void:
 	points = p_points
+	_init_seen()
 	layer = 9  # (over the stage and its vignette, under the HUD)
 	name = "SoulLight"
 	if _shader == null:
@@ -89,14 +141,20 @@ func _init(p_points: Callable) -> void:
 	add_child(r)
 
 
+func _init_seen() -> void:
+	_seen.clear()  # (a new level or island: everywhere's new again)
+
+
 func _process(delta: float) -> void:
-	for slot in _boost.keys():
-		var b := float(_boost[slot])
-		b = minf(b + HURT_FADE * delta, 0.0) if b < 0.0 else maxf(b - LIFT_FADE * delta, 0.0)
-		if b == 0.0:
-			_boost.erase(slot)
+	for slot in _hurt.keys():
+		var h := minf(float(_hurt[slot]) + HURT_FADE * delta, 0.0)
+		if h == 0.0:
+			_hurt.erase(slot)
 		else:
-			_boost[slot] = b
+			_hurt[slot] = h
+	for slot in _glow.keys():
+		var g := float(_glow[slot])
+		_glow[slot] = minf(g + DAWN * delta * (3.0 if g < 0.0 else 1.0), GLOW_MAX) if g < GLOW_MAX else g  # (the dark fades faster)
 	var size := get_viewport().get_visible_rect().size
 	if size.x <= 0.0 or size.y <= 0.0:
 		return

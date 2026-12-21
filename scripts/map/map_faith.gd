@@ -709,6 +709,7 @@ func _dark(slot: int, text: String) -> void:
 	if _bot(slot):
 		return  # (a bot has no soul to stain: it only follows)
 	Session.faith_deed(slot, false)
+	SoulLight.sin(slot)  # (deep in the Dark a while: it fades, but the burden stays till they repent)
 	if text != "":
 		_say("%s\nDarkness taints the soul - but the light is greater: repent at a chapel, then do something good." % text, 4.5, true)
 		hold = maxf(hold, HOLD_TIME)
@@ -742,7 +743,7 @@ static func soul(slot: int) -> float:
 func party() -> Array[MapPlayer]:
 	var out: Array[MapPlayer] = []
 	for p: MapPlayer in world.players:
-		if not p.out and not _bot(p.slot):
+		if not p.out and not _bot(p.slot) and not (p.bubble and p.dark):  # (in a dark bubble: waiting at the chapel)
 			out.append(p)
 	return out
 

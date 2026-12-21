@@ -259,6 +259,9 @@ func _ready() -> void:
 			if p.out or BotBrain.is_bot(int(_devices.get(p.slot, 0))):
 				continue
 			var at := p.global_position + Vector3.UP * 0.8
+			if not p.bubble:
+				var c: Vector2i = map.cell_of(p.global_position)
+				SoulLight.explore(p.slot, Vector2i(c.x / 3, c.y / 3))  # (somewhere new: brighter)
 			out.append([p.slot, split.on_screen(at) if split != null else (Vector2.INF if camera.is_position_behind(at) else camera.unproject_position(at))])
 		return out))
 	course_yaw = _course_yaw()  # (a level's 3D part: the course camera)
@@ -268,6 +271,7 @@ func _ready() -> void:
 	_update_camera(0.0, true)
 	_build_hud()
 	HitchLog.mark("island: _build_hud done")
+	bubbles.place_dark()  # (back with no lives left: in a dark bubble at the chapel)
 	Music.ambience("map" if map.theme in ["meadow", "snow"] else map.theme)
 	_fade_in()
 	if game != null:
@@ -2246,6 +2250,7 @@ func reach_goal(p: MapPlayer) -> void:
 func boss_beaten(key: String, boss := "") -> void:
 	Session.map_taken[key] = true
 	Achievements.add("bosses")
+	SoulLight.boss(players.map(func(q: MapPlayer) -> int: return q.slot))  # (everyone's circle bright)
 	_show_card_text("Boss beaten!")
 	var pet := Session.unlock_boss_pet(boss)  # (its own pet, for everyone playing)
 	if pet >= 0:

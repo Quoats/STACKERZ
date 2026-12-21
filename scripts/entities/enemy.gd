@@ -280,7 +280,20 @@ func stomped(_p: Player) -> void:
 	squash()
 
 
+## Beaten: the nearest player's circle of Light a little brighter (SoulLight: presentation).
+func _lit_by_kill() -> void:
+	if dying or world == null:
+		return
+	var best: Player = null
+	for p in world.players:
+		if is_instance_valid(p) and not p.dead and (best == null or p.position.distance_squared_to(position) < best.position.distance_squared_to(position)):
+			best = p
+	if best != null:
+		SoulLight.kill(best.slot)
+
+
 func squash() -> void:
+	_lit_by_kill()
 	dying = true
 	harmful = false
 	death_t = 0.5
@@ -290,6 +303,7 @@ func squash() -> void:
 
 
 func flip_die(away: float) -> void:
+	_lit_by_kill()
 	dying = true
 	flipping = true
 	harmful = false

@@ -718,6 +718,29 @@ void fragment() {
 static var _bubble_mat: ShaderMaterial
 
 
+## The dark bubble (out of lives, at a chapel): smoky violet, wisps curling round it, a faint gold seam of hope.
+static var _dark_bubble_mat: ShaderMaterial
+static func _dark_bubble_material() -> ShaderMaterial:
+	if _dark_bubble_mat == null:
+		var sh := Shader.new()
+		sh.code = """
+shader_type spatial;
+render_mode unshaded, cull_back, depth_draw_never, blend_mix;
+void fragment() {
+	float rim = 1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
+	float swirl = sin(UV.x * 18.0 + UV.y * 7.0 + TIME * 1.3) * 0.5 + 0.5;
+	float wisp = smoothstep(0.55, 1.0, swirl * (0.6 + 0.4 * sin(UV.y * 11.0 - TIME * 0.8)));
+	vec3 c = mix(vec3(0.05, 0.02, 0.09), vec3(0.36, 0.12, 0.52), wisp * 0.8 + pow(rim, 2.0) * 0.5);
+	float seam = exp(-pow((UV.y - 0.5 - 0.08 * sin(UV.x * 12.566 + TIME * 0.5)) * 40.0, 2.0)) * (0.35 + 0.25 * sin(TIME * 2.0));
+	ALBEDO = mix(c, vec3(1.0, 0.85, 0.45), seam);
+	ALPHA = clamp(0.42 + pow(rim, 1.6) * 0.5 + wisp * 0.12 + seam * 0.5, 0.0, 0.97);
+}
+"""
+		_dark_bubble_mat = ShaderMaterial.new()
+		_dark_bubble_mat.shader = sh
+	return _dark_bubble_mat
+
+
 static func _bubble_material() -> ShaderMaterial:
 	if _bubble_mat == null:
 		var sh := Shader.new()

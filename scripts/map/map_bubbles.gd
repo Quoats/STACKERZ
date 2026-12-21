@@ -7,6 +7,10 @@ class_name MapBubbles extends RefCounted
 ## island). Everyone in bubbles at once: "Too bad!", and they pop back at the last checkpoint (out on an
 ## island, the nearest stop). In a level's 3D part with lives on, a knock-out costs a life first
 ## (World.section_ko), and with none left you sit out (`out`) until the level's over.
+## Out of lives (Session.lives 0, back from a level): you come back in a DARK bubble at the island's chapel, held
+## there. Only a player in the Light (no burden) with a life to spare can lift you out - touching it gives you one
+## of their lives. A player in the Dark can repent right there first. No one free to come for you (or a long wait):
+## the light is always greater - grace lifts you out with your lives back.
 ## Plain simulation on the map's ticks, so lockstep safe (state_values).
 
 const FLY := 6.5          # map units a second, steered
@@ -27,9 +31,16 @@ const CLIMB := 6.0        # ...this fast (units a second); a taller one (a wall,
 const EPS := 0.002
 const WIPE_TIME := 1.6    # everyone bubbled: "Too bad!", then back at the last checkpoint
 const TAP := 0.3          # LB / Q held shorter than this: a tap (a bubble), not a hold
+const DARK_REACH := 1.9   # a dark bubble: a little easier to reach (it floats over the chapel floor)
+const TETHER := 2.0       # ...held this close round the chapel's middle
+const GRACE_ALONE := 4.0  # no one free to come: grace lifts the dark bubbles after this long
+const GRACE_WAIT := 90.0  # ...and anyone left in one this long
+const HINT_GAP := 3.0
 
 var map                   # WorldMap
 var wipe_t := 0.0
+var grace_t := 0.0
+var _hint := {}           # slot of who touched a dark bubble they can't lift -> seconds till they're told again
 var _held := {}           # slot -> how long LB / Q has been held
 
 
@@ -90,10 +101,84 @@ func _sit_out(p: MapPlayer) -> void:
 	map.hud.flash("%s is out of lives!" % Session.tag_of(p.slot), 2.0, Hud.portrait(p.color, p.slot), Hud.BAD)
 
 
+## Back from a level with no lives left: into a dark bubble at the chapel (none on this island: lives back, as before).
+func place_dark() -> void:
+	if not Session.lives_enabled() or map.in_section() or map.game != null:
+		return
+	var home := _home()
+	for p: MapPlayer in map.players:
+		if Session.lives_of(p.slot) > 0:
+			continue
+		if home == Vector3.INF:
+			Session.lives[p.slot] = Tuning.START_LIVES
+			continue
+		enter_dark(p)
+
+
+func enter_dark(p: MapPlayer) -> void:
+	enter(p)
+	p.dark = true
+	p.global_position = _home() + Vector3(0.45 * float(p.slot % 3 - 1), 0.0, 0.45 * float(p.slot / 3 % 3 - 1))
+	SoulLight.dark_bubble[p.slot] = true
+	if map.hud != null:
+		map.hud.flash("%s is out of lives - in a dark bubble at the chapel. A player in the Light can give them a life." % Session.tag_of(p.slot),
+			4.0, Hud.portrait(p.color, p.slot), Hud.BAD)
+
+
+## Where a dark bubble floats: over the chapel's middle (INF: no chapel here).
+func _home() -> Vector3:
+	var faith: MapFaith = map.get("faith")
+	if faith == null or faith.chapel == Vector3.INF:
+		return Vector3.INF
+	return faith.chapel + Vector3(0, FLOAT, 0)
+
+
+## A player of Light lifts `p` out of their dark bubble: one of their lives is `p`'s now.
+func save_dark(p: MapPlayer, by: MapPlayer) -> void:
+	Session.lives[by.slot] = Session.lives_of(by.slot) - 1
+	Session.lives[p.slot] = 1
+	SoulLight.lift(by.slot, SoulLight.ONE_UP)
+	SoulLight.lift(p.slot, 1.0)
+	map.hud.flash("%s gave %s one of their lives!" % [Session.tag_of(by.slot), Session.tag_of(p.slot)], 3.0,
+		Hud.portrait(by.color, by.slot), Hud.GOOD)
+	Sfx.play(&"one_up", p.global_position)
+	pop(p, by)
+
+
+## Grace: out of their dark bubbles with their lives back, no one needed to come.
+func _grace(only_long: bool) -> void:
+	var any := false
+	for p: MapPlayer in map.players:
+		if p.bubble and p.dark and (not only_long or p.bubble_t >= GRACE_WAIT):
+			Session.lives[p.slot] = Tuning.START_LIVES
+			pop(p)
+			SoulLight.lift(p.slot, 1.0)
+			any = true
+	if any:
+		map.hud.flash("Lifted by grace: \"The faithful love of the LORD never ends!\" - Lamentations 3:22", 4.5, null, Hud.GOOD)
+		Voice.say("The faithful love of the LORD never ends! Lamentations chapter 3, verse 22.")
+
+
+## `o` touched `p`'s dark bubble: lifted, if they're in the Light with a life to spare (else told what it needs).
+func _touch_dark(p: MapPlayer, o: MapPlayer) -> bool:
+	var light := not Session.faith_burdened(o.slot)
+	if light and Session.lives_of(o.slot) >= 2:
+		save_dark(p, o)
+		return true
+	if not BotBrain.is_bot(int(map._devices.get(o.slot, 0))) and float(_hint.get(o.slot, 0.0)) <= 0.0:
+		_hint[o.slot] = HINT_GAP
+		map.hud.flash(("Only a player in the Light can lift %s out. Repent here at the chapel, then do something good."
+			if not light else "%s needs one of your lives - you need 2 or more to give one. Find a 1-UP!") % Session.tag_of(p.slot),
+			2.5, Hud.portrait(o.color, o.slot), Hud.INFO)
+	return false
+
+
 func pop(p: MapPlayer, by: MapPlayer = null) -> void:
 	if not p.bubble:
 		return
 	p.bubble = false
+	p.dark = false
+	SoulLight.dark_bubble.erase(p.slot)
 	var near := by.global_position if by != null else p.global_position
 	p.global_position = map.map.safe_spot(p.global_position if map.map.has_land(map.map.cell_of(p.global_position).x,
 		map.map.cell_of(p.global_position).y) else near, p.slot, 0.6)
@@ -122,14 +207,30 @@ func tick(dt: float) -> void:
 				enter(p)  # (a tap: in on purpose)
 				Sfx.play(&"bubble", p.global_position)
 			_held[p.slot] = 0.0
+	for s in _hint.keys():
+		_hint[s] = float(_hint[s]) - dt
 	var anyone_free := false
 	var any_bubble := false
+	var any_dark := false
 	for p: MapPlayer in map.players:
 		anyone_free = anyone_free or free_player(p)
-		any_bubble = any_bubble or p.bubble
+		any_bubble = any_bubble or (p.bubble and not p.dark)
+		any_dark = any_dark or (p.bubble and p.dark)
 	for p: MapPlayer in map.players:
 		if p.bubble:
-			_fly(p, dt)
+			if p.dark:
+				_fly_dark(p, dt)
+			else:
+				_fly(p, dt)
+	if any_dark:
+		grace_t = grace_t + dt if not anyone_free and not any_bubble else 0.0
+		if grace_t >= GRACE_ALONE:
+			grace_t = 0.0
+			_grace(false)
+		else:
+			_grace(true)
+	else:
+		grace_t = 0.0
 	if any_bubble and not anyone_free:
 		if wipe_t <= 0.0:
 			wipe_t = WIPE_TIME
@@ -143,9 +244,40 @@ func tick(dt: float) -> void:
 		if not p.bubble or p.bubble_t < MIN_TIME:
 			continue
 		for o: MapPlayer in map.players:
-			if o != p and free_player(o) and o.global_position.distance_to(p.global_position) < POP_REACH:
+			if o == p or not free_player(o):
+				continue
+			if p.dark:
+				if o.global_position.distance_to(p.global_position) < DARK_REACH and _touch_dark(p, o):
+					break
+			elif o.global_position.distance_to(p.global_position) < POP_REACH:
 				pop(p, o)
 				break
+
+
+## A dark bubble: steered a little, but held over the chapel (pulled back there if it's carried off - fast travel).
+func _fly_dark(p: MapPlayer, dt: float) -> void:
+	p.bubble_t += dt
+	var home := _home()
+	if home == Vector3.INF:
+		return
+	var stick := Vector2(p.input.move_x, p.input.move_y)
+	var want := Vector3.ZERO
+	if stick.length() > 0.25:
+		var dir := Vector3(stick.x, 0.0, stick.y)
+		if not BotBrain.is_bot(int(map._devices.get(p.slot, 0))):
+			dir = DetMath.yaw(dir, p.input.yaw)
+		want = dir.limit_length(1.0) * FLY * 0.4
+	p.bubble_vel = p.bubble_vel.move_toward(want, (THRUST if want != Vector3.ZERO else GLIDE * 4.0) * dt)
+	var at := p.global_position + p.bubble_vel * dt
+	var off := Vector2(at.x - home.x, at.z - home.z)
+	if off.length() > TETHER * 6.0:
+		at = home  # (carried far off: straight back)
+	elif off.length() > TETHER:
+		off = off.normalized() * maxf(TETHER, off.length() - DRIFT * dt)
+		at = Vector3(home.x + off.x, at.y, home.z + off.y)
+	at.y = lerpf(at.y, home.y + 0.12 * sin(p.bubble_t * 1.7), 1.0 - DetMath.exp(-3.0 * dt))
+	p.global_position = at
+	p.velocity = Vector3.ZERO
 
 
 func _fly(p: MapPlayer, dt: float) -> void:
@@ -292,7 +424,7 @@ func _nearest_free(p: MapPlayer) -> MapPlayer:
 func _wipe() -> void:
 	wipe_t = 0.0
 	for p: MapPlayer in map.players:
-		if not p.bubble:
+		if not p.bubble or p.dark:
 			continue
 		var at: Vector3 = map.respawn_point(p.global_position)
 		p.bubble = false
@@ -305,7 +437,7 @@ func _wipe() -> void:
 
 
 func state_values() -> PackedFloat64Array:
-	var v := PackedFloat64Array([wipe_t])
+	var v := PackedFloat64Array([wipe_t, grace_t])
 	for p: MapPlayer in map.players:
-		v.append_array([int(p.bubble), int(p.out), p.bubble_t])
+		v.append_array([int(p.bubble), int(p.out), p.bubble_t, int(p.dark), Session.lives_of(p.slot)])
 	return v

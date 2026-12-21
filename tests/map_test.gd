@@ -3095,18 +3095,45 @@ func _faith_tests() -> void:
 	f.hold = 0.0
 	check(Voice.spoken("\"For God so loved the world\"  - John 3:16") == "For God so loved the world. John chapter 3, verse 16",
 		"verses are read as words (%s)" % Voice.spoken("\"For God so loved the world\"  - John 3:16"))
-	SoulLight._boost.clear()
+	SoulLight._glow.clear()
+	SoulLight._hurt.clear()
 	var rest := SoulLight.level(0)
 	SoulLight.hurt(0)
 	var hurt_lv := SoulLight.level(0)
-	SoulLight._boost.clear()
+	SoulLight._hurt.clear()
 	Session.add_coins(0, 1)
 	Session.add_coins(0, 1)
 	var coin_lv := SoulLight.level(0)
 	Session.add_coins(0, -2)
-	SoulLight._boost.clear()
+	SoulLight._glow.clear()
 	check(map_node.find_child("SoulLight", false, false) != null and hurt_lv < rest - 0.5 and coin_lv > rest,
 		"each player's circle of Light or Dark: a hit darkens it, coins brighten it (%.2f rest, %.2f hurt, %.2f coins)" % [rest, hurt_lv, coin_lv])
+	SoulLight.kill(0)
+	var kill_lv := SoulLight.level(0)
+	SoulLight._glow.clear()
+	SoulLight.boss([0])
+	var boss_lv := SoulLight.level(0)
+	SoulLight._glow.clear()
+	SoulLight.explore(0, Vector2i(900, 900))
+	SoulLight.explore(0, Vector2i(901, 900))
+	var far_lv := SoulLight.level(0)
+	SoulLight._glow.clear()
+	SoulLight.lost_life(0)
+	var lost := float(SoulLight._glow.get(0, 0.0))
+	var sl: SoulLight = map_node.find_child("SoulLight", false, false)
+	sl._process(10.0)
+	var faded := float(SoulLight._glow.get(0, 0.0))
+	SoulLight._glow.clear()
+	check(kill_lv > rest and boss_lv > kill_lv and far_lv > rest and lost < 0.0 and faded > lost,
+		"...beating an enemy, a boss and going somewhere new light it, and a life lost darkens it - fading by itself (%.2f %.2f %.2f; %.2f -> %.2f)"
+		% [kill_lv, boss_lv, far_lv, lost, faded])
+	Session.faith["burden"] = {0: [0, 0]}
+	SoulLight.lift(0, 5.0)
+	var dark_lit := SoulLight.level(0)
+	Session.faith["burden"] = {}
+	SoulLight._glow.clear()
+	check(dark_lit < 0.0, "...but light earned never takes a burden away: that's a chapel's (%.2f)" % dark_lit)
+	await _dark_bubble_tests()
 	if map_node.players.size() > 1:
 		for q in map_node.players:
 			Session.faith_deed(q.slot, false)
@@ -3183,6 +3210,60 @@ func _faith_tests() -> void:
 	Session.map_powers = keep[5]  # (the stall's fruit gave a power-up; the chest, coins)
 	Session.next_powers = keep[6]
 	Session.wallets = keep[7]
+
+
+## Out of lives: a dark bubble at the chapel, lifted only by a player in the Light with a life to give.
+func _dark_bubble_tests() -> void:
+	print("== the dark bubble")
+	var f: MapFaith = map_node.faith
+	var bb: MapBubbles = map_node.bubbles
+	if map_node.players.size() < 2:
+		return
+	var keep_lives := Session.lives.duplicate()
+	var a: MapPlayer = map_node.players[0]
+	var b: MapPlayer = map_node.players[1]
+	for q in map_node.players:
+		if q != a and q != b:
+			_park(q, Vector3(0, 0, 400))
+	f.hold = 0.0
+	Session.faith["burden"] = {a.slot: [0, 0]}
+	Session.lives[a.slot] = 3
+	Session.lives[b.slot] = 0
+	bb.enter_dark(b)
+	b.bubble_t = 1.0
+	var home := f.chapel + Vector3(0, MapBubbles.FLOAT, 0)
+	check(b.bubble and b.dark and Vector2(b.global_position.x - home.x, b.global_position.z - home.z).length() < MapBubbles.TETHER
+		and SoulLight.level(b.slot) == -1.0 and not f.party().has(b),
+		"out of lives: a dark bubble over the chapel, all in the Dark (%s)" % str(b.global_position - home))
+	a.global_position = f.chapel + Vector3(0.0, 0.05, 0.0)
+	a.velocity = Vector3.ZERO
+	b.global_position = home
+	await ticks(3)
+	f.hold = 0.0
+	check(b.bubble and b.dark and Session.lives_of(a.slot) == 3, "...a player in the Dark can't lift it")
+	Session.faith["burden"] = {}
+	Session.lives[a.slot] = 1
+	a.global_position = f.chapel + Vector3(0.0, 0.05, 0.0)
+	b.global_position = home
+	await ticks(3)
+	f.hold = 0.0
+	check(b.bubble and b.dark and Session.lives_of(a.slot) == 1, "...nor one with only their last life")
+	Session.lives[a.slot] = 3
+	a.global_position = f.chapel + Vector3(0.0, 0.05, 0.0)
+	b.global_position = home
+	await ticks(3)
+	f.hold = 0.0
+	check(not b.bubble and not b.dark and Session.lives_of(b.slot) == 1 and Session.lives_of(a.slot) == 2
+		and not SoulLight.dark_bubble.has(b.slot),
+		"...a player in the Light lifts them out, giving one of their lives (%d, %d)" % [Session.lives_of(a.slot), Session.lives_of(b.slot)])
+	Session.lives[b.slot] = 0
+	bb.enter_dark(b)
+	bb._grace(false)
+	check(not b.bubble and Session.lives_of(b.slot) == Tuning.START_LIVES, "...and with no one to come, grace lifts them out")
+	Session.lives = keep_lives
+	Session.faith["burden"] = {}
+	f.hold = 0.0
+	b.invuln = 0.0
 
 
 ## The story's end: the Great White Throne on World 1 - shut till the Deceiver's beaten and the armor's all found;

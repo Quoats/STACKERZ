@@ -2618,6 +2618,13 @@ func _lives_tests() -> void:
 	check(p(1).out and not p(0).out and p(0).lives == 3, "a player out of lives stays out on the next try")
 	world._save_lives(true)
 	check(Session.lives_of(1) == Tuning.START_LIVES, "...and rejoins with full lives after the level")
+	var keep_from := Session.from_map
+	Session.from_map = true
+	world._save_lives(true)
+	Session.from_map = keep_from
+	check(Session.lives_of(1) == 0 and Session.lives_of(0) == 3,
+		"...but back to an island, with none: a dark bubble at the chapel there (%d)" % Session.lives_of(1))
+	Session.lives = {0: 3, 1: Tuning.START_LIVES}
 	# the Infinite lives rule: a knock-out never costs one, even the last
 	p(0).lives = 1
 	Session.settings["infinite_lives"] = true

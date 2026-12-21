@@ -137,6 +137,7 @@ var bubble := false         # floating in a bubble (MapBubbles): a friend's touc
 var bubble_t := 0.0
 var bubble_idle := 0.0
 var bubble_vel := Vector3.ZERO
+var dark := false            # the bubble's a dark one: out of lives, at a chapel, till a player of Light gives a life (MapBubbles)
 var pop_spring := 0.0  # just popped out of a bubble: springing up (presentation: its pose)
 var out := false             # out of lives in a level's 3D part: sitting out till the level's over
 var _bubble_ball: MeshInstance3D
@@ -1510,6 +1511,9 @@ func _show_bubble() -> void:
 		_bubble_ball.position = Vector3(0, 0.15, 0)
 		add_child(_bubble_ball)
 	_bubble_ball.visible = true
+	var mat := MapWeapons._dark_bubble_material() if dark else MapWeapons._bubble_material()
+	if _bubble_ball.material_override != mat:
+		_bubble_ball.material_override = mat
 	if not bubble:
 		_bubble_warm -= 1
 		_bubble_ball.scale = Vector3.ONE * 0.001

@@ -1339,6 +1339,7 @@ func _boss_hit(f: Foe) -> void:
 
 func _credit(p: MapPlayer) -> void:
 	Achievements.add("stomps")
+	SoulLight.kill(p.slot)  # (brighter round them)
 	if BotBrain.is_bot(int(world._devices.get(p.slot, 0))):
 		Achievements.add("bot_stomps")
 
