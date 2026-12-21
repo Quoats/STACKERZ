@@ -197,6 +197,8 @@ func _place() -> void:
 	var n_shadows := 2 if island == 0 else 3 + island / 2
 	if map.path == DESERT:
 		n_shadows = 0 if Session.faith_flag("deceiver") else 6
+	if not Session.experimental():
+		n_shadows = 0  # (only the light from praying drives them off: the experimental update's)
 	for i in n_shadows:
 		c = take.call(4)  # (shadows may wander closer together)
 		if c.x < 0:
@@ -297,8 +299,8 @@ func tick(dt: float) -> void:
 
 
 func _chapel_tick(dt: float) -> void:
-	if chapel == Vector3.INF:
-		return
+	if chapel == Vector3.INF or not Session.experimental():
+		return  # (praying at a chapel: the experimental update's; the chapel's still a sanctuary)
 	for p: MapPlayer in world.players:
 		if p.out or p.bubble:
 			continue
@@ -716,7 +718,7 @@ static func sin_event(on: Node, slot: int, why: String, light := false) -> void:
 	Voice.say(why)
 	var hud = on.get("hud") if on != null else null
 	if hud != null:
-		hud.flash("%s\nA heavy heart: repent at a chapel, then do something good." % why, 4.0, null, Color(0.55, 0.35, 0.75))
+		hud.flash("%s\n%s" % [why, Session.faith_after_sin()], 4.0, null, Color(0.55, 0.35, 0.75))
 
 
 # --- Deeds ---------------------------------------------------------------------
@@ -736,7 +738,7 @@ func _dark(slot: int, text: String) -> void:
 	Session.faith_deed(slot, false)
 	SoulLight.sin(slot)  # (deep in the Dark a while: it fades, but the burden stays till they repent)
 	if text != "":
-		_say("%s\nDarkness taints the soul - but the light is greater: repent at a chapel, then do something good." % text, 4.5, true)
+		_say("%s\n%s" % [text, Session.faith_after_sin()], 4.5, true)
 		hold = maxf(hold, HOLD_TIME)
 		Voice.say(text)
 
@@ -1093,6 +1095,85 @@ func _free_node(key: String) -> void:
 
 # --- Models (each a little built thing: many parts, many colours) -----------------
 
+static var _merged_plain: StandardMaterial3D
+static var _merged_glow: ShaderMaterial
+
+## A model's still parts drawn as two meshes (the plain ones and the glowing ones) instead of one each - each part was
+## two draw calls (its ink line too), and the throne alone had 130 of them. `skip`: nodes whose parts move (a door, the
+## scales' beam): left as they are. Parts with a texture, see-through or a material of their own stay too. The look
+## is the same: each part's colour goes into its vertices, toon-lit, ink-lined. Presentation only.
+static func merge_parts(root: Node3D, skip: Array, shadows := false) -> void:
+	var plain := [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()]
+	var glow := [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()]
+	var done: Array[MeshInstance3D] = []
+	for node in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		var mat := mi.material_override as StandardMaterial3D
+		if mi.mesh == null or mat == null or mat.albedo_texture != null or mi.get_child_count() > 0 or not mi.visible \
+				or mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+			continue
+		var t := mi.transform
+		var up := mi.get_parent()
+		var moving := false
+		while up != root and up is Node3D:
+			if skip.has(up):
+				moving = true
+				break
+			t = (up as Node3D).transform * t
+			up = up.get_parent()
+		if moving or up != root:
+			continue
+		for s in mi.mesh.get_surface_count():
+			MapBuilder.bake_surface(glow if mat.emission_enabled else plain, mi.mesh, s, t, mat)
+		done.append(mi)
+	if done.size() < 2:
+		return
+	for mi in done:
+		mi.get_parent().remove_child(mi)
+		mi.queue_free()
+	if _merged_plain == null:
+		_merged_plain = StandardMaterial3D.new()
+		_merged_plain.vertex_color_use_as_albedo = true
+		_merged_plain.vertex_color_is_srgb = true
+		_merged_plain.roughness = 0.55
+		_merged_plain.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+		_merged_plain.metallic_specular = 0.1
+		_merged_plain.next_pass = InkLines.hull()
+		var sh := Shader.new()
+		sh.code = """
+shader_type spatial;
+render_mode diffuse_toon;
+void fragment() {
+	vec3 c = pow(COLOR.rgb, vec3(2.2));
+	ALBEDO = c;
+	EMISSION = c * 1.1;
+	ROUGHNESS = 0.55;
+	SPECULAR = 0.1;
+}
+"""
+		_merged_glow = ShaderMaterial.new()
+		_merged_glow.shader = sh
+		_merged_glow.next_pass = InkLines.hull()
+	for k in 2:
+		var part: Array = plain if k == 0 else glow
+		if (part[0] as PackedVector3Array).is_empty():
+			continue
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = part[0]
+		arrays[Mesh.ARRAY_NORMAL] = part[1]
+		arrays[Mesh.ARRAY_COLOR] = part[2]
+		arrays[Mesh.ARRAY_INDEX] = part[3]
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var merged := MeshInstance3D.new()
+		merged.name = "Merged" if k == 0 else "MergedGlow"
+		merged.mesh = mesh
+		merged.material_override = _merged_plain if k == 0 else _merged_glow
+		merged.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(merged)
+
+
 func _part(parent: Node3D, mesh: Mesh, at: Vector3, col: Color, rot := Vector3.ZERO, glow := false) -> MeshInstance3D:
 	var mi := MapBuilder._part(parent, mesh, at, col, rot, glow)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1160,6 +1241,7 @@ func _chapel_model(at: Vector3) -> void:
 				_part(c, MapBuilder._slab(Vector3(0.08, 0.5, 0.4)), Vector3(x + e, 0.3, z), wood.darkened(0.25))
 	_chapel_solids(c)
 	_words(c, Vector3(0, 7.0, 0), "Chapel\nStand still inside to pray", 22)
+	MapFaith.merge_parts(c, [])  # (its still parts: two meshes, not dozens)
 	var glow := Glow.new(1.6, Color(1.0, 0.85, 0.45), 0.45)
 	glow.position = Vector3(0, 1.3, -1.4)
 	c.add_child(glow)
@@ -1475,8 +1557,11 @@ class Book extends MapMenu:
 		out.append("%s   Light: %d    Dark: %d" % [Session.tag_of(slot), int(d[0]), int(d[1])])
 		var s := MapFaith.soul(slot)
 		var mark := clampi(roundi((s + 1.0) * 0.5 * 20.0), 0, 20)
-		out.append("Dark [%s|%s] Light" % ["-".repeat(mark), "-".repeat(20 - mark)])
-		if Session.faith_burdened(slot):
+		if Session.experimental():  # (the scale and burdens: the experimental update's)
+			out.append("Dark [%s|%s] Light" % ["-".repeat(mark), "-".repeat(20 - mark)])
+		if not Session.experimental():
+			out.append("\"God is light, and there is no darkness in him at all.\" - 1 John 1:5")
+		elif Session.faith_burdened(slot):
 			out.append("A heavy heart: %s" % ("repented - now do something good" if Session.faith_repented(slot)
 				else "repent at a chapel, and do something good"))
 		else:

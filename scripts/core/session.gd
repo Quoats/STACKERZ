@@ -2044,8 +2044,16 @@ func faith_deed(slot: int, light: bool) -> void:
 	_save_faith()
 
 
+## (Burdens - and lifting them by praying at a chapel - are the experimental update's: off, a sin is still kept in
+## the Book, but it weighs on nothing.)
 func faith_burdened(slot: int) -> bool:
-	return (faith.get("burden", {}) as Dictionary).has(slot)
+	return experimental() and (faith.get("burden", {}) as Dictionary).has(slot)
+
+
+## What to say after a sin: off the experimental rule, the promise of forgiveness; on it, the way back to the Light.
+func faith_after_sin() -> String:
+	return "Repent at a chapel, then do something good - the light is always greater." if experimental() \
+		else "\"If we confess our sins to him, he is faithful and just to forgive us our sins.\" - 1 John 1:9"
 
 
 func faith_repented(slot: int) -> bool:

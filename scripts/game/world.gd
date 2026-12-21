@@ -2662,7 +2662,7 @@ func faith_deed(p: Player, light: bool, text: String) -> void:
 	if not light:
 		SoulLight.sin(p.slot)
 		if text != "":
-			hud.flash("%s\nRepent at a chapel, then do something good - the light is always greater." % text, 4.0, null, Color(0.55, 0.35, 0.75))
+			hud.flash("%s\n%s" % [text, Session.faith_after_sin()], 4.0, null, Color(0.55, 0.35, 0.75))
 			Voice.say(text)
 	elif was and not Session.faith_burdened(p.slot):
 		hud.flash("%s's burden is lifted - forgiven!" % Session.tag_of(p.slot), 2.5, null, Hud.GOOD)

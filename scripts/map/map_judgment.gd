@@ -443,3 +443,4 @@ func _model() -> void:
 	cg.position = Vector3(0, 4.2, -2.4)
 	_cross.add_child(cg)
 	_words = faith._words(root, Vector3(0, 5.6, 0), "", 22)
+	MapFaith.merge_parts(root, [_beam, _cross] + _doors)  # (the still parts: two meshes, not 130; what moves stays apart)

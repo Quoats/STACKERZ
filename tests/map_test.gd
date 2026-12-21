@@ -3216,6 +3216,16 @@ func _faith_tests() -> void:
 		f._hit_deceiver(p)
 		check(int(f.dec.hp) == hp - 1, "a hit hurts the Deceiver (%d -> %d)" % [hp, int(f.dec.hp)])
 	await _judgment_tests()
+	Session.settings["experimental"] = false  # (the default game: the update's off)
+	await _load_map("res://maps/world_2.json")
+	var f2: MapFaith = map_node.faith
+	check(f2 != null and f2.chapel != Vector3.INF and f2.shadows.is_empty() and f2.find_child("Merged", true, false) != null
+		and map_node.find_child("SoulLight", false, false) == null and map_node.find_child("DayNight", false, false) == null,
+		"Experimental off: the chapel (its still parts one mesh), but no shadows, circles or clock")
+	Session.faith_deed(0, false)
+	check(not Session.faith_burdened(0) and Session.faith_deeds(0)[1] >= 1 and not Session.is_night(),
+		"...a sin is kept in the Book but weighs on nothing, and there's no night")
+	Session.settings["experimental"] = true
 	Session.map_path = keep[0]
 	Session.map_arrive = keep[1]
 	Session.map_return = keep[2]

@@ -520,6 +520,7 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 					stall.set_meta(&"turns", turns)
 					parent.add_child(stall)
 					shop_stall(stall, m.theme, c.x * 7919 + c.y * 104729 + 17)  # (its own keeper and wares: from its spot)
+					MapFaith.merge_parts(stall, stall.find_children("*", "", true, false).filter(func(x: Node) -> bool: return x is BossModel), true)
 					for b: Array in STALL_SOLIDS:  # (square boxes, turned with it: MapCollide's boxes never turn)
 						stall_collider(solids, top, sk, turns, b[0], b[1])
 					label(parent, top + Vector3(0, 2.75 * sk, 0), str(HOUSE_NAMES.get(kind)) if open else "?", int(34 * sqrt(ns)))
