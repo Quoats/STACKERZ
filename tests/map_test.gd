@@ -985,6 +985,19 @@ func _solid_slopes(q: MapPlayer, md: MapData) -> void:
 		await ticks(90)
 		cur[q.slot] = Vector3.ZERO
 		check(q.global_position.x < top.x - 0.7 * ns or q.global_position.y - MapPlayer.FEET > top.y + ns, "...and so are its walls (%s)" % [q.global_position - top])
+	# a lake's bowl is rock all through: no sand from the coast in its corners
+	var lake_f := MapBuilder.blend_field(md, MapBuilder.blend_layers(md))
+	var lake_a := lake_f[0].get_image()
+	var lake_b := lake_f[1].get_image()
+	var sandy := 0
+	var pond_n := 0
+	for z in md.depth:
+		for x in md.width:
+			if md.is_pool(x, z):
+				pond_n += 1
+				var px := Vector2i((x + 1) * MapBuilder.FIELD_RES + 2, (z + 1) * MapBuilder.FIELD_RES + 2)
+				sandy += int(lake_a.get_pixelv(px).a > 0.2 or lake_b.get_pixelv(px).r < 0.7)
+	check(pond_n > 100 and sandy == 0, "a lake's bowl is rock, no beach sand in its corners (%d of %d cells)" % [sandy, pond_n])
 	# the banks: solid just where they're drawn
 	var shores: MeshInstance3D = map_node.find_child("Shores", true, false)
 	var far := 0.0

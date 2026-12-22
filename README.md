@@ -2885,3 +2885,7 @@ are saved in the progress file's "achievements" section.
 - **Two secret pets**: say the right name in chat and everyone playing gets one. Psst: LazyLlama and AnnaBanana.
 - **Finds are for everyone**: a hidden hat, or a caged pet out on an island, now goes to everyone playing. Online guests also keep the scrolls, fruit, armor, green coins, hats and secret pets found while they play.
 - **Controller wheels**: hold D-pad down for bot commands, D-pad up for emotes, and click and hold the right stick for power-ups. The single bot command buttons are off the D-pad, and View / Share opens the inventory straight away.
+
+## v128 notes
+
+- **Cleaner lakes**: the jagged white patches in the corners of lakes and ponds are gone. The whole lake bed is now stone, matching its banks.

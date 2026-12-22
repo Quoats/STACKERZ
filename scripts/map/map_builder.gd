@@ -3013,6 +3013,9 @@ static func blend_field(m: MapData, layers: Dictionary) -> Array[ImageTexture]:
 			continue
 		var x := i % w
 		var z := i / w
+		if m.is_pool(x - 1, z - 1):  # (a lake: its whole bowl is rock, as its steep banks are - never the coast's sand, which showed white in its corners)
+			vals[i * 7 + 5] = 1.0
+			continue
 		var n := 0
 		for oz in range(maxi(z - 1, 0), mini(z + 2, d)):
 			for ox in range(maxi(x - 1, 0), mini(x + 2, w)):

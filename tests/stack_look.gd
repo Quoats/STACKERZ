@@ -48,6 +48,9 @@ func _ready() -> void:
 			get_tree().quit()
 
 
+var lake_i := -1
+
+
 func _go(map: bool) -> void:
 	on_map = map
 	Session.play_path = "" if map else "res://levels/w1_1.json"
@@ -158,6 +161,21 @@ func _unhandled_key_input(e: InputEvent) -> void:
 				var side := Vector3(cos(yaw), 0, -sin(yaw))
 				big.global_position = world.players[0].global_position + side * (i * 2.6 - 3.9) + Vector3(-sin(yaw), 0, -cos(yaw)) * 1.5
 				big.rotation.y = yaw - PI / 2 + (0.35 if i < 2 else 1.7)
+		KEY_N:  # (a camera of its own high over the lakes, the next on each press)
+			var m3: MapData = world.map
+			var lakes := []
+			for z in m3.depth:
+				for x in m3.width:
+					if m3.is_pool(x, z) and not m3.is_pool(x - 1, z) and not m3.is_pool(x, z - 1):
+						var spot := Vector3((x + 2.5) * MapData.CELL, m3.pool_surface(Vector2i(x, z)), (z + 2.5) * MapData.CELL)
+						if lakes.all(func(o: Vector3) -> bool: return o.distance_to(spot) > 14.0):
+							lakes.append(spot)
+			var over := Camera3D.new()
+			world.add_child(over)
+			lake_i += 1
+			over.global_position = lakes[lake_i % lakes.size()] + Vector3(0, 15, 9)
+			over.look_at(lakes[lake_i % lakes.size()])
+			over.make_current()
 		KEY_H, KEY_B:
 			mode = 6
 			var m2: MapData = world.map
