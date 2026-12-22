@@ -2900,3 +2900,7 @@ are saved in the progress file's "achievements" section.
 - **Your colour updates live again.** Switching from one of your own saved looks to another changes your name tag, HUD card, portrait and minimap arrow right away, on the islands and in 2D levels (stacked names too).
 - **Hats and costumes show on your card at once.** Changing them on an island refreshes your HUD card straight away.
 - **Steadier 3D props.** Some island props stopped partway through a repaint; they finish now.
+
+## v131 notes
+
+- **Tidier mini inventory.** Each row now shows its picture first, then the name and what you have on: icon : Colour < Purple >. The same on the islands, in levels and in the lobby.
