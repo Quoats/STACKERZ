@@ -2863,3 +2863,12 @@ are saved in the progress file's "achievements" section.
 - **Name tags you can always find**: names on the islands show through hills, trees and buildings in each player's colour, brighter when you look their way and a little darker when you look away. (In party games they stay hidden behind walls.)
 - **Compasses follow your friends**: every other player is a numbered marker in their own colour, tracked live.
 - **Splitscreen looks straight ahead**: a player far off in front of you is now in the middle of your part of the screen, not off by the dividing line.
+
+## v126 notes
+
+- **The Good News**: a new page in the island pause menu tells how Jesus saves us, in 8 short steps, each with a verse and read aloud.
+- **Praise at the finish**: Course Clear gives praise and a short verse, and white doves fly up the sides. Party game results have a verse and doves too.
+- **Blessed checkpoints**: every checkpoint gives a short blessing, like "Do not be afraid!", and has a small cross on its pole. In levels and on the islands.
+- **More verses**: 17 new ones for the loading screen, the verse of the day and results.
+- **Faster islands**: the first visit to an island loads quicker, with the far-off islands drawn just as before, and walking around takes a little less work.
+- **Flags face you**: checkpoint and goal flags in 3D stood edge-on and were hard to see. Now they face the camera.
