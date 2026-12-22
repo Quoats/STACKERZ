@@ -872,7 +872,7 @@ func set_bot_team(i: int, team: int) -> void:
 		_bot_request.rpc_id(1, "team", i, [team])
 		return
 	if i >= 0 and i < lobby.size() and BotBrain.is_bot(int(lobby[i].device)):
-		lobby[i].team = team
+		lobby[i].team = clampi(team, 0, Session.TEAMS.size() - 1)
 		_sync_lobby()
 
 

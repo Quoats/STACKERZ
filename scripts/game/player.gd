@@ -208,6 +208,9 @@ func _init() -> void:
 	_set_height(Tuning.BODY_H)
 	fx = Node2D.new()
 	fx.position = Vector2(0, Tuning.FEET_Y)
+	# (the figure and all it wears are placed every frame, on the frame it shows: smoothed between physics ticks each
+	# piece trailed the body by its own bit - shoes off the feet at a run. The player itself is still smoothed)
+	fx.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	var tilt := GroundTilt.new()  # leans the figure, hat and mount with slopes (presentation only)
 	tilt.name = "GroundTilt"
 	tilt.pivot = Vector2(0, Tuning.FEET_Y)
@@ -2360,7 +2363,7 @@ class Tag extends Node2D:
 		var text := Session.tag_of(p.slot)
 		var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 		if p.team != 0 and Session.teams_on():
-			draw_rect(Rect2(-w * 0.5 - 2.0, -13.0, w + 4.0, 4.0), Color.BLACK)
+			draw_rect(Rect2(-w * 0.5 - 2.0, -13.0, w + 4.0, 4.0), Session.team_edge(Session.team_color(p.team)))
 			draw_rect(Rect2(-w * 0.5 - 1.0, -12.0, w + 2.0, 2.0), Session.team_color(p.team))
 		var x := -w * 0.5
 		if Session.is_host_slot(p.slot):  # (the online host: the lobby's crown before their name)

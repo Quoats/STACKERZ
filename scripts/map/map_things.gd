@@ -842,6 +842,10 @@ func _take(th: Dictionary, p: MapPlayer) -> void:
 		"heart":
 			Session.lives[p.slot] = Session.lives_of(p.slot) + HEART_LIVES
 			Sfx.play(&"one_up", th.at)
+			# held up overhead while they cheer, then into them, as a crown or a seed; and up in the notes who found it
+			p.cheer_t = MapPlayer.CHEER_TIME
+			CrownGet.start_item_3d(world, p, Rainbow.heart(), (th.at as Vector3) + Vector3(0, 0.65, 0), MapPlayer.CHEER_TIME)
+			_tell("%s found a Heart!  +%d life" % [Session.tag_of(p.slot), HEART_LIVES], Art.icon("power_1up"))
 		"medal":  # an island's own crown: one more for the save's count, like a level's
 			var tier := clampi(int(th.entity.get("n", 1)), 1, 3)
 			if th.key != "":

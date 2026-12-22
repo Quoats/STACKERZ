@@ -252,11 +252,12 @@ func _draw() -> void:
 	if _team_shown <= 0:
 		return
 	var c := Session.team_color(_team_shown)
+	var dark := Session.team_edge(c) == Color.WHITE  # (a black team: a pale line outside it)
 	for ring: Array in [[9.0, 4, 0.3], [5.0, 3, 0.95]]:
 		var sb := StyleBoxFlat.new()
 		sb.draw_center = false
 		sb.anti_aliasing = true
-		sb.border_color = Color(c.r, c.g, c.b, ring[2])
+		sb.border_color = Color(1.0, 1.0, 1.0, 0.6) if dark and ring[1] == 4 else Color(c.r, c.g, c.b, ring[2])
 		sb.set_border_width_all(ring[1])
 		sb.set_corner_radius_all(12 + int(ring[0]))
 		sb.set_expand_margin_all(ring[0])

@@ -194,7 +194,7 @@ func _draw_atlas() -> void:
 		var at := Vector2(r.position.x + PAD + o * 0.5, r.position.y + PAD + o * 0.5 + _font.get_ascent(s) + (BAR if bar.a > 0.0 else 0))
 		if bar.a > 0.0:
 			var under := Rect2(r.position.x + PAD, r.end.y - BAR - 2, r.size.x - PAD * 2, BAR)
-			_ink.draw_rect(under, Color.BLACK)
+			_ink.draw_rect(under, Session.team_edge(bar))
 			_ink.draw_rect(under.grow(-2.0), bar)
 		for w: Dictionary in d[0]:
 			var text := str(w.text)

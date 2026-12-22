@@ -345,7 +345,7 @@ func touch(p: Player) -> void:
 				return
 			alive = false
 			if kind == "1up":
-				world.one_up(p, position + Vector2(0, -30))
+				world.collect_heart(p, position + Vector2(0, -30))
 			else:
 				p.give(kind)
 				world.powered_up(p, kind, position)

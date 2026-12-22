@@ -184,7 +184,9 @@ const RULES: Array[String] = ["lives", "pvp", "teams", "player_collision", "coin
 	"offscreen_ko", "infinite_lives", "mode_3d", "anti_grav", "experimental"]
 ## Teams (the "teams" rule): name, colour. Team 0 is nobody's, so it's against everyone.
 const TEAMS := [["No team", Color(0.8, 0.82, 0.88)], ["Red", Color(0.95, 0.27, 0.27)], ["Blue", Color(0.3, 0.55, 1.0)],
-	["Green", Color(0.3, 0.85, 0.4)], ["Yellow", Color(1.0, 0.85, 0.25)]]
+	["Green", Color(0.3, 0.85, 0.4)], ["Yellow", Color(1.0, 0.85, 0.25)],
+	["Orange", Color(1.0, 0.52, 0.1)], ["Purple", Color(0.62, 0.34, 0.95)], ["Pink", Color(1.0, 0.5, 0.8)],
+	["Cyan", Color(0.25, 0.92, 0.95)], ["Black", Color(0.05, 0.05, 0.07)], ["White", Color(1.0, 1.0, 1.0)]]
 var settings: Dictionary = DEFAULT_SETTINGS.duplicate()
 ## World map state. map_path: which map to show; map_return: {map, node} to come
 ## back to after a level; map_arrive: map we warped from (spawn at its pipe).
@@ -1361,6 +1363,11 @@ func team_name(team: int) -> String:
 
 func team_color(team: int) -> Color:
 	return TEAMS[team][1]
+
+
+## What a team's colour is edged with where it's drawn thin (a name's bar, a ring): pale round a dark one (Black).
+static func team_edge(c: Color) -> Color:
+	return Color.WHITE if c.get_luminance() < 0.2 else Color.BLACK
 
 
 func team_of(slot: int) -> int:

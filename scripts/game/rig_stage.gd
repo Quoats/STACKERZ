@@ -23,6 +23,8 @@ var _rows := ROWS  # the rows of cells drawn: only as many as the players use (a
 func _init(p_world: World) -> void:
 	world = p_world
 	name = "RigStage"
+	# (posed every frame: smoothed between physics ticks, what's worn - shoes, hat, costume - trailed the body's bones)
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	size = Vector2i(COLS * CELL, ROWS * CELL)
 	own_world_3d = true
 	transparent_bg = true
@@ -65,6 +67,10 @@ func _process(delta: float) -> void:
 			rig.set_costume(p.costume)
 		rig.set_gear(PowerLooks.gear_of(p.powers, p.weapon()) if not p.dead else [], 0.0, "fly" if p.jet_on or p.gliding() else "idle")
 		rig.pose(String(sp.animation), sp.frame, sp.frame_progress)
+		var yaw := -PI * 0.5 if String(sp.animation).begins_with("dance_") else 0.0  # (a dance faces you, as on the islands)
+		if not is_equal_approx(rig.rotation.y, yaw) or yaw != 0.0:
+			rig.rotation.y = yaw
+			rig.face_camera(rig.basis.inverse() * Vector3.BACK)
 		var view: Sprite2D = r.view
 		view.flip_h = sp.flip_h
 		view.flip_v = sp.flip_v
@@ -95,6 +101,7 @@ func _attach(p: Player) -> void:
 	var c := cell % COLS
 	var r := cell / COLS
 	var rig := RigModel.new(RigModel.Context.LEVEL)
+	rig.level_poses = true
 	var half := Vector2(COLS, ROWS) * SpriteLibrary.FRAME * 0.5
 	rig.position = Vector3(c * SpriteLibrary.FRAME + 64.0 - half.x, half.y - r * SpriteLibrary.FRAME - 112.0, 0.0)
 	rig.face_camera(Vector3.BACK)

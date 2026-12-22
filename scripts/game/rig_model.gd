@@ -404,6 +404,30 @@ static func data() -> Dictionary:
 	return _data
 
 
+## The level sheet's own poses (bones2d.json: every frame of every 2D animation, its own frame counts and the ones the
+## map hasn't - carrying along, dances turned to the front), as data() has the map's: {anims, frames}.
+static var _level: Dictionary = {}
+
+
+static func level_data() -> Dictionary:
+	if _level.is_empty():
+		var b := CostumeExtras2D.bones()
+		var sheet: Dictionary = Art.atlas().get("chars2d", {}).get("anims", {})
+		var anims := {}
+		for a: String in b.get("anims", {}):
+			var row: Array = b.anims[a]
+			var info: Array = sheet.get(a, [0, 1, 8, true])
+			anims[a] = [int(row[0]), int(row[1]), float(info[2]), bool(info[3])]
+		var frames: Array[PackedVector3Array] = []
+		for f: Array in b.get("frames", []):
+			var ends := PackedVector3Array()
+			for j in range(0, f.size(), 3):
+				ends.append(Vector3(f[j], f[j + 1], f[j + 2]))
+			frames.append(ends)
+		_level = {"anims": anims, "frames": frames}
+	return _level
+
+
 ## Whether this machine draws players as 3D figures: Settings' "Player models"
 ## (Auto = 3D unless watch() found it too slow), never headless.
 static func wanted() -> bool:
@@ -916,6 +940,10 @@ func _place_gear() -> void:
 			m.play(gear_anim, 1.0 / 60.0)
 
 
+## In a 2D level (RigStage): `frame` is the level sheet's, so the pose is too (level_data).
+var level_poses := false
+
+
 func pose(anim: String, frame: int, t := 0.0) -> void:
 	if hold:
 		return
@@ -925,6 +953,8 @@ func pose(anim: String, frame: int, t := 0.0) -> void:
 	var d := data()
 	if d.is_empty():
 		return
+	if level_poses and not anim.begins_with("dance_") and level_data().anims.has(anim):  # (a dance is turned by its stage)
+		d = level_data()
 	var a: Array = d.anims.get(anim, d.anims.idle)
 	var n := int(a[1])
 	var f := clampi(frame, 0, n - 1)
@@ -979,8 +1009,11 @@ func set_cast_shadow(on: bool) -> void:
 
 
 ## A pose's capsule ends without a figure (where the 2D sprites' gear goes: PowerLooks.Looks2D).
-static func ends_of(anim: String, frame: int, t := 0.0, p_lift := 0.0) -> PackedVector3Array:
+## `level`: `frame` is the level sheet's (level_data), else the map's.
+static func ends_of(anim: String, frame: int, t := 0.0, p_lift := 0.0, level := false) -> PackedVector3Array:
 	var d := data()
+	if level and level_data().anims.has(anim):
+		d = level_data()
 	var out := PackedVector3Array()
 	if d.is_empty():
 		return out

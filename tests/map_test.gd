@@ -4073,6 +4073,73 @@ func _thing_tests() -> void:
 	Session.stats.erase(Session.ISLE + "test#medal")
 	Session.map_taken.erase("test#medal")
 	clean.call()
+	# the team ring comes up with them: on the ground stood on it, round their feet high above it
+	var teams_was: bool = Session.settings.teams
+	var side_was: int = Session.team_of(p.slot)
+	Session.settings.teams = true
+	if side_was == 0:
+		Session.cycle_team(p.slot, 1)
+	await ticks(4)
+	var low: float = p._team_ring.global_position.y - p.feet_at().y if p._team_ring != null else 99.0
+	p.global_position += Vector3(0, 9.0, 0)
+	p.velocity = Vector3.ZERO
+	await ticks(3)
+	var high: float = p._team_ring.global_position.y - p.feet_at().y if p._team_ring != null else 99.0
+	check(absf(low) < 0.3 and absf(high) < 0.5 and p.shadow.global_position.y < p.feet_at().y - 5.0,
+		"the team ring stays at their feet up high (%.2f on the ground, %.2f in the air), the shadow below" % [low, high])
+	while Session.team_of(p.slot) != side_was:
+		Session.cycle_team(p.slot, 1)
+	Session.settings.teams = teams_was
+	clean.call()
+	await ticks(4)
+	# a heart: a life, held up the same way, and a note of who found it; the 2D figure cheers with the level sheet's dance
+	var lives_was: int = Session.lives_of(p.slot)
+	_thing("heart", at.call(Vector3.ZERO))
+	await ticks(3)
+	check(Session.lives_of(p.slot) == lives_was + 1 and p.cheer_t > 0.0
+		and map_node.get_children().any(func(c: Node) -> bool: return c is CrownGet.Show3D),
+		"a heart is a life, held up overhead while they cheer")
+	var heart_note := "%s found a Heart" % Session.tag_of(p.slot)
+	check(map_node.hud._toasts.get_children().any(func(t: Node) -> bool: return heart_note in str(t.get(&"text"))),
+		"...with a note of who found it")
+	check(p.rig != null or (p._dancing == "dance_cheer" and p._dance_view.visible and p.sprite.layers == 0), "...the 2D figure cheering")
+	await ticks(int(MapPlayer.CHEER_TIME * 60.0) + 4)
+	check(p.rig != null or (p._dancing == "" and not p._dance_view.visible and p.sprite.layers == 1), "...then itself again")
+	Session.lives[p.slot] = lives_was
+	Session.map_taken.erase("test#heart")
+	clean.call()
+	if p.rig == null:  # the wheel's dances on the 2D figure
+		for d: String in ["dance_disco", "dance_jacks"]:
+			var frames := {}
+			var began: bool = p.start_dance(d)
+			for i in 130:
+				await ticks(1)
+				if p._dancing == d:
+					frames[p._dance_frame] = true
+			check(began and frames.size() == 12, "%s plays its own dance on the island's 2D figure (%d frames)" % [d, frames.size()])
+			p.dance = ""
+			await ticks(2)
+		# what a figure wears moves as one with it: the 3D figure is drawn where the player is between ticks
+		p.use_rig(true)
+		cur[p.slot] = Vector3(1, 0, InputFrame.RUN)
+		var off := 0.0
+		var lag := 0.0
+		for i in 30:
+			p.powers.assign(["speed"])
+			await get_tree().process_frame
+			var home: Vector3 = (p.sprite.global_transform * MapPlayer.RIG_AT)
+			off = maxf(off, (p.rig.global_position - p.draw_shift).distance_to(home))
+			lag = maxf(lag, p.draw_shift.length())
+		cur[p.slot] = Vector3.ZERO
+		check(off < 0.01 and lag < 0.5 and not p.rig.is_physics_interpolated(), "the 3D figure and all it wears move as one (%.3f, %.3f)" % [off, lag])
+		var pieces: Array = p.rig._wear.values()
+		var shoe: Node3D = pieces[0][0] if not pieces.is_empty() else null
+		check(shoe != null and not shoe.is_physics_interpolated() and shoe.global_position.distance_to(p.rig.global_position) < 1.0,
+			"...its shoes with it (%s)" % str(p.powers))
+		p.powers.clear()
+		p.use_rig(false)
+		clean.call()  # (back where the next thing is put down)
+		await ticks(10)
 	# a seed: held up overhead in the light, then into its finder (CrownGet.start_seed_3d); the coins count up
 	var coins_was: int = Session.coins_of(p.slot)
 	var seed_th := _thing("seed", at.call(Vector3.ZERO))

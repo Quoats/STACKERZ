@@ -132,6 +132,7 @@ func _run() -> void:
 	_remembering()
 	await _mini_menus()
 	await _dances()
+	await _emotes_and_shoes()
 	await _wiimote()
 	await _keyboards()
 	_stick_settings()
@@ -466,6 +467,13 @@ func _new_things() -> void:
 	await put(0, 86)
 	await ticks(4)
 	check(p(0).lives == lives + 1, "a 1-up heart is an extra life")
+	var heart_note := "%s found a Heart" % Session.tag_of(0)
+	check(p(0).cheer_t > 0.0 and world.get_children().any(func(c: Node) -> bool: return c is CrownGet.Show2D)
+		and world.hud._toasts.get_children().any(func(t: Node) -> bool: return heart_note in str(t.get(&"text"))),
+		"...held up overhead while they cheer, with a note of who found it")
+	await until(func() -> bool: return p(0).cheer_t <= 0.0 and p(0).invuln <= 0.0, 200)
+	check(p(0).cheer_t <= 0.0 and not world.get_children().any(func(c: Node) -> bool: return c is CrownGet.Show2D and not c.is_queued_for_deletion()),
+		"...then plays on")
 
 	p(0).give("speed")
 	world.spawn("saw", Vector2(87.5 * 64.0, FLOOR), {"path": "0,0"})
@@ -1775,6 +1783,26 @@ func _bot_teams() -> void:
 	p(1).team = 3
 	check(Pvp.hit(world, p(0), p(1), "spin"), "...another team can")
 	await ticks(90)
+	var last := Session.TEAMS.size() - 1
+	p(0).team = last
+	p(1).team = last
+	check(last == 10 and not Pvp.hit(world, p(0), p(1), "spin"), "ten teams, the newest a side like any other (%s)" % Session.team_name(last))
+	var apart := INF
+	for a in range(1, last + 1):
+		for b in range(a + 1, last + 1):
+			var ca := Session.team_color(a)
+			var cb := Session.team_color(b)
+			apart = minf(apart, Vector3(ca.r - cb.r, ca.g - cb.g, ca.b - cb.b).length())
+	check(apart > 0.25, "...each in a colour of its own (closest two %.2f apart)" % apart)
+	var was: int = Session.team_of(0)
+	var picked := {}
+	for i in Session.TEAMS.size():
+		Session.cycle_team(0, 1)
+		picked[Session.team_of(0)] = true
+	check(picked.size() == 11 and Session.team_of(0) == was, "...and the picker goes round them all and back")
+	check(Session.team_edge(Session.team_color(9)) == Color.WHITE and Session.team_edge(Session.team_color(1)) == Color.BLACK
+		and "blend_mix" in MapPlayer._ring_shader(true).code and "blend_add" in MapPlayer._ring_shader().code,
+		"...and a black team is edged in white, its ring on the ground drawn dark")
 	p(0).team = 0
 	p(1).team = 0
 	check(Pvp.hit(world, p(0), p(1), "spin"), "...and no team means against everyone")
@@ -2751,6 +2779,62 @@ func _props() -> void:
 			top = minf(top, p(0).velocity.y)
 		press(0, 0)
 		check(top < -700.0, "landing on a mushroom holding Jump bounces you up (%.0f)" % top)
+
+
+## The emote wheel's dances on the 2D sprites, and what's worn staying on the body at speed.
+func _emotes_and_shoes() -> void:
+	print("== emotes and worn power-ups on the 2D figure")
+	await boot(1)
+	await ticks(100)
+	for d: String in WheelInput.DANCES:
+		if not d.begins_with("dance_"):
+			continue
+		var began := p(0).start_dance(d)
+		var seen := {}
+		for i in 130:
+			await ticks(1)
+			if p(0).sprite.animation == StringName(d):
+				seen[p(0).sprite.frame] = true
+		check(began and seen.size() == 12 and p(0).fx.scale.is_equal_approx(Vector2.ONE),
+			"%s plays its own dance in 2D, all of it (%d frames)" % [d, seen.size()])
+		p(0).dance = ""
+		await ticks(5)
+	var sheet: Dictionary = Art.atlas().get("chars2d", {}).get("anims", {})
+	var matching := true
+	for a: String in sheet:
+		matching = matching and RigModel.level_data().anims.has(a) and int(RigModel.level_data().anims[a][1]) == int(sheet[a][1])
+	check(matching, "every 2D animation has its own poses, frame for frame")
+	var looks: PowerLooks.Looks2D = p(0).fx.get_node("PowerLooks")
+	for kind: String in ["speed", "jump"]:
+		p(0).powers.clear()
+		p(0).give(kind)
+		await put(0, 4)
+		press(0, InputFrame.RUN, 1.0)
+		var worst := 0.0
+		var ran := {}
+		for i in 60:
+			await get_tree().process_frame
+			var sp := p(0).sprite
+			ran["%s%d" % [sp.animation, sp.frame]] = true
+			var b := CostumeExtras2D.bones()
+			var f: Array = b.frames[int(b.anims[String(sp.animation)][0]) + sp.frame]
+			for foot in 2:
+				var o := (16 + foot * 6) * 3
+				var mid := Vector2((float(f[o]) + float(f[o + 3])) * 0.5 * (-1.0 if sp.flip_h else 1.0), -(float(f[o + 1]) + float(f[o + 4])) * 0.5)
+				var want := sp.position + (mid + Vector2(0, 48)).rotated(sp.rotation)
+				worst = maxf(worst, looks._sprites[foot].position.distance_to(want))
+		press(0, 0)
+		check(ran.size() > 6 and worst < 1.6, "%s: the shoes stay on the feet at a run (at most %.2f px off, %d frames)" % [kind, worst, ran.size()])
+	check(not p(0).fx.is_physics_interpolated() and p(0).is_physics_interpolated(), "...placed with the body, not trailing it between ticks")
+	var rig := RigModel.new(RigModel.Context.LEVEL)
+	rig.level_poses = true
+	world.add_child(rig)
+	var same := true
+	for a: String in ["run", "carry_walk", "carry_jump", "idle"]:
+		rig.pose(a, 2)
+		same = same and rig._ends == RigModel.ends_of(a, 2, 0.0, 0.0, true)
+	check(same, "the 3D figure in a level takes the level's own poses (carrying along too)")
+	rig.queue_free()
 
 
 ## Idle dances and the new bot toggles.

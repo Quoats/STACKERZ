@@ -119,6 +119,7 @@ func bot_team(s: int, team: int) -> void:
 
 static func set_team(on: Node, s: int, team: int) -> void:
 	var e := _entry_in(s)
+	team = clampi(team, 0, Session.TEAMS.size() - 1)
 	e.team = team
 	_remember(e)
 	var q = _player_in(on, s)

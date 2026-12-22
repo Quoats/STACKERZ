@@ -23,6 +23,8 @@ def main():
         anims[name] = [k, n]
         for i in range(n):
             caps = mf.rig(fn(i, n))
+            if mf.yaw_2d(name):  # (a dance, seen from the front: turned as its frames are drawn)
+                caps = [(g, (-a[2], a[1], a[0]), (-b[2], b[1], b[0]), r1, r2) for g, a, b, r1, r2 in caps]
             frames.append([round(float(v), 2) for _g, a, b, _r1, _r2 in caps for v in (*a, *b)])
         k += n
     out = os.path.join(ROOT, "assets", "gen", "bones2d.json")

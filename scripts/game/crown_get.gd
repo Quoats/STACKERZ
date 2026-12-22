@@ -163,6 +163,19 @@ static func start_2d(parent: Node, who: Node2D, n: int, from: Vector2, time: flo
 	parent.add_child(show)
 
 
+## A heart in a 2D level: held up as a crown is, in its own rainbow rim.
+static func start_heart_2d(parent: Node, who: Node2D, from: Vector2, time: float) -> void:
+	if parent == null or who == null:
+		return
+	var show := Show2D.new()
+	show.who = who
+	show.from = from
+	show.time = time
+	show.tex = Art.icon("power_1up")
+	show.mat = Rainbow.mix_2d_material()
+	parent.add_child(show)
+
+
 static func _crown_3d(hat: int) -> Node3D:
 	if Styles.models("items"):
 		var m := MapBuilder.crown_model(hat)
@@ -295,6 +308,7 @@ class Show2D extends Node2D:
 	var from := Vector2.ZERO
 	var time := 1.2
 	var tex: Texture2D
+	var mat: Material
 	var _crown: Sprite2D
 	var _t := 0.0
 	var _peak := false
@@ -307,6 +321,7 @@ class Show2D extends Node2D:
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		_crown = Sprite2D.new()
 		_crown.texture = tex
+		_crown.material = mat
 		_crown.position = from
 		_crown.z_index = 1
 		add_child(_crown)

@@ -1724,6 +1724,16 @@ func one_up(p: Player, at: Vector2) -> void:
 	float_text("1UP", at, Color(0.45, 1.0, 0.4))
 
 
+## A heart picked up: an extra life, held up overhead a moment as a crown is, and a note of who found it.
+func collect_heart(p: Player, at: Vector2) -> void:
+	one_up(p, at)
+	if not p.dead and not p.out:
+		p.cheer_t = Player.CHEER_TIME
+		CrownGet.start_heart_2d(self, p, at, Player.CHEER_TIME)
+	var who := p.twin_of if p.twin_of != null else p
+	hud.flash("%s found a Heart!  +1 life" % Session.tag_of(who.slot), 1.8, Art.icon("power_1up"), Hud.GOOD)
+
+
 ## Where this machine's own (alive) players are, for the camera zoom setting: not bots, not
 ## other machines' players online.
 func _my_player_spots() -> Array[Vector2]:

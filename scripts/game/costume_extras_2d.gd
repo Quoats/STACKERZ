@@ -91,7 +91,10 @@ func _px(v: Vector3) -> Vector2:
 
 
 func _draw() -> void:
+	var facing := String(anim).begins_with("dance_")  # (a dance faces you: ahead and behind are toward you and away)
 	for g in pieces:
+		if facing and str(g.get("aim", "")) == "back" and str(g.kind) != "cape":
+			continue  # (a tail: hidden behind them)
 		var i := RigModel.PART_OF.find(int(g.part))
 		var e := _ends(i)
 		if e.is_empty():
@@ -101,13 +104,17 @@ func _draw() -> void:
 		var y := (b - a).normalized() if a.distance_to(b) > 0.01 else Vector3.UP
 		var x := Vector3(1, 0, 0) - y * y.x
 		x = x.normalized() if x.length() > 0.01 else Vector3(0, -1, 0)
-		var at3 := a + y * (float(g.t) * a.distance_to(b)) + x * float(g.get("forward", 0.0))
+		var at3 := a + y * (float(g.t) * a.distance_to(b)) + x * (0.0 if facing else float(g.get("forward", 0.0)))
 		var at := _px(at3)
 		var size: Vector3 = g.get("size", Vector3.ONE)
 		var col: Color = g.colour
 		match str(g.kind):
 			"cape":
 				_cape(at, size, col)
+				if facing:  # (from the front it shows on both sides)
+					draw_set_transform(Vector2(at.x * 2.0, 0.0), 0.0, Vector2(-1.0, 1.0))
+					_cape(at, size, col)
+					draw_set_transform(Vector2.ZERO)
 			"sphere":
 				_blob(at, Vector2(size.x, size.y), _px(at3 + y) - at, col)
 			"box":
@@ -120,7 +127,7 @@ func _draw() -> void:
 				var dir := y
 				match str(g.get("aim", "")):
 					"back": dir = (-x * 1.0 - y * 0.25).normalized()
-					"front": dir = (x * 1.0 - y * 0.1).normalized()
+					"front": dir = (x * 1.0 - y * 0.1).normalized() if not facing else -y * 0.35
 					"down": dir = -y
 					"out": dir = (y * 0.5).normalized()
 				var tip := _px(at3 + dir * size.y)

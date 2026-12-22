@@ -410,6 +410,10 @@ func setup(p_slot: int, p_color: int) -> void:
 var _looks: Node3D  # presentation: the power-ups you carry, held or worn (PowerLooks.Looks3D)
 
 
+const RIG_AT := Vector3(0, -(FEET_ROW - 42.0) * PX, 0)  # feet on the sprite's feet row
+var draw_shift := Vector3.ZERO  # from where the game has them to where they're drawn, between two ticks (presentation)
+
+
 func use_rig(on: bool) -> void:
 	if on == (rig != null):
 		return
@@ -418,7 +422,8 @@ func use_rig(on: bool) -> void:
 		# The sprites are drawn from 38 degrees up (foreshortened) and stretched STRETCH to make up for it;
 		# a real 3D figure isn't foreshortened, so it only takes the part of the stretch that matches them.
 		rig.scale = Vector3(PX, PX * DetMath.cos(deg_to_rad(SPRITE_PITCH)), PX)
-		rig.position = Vector3(0, -(FEET_ROW - 42.0) * PX, 0)  # feet on the sprite's feet row
+		rig.position = RIG_AT
+		rig.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF  # (draw_shift)
 		rig.set_look(color)
 		sprite.add_child(rig)
 		rig.set_costume(costume)
@@ -1542,10 +1547,13 @@ func _update_team() -> void:
 		ring.shader = _ring_shader()
 		_team_ring.material_override = ring
 		_team_ring.top_level = true
+		_team_ring.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF  # (placed every frame: draw_shift)
 		add_child(_team_ring)
 	var c := Session.team_color(maxi(team, 1))
 	_team_ring.visible = team != 0
-	(_team_ring.material_override as ShaderMaterial).set_shader_parameter(&"color", c)
+	var on_ground := _team_ring.material_override as ShaderMaterial
+	on_ground.shader = _ring_shader(Session.team_edge(c) == Color.WHITE)
+	on_ground.set_shader_parameter(&"color", c)
 	tag_bar = Color(c, 1.0) if team != 0 else Color(0, 0, 0, 0)
 	if rig != null:
 		if team == 0:
@@ -1606,9 +1614,16 @@ func _set_glow(m: Material) -> void:
 
 
 static var _ring: Shader
+static var _ring_dark: Shader
 
 
-static func _ring_shader() -> Shader:
+## `dark`: for a black team (light added to the ground can't be black: laid over it instead).
+static func _ring_shader(dark := false) -> Shader:
+	if dark:
+		if _ring_dark == null:
+			_ring_dark = Shader.new()
+			_ring_dark.code = _ring_shader().code.replace("blend_add", "blend_mix")
+		return _ring_dark
 	if _ring == null:
 		_ring = Shader.new()
 		_ring.code = """
@@ -1657,10 +1672,11 @@ func _show_bubble() -> void:
 
 
 func _process(_delta: float) -> void:
+	if rig != null:
+		rig.position = RIG_AT  # (back from last frame's draw_shift: all below works where the game has it)
+	draw_shift = Vector3.ZERO
 	_update_team()
 	_sync_aura()
-	if _team_ring != null and _team_ring.visible and shadow != null:
-		_team_ring.global_transform = Transform3D(frame_of(ground_up), shadow.global_position + ground_up * 0.005)
 	visible = not out and not cam_hide and not dive_gone and (bubble or invuln <= 0.0 or cheer_t > 0.0 or int(invuln * 12.0) % 2 == 0)
 	_show_bubble()
 	_show_signal()
@@ -1845,8 +1861,16 @@ func _process(_delta: float) -> void:
 			rig.rotation.x += sin(bubble_t * 1.1 + 1.0) * 0.12
 		if cam != null:
 			rig.face_camera((rig.global_basis.inverse() * (cam.global_position - rig.global_position)).normalized())
+	_show_dance()
 	_idle_dance(_delta, state)
 	_portal_fx()
+	# The figure is posed every frame, so it isn't smoothed between physics ticks itself (each shoe, hat and costume
+	# piece trailed the body's bones that way, off the feet at a run): the whole of it is moved, once, to where the
+	# player is drawn between ticks.
+	if is_physics_interpolated_and_enabled():
+		draw_shift = get_global_transform_interpolated().origin - global_position
+		if rig != null:
+			rig.global_position += draw_shift
 	if ray.is_colliding():
 		var p := ray.get_collision_point()
 		var above := (global_position - p).dot(ground_up) - FEET
@@ -1856,6 +1880,16 @@ func _process(_delta: float) -> void:
 		shadow.visible = carrier == null and portal_k < 0.5
 	else:
 		shadow.visible = false
+	_place_ring()
+
+
+## The team ring goes with them: round their feet wherever they are (jumping, climbing, flying, on a head), laid on
+## the ground only while they stand on it. (The shadow stays below, to land by.) Presentation only.
+func _place_ring() -> void:
+	if _team_ring == null or not _team_ring.visible:
+		return
+	var at := shadow.global_position + ground_up * 0.005 if _ground_on and ray.is_colliding() else feet_at() + ground_up * 0.035
+	_team_ring.global_transform = Transform3D(frame_of(ground_up), at + draw_shift)
 
 
 ## Leaning with the ground, as the levels' players do (GroundTilt): the figure tilts toward the slope it stands on,
@@ -1916,7 +1950,7 @@ func drawn_point(q: Vector3) -> Vector3:
 	var shift := turned(Vector3(0.0, -_sink, 0.0) + _stack_shift)
 	if rig == null:
 		return q + shift
-	var pivot := rig.global_position - shift  # (its feet, as they'd stand upright and unlowered)
+	var pivot := rig.global_position - draw_shift - shift  # (its feet, as they'd stand upright and unlowered)
 	var turn := Basis(Quaternion(Vector3.UP, _lean_up.normalized())) if _lean_up.length_squared() > 0.5 else Basis.IDENTITY
 	return pivot + turned(turn * unturned(q - pivot)) + shift
 
@@ -2268,7 +2302,7 @@ func _idle_dance(delta: float, state: String) -> void:
 	var which := -1
 	if dance != "":  # (danced by hand: the figure's own dance, else one of the idle moves)
 		which = maxi(Player.MOVES.find(dance), 0)
-		if Player.MOVES.find(dance) < 0 and rig != null:
+		if Player.MOVES.find(dance) < 0 and (rig != null or _dancing != ""):
 			return
 	var still := state == "idle" and carrier == null and carried == null and beam_k <= 0.0 and input.held == 0 		and absf(input.move_x) < 0.2 and absf(input.move_y) < 0.2
 	if which < 0 and (not still or not bool(Session.settings.get("idle_dances", true))):
@@ -2294,6 +2328,64 @@ func _idle_dance(delta: float, state: String) -> void:
 				rig.rotation.y += fmod(t * 4.0, TAU)
 			else:
 				sprite.scale = Vector3(sprite.scale.x * DetMath.cos(t * 4.0), sprite.scale.y, sprite.scale.z)
+
+
+## A dance, or the cheer over a find, on the 2D figure: the island's sheet has no room for them, so the level sheet's
+## (facing the camera) stands in for it while they last. Presentation only.
+var _dance_view: Sprite3D
+var _dancing := ""
+var _dance_frame := 0
+
+
+func _show_dance() -> void:
+	var was := _dancing
+	_dancing = ""
+	var t := 0.0
+	if rig == null and grounded() and not bubble and not praying and dive_pose == "" and mount == "" and carrier == null and carried == null:
+		if dance.begins_with("dance_"):
+			_dancing = dance
+			t = Player.DANCE_TIME - dance_t
+		elif cheer_t > 0.0:
+			_dancing = "dance_cheer"
+			t = CHEER_TIME - cheer_t
+	if _dancing != "" and not SpriteLibrary.frames().has_animation(_dancing):
+		_dancing = ""
+	if _dancing == "":
+		if was != "":
+			_dance_view.visible = false
+			sprite.layers = 1 if rig == null else 0
+		return
+	var tall := DetMath.cos(deg_to_rad(SPRITE_PITCH))  # (as the 3D figure: not foreshortened, so less of the stretch)
+	if _dance_view == null:
+		_dance_view = Sprite3D.new()
+		_dance_view.name = "Dance"
+		_dance_view.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		_dance_view.shaded = false
+		_dance_view.pixel_size = PX / SpriteLibrary.sheet_scale()
+		_dance_view.scale = Vector3(1.0, tall, 1.0)
+		_dance_view.position = RIG_AT + Vector3(0, (SpriteLibrary.FEET_ROW - SpriteLibrary.FRAME * 0.5) * PX * tall, 0)
+		_dance_view.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_INHERIT
+		sprite.add_child(_dance_view)
+	var sf := SpriteLibrary.frames()
+	_dance_frame = int(t * sf.get_animation_speed(_dancing)) % maxi(sf.get_frame_count(_dancing), 1)
+	_dance_view.texture = sf.get_frame_texture(_dancing, _dance_frame)
+	_dance_view.material_override = SpriteLibrary.material_3d_level(color, costume)
+	_dance_view.modulate = sprite.modulate
+	_dance_view.visible = true
+	sprite.layers = 0
+	if hat >= 0 and hat_sprite.visible:  # (the hat on the dancing head)
+		var head := Hats.head_2d(StringName(_dancing), _dance_frame)
+		var anchor := Hats.anchor(hat) - Hats.tweak(hat, "map")
+		hat_sprite.position.x = (head.x - SpriteLibrary.FRAME * 0.5 + 12.0 - anchor.x) * PX
+		hat_sprite.position.y = RIG_AT.y + ((SpriteLibrary.FEET_ROW - head.y) * tall + anchor.y - 12.0) * PX
+		hat_sprite.rotation.z = deg_to_rad(head.z)
+
+
+## The pose the 2D figure shows: [animation, frame, facing the camera] (what it wears goes on it: PowerLooks).
+func shown_pose() -> Array:
+	if _dancing != "":
+		return [_dancing, _dance_frame, true]
+	return [String(sprite.animation).rsplit("_", true, 1)[0], sprite.frame, false]
 
 
 ## Starts a dance (the dance wheel's pick). False when you can't now (in the air, carried, riding, out).

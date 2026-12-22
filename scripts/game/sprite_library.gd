@@ -240,6 +240,7 @@ static func clear_cache() -> void:
 	_map_frames_light = null
 	_materials.clear()
 	_materials_3d.clear()
+	_materials_3d_level.clear()
 	_portraits.clear()
 	_portrait_src = null
 
@@ -375,6 +376,19 @@ static func material_3d(color: int, costume := "") -> ShaderMaterial:
 	return _materials_3d[key]
 
 
+## The same for the level sheet's frames stood up on an island (a dance: MapPlayer._show_dance).
+static func material_3d_level(color: int, costume := "") -> ShaderMaterial:
+	material_3d(color, costume)  # (makes the shader)
+	var key: Variant = _key(color, costume)
+	if not _materials_3d_level.has(key):
+		_materials_3d_level[key] = _material(_shader_3d, Art.atlas().get("chars2d", {}), color, costume)
+	return _materials_3d_level[key]
+
+
+static var _materials_3d_level: Dictionary = {}
+const FEET_ROW := 112.0  # game pixels down a level frame to the feet (tools/make_figures.py FOY)
+
+
 ## A material cache key: the look index alone, or "look|costume".
 static func _key(color: int, costume: String) -> Variant:
 	return color if costume == "" else "%d|%s" % [color, costume]
@@ -446,7 +460,7 @@ static func outline_colors(look: Dictionary) -> Array[Color]:
 
 
 static func _on_look_changed(index: int) -> void:
-	for cache: Dictionary in [_materials, _materials_3d]:
+	for cache: Dictionary in [_materials, _materials_3d, _materials_3d_level]:
 		for key: Variant in cache:
 			if (key is int and key == index) or (key is String and str(key).begins_with("%d|" % index)):
 				apply_look(cache[key], Session.look(index))

@@ -2146,7 +2146,7 @@ the crew stays as it is (scores are per player), and Look stays in the lobby.
 
 **Teams** is a Settings rule, off by default, and the host's decides online. Off, no
 team pickers show anywhere and nobody's team does anything. On, each player picks Red,
-Blue, Green or Yellow (or No team) on their lobby card, from the pad's lobby menu, or
+Blue, Green, Yellow, Orange, Purple, Pink, Cyan, Black or White (or No team) on their lobby card, from the pad's lobby menu, or
 under Settings in the pause menu; a bot's is on the Bots page. A team colour shows on
 the card's border and under the nametag.
 

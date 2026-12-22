@@ -10,17 +10,19 @@ const SHADER := """
 shader_type canvas_item;
 render_mode unshaded;
 uniform vec4 col : source_color = vec4(1.0);
+uniform vec3 edge : source_color = vec3(1.0);  // the soft outer part's colour (pale round a black team's)
 uniform float radius = 6.0;   // in texels
 void fragment() {
 	float m = 0.0;
+	float far = 0.0;
 	for (int i = 0; i < 12; i++) {
 		float a = float(i) * 0.5235988;
 		vec2 d = vec2(cos(a), sin(a)) * TEXTURE_PIXEL_SIZE;
 		// (any alpha counts: the player sheet keeps its body-part classes in alpha)
 		m = max(m, step(0.1, texture(TEXTURE, UV + d * radius * 0.5).a));
-		m = max(m, step(0.1, texture(TEXTURE, UV + d * radius).a) * 0.55);
+		far = max(far, step(0.1, texture(TEXTURE, UV + d * radius).a) * 0.55);
 	}
-	COLOR = vec4(col.rgb, m * col.a);  // (not times COLOR: that already holds the texture, empty out here)
+	COLOR = vec4(m > 0.0 ? col.rgb : edge, max(m, far) * col.a);  // (not times COLOR: that already holds the texture, empty out here)
 }
 """
 static var _shader: Shader
@@ -74,10 +76,12 @@ func _process(_delta: float) -> void:
 		var a := StackSync.aura_color(player)
 		var pulse := 0.85 + 0.15 * sin(Time.get_ticks_msec() / 140.0)
 		mat.set_shader_parameter(&"col", Color(a.r, a.g, a.b, minf(0.25 + 0.7 * sync, 0.95) * pulse))
+		mat.set_shader_parameter(&"edge", Color(a, 1.0))
 		mat.set_shader_parameter(&"radius", RING_PX * (0.8 + 0.9 * sync) / maxf(k, 0.01))
 		return
 	var c := Session.team_color(player.team)
 	mat.set_shader_parameter(&"col", Color(c.r, c.g, c.b, 0.9))
+	mat.set_shader_parameter(&"edge", Session.team_edge(c) if Session.team_edge(c) == Color.WHITE else Color(c, 1.0))
 	mat.set_shader_parameter(&"radius", RING_PX / maxf(k, 0.01))
 
 

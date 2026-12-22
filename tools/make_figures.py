@@ -657,7 +657,7 @@ def tread(i, n=8):
                 hipL=24.0 - 20.0 * s, kneeL=44.0 - 26.0 * c, ankL=20.0)
 
 
-# --- dances (the lobby cards: a player readied up faces you and dances; the 3D rig only, no sheets) ---
+# --- dances (the lobby cards, the emote wheel, a find held up: facing you, in the level sheet too) ---
 
 def _bounce(ph, depth=16.0):
     k = depth * (0.5 - 0.5 * math.cos(2.0 * ph))
@@ -724,7 +724,8 @@ def climb(i, n=8):
     return p
 
 
-# (only in rig.json: the live 3D figures dance, the sheets don't need them)
+# (rig.json's own, on top of the map's: the map sheet has no room for them - a 2D figure there dances with the level
+# sheet's frames, MapPlayer._show_dance)
 RIG_ONLY = {
     "dance_cheer": (dance_cheer, 12, 9, True), "dance_disco": (dance_disco, 12, 6, True),
     "dance_shuffle": (dance_shuffle, 12, 10, True), "dance_jacks": (dance_jacks, 12, 8, True),
@@ -742,7 +743,17 @@ ANIMS = {
     "swim": (swim, 10, 11, True), "swim_surface": (swim_surface, 10, 12, True), "tread": (tread, 8, 8, True),
     "pickup": (pickup, 6, 18, False), "carry": (carry, 6, 8, True), "carry_walk": (carry_walk, 12, 16, True),
     "throw": (throw_pose, 8, 22, False), "carry_jump": (carry_jump, 6, 14, False), "carry_fall": (carry_fall, 6, 10, True),
+    # (last, so the rest keep their places in the sheet)
+    "dance_cheer": (dance_cheer, 12, 9, True), "dance_disco": (dance_disco, 12, 6, True),
+    "dance_shuffle": (dance_shuffle, 12, 10, True), "dance_jacks": (dance_jacks, 12, 8, True),
 }
+
+
+def yaw_2d(name):
+    """The way a level animation is seen: from the side, but a dance from the front."""
+    return 90.0 if name.startswith("dance_") else 0.0
+
+
 # (the map's own frame counts: every direction's frames fit 3 rows of MAX_TEX // MW, so a few loops are
 # shorter here than in the levels; the fps are cut to match so they take as long)
 MAP_ANIMS = {
@@ -838,7 +849,7 @@ _REST_TILT = math.degrees(math.atan2(_crown[0] - _jaw[0], _crown[1] - _jaw[1])) 
 
 
 def _heads_2d():
-    return [head_anchor(fn(i), 0.0, 0.0, FOX, FOY) for name, (fn, n, _fps, _loop) in ANIMS.items() for i in range(n)]
+    return [head_anchor(fn(i), yaw_2d(name), 0.0, FOX, FOY) for name, (fn, n, _fps, _loop) in ANIMS.items() for i in range(n)]
 
 
 def _heads_map():
@@ -850,7 +861,7 @@ def _mats_2d(parts=False):
     out = []
     for name, (fn, n, _fps, _loop) in ANIMS.items():
         for i in range(n):
-            out.append(render(fn(i, n), 0.0, 0.0, FW * FSCALE, FH * FSCALE, FOX * FSCALE, FOY * FSCALE, FSCALE, parts))
+            out.append(render(fn(i, n), yaw_2d(name), 0.0, FW * FSCALE, FH * FSCALE, FOX * FSCALE, FOY * FSCALE, FSCALE, parts))
     return out
 
 

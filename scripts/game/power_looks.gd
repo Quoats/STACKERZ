@@ -160,11 +160,10 @@ class Looks2D extends Node2D:
 		var used := 0
 		if not gear.is_empty():
 			var sp := p.sprite
-			var j := RigModel.joints(RigModel.ends_of(String(sp.animation), sp.frame, sp.frame_progress))
+			# (the very frame that's drawn, from the level sheet's own poses: no in-between ones, the sprite has none)
+			var j := RigModel.joints(RigModel.ends_of(String(sp.animation), sp.frame, 0.0, 0.0, true))
 			var f := -1.0 if sp.flip_h else 1.0
 			var pixel := not Styles.ink("players")
-			# (how far the sprite stands raised: spring shoes, a mount, swimming)
-			var raise := sp.position.y - (Tuning.SPRITE_OFFSET.y - (get_parent() as Node2D).position.y)
 			for g: Array in gear:
 				var anchor := str(g[1])
 				var names: Array = ["foot0", "foot1"] if anchor == "feet" else (["hand0", "hand1"] if anchor == "hands" else [anchor])
@@ -187,14 +186,20 @@ class Looks2D extends Node2D:
 					s.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if pixel else CanvasItem.TEXTURE_FILTER_LINEAR
 					s.flip_h = f < 0.0
 					s.scale = Vector2(k, k)
-					s.position = Vector2(tr.origin.x * f, -tr.origin.y + raise)
+					s.position = on_sprite(sp, tr.origin)
 					var up := tr.basis.y
-					s.rotation = atan2(up.x * f, up.y)
+					s.rotation = atan2(up.x * f, up.y) + sp.rotation
 					s.z_index = 1 if tr.origin.z >= 0.0 and anchor != "back" else -1
 					s.visible = true
 		for i in range(used, _sprites.size()):
 			_sprites[i].visible = false
 		queue_redraw()
+
+	## Where a point of the figure (rig units, feet at 0) is drawn: moved, raised, spun and flipped with its sprite.
+	static func on_sprite(sp: Node2D, at: Vector3) -> Vector2:
+		var f := -1.0 if bool(sp.get(&"flip_h")) else 1.0
+		var feet := SpriteLibrary.FEET_ROW - SpriteLibrary.FRAME * 0.5
+		return sp.position + Vector2(at.x * f, feet - at.y).rotated(sp.rotation)
 
 	static func _kind_of(model: String) -> String:
 		for k: String in PowerLooks.GEAR:
@@ -236,6 +241,8 @@ class Looks3D extends Node3D:
 	func _init(p: MapPlayer) -> void:
 		player = p
 		name = "PowerLooks"
+		# (placed every frame where the figure's drawn: MapPlayer.draw_shift smooths it as the player is)
+		physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 
 	func _process(delta: float) -> void:
 		_t += delta
@@ -273,21 +280,36 @@ class Looks3D extends Node3D:
 		var right := cam.global_basis.x if cam != null else Vector3.RIGHT
 		var f := 1.0 if p.face_dir.dot(right) >= 0.0 else -1.0
 		var fwd := Vector3(p.face_dir.x, 0, p.face_dir.z).normalized() if p.face_dir.length() > 0.1 else Vector3(0, 0, 1)
+		var pose := p.shown_pose()  # (the frame it shows: the feet are where its feet are)
+		if bool(pose[2]) and cam != null:  # (a dance: facing the camera)
+			fwd = Vector3(cam.global_basis.z.x, 0, cam.global_basis.z.z).normalized()
+		var across := fwd.cross(Vector3.UP)
+		var joints := RigModel.joints(RigModel.ends_of(str(pose[0]), int(pose[1])))
 		var seen := {}
+		var spots: Array = []  # [kind, spot, its own key]: each foot has its own
 		for row: Array in list:
 			var kind: String = row[0]
 			var s: String = row[1]
 			if s == "aura" or (s == "hand" and p.carried != null):
 				continue
-			seen[s] = true
-			var sp: Sprite3D = _sprites.get(s)
+			if s == "feet":
+				spots.append([kind, s, "foot0"])
+				spots.append([kind, s, "foot1"])
+			else:
+				spots.append([kind, s, s])
+		for spot: Array in spots:
+			var kind: String = spot[0]
+			var s: String = spot[1]
+			var key: String = spot[2]
+			seen[key] = true
+			var sp: Sprite3D = _sprites.get(key)
 			if sp == null:
 				sp = Sprite3D.new()
 				sp.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 				sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 				sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 				add_child(sp)
-				_sprites[s] = sp
+				_sprites[key] = sp
 			var tex := PowerLooks.icon(kind)
 			sp.texture = tex
 			sp.visible = true
@@ -300,7 +322,12 @@ class Looks3D extends Node3D:
 				"back": sp.position = -fwd * 0.22 + Vector3.UP * up
 				"shoulder": sp.position = -fwd * 0.05 + Vector3.UP * (up + sin(_t * 3.0) * 0.03)
 				_: sp.position = fwd * 0.08 + Vector3.UP * up
-			sp.global_position = p.drawn_point(p.global_position + sp.position)  # (on the figure as drawn, on a slope)
+			if joints.has(key) and s == "feet":
+				var o: Vector3 = (joints[key] as Transform3D).origin + Vector3(1.5, 3.0, 0.0)
+				var tall := MapPlayer.STRETCH * cos(deg_to_rad(MapPlayer.SPRITE_PITCH))
+				sp.position = (fwd * o.x + across * o.z) * UNIT + Vector3.UP * (o.y * UNIT * tall - MapPlayer.FEET + sit)
+			# (on the figure as drawn, on a slope)
+			sp.global_position = p.drawn_point(p.global_position + p.turned(sp.position)) + p.draw_shift
 		for s: String in _sprites:
 			if not seen.has(s):
 				(_sprites[s] as Sprite3D).visible = false
@@ -341,4 +368,4 @@ class Looks3D extends Node3D:
 				var lean := Basis(Quaternion(Vector3.UP, player._lean_up.normalized())) if player._lean_up.length_squared() > 0.5 \
 					else Basis.IDENTITY
 				_aura.global_transform = Transform3D(lean * Basis(Vector3.UP, _t * 1.5).scaled(Vector3(sc, 1.0, sc) * (1.0 if gold else 0.7)),
-					player.drawn_point(player.global_position + local))
+					player.drawn_point(player.global_position + local) + player.draw_shift)
