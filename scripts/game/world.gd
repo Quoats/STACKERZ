@@ -2829,7 +2829,7 @@ func rescue(e: Entity) -> void:
 func reach_checkpoint(e: Entity) -> void:
 	if e.position.x > _checkpoint_pos.x:
 		_checkpoint_pos = e.position
-	hud.flash("Checkpoint!", 1.2, Art.icon("checkpoint"))
+	hud.flash("Checkpoint!  " + Scripture.blessing(), 1.6, Art.icon("checkpoint"))
 	Sfx.play(&"checkpoint")
 
 
@@ -3756,9 +3756,11 @@ func _show_results() -> void:
 	var next := "Back to the editor..." if from_editor else ("Back to the map..." if _to_map() else ("Next level..." if Session.has_next_level() else "All levels clear!"))
 	lines.append("")
 	lines.append(Scripture.praise())
+	lines.append(Scripture.verse_rows(Scripture.short()))
 	lines.append("")
 	lines.append(next)
 	hud.show_panel("Course Clear!", lines)
+	hud.doves()
 
 
 ## A results list of everyone in finishing order, one to a line up to 8 players, then two and
@@ -3827,6 +3829,7 @@ func _show_minigame_results() -> void:
 	Music.stop(0.3)
 	Sfx.play(&"clear")
 	hud.show_panel(minigame.title() + " - Results", minigame_result_lines())
+	hud.doves()
 
 
 ## The results screen's lines (the ranking, who wins the star), and the prizes paid out: once, when it ends
@@ -3843,7 +3846,7 @@ func minigame_result_lines() -> Array:
 	var win := minigame.winners()
 	lines.append("")
 	if win.is_empty():
-		lines.append("Nobody scored. Shameful.")
+		lines.append("Nobody scored - and God loves you all the same!")
 	else:
 		var names := ", ".join(win.map(func(s: int) -> String: return Session.tag_of(s)))
 		lines.append("%s %s a star for the next level!" % [names, "takes" if win.size() == 1 else "take"])
@@ -3867,6 +3870,7 @@ func minigame_result_lines() -> Array:
 				Session.add_coins(pl.slot, 10)
 		Session.save_economy()
 	lines.append("")
+	lines.append(Scripture.verse_rows(Scripture.short()))
 	lines.append("Back to the editor..." if from_editor else ("Back to the hub..." if _in_hub() else ("Back to the map..." if _to_map() else "Back to the lobby...")))
 	return lines
 

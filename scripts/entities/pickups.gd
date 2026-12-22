@@ -62,6 +62,24 @@ void fragment() {
 ## The players' outline on the flag too (white, then a thin ink edge round that), so it stands out
 ## against a dark level: silhouettes of it behind it, nudged out all round. Children of the sprite,
 ## so they spin with it, and they follow its frame (off / on). Presentation only.
+## The small gold cross a checkpoint's pole is topped with.
+func _flag_cross() -> void:
+	var art := sprite.sprite_frames.get_frame_texture(sprite.animation, 0)
+	if art == null:
+		return
+	var sz := art.get_size()
+	var top := Vector2(0.36, 0.12) if Art.is_smooth("checkpoint") else Vector2(0.3, 0.13)  # (the pole's top in its picture)
+	var c := Node2D.new()
+	c.position = sprite.offset + sz * top - (sz * 0.5 if sprite.centered else Vector2.ZERO)
+	c.scale = Vector2.ONE * sz.y / 112.0
+	c.draw.connect(func() -> void:
+		for ring: Array in [[3.5, Color(0.1, 0.07, 0.12)], [2.0, Color.WHITE], [0.0, Color(1.0, 0.8, 0.25)]]:
+			var g: float = ring[0]
+			c.draw_rect(Rect2(-2.0, -20.0, 4.0, 22.0).grow(g), ring[1])
+			c.draw_rect(Rect2(-7.5, -14.5, 15.0, 4.0).grow(g), ring[1]))
+	sprite.add_child(c)
+
+
 func _outline_flag() -> void:
 	if _rim_shader == null:
 		_rim_shader = Shader.new()
@@ -179,6 +197,7 @@ func setup() -> void:
 			mat.set_shader_parameter(&"src_hue", 0.38 if Art.is_smooth("checkpoint") else 0.11)
 			sprite.material = mat
 			_outline_flag()
+			_flag_cross()
 		"goal":
 			always_active = true
 			set_sprite("goal", "wave")

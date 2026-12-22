@@ -28,6 +28,8 @@ func _ready() -> void:
 	lines.append("%s threw %s into harm: hurting others. \"Love your neighbor as yourself.\" - Mark 12:31" % N)
 	lines.append("%s threw a pet into harm: cruelty. \"The godly care for their animals.\" - Proverbs 12:10" % N[0])
 	lines.append("%s: %s" % [N[0], Sins.WHY])
+	for i in GoodNews.PAGES.size():
+		lines.append(GoodNews.spoken(i))
 	# The Great White Throne (map_judgment.gd).
 	var J := MapJudgment
 	lines.append(J.PROMPT.get_slice("\n", 0))

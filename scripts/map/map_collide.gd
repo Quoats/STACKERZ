@@ -313,11 +313,34 @@ func _prop_at(near: Array, q: Vector3, u: Vector3, h: float) -> bool:
 	return false
 
 
+var _gentle := {}  # cell -> nothing steep in it or next to it (its ground never tilts anyone)
+
+
+## Is the ground in cell c and the eight round it all gentle? Then _up_at anywhere in c is straight up, and so is
+## what's a step ahead: no need to work either out.
+func _is_gentle(c: Vector2i) -> bool:
+	var known: Variant = _gentle.get(c)
+	if known != null:
+		return known
+	var ok := true
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var o := c + Vector2i(dx, dz)
+			if _corners.has(o):
+				for f in 2:  # (its two triangles)
+					ok = ok and _facet(o, Vector3((o.x + (0.75 if f == 0 else 0.25)) * MapData.CELL, 0.0,
+						(o.y + (0.25 if f == 0 else 0.75)) * MapData.CELL)).y >= TILT_FROM
+	_gentle[c] = ok
+	return ok
+
+
 ## One tick of someone on (or by) a steep face. False: nothing steep about it, move() has them.
 func _cling(p: MapPlayer, dt: float) -> bool:
 	var u := p.ground_up
 	var at := p.feet_at()
 	var c := _cell(at)
+	if u == Vector3.UP and absf(p.velocity.x) + absf(p.velocity.z) < MapData.CELL / dt * 0.9 and _is_gentle(c):
+		return false  # (nearly everyone, nearly always)
 	var land := _corners.has(c)
 	var on := land and p.box_hits & 1 != 0 and p.velocity.y <= 0.5 and absf(at.y - _surf(c, at)) < CLING_GAP
 	if u == Vector3.UP:

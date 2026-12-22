@@ -355,6 +355,7 @@ func _game_over() -> void:
 	Music.stop(0.3)
 	Sfx.play(&"clear")
 	hud.show_panel(game.mg.title() + " - Results", lw.call(&"minigame_result_lines"))
+	hud.doves()
 
 
 func _tick_game(dt: float) -> bool:
@@ -3709,6 +3710,7 @@ func _pause_options() -> Array[String]:
 	if in_section() and _has_side_on():
 		options.insert(1, "Back to the level")
 	if faith != null:
+		options.append("The Good News")  # (the road to salvation, a page at a time)
 		options.append("Book")  # (light and dark, the armor, the fruit, the verses found)
 	options.append("Back to island editor" if Session.map_test else "Back to lobby")
 	return options
@@ -3772,6 +3774,8 @@ func _pause_run(option: String) -> void:
 		"Resume": _close_pause()
 		"Shop":
 			_open_menu(MapMenus.Shop.new(self, _pause_by), true)
+		"The Good News":
+			_open_menu(GoodNews.new(self, maxi(_pause_by, 0)), true)
 		"Book":
 			_open_menu(MapFaith.Book.new(self, maxi(_pause_by, 0)), true)
 		"Controls":

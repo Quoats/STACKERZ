@@ -408,7 +408,13 @@ func _try(win: Vector2i, ui: float, label: String) -> void:
 	for i in 24:
 		ranks.append("%d.  P%d  Colour name" % [i + 1, i + 1])
 	lines.append_array(World.ranked_rows(ranks))
-	lines.append_array(["", "Back to the map..."])
+	var longest := ""
+	var rows := ""
+	for v: Array in Scripture.VERSES + Scripture.MORE:  # (a short verse under the praise: the longest there can be)
+		if str(v[0]).length() <= Scripture.SHORT_MAX and Scripture.line(v).length() > longest.length():
+			longest = Scripture.line(v)
+			rows = Scripture.verse_rows(v)
+	lines.append_array(["", "Glory to God in the highest!", rows, "", "Back to the map..."])
 	hud.show_panel("Course Clear!", lines)
 	for i in 4:
 		await get_tree().process_frame

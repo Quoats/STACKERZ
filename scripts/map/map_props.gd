@@ -162,7 +162,7 @@ func _attach(pr: Dictionary) -> void:
 		"saw":
 			m.face_now(Vector3(1, 0, 0))  # (the blade's face toward the camera)
 		"checkpoint", "goal", "goal_interact":
-			m.face_now(Vector3(1, 0, 0))  # (the flag out to the side, seen from the camera)
+			m.face_now(Vector3(0, 0, 1))  # (the flag out to the side and the cross's arms across, seen from the camera)
 		"mount":
 			m.face_now(Vector3(1, 0, 0.7))  # (a three-quarter view: its side and its face)
 		_:

@@ -563,6 +563,9 @@ func _tick_thing(th: Dictionary, dt: float) -> void:
 					th.on = true
 					world.checkpoints.append(th.at)
 					Sfx.play(&"checkpoint", th.at)
+					var ch: Variant = world.get(&"hud")
+					if ch != null:
+						(ch as Hud).flash("Checkpoint!  " + Scripture.blessing(), 1.6, Art.icon("checkpoint"))
 		"goal", "goal_interact":
 			for p: MapPlayer in _near(th.at, TOUCH * 1.3):
 				var there := _at(p, th, TOUCH * 1.3)

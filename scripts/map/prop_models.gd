@@ -809,7 +809,8 @@ const MODELS := {
 		"parts": [
 			{"name": "base", "shape": "cyl", "size": [9.0, 3.0, 9.0], "at": [0, 1.5, 0], "color": "#6a6e7c", "accent": "#2e3244", "pattern": "facets", "cell": 2.0},
 			{"name": "pole", "shape": "cyl", "size": [1.2, 46.0, 1.2], "at": [0, 26.0, 0], "color": "#d8dce8", "accent": "#6a6e7c", "metal": true},
-			{"name": "knob", "shape": "sphere", "size": [2.6, 2.6, 2.6], "at": [0, 50.0, 0], "color": "#f2c84b", "accent": "#9a6410", "metal": true},
+			{"name": "cross", "shape": "box", "size": [1.8, 11.0, 1.8], "at": [0, 53.5, 0], "color": "#f2c84b", "accent": "#9a6410", "metal": true},
+			{"name": "cross_arms", "shape": "box", "size": [1.8, 1.8, 7.0], "at": [0, 55.0, 0], "color": "#f2c84b", "accent": "#9a6410", "metal": true},
 			{"name": "flag", "shape": "sphere", "size": [0.4, 0.4, 0.4], "at": [0, 46.0, 0], "color": "#d8dce8"},
 			{"name": "cloth", "parent": "flag", "shape": "box", "size": [0.8, 11.0, 17.0], "at": [0, -5.5, 8.8], "color": "#3ac85a", "accent": "#1a6a2a", "pattern": "bands", "cell": 2.0, "amount": 0.35},
 			{"name": "mark", "parent": "flag", "shape": "star", "size": [3.2, 3.2, 3.2], "at": [0.6, -5.5, 9.4], "rot": [0, 90, 0], "color": "#fff4a0", "accent": "#c8a040"},

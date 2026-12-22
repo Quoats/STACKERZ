@@ -821,6 +821,16 @@ func _economy_tests() -> void:
 ## straight out from it, and upright again once off it.
 func _steep_walk(q: MapPlayer, md: MapData) -> void:
 	print("== steep faces")
+	var mc: MapCollide = q.box_world
+	var easy := 0
+	var wrong := 0
+	for cell: Vector2i in mc._corners:  # (the shortcut for gentle ground says just what the sums would)
+		if mc._is_gentle(cell):
+			easy += 1
+			for o: Vector2 in [Vector2(0.01, 0.01), Vector2(1.99, 0.3), Vector2(0.3, 1.99), Vector2(1.0, 0.9)]:
+				if mc._up_at(Vector3(cell.x * MapData.CELL + o.x, 0.0, cell.y * MapData.CELL + o.y)) != Vector3.UP:
+					wrong += 1
+	check(easy > 100 and wrong == 0, "gentle ground tilts nobody (%d of %d cells, %d wrong)" % [easy, mc._corners.size(), wrong])
 	var c := Vector2i(-1, -1)
 	var way := Vector2i.ZERO
 	var best := 0.0
@@ -1300,6 +1310,24 @@ func _qol_tests() -> void:
 		"the map Controls page documents catching, passing and the throw preview")
 	await _press(0, InputFrame.BACK)
 	check(not map_node._controls_open and map_node._paused, "Back returns from Controls to the map pause menu")
+	check(map_node._pause_options().has("The Good News") == (map_node.faith != null), "an island's pause menu has the Good News")
+	map_node._pause_run("The Good News")
+	await ticks(2)
+	var gn: Variant = map_node._menu
+	check(gn is GoodNews and str(gn.lines()[0]).begins_with("God loves you"), "the pause menu opens the Good News")
+	for i in GoodNews.PAGES.size():
+		var said := Voice.clips(GoodNews.spoken(i))
+		check(not said.is_empty(), "...page %d is read in the recorded voice (%d lines)" % [i + 1, said.size()])
+		map_node._draw_map_menu()
+		var pn: MenuPanel = map_node.hud._panel
+		check(not pn.scrolled and pn.row_text(2) != "" and pn.row_text(4) != "", "...page %d's words and verse are all shown" % (i + 1))
+		if i < GoodNews.PAGES.size() - 1:
+			await _press(0, J)
+	check(gn.sel == GoodNews.PAGES.size() - 1, "...a button turns its pages, to the last")
+	await _press(0, J)
+	check(map_node._menu == null, "...and Amen closes it")
+	if not map_node._paused:
+		map_node._open_pause(0)
 	map_node._pause_sel = map_node._pause_options().find("Settings")
 	await _press(0, J)
 	check(map_node._settings_open, "the map's pause menu opens Settings")

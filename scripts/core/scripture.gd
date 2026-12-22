@@ -61,6 +61,34 @@ const VERSES: Array[Array] = [
 	["The Spirit who lives in you is greater than the spirit who lives in the world.", "1 John 4:4"],
 ]
 
+## More of them, for the loading screen, the day's verse and the results (apart from VERSES: the scrolls and the
+## crosses go by their place in that one).
+const MORE: Array[Array] = [
+	["For I know the plans I have for you, says the LORD. They are plans for good and not for disaster, to give you a future and a hope.", "Jeremiah 29:11"],
+	["A friend is always loyal, and a brother is born to help in time of need.", "Proverbs 17:17"],
+	["Do to others whatever you would like them to do to you.", "Matthew 7:12"],
+	["I am the resurrection and the life. Anyone who believes in me will live, even after dying.", "John 11:25"],
+	["Always be joyful. Never stop praying.", "1 Thessalonians 5:16-17"],
+	["But when I am afraid, I will put my trust in you.", "Psalm 56:3"],
+	["Don't let anyone think less of you because you are young.", "1 Timothy 4:12"],
+	["Thank you for making me so wonderfully complex! Your workmanship is marvelous - how well I know it.", "Psalm 139:14"],
+	["For the LORD your God is living among you. He is a mighty savior.", "Zephaniah 3:17"],
+	["May the LORD smile on you and be gracious to you.", "Numbers 6:25"],
+	["May the LORD show you his favor and give you his peace.", "Numbers 6:26"],
+	["The heavens proclaim the glory of God. The skies display his craftsmanship.", "Psalm 19:1"],
+	["We love each other because he loved us first.", "1 John 4:19"],
+	["Work willingly at whatever you do, as though you were working for the Lord rather than for people.", "Colossians 3:23"],
+	["The faithful love of the LORD never ends! His mercies never cease.", "Lamentations 3:22"],
+	["I have fought the good fight, I have finished the race, and I have remained faithful.", "2 Timothy 4:7"],
+	["Everyone who calls on the name of the LORD will be saved.", "Romans 10:13"],
+]
+
+## Said at a checkpoint.
+const BLESSINGS: Array[String] = [
+	"God is with you!", "Be strong and courageous!", "You are loved!", "Do not be afraid!", "God bless you!", "Keep the faith!",
+	"Never give up!", "Jesus loves you!",
+]
+
 ## Tyndale's terms for quoting the NLT (up to 500 verses) ask for this notice: shown small on the title.
 const NOTICE := "Scripture quotations are taken from the Holy Bible, New Living Translation, Catholic Edition, copyright (c) 1996, 2004, 2015 by Tyndale House Foundation. Used by permission of Tyndale House Publishers, Carol Stream, Illinois 60188. All rights reserved."
 
@@ -92,11 +120,28 @@ static var _last := -1
 
 ## A verse ([words, where]), a different one from last time.
 static func any() -> Array:
-	var i := randi() % VERSES.size()
+	var n := VERSES.size() + MORE.size()
+	var i := randi() % n
 	if i == _last:
-		i = (i + 1) % VERSES.size()
+		i = (i + 1) % n
 	_last = i
-	return VERSES[i]
+	return _at(i)
+
+
+## The i-th of them all (VERSES, then MORE).
+static func _at(i: int) -> Array:
+	return VERSES[i] if i < VERSES.size() else MORE[i - VERSES.size()]
+
+
+## A verse short enough for a line on a results screen.
+static func short() -> Array:
+	var few: Array = (VERSES + MORE).filter(func(v: Array) -> bool: return str(v[0]).length() <= SHORT_MAX)
+	return few.pick_random()
+
+
+## A checkpoint's blessing: "God is with you!"
+static func blessing() -> String:
+	return BLESSINGS.pick_random()
 
 
 ## A short verse picked by `key` (the same one for the same key: an island's cross keeps its verse).
@@ -114,12 +159,29 @@ static func loading_line() -> String:
 
 ## Today's verse (the same one all day, a new one tomorrow): the title's.
 static func of_the_day() -> Array:
-	return VERSES[posmod(int(Time.get_unix_time_from_system() / 86400.0), VERSES.size())]
+	return _at(posmod(int(Time.get_unix_time_from_system() / 86400.0), VERSES.size() + MORE.size()))
 
 
 ## A course clear's praise: "Praise the Lord!"
 static func praise() -> String:
 	return PRAISE[randi() % PRAISE.size()]
+
+
+## `text` broken into lines of up to about `wide` letters (a panel's rows don't wrap by themselves).
+static func wrapped(text: String, wide := 52) -> String:
+	var rows: Array[String] = [""]
+	for word in text.split(" ", false):
+		var last := rows.size() - 1
+		if rows[last] != "" and rows[last].length() + 1 + word.length() > wide:
+			rows.append(word)
+		else:
+			rows[last] = word if rows[last] == "" else rows[last] + " " + word
+	return "\n".join(rows)
+
+
+## A verse for a panel: its words wrapped, and where it's from on a line of its own.
+static func verse_rows(v: Array) -> String:
+	return wrapped("\"%s\"" % str(v[0])) + "\n- " + str(v[1])
 
 
 ## A verse as one line of text: "words" - Where.

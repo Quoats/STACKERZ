@@ -1926,6 +1926,11 @@ func show_panel(heading: String, lines: Array, selected := -1, notes := 0, icons
 	_panel.position = ((_root.size - _panel.size) * 0.5).max(Vector2.ZERO).round()
 
 
+## White doves up the sides of the screen (a course cleared, a party game's results).
+func doves() -> void:
+	add_child(Doves.new())
+
+
 ## The room a panel may fill: centred, clear of both rows of player cards.
 func _panel_room() -> Vector2:
 	var room := _root.size * PANEL_ROOM

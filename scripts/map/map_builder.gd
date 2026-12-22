@@ -1335,12 +1335,44 @@ static func bridge_span(a: Vector3, b: Vector3) -> MeshInstance3D:
 
 ## A far island: its land every `stride` cells as a low, smooth shape in its grounds' colours (MapScreen's), down
 ## to the sea round its edge, and its tallest woods as a few dark lumps. For the horizon (WorldMap._build_horizon).
+## The far islands' heights as silhouette() reads them, worked out ahead (tools/far_heights.gd, run by each export):
+## smoothing a whole island's ground just to see it on the horizon was half a second of an island's first load.
+## Each has its island's key: one changed since is worked out here as before.
+const FAR_FILE := "res://assets/gen/far_heights.json"
+static var _far: Dictionary = {}
+static var _far_read := false
+
+
+static func far_key(m: MapData) -> int:
+	return hash([m.width, m.depth, m.heights, m.relief, m.ground, m.nodes, m.extra])
+
+
+static func _far_heights(m: MapData, stride: int) -> PackedFloat32Array:
+	if not _far_read:
+		_far_read = true
+		var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(FAR_FILE)) if FileAccess.file_exists(FAR_FILE) else null
+		if d is Dictionary:
+			_far = d
+	var e: Variant = _far.get(m.path)
+	if stride != 3 or not e is Dictionary or str(e.get("key", "")) != str(far_key(m)):
+		return PackedFloat32Array()
+	var raw := Marshalls.base64_to_raw(str(e.hs)).decompress(int(e.size), FileAccess.COMPRESSION_DEFLATE)
+	return raw.to_float32_array()
+
+
+## A cell's height in a far island's picture (the sea: a little under the water).
+static func far_height(m: MapData, c: Vector2i) -> float:
+	var g := m.ground_at(c.x, c.y)
+	return m.surface_y(Vector3((c.x + 0.5) * CELL, 0, (c.y + 0.5) * CELL)) if g != "." and g != MapData.POOL else -1.2
+
+
 static func silhouette(m: MapData, stride := 3) -> MeshInstance3D:
 	var w := m.width / stride + 1
 	var d := m.depth / stride + 1
 	var hs := PackedFloat32Array()
 	var cs: Array[Color] = []
 	var land := PackedByteArray()
+	var known := _far_heights(m, stride)
 	hs.resize(w * d)
 	land.resize(w * d)
 	for gz in d:
@@ -1349,7 +1381,7 @@ static func silhouette(m: MapData, stride := 3) -> MeshInstance3D:
 			var g := m.ground_at(c.x, c.y)
 			var on := g != "." and g != MapData.POOL
 			land[gz * w + gx] = 1 if on else 0
-			hs[gz * w + gx] = m.surface_y(Vector3((c.x + 0.5) * CELL, 0, (c.y + 0.5) * CELL)) if on else -1.2
+			hs[gz * w + gx] = known[gz * w + gx] if known.size() == w * d else far_height(m, c)
 			var col: Color = MapScreen.GROUND_COL.get(g, Color(0.4, 0.6, 0.4)) if on else Color(0.3, 0.5, 0.7)
 			if on and TerrainTools._slope(m, c.x, c.y) > 2.6:
 				col = MapScreen.GROUND_COL["r"]
@@ -2502,6 +2534,8 @@ static func terrain(m: MapData, with_body := true, rect := Rect2i(), fresh := tr
 	if not layers.is_empty():
 		stb = SurfaceTool.new()
 		stb.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var known_wt: Array = []  # (each grid corner's blend, worked out once: six corners a cell ask, four cells share one)
+	known_wt.resize((m.width + 1) * (m.depth + 1))
 	var hid: SurfaceTool = null  # (shores: what's left out of the picture, for the body)
 	if shores and with_body:
 		hid = SurfaceTool.new()
@@ -2535,7 +2569,10 @@ static func terrain(m: MapData, with_body := true, rect := Rect2i(), fresh := tr
 					var vx := [x, x + 1, x + 1, x]
 					var vz := [z, z, z + 1, z + 1]
 					for i in [0, 1, 2, 0, 2, 3]:
-						var wt := _blend_weights(m, layers, vx[i], vz[i])
+						var wi: int = vz[i] * (m.width + 1) + vx[i]
+						if known_wt[wi] == null:
+							known_wt[wi] = _blend_weights(m, layers, vx[i], vz[i])
+						var wt: PackedFloat32Array = known_wt[wi]
 						stb.set_normal(ns[i])
 						stb.set_color(Color(wt[1], wt[2], wt[3], wt[4]))
 						stb.set_uv2(Vector2(wt[5], wt[6]))

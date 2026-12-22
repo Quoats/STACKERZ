@@ -34,10 +34,22 @@ func _ready() -> void:
 	get_tree().root.add_child.call_deferred(self)
 	await get_tree().create_timer(0.5).timeout
 	_go(OS.get_cmdline_user_args().has("--only=map") or split)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--keys="):  # (headless: each key in turn, to see that they work)
+			for ch in a.substr(7):
+				await get_tree().create_timer(5.0).timeout
+				var e := InputEventKey.new()
+				e.keycode = OS.find_keycode_from_string(ch)
+				e.pressed = true
+				print("KEY ", ch)
+				_unhandled_key_input(e)
+			await get_tree().create_timer(5.0).timeout
+			get_tree().quit()
 
 
 func _go(map: bool) -> void:
 	on_map = map
+	Session.play_path = "" if map else "res://levels/w1_1.json"
 	if is_instance_valid(world):
 		world.queue_free()
 		await get_tree().process_frame
@@ -124,6 +136,41 @@ func _unhandled_key_input(e: InputEvent) -> void:
 			Session.settings["teams"] = true
 			_go(true)
 		KEY_0: world.cam_pitch = 0.12 if world.cam_pitch > 0.3 else 0.8  # (low: the sky)
+		KEY_G:  # (the Good News, a page on each press)
+			if world._menu is GoodNews:
+				world._menu.sel = (world._menu.sel + 1) % GoodNews.PAGES.size()
+				world._draw_map_menu()
+			else:
+				world._paused = true
+				world._open_menu(GoodNews.new(world, 0), true)
+		KEY_C: world._show_results()
+		KEY_F:  # (to the level's first checkpoint)
+			for c in world.entities:
+				if c.type == "checkpoint":
+					if c.position.y < -4000.0:  # (_go lifted it out of the way)
+						c.position.y += 6000.0
+					for i in world.players.size():
+						world.players[i].position = c.position + Vector2(-160 - i * 60, -40)
+					mode = 6
+					break
+		KEY_S:  # (the next Graphics preset: 3D, ink, pixel)
+			var all := ["high", "medium", "low"]
+			Session.set_setting("quality", all[(all.find(str(Session.settings.get("quality", "high"))) + 1) % 3])
+		KEY_L:  # (a 3D level, everyone by its first checkpoint)
+			mode = 6
+			Session.play_path = "res://levels/meadow_run_3d.json"
+			world.queue_free()
+			await get_tree().process_frame
+			world = load("res://scenes/world.tscn").instantiate()
+			world.input_provider = func(_s: int, _k: int) -> Vector3: return Vector3.ZERO
+			get_tree().root.add_child(world)
+			await get_tree().create_timer(3.0).timeout
+			var wm = world.find_child("WorldMap", true, false)
+			for th in wm.things.things:
+				if str(th.type) == "checkpoint":
+					for i in wm.players.size():
+						wm.players[i].global_position = th.at + Vector3(1.0 + i * 1.2, 1.0, 0.8)
+					break
 		KEY_4: mode = 4
 		KEY_5: mode = 5
 		KEY_6: mode = 6
