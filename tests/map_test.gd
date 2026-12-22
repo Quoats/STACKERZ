@@ -1148,6 +1148,23 @@ func _inventory_tests() -> void:
 	await _press(0, InputFrame.NEXT)
 	check(inv.tab == MapMenus.Inventory.Tab.FAVS, "after Pets: Favourites")
 	await _press(0, InputFrame.NEXT)
+	var col := Collectables.list(0)
+	var pr := Collectables.progress(0)
+	check(inv.tab == MapMenus.Inventory.Tab.COLLECT and inv.count() == col.size() and col.size() >= 50
+		and pr.y == col.size() and pr.x <= pr.y and str(inv.lines()[1]).begins_with("Found "),
+		"after Favourites: Collectables, every one listed with how many are found (%d / %d)" % [pr.x, pr.y])
+	var named := true
+	for e in col:
+		named = named and str(e.name) != "" and str(e.desc) != "" and e.icon is Texture2D
+	check(named, "...each with its name, description and picture, found or not")
+	var fv: Array = MapFaith.FORGIVEN
+	var said := Voice.clips("Ann is forgiven. %s. %s" % [fv[1], fv[0]], ["Ann"])
+	var all_there := not said.is_empty()
+	for c in said:
+		all_there = all_there and ResourceLoader.exists(Voice.DIR + c)
+	check(all_there and said.size() >= 3 and Voice.clips("zebra quantum pancake", ["Ann"]).is_empty(),
+		"the read-aloud voice has a recording for every sentence of a line (%d clips), and none for words it never says" % said.size())
+	await _press(0, InputFrame.NEXT)
 	check(inv.tab == MapMenus.Inventory.Tab.POWERS, "the tabs wrap round to Power-ups")
 	await _press(0, InputFrame.BACK)
 	Session.roster[0] = keep[0]

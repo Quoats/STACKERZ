@@ -146,8 +146,8 @@ class Bots extends MapMenu:
 ## changes lands the same on every machine (which is why saved looks, kept per
 ## machine, are only offered offline).
 class Inventory extends MapMenu:
-	enum Tab { POWERS, LOOKS, HATS, COSTUMES, TRAILS, PETS, FAVS }
-	const TAB_NAMES: Array[String] = ["Power-ups", "Looks", "Hats", "Costumes", "Trails", "Pets", "Favourites"]
+	enum Tab { POWERS, LOOKS, HATS, COSTUMES, TRAILS, PETS, FAVS, COLLECT }
+	const TAB_NAMES: Array[String] = ["Power-ups", "Looks", "Hats", "Costumes", "Trails", "Pets", "Favourites", "Collectables"]
 	const GRID_COLS := 10  # looks, hats, trails and pets
 	enum Stage { PICK, GIVE }
 	var tab := Tab.POWERS
@@ -382,6 +382,8 @@ class Inventory extends MapMenu:
 				return trails().size()
 			Tab.FAVS:
 				return favs().size()
+			Tab.COLLECT:
+				return Collectables.list(slot).size()
 		return Session.stored(slot).size()
 
 	## Where a tab's cursor starts: on what you have on.
@@ -435,6 +437,12 @@ class Inventory extends MapMenu:
 				for i in f.size():
 					var row := "%s: %s" % [Favourites.KIND_NAMES[Favourites.kind_of(f[i])], Favourites.name_of(f[i])]
 					out.append(("> %s <" if i == sel else "%s") % row)
+			Tab.COLLECT:
+				var l := Collectables.list(slot)
+				var pr := Collectables.progress(slot)
+				out.append("Found %d / %d" % [pr.x, pr.y])
+				if sel >= 0 and sel < l.size():
+					out.append("%s%s: %s" % [l[sel].name, "" if l[sel].found else " (not found yet)", l[sel].desc])
 		if tab != Tab.POWERS and Favourites.has(slot, fav_key(tab, sel)):
 			out.append("(a favourite)")
 		return out
@@ -504,6 +512,8 @@ class Inventory extends MapMenu:
 				_toggle_pet(sel)
 			Tab.FAVS:
 				_wear_fav(favs()[sel])
+			Tab.COLLECT:
+				MapMenus.sfx(&"ui_move")  # (only to look at)
 
 	func _wear_hat(h: int) -> void:
 		if not can_wear(h):
