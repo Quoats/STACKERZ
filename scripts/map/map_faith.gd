@@ -1243,7 +1243,7 @@ func _chapel_model(at: Vector3) -> void:
 			for e in [-0.55, 0.55]:
 				_part(c, MapBuilder._slab(Vector3(0.08, 0.5, 0.4)), Vector3(x + e, 0.3, z), wood.darkened(0.25))
 	_chapel_solids(c)
-	_words(c, Vector3(0, 7.0, 0), "Chapel\nStand still inside to pray", 22)
+	_words(c, Vector3(0, 7.0, 0), "Chapel\nStand still inside to pray" if Session.experimental() else "Chapel", 22)
 	MapFaith.merge_parts(c, [])  # (its still parts: two meshes, not dozens)
 	var glow := Glow.new(1.6, Color(1.0, 0.85, 0.45), 0.45)
 	glow.position = Vector3(0, 1.3, -1.4)

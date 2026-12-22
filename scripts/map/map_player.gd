@@ -1972,7 +1972,9 @@ func drawn_point(q: Vector3) -> Vector3:
 		return q + shift
 	var pivot := rig.global_position - draw_shift - shift  # (its feet, as they'd stand upright and unlowered)
 	var turn := Basis(Quaternion(Vector3.UP, _lean_up.normalized())) if _lean_up.length_squared() > 0.5 else Basis.IDENTITY
-	return pivot + turned(turn * unturned(q - pivot)) + shift
+	# (the figure leans inside the sprite, which stretches it taller after: drawn, it leans less than _lean_up)
+	var tall := Vector3(1.0, sprite.scale.y / maxf(sprite.scale.x, 0.01), 1.0)
+	return pivot + turned((turn * (unturned(q - pivot) / tall)) * tall) + shift
 
 
 const ROLL_DROP := 0.6  # world units: whoever's on someone curled up in a roll stands this much lower
@@ -1985,7 +1987,8 @@ func _ride_carrier() -> void:
 	var want := Vector3.ZERO
 	if carrier != null and is_instance_valid(carrier):
 		# (someone curled up in a roll is lower: whoever's on them comes down with it)
-		want = unturned(carrier.drawn_point(global_position - ground_up * ROLL_DROP * carrier._curl) - global_position)
+		var feet := global_position - ground_up * FEET  # (its feet, not its middle: it leans about them)
+		want = unturned(carrier.drawn_point(feet - ground_up * ROLL_DROP * carrier._curl) - feet)
 	sprite.position.x += want.x - _stack_shift.x
 	sprite.position.z += want.z - _stack_shift.z
 	sprite.position.y += want.y  # (y is set afresh every frame above)

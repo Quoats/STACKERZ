@@ -630,16 +630,23 @@ func _stacking_tests(base: MapPlayer, rider: MapPlayer) -> void:
 	var made := base.rig == null  # (headless there are no 3D figures: one to lean)
 	if made:
 		base.rig = RigModel.new(RigModel.Context.MAP, 1.0)
-		base.add_child(base.rig)
-		base.rig.global_position = base.feet_at()
+		base.sprite.add_child(base.rig)
+		base.rig.position = MapPlayer.RIG_AT
 	for lean: Vector3 in [Vector3(0.0, 0.85, 0.5), Vector3(0.5, 0.85, 0.0)]:
 		base._lean_up = lean.normalized()
+		var local := Basis(Vector3.UP, base.rig.rotation.y).inverse() * base._lean_up  # (as _lean_rig turns it)
+		base.rig.rotation.x = atan2(local.z, local.y)
+		base.rig.rotation.z = -asin(clampf(local.x, -1.0, 1.0))
 		for i in 3:
 			MapStacking.sync(map_node.players)
 			await get_tree().process_frame
-		var want := base.drawn_point(rider.global_position) - rider.global_position
+		var feet := rider.global_position - Vector3(0.0, MapPlayer.FEET, 0.0)
+		var want := base.drawn_point(feet) - feet
 		var off := rider.sprite.position - Vector3(0.0, rider.sprite.position.y, 0.0)
-		check(want.length() > 0.5 and absf(off.x - want.x) < 0.06 and absf(off.z - want.z) < 0.06,
+		var spine := base.rig.global_transform.basis.y.normalized()  # (the way the figure's really drawn standing)
+		var up_to := base.drawn_point(feet) - base.rig.global_position
+		check(up_to.normalized().angle_to(spine) < 0.12, "...and that's right up the figure as drawn (%s, along %s)" % [up_to, spine])
+		check(want.length() > 0.2 and absf(off.x - want.x) < 0.06 and absf(off.z - want.z) < 0.06,
 			"a stack on a slope: the rider's picture is on the leaning head (%s, wants %s)" % [off, want])
 	if made:
 		base.rig.free()

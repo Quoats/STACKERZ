@@ -2904,3 +2904,19 @@ are saved in the progress file's "achievements" section.
 ## v131 notes
 
 - **Tidier mini inventory.** Each row now shows its picture first, then the name and what you have on: icon : Colour < Purple >. The same on the islands, in levels and in the lobby.
+
+## v132 notes
+
+- The emote wheel's Cheer, Disco, Shuffle and Jumping Jacks now play their real dances in 2D, facing you, on the levels and on the islands. Before, they all played the same small bounce.
+- Finding a Heart now plays the collection animation in 2D and 3D: it's held up overhead, then goes into you. A note at the top says which player found it.
+- Worn power-ups such as the speed shoes and spring shoes stay on the feet when you move fast, spin, lean or carry something, in 2D and 3D.
+- Six more teams to pick from: Orange, Purple, Pink, Cyan, Black and White, ten in all.
+- In 3D, the glowing team ring stays at your feet when you jump, climb or fly, instead of staying down on the ground.
+- Roll together: riders on a stack can press the roll with the bottom player (or any time while it rolls) and curl up too. The more of you rolling in step, the faster the stack goes, well past a run. Hold it to keep rolling; keep pressing it together to go faster still. In 2D and 3D, and bots on a stack join in.
+- Stacks on slopes and slanted roofs stay together, each player's feet on the head below, bending up straight instead of drifting apart. In 2D and 3D.
+- The Purple and Pink teams are easier to tell apart: purple is deeper, pink is paler and warmer.
+- Safer online play: the host checks what a guest's game sends before using or saving it, a guest can only change their own things, and a machine that floods the room with messages is ignored.
+- Safer saves: a save file or save code that carries anything but plain game data isn't opened.
+- Safer updates: from this version on, the Windows game checks that a downloaded update is exactly the one released before installing it.
+- Less work each frame on the islands: menu counters, worn power-ups and mounts are only updated when they need to be.
+- The islands' chapel sign only mentions praying when the experimental update is on.
