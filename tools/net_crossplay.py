@@ -57,15 +57,18 @@ def main():
     ap.add_argument("--spike", type=int, default=200)
     ap.add_argument("--spike-every", type=int, default=5000)
     ap.add_argument("--keep", default="", help="copy the browser's console log here")
+    ap.add_argument("--host", default="", help="host with this exported game (../dist/verify/STACKERZ_tests.exe: the same "
+                    "build as --web, or it's turned away), not the project")
     a = ap.parse_args()
     relay_js = find_relay()
     if relay_js is None:
         print("FAIL needs QuoatsSite/relay.js\n0 passed, 1 failed")
         return 1
     work = tempfile.mkdtemp(prefix="stackerz_crossplay_")
-    web = a.web
-    if not web:
-        web = os.path.join(work, "web")
+    web = os.path.join(work, "web")
+    if a.web:  # (a copy: the page is changed below, and this one may be about to be published)
+        shutil.copytree(a.web, web)
+    else:
         os.makedirs(web, exist_ok=True)  # (Godot won't make the folder)
         print("exporting the web build...")
         p = subprocess.run([GODOT, "--headless", "--path", ROOT, "--export-release", "Web", os.path.join(web, "index.html")],
@@ -106,7 +109,9 @@ def main():
         time.sleep(0.7)
         host_out = os.path.join(work, "host.log")
         hf = open(host_out, "w", encoding="utf-8")
-        host = subprocess.Popen([GODOT, "--headless", "--max-fps", "60", "--path", ROOT, "res://tests/net_soak.tscn", "--",
+        run = [a.host, "--headless", "--max-fps", "60", "--", "--scene=res://tests/net_soak.tscn"] if a.host else \
+            [GODOT, "--headless", "--max-fps", "60", "--path", ROOT, "res://tests/net_soak.tscn", "--"]
+        host = subprocess.Popen(run + [
                                  "--relay=ws://127.0.0.1:%d/relay" % relay_port, "--external-guest=" + room,
                                  "--only=" + a.only, "--ticks=%d" % a.ticks, "--players=%d" % a.players],
                                 stdout=hf, stderr=subprocess.STDOUT)
@@ -120,7 +125,14 @@ def main():
             code, "desktop" if a.desktop else "phone", a.cpu, a.lag, a.jitter))
         guest = subprocess.Popen(["node", os.path.join(HERE, "web_guest.js"), url, browser_log, str(a.cpu),
                                   "0" if a.desktop else "1", "1500"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        host.wait(timeout=1700)
+        for _ in range(1000):  # (turned away, or never got there: say so now, not in half an hour)
+            if host.poll() is not None:
+                break
+            seen = open(host_out, encoding="utf-8", errors="replace").read()
+            if "Out of bounds get index '0'" in seen or re.search(r"different version|can't play together", seen):
+                print("FAIL the browser never joined: is the host the same build?")
+                break
+            time.sleep(1.0)
         hf.close()
     finally:
         kill_tree(guest)
