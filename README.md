@@ -2894,3 +2894,9 @@ are saved in the progress file's "achievements" section.
 
 - **No more getting stuck in houses**: fast travel, respawns and coming back from a minigame now put you in front of the door (or the shop's counter), never inside the walls. If you ever do end up inside a building, you're moved straight out.
 - **Solid house walls**: houses and minigame buildings are solid exactly where they're drawn, on every side.
+
+## v130 notes
+
+- **Your colour updates live again.** Switching from one of your own saved looks to another changes your name tag, HUD card, portrait and minimap arrow right away, on the islands and in 2D levels (stacked names too).
+- **Hats and costumes show on your card at once.** Changing them on an island refreshes your HUD card straight away.
+- **Steadier 3D props.** Some island props stopped partway through a repaint; they finish now.
