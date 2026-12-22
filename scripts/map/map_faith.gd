@@ -434,10 +434,13 @@ func _pickups_tick() -> void:
 				continue
 			u.taken = true
 			_take(u, p)
+			# held up overhead while they cheer, then into them - as a crown or a seed (CrownGet; their cheer_t: the
+			# game holds them still, the same on every machine)
+			p.cheer_t = MapPlayer.CHEER_TIME
 			var node: Node3D = _nodes.get("pickup%d" % i)
+			_nodes.erase("pickup%d" % i)
 			if node != null:
-				node.queue_free()
-				_nodes.erase("pickup%d" % i)
+				CrownGet.start_item_3d(world, p, node, node.global_position, MapPlayer.CHEER_TIME)
 			break
 
 
@@ -1554,7 +1557,8 @@ class Book extends MapMenu:
 	func _rows() -> Array:
 		var out: Array = []
 		var d: Array = Session.faith_deeds(slot)
-		out.append("%s   Light: %d    Dark: %d" % [Session.tag_of(slot), int(d[0]), int(d[1])])
+		out.append(("%s   Light: %d    Dark: %d" if Session.experimental() else "%s   Good deeds: %d    Sins: %d")
+			% [Session.tag_of(slot), int(d[0]), int(d[1])])
 		var s := MapFaith.soul(slot)
 		var mark := clampi(roundi((s + 1.0) * 0.5 * 20.0), 0, 20)
 		if Session.experimental():  # (the scale and burdens: the experimental update's)

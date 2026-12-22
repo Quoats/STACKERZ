@@ -147,14 +147,18 @@ const LOOK_GLSL := LOOK_UNIFORMS + LOOK_SHADE + COSTUME_GLSL + """
 uniform sampler2D look_sheet : filter_nearest, repeat_disable;
 
 vec4 look_texel(vec2 uv, bool glint) {
-	if (!ink_style) {  // pixel: chunkier, the sheet read at half its resolution
-		vec2 sz = vec2(textureSize(look_sheet, 0));
-		uv = (floor(uv * sz * 0.5) + 0.5) / (sz * 0.5);
-	}
 	vec4 m = texture(look_sheet, uv);
+	if (!ink_style && m.a >= 0.75) {  // pixel: the body chunkier, the sheet read at half its resolution - but the
+		// outline and the silhouette at full, so its lines are as wide as the other styles' and never break up
+		vec2 sz = vec2(textureSize(look_sheet, 0));
+		vec2 q = (floor(uv * sz * 0.5) + 0.5) / (sz * 0.5);
+		vec4 mq = texture(look_sheet, q);
+		if (mq.a >= 0.75) { m = mq; uv = q; }
+	}
 	if (m.a < 0.17) return vec4(0.0);
-	// ink style: every figure is outlined ink / white / ink (C_EDGE, C_RIM, C_OUTER in make_figures.py)
-	if (ink_style && abs(m.a - 0.235) < 0.03) return vec4(ink.rgb, 1.0);  // the outer ink ring
+	// every figure is outlined in the same rings in every style (both read the ink sheets: make_figures.py C_EDGE,
+	// C_RIM, C_OUTER): ink / white / ink in the ink style; pixel, as the 3D figures in it, ink / white
+	if (abs(m.a - 0.235) < 0.03) return ink_style ? vec4(ink.rgb, 1.0) : vec4(0.0);  // the outer ink ring
 	if (m.a < 0.5) return ink_style ? vec4(0.98, 0.96, 0.92, 1.0) : vec4(1.0);  // the white rim
 	if (m.a < 0.75) return vec4(ink.rgb, 1.0);    // outlines
 	if (costume_on) {
@@ -313,7 +317,8 @@ static func crop(anim: String, frame: int, rect := Rect2(0, 0, FRAME, FRAME), in
 
 
 static func _sheet(info: Dictionary) -> Texture2D:
-	var path := str(info.get("sheet_ink" if _ink() and info.has("sheet_ink") else "sheet", ""))
+	# (both styles read the ink sheet: its outline rings, the same width in every style - look_texel colours them)
+	var path := str(info.get("sheet_ink" if info.has("sheet_ink") else "sheet", ""))
 	return load(path) if path != "" else null
 
 
@@ -476,7 +481,8 @@ static func _portrait(color: int, ink_style: bool, key: String) -> Texture2D:
 		var at := crop("idle", 0, PORTRAIT)
 		var img: Image = at.atlas.get_image() if at.atlas != null else null
 		if img == null or img.is_empty():  # (no renderer to read it back from: headless)
-			img = Image.load_from_file(str(Art.atlas().get("chars2d", {}).get("sheet", "")))
+			var info2d: Dictionary = Art.atlas().get("chars2d", {})
+			img = Image.load_from_file(str(info2d.get("sheet_ink", info2d.get("sheet", ""))))
 		if img == null or img.is_empty():
 			return null
 		img.decompress()
@@ -502,8 +508,8 @@ static var _portrait_style := false
 static func _texel(m: Color, pal: Array[Color], look: Dictionary) -> Color:
 	if m.a < 0.17:
 		return Color(0, 0, 0, 0)
-	if _ink() and absf(m.a - 0.235) < 0.03:
-		return pal[0]
+	if absf(m.a - 0.235) < 0.03:
+		return pal[0] if _ink() else Color(0, 0, 0, 0)
 	if m.a < 0.5:
 		return WHITE_LINE if _ink() else Color.WHITE
 	if m.a < 0.75:

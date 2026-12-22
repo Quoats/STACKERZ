@@ -923,10 +923,12 @@ static func crown_model(hat: int, green := false) -> Node3D:
 	for pc: Array in pieces:  # (its ink line in its own units: a figure's hat's, scaled with it)
 		var mi := MeshInstance3D.new()
 		mi.mesh = pc[0]
-		var col: Color = pc[1]
-		if green and col.s > 0.3 and col.h > 0.05 and col.h < 0.2:  # (the gold: green; the gems stay)
-			col = Color.from_hsv(0.36, col.s, col.v * 0.85)
-		mi.material_override = RigModel.gear_tinted(RigModel.Context.MAP, k, col, true)
+		var col: Color = pc[1]  # (its main colour: the art's own colours are in its vertices, so the tint's white...)
+		var tint := Color.WHITE
+		if green and col.s > 0.3 and col.h > 0.05 and col.h < 0.2:  # (...but the gold turns green; the gems stay)
+			var to := Color.from_hsv(0.36, col.s, col.v * 0.85)
+			tint = Color(to.r / maxf(col.r, 0.05), to.g / maxf(col.g, 0.05), to.b / maxf(col.b, 0.05))
+		mi.material_override = RigModel.gear_tinted(RigModel.Context.MAP, k, tint, true)
 		body.add_child(mi)
 	body.scale = Vector3.ONE * k
 	body.position = -box.get_center() * k  # (turning round its own middle)

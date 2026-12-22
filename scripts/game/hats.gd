@@ -115,7 +115,9 @@ const RING := 18  # sides round each turned piece
 
 
 ## Hat `i` as smooth 3D pieces for the live 3D figures (RigModel), in the same toon-shaded, ink-lined
-## style as the costumes' gear (RigModel.gear_material, one colour each). Made from its pixel art: the
+## style as the costumes' gear (RigModel.gear_material, its tint white). Each vertex takes the colour of the 2D
+## art's pixel it sits over (seen side-on, as the levels show it), so the 3D hat shows the same stripes, spots,
+## gems and faces as the 2D one, not one colour a piece; [mesh, the piece's main colour]. Made from its pixel art: the
 ## art is read as stacked rows, each run of rows of one colour (and one blob: two horns stay two) is
 ## turned round its own middle into a rounded piece. A brim becomes a disc, a crown a ring, a party hat
 ## a cone. Rig units (one game pixel), +x the way the figure faces, +y up, the head's top at the origin.
@@ -179,7 +181,7 @@ static func parts_3d(i: int) -> Array:
 	# 3. each piece turned into a smooth rounded mesh
 	var out: Array = []
 	for pc: Dictionary in pieces:
-		var m := _lathe(pc.rows, a)
+		var m := _lathe(pc.rows, a, _sheet, i * w)
 		if m != null:
 			out.append([m, pc.colour])
 	_parts3d[i] = out
@@ -188,7 +190,7 @@ static func parts_3d(i: int) -> Array:
 
 ## A piece's rows (top to bottom: [y, x0, x1]) turned round their middles: rings at the top edge,
 ## through each row, and at the bottom edge, joined smoothly and capped.
-static func _lathe(piece_rows: Array, a: Vector2) -> ArrayMesh:
+static func _lathe(piece_rows: Array, a: Vector2, img: Image = null, left := 0) -> ArrayMesh:
 	if piece_rows.is_empty():
 		return null
 	var rings: Array = []  # [centre x, y, radius]
@@ -200,15 +202,27 @@ static func _lathe(piece_rows: Array, a: Vector2) -> ArrayMesh:
 	for row: Array in piece_rows:
 		rings.append([centre.call(row), a.y - float(row[0]) - 0.5, round_r.call(row)])
 	rings.append([centre.call(last), a.y - float(last[0]) - 1.0, round_r.call(last) * 0.88])
+	var ring_rows: Array = [first] + piece_rows + [last]  # (each ring's row of the art: its colours)
+	# the art's colour under a point, side-on: its row's pixel at that x (kept inside the row's run, so never the
+	# outline or the empty round it)
+	var colour := func(row: Array, x: float) -> Color:
+		if img == null:
+			return Color.WHITE
+		var px := clampi(floori(x + a.x), int(row[1]), int(row[2]) - 1)
+		return img.get_pixel(left + px, int(row[0]))
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for k in rings.size():
 		var ring: Array = rings[k]
 		for j in RING:
 			var t := TAU * j / RING
-			st.add_vertex(Vector3(float(ring[0]) + cos(t) * float(ring[2]), float(ring[1]), sin(t) * float(ring[2])))
+			var x := float(ring[0]) + cos(t) * float(ring[2])
+			st.set_color(colour.call(ring_rows[k], x))
+			st.add_vertex(Vector3(x, float(ring[1]), sin(t) * float(ring[2])))
 	var top_c := rings.size() * RING
+	st.set_color(colour.call(first, float(rings[0][0])))
 	st.add_vertex(Vector3(float(rings[0][0]), float(rings[0][1]) + 0.15, 0.0))
+	st.set_color(colour.call(last, float(rings.back()[0])))
 	st.add_vertex(Vector3(float(rings.back()[0]), float(rings.back()[1]) - 0.15, 0.0))
 	for k in rings.size() - 1:
 		for j in RING:

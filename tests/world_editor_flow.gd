@@ -141,7 +141,7 @@ func _ready() -> void:
 	var wtabs: Node = ed.find_child("EditorTabs", true, false)
 	check(wtabs != null and (wtabs.get_node("Tab_island") as Button).button_pressed and wtabs.get_child_count() == 3,
 		"the Island Editor has the same tabs, Island showing")
-	check(Catalog.TYPES.keys().all(func(type: String) -> bool: return ed._palette_buttons.has("e:" + type) 			or Catalog.TYPES[type].has("node") or Catalog.TYPES[type].has("island_prop") or (str(Catalog.TYPES[type].get("group", "")) == "" and not MapEnemies.is_enemy(type))),
+	check(Catalog.TYPES.keys().all(func(type: String) -> bool: return ed._palette_buttons.has("e:" + type) 			or Catalog.TYPES[type].has("node") or Catalog.TYPES[type].has("island_prop") or bool(Catalog.TYPES[type].get("experimental", false)) or (str(Catalog.TYPES[type].get("group", "")) == "" and not MapEnemies.is_enemy(type))),
 		"the World Editor palette includes every Catalog entity (a 2D hub's doors and props are its own Nodes and Props; the levels' projectiles do nothing in 3D)")
 	check(not ed._palette_buttons.has("e:level_door") and ed._palette_buttons.has("n:level") and ed._palette_buttons.has("o:lamp"),
 		"...and not twice")

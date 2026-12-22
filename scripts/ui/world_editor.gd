@@ -3165,7 +3165,8 @@ func _build_ui() -> void:
 		var entity_grid := GridContainer.new()
 		entity_grid.columns = _pal_cols
 		var types := Catalog.sorted_types_in(group).filter(func(t: String) -> bool:  # (a hub's doors are its Nodes here,
-			return not Catalog.TYPES[t].has("node") and not Catalog.TYPES[t].has("island_prop"))  # its props its Props)
+			# its props its Props; Light and Dark coins only with the Experimental rule)
+			return not Catalog.TYPES[t].has("node") and not Catalog.TYPES[t].has("island_prop") and (Session.experimental() or not bool(Catalog.TYPES[t].get("experimental", false))))
 		for t in types:
 			entity_grid.add_child(_tool_button("e:" + t, _entity_name(t), Catalog.palette_icon(t, map.theme if map != null else "meadow"),
 				str(Catalog.TYPES[t].get("help", t)), true))

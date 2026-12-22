@@ -25,7 +25,9 @@ vec3 soft_shade(vec3 base, vec3 n, float up, float metal, float glow) {
 	vec3 c = mix(base * vec3(0.36, 0.34, 0.5), base * 1.08, smoothstep(-0.35, 0.65, d));
 	float spec = pow(max(dot(h, n), 0.0), 90.0) * 0.35;
 	if (metal > 0.5) {
-		vec3 env = up > 0.0 ? mix(vec3(0.5, 0.56, 0.68), vec3(1.25), up) : mix(vec3(0.34, 0.28, 0.3), vec3(0.1), -up);
+		// (as bright as the 2D sheets' metal - SpriteLibrary's: a side seen square-on mirrors the pale horizon, not a
+		// dark blue one, so gold stays gold and chrome silver)
+		vec3 env = up > 0.0 ? mix(vec3(0.88, 0.9, 0.96), vec3(1.3), up) : mix(vec3(0.7, 0.64, 0.62), vec3(0.3), -up);
 		c = base * env * mix(0.8, 1.15, smoothstep(-0.4, 0.8, d));
 		spec = pow(max(dot(h, n), 0.0), 40.0) * 1.3;
 	}
@@ -84,9 +86,10 @@ uniform float glow = 0.0;
 void fragment() {
 	vec3 n = normalize(NORMAL);
 	if (!FRONT_FACING) n = -n;
-	ALBEDO = soft_shade(tint, n, (INV_VIEW_MATRIX * vec4(n, 0.0)).y, metal, glow);
+	ALBEDO = soft_shade(tint * COLOR.rgb, n, (INV_VIEW_MATRIX * vec4(n, 0.0)).y, metal, glow);
 }
 """
+## (COLOR: white on the gear's meshes, which have none; a 3D hat's carries its 2D art's colours - Hats.parts_3d.)
 ## The outlines: each capsule again, back faces only, grown `width` pixels on
 ## screen and pushed `push` view units away. The ink hull then only shows where
 ## a part is in front of what's behind it by more than that (make_figures.py's
@@ -134,7 +137,7 @@ var unit := 1.0  # world units per rig unit (the outline push scales with it)
 var costume := ""  # the costume worn (Costumes id, "" none)
 var hat := -1      # the 3D hat worn (Hats.mesh_3d, -1 none)
 var _hat_mesh: Node3D
-const HAT_SCALE := 0.7  # a hat pixel, in rig units (the 2D hats are drawn at the sprites' double size)
+const HAT_SCALE := 1.0  # a hat pixel, in rig units: one game pixel, as the 2D figures wear it (the same size there and here)
 var _parts: Array[Node3D] = []   # each capsule's place (it carries the costume's gear and the hat); drawn by _body
 var _gear: Array[MeshInstance3D] = []  # the costume's pieces (children of the capsules)
 var _body: MeshInstance3D        # the figure: the capsules, skinned to _skeleton's bones (one per capsule)
@@ -660,7 +663,9 @@ static func _cape_mesh(width: float, length: float) -> ArrayMesh:
 			var w := width * (0.28 + 0.42 * smoothstep(0.0, 0.5, v))  # (gathered at the shoulders, falling open)
 			var fold := sin(u * 9.0) * v * 0.9  # cloth folds, deeper toward the hem
 			st.set_normal(Vector3(-1.0, 0.0, u * 0.5 + cos(u * 9.0) * v * 0.9).normalized())
-			st.add_vertex(Vector3(u * u * 1.6 - v * 2.4 - fold, -v * length, u * w))
+			# (falling back from the shoulders as it hangs - the 2D cape's flare, CostumeExtras2D._cape - so it reads
+			# as the same cape side-on)
+			st.add_vertex(Vector3(u * u * 1.6 - v * 2.4 - v * v * width * 0.45 - fold, -v * length, u * w))
 	for r in ROWS:
 		for c in COLS:
 			var i := r * (COLS + 1) + c
@@ -749,10 +754,14 @@ func set_hat(i: int) -> void:
 	_hat_mesh = Node3D.new()
 	_hat_mesh.position = Vector3(0.0, length + top * 1.05, 0.0)
 	_hat_mesh.scale = Vector3.ONE * HAT_SCALE
+	# (the head capsule leans back by design; the 2D hats take that lean off - make_figures.py _REST_TILT - so a hat
+	# sits level on an upright head, tipping only as the head tips in a pose. The same here.)
+	var rest: Vector3 = d.frames[0][head * 2 + 1] - d.frames[0][head * 2]
+	_hat_mesh.rotation.z = -atan2(-rest.x, rest.y)
 	for pc: Array in pieces:  # each piece in the costumes' style: toon shaded, ink lined, its own colour
 		var mi := MeshInstance3D.new()
 		mi.mesh = pc[0]
-		mi.material_override = gear_tinted(context, unit, pc[1])
+		mi.material_override = gear_tinted(context, unit, Color.WHITE)  # (its colours are in its vertices: Hats.parts_3d)
 		# (the island's ground occluder sits just under the sea's surface: a small piece under the water was
 		# occlusion-culled from above while the body - its custom_aabb far taller - still drew, so hats and gear
 		# vanished on a swimmer. They ride the body: drawn whenever it is.)

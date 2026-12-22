@@ -130,6 +130,27 @@ static func start_seed_3d(parent: Node, who: Node3D, kind: String, from: Vector3
 	return show
 
 
+## Any find held up the same way (a verse scroll, a fruit of the Spirit, a piece of the Armor of God: MapFaith):
+## `item` is its own model, moved into the show (where it lay, `from`); like a seed it shrinks into them at the end.
+static func start_item_3d(parent: Node, who: Node3D, item: Node3D, from: Vector3, time: float) -> Show3D:
+	if parent == null or who == null or item == null:
+		return null
+	if item.get_parent() != null:
+		item.get_parent().remove_child(item)
+	item.position = Vector3.ZERO
+	item.rotation = Vector3.ZERO
+	var holder := Node3D.new()  # (the show moves and sizes the holder, never the model)
+	holder.add_child(item)
+	var show := Show3D.new()
+	show.who = who
+	show.from = from
+	show.time = time
+	show.seed = true
+	show.crown = holder
+	parent.add_child(show)
+	return show
+
+
 ## In a 2D level: `who` (a Player) found crown `n` (1 gold, 2 silver, 3 bronze) at `from`, shown for `time` s.
 static func start_2d(parent: Node, who: Node2D, n: int, from: Vector2, time: float) -> void:
 	if parent == null or who == null:

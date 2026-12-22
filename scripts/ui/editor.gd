@@ -1859,7 +1859,8 @@ func _build_ui() -> void:
 	_add_section(col, "Terrain", _grid_of(tile_keys, true), tile_keys)
 	for g in Catalog.GROUPS:
 		var types := Catalog.sorted_types_in(g).filter(func(t: String) -> bool:
-			return not bool(Catalog.TYPES[t].get("map_only", false)))  # (the islands' own: a 3D ladder)
+			# (the islands' own - a 3D ladder - aren't here, nor Light and Dark coins without the Experimental rule)
+			return not bool(Catalog.TYPES[t].get("map_only", false)) and (Session.experimental() or not bool(Catalog.TYPES[t].get("experimental", false))))
 		if types.is_empty():
 			continue  # (a group of the islands' own only: the Party pieces)
 		var keys: Array = []
