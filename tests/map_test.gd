@@ -901,8 +901,162 @@ func _steep_walk(q: MapPlayer, md: MapData) -> void:
 			r.stand_up()
 			r.velocity = Vector3.ZERO
 			r.global_position = r_at
+	# their pets, up the same face: standing the way it looks, as they do, right on it
 	q.velocity = Vector3.ZERO
 	q.stand_up()
+	q.global_position = md.cell_top(c - way) + Vector3(0, MapPlayer.FEET + 0.05, 0)
+	var bee: int = PropModels.PETS.map(func(e: Array) -> String: return str(e[2])).find("bee")
+	Session.parade[q.slot] = [1, 2, 3, bee]
+	map_node.followers.rebuild(q)
+	await ticks(20)
+	y0 = q.global_position.y
+	cur[q.slot] = Vector3(way.x, way.y, 0)
+	n = 0
+	while n < 240 and q.global_position.y - y0 < best * 0.6:
+		await ticks(1)
+		n += 1
+	cur[q.slot] = Vector3.ZERO
+	await ticks(90)
+	var tilted := 0
+	var bad := []
+	for s: Node3D in map_node.followers._lines[q]:
+		var up: Vector3 = mc._up_at(s.global_position)
+		tilted += int(up.y < 0.9)
+		if s.global_basis.y.normalized().dot(up) < 0.98 and up.y < 0.9 or absf(s.global_position.y - md.surface_y(s.global_position)) > 0.1 and up.y < 0.9 \
+				or s.global_position.distance_to(q.global_position) > 9.0:
+			bad.append([s.global_position - q.global_position, s.global_basis.y.normalized(), up])
+	check(tilted >= 2 and bad.is_empty(), "their pets stand on the face the way they do (%d of 4 on it, %s)" % [tilted, bad])
+	# the AntiGrav rule off: straight up again, and the face is a rock wall you slide off
+	check(bool(Session.DEFAULT_SETTINGS.anti_grav) and SettingsRows.RULE_KEYS.has("anti_grav") and Session.RULES.has("anti_grav"), "AntiGrav is a game rule, on unless it's turned off")
+	Session.settings["anti_grav"] = false
+	await ticks(2)
+	check(q.ground_up == Vector3.UP, "AntiGrav off: they stand straight up at once")
+	q.velocity = Vector3.ZERO
+	q.global_position = md.cell_top(c - way) + Vector3(0, MapPlayer.FEET + 0.05, 0)
+	await ticks(20)
+	y0 = q.global_position.y
+	cur[q.slot] = Vector3(way.x, way.y, 0)
+	var never := true
+	for i in 180:
+		await ticks(1)
+		never = never and q.ground_up == Vector3.UP
+	cur[q.slot] = Vector3.ZERO
+	check(never and q.global_position.y - y0 < best * 0.6, "...and nobody walks up a steep face (%.1f up of %.1f)" % [q.global_position.y - y0, best])
+	Session.settings["anti_grav"] = true
+	Session.parade.erase(q.slot)
+	map_node.followers.rebuild(q)
+	q.velocity = Vector3.ZERO
+	q.stand_up()
+	q.global_position = keep_at
+	map_node.cam_yaw = keep_yaw
+	await ticks(10)
+
+
+## Sloped things are as solid as they look: a house's roof is stood on, its walls stop you, and a lake's banks are
+## swum up to and climbed out on, never through.
+func _solid_slopes(q: MapPlayer, md: MapData) -> void:
+	print("== roofs and banks")
+	var mc: MapCollide = q.box_world
+	var keep_at := q.global_position
+	var keep_yaw: float = map_node.cam_yaw
+	map_node.cam_yaw = 0.0
+	var house := {}
+	for h: Dictionary in md.nodes:
+		if str(h.get("type", "")) == "minigame" or str(h.get("type", "")) == "house" and str(h.get("kind", "items")) != "shop":
+			house = h
+			break
+	check(not house.is_empty(), "there's a house on this island")
+	if not house.is_empty():
+		var top := md.cell_top(md.node_cell(house))
+		var ns := MapBuilder.node_scale(md, "house")
+		var off := []
+		for at: Vector2 in [Vector2(0, 0.6), Vector2(0.5, 0.3), Vector2(-0.7, -0.35), Vector2(0.2, -0.65), Vector2(0, 0)]:
+			q.velocity = Vector3.ZERO
+			q.global_position = top + Vector3(at.x, 2.4, at.y) * ns
+			await ticks(70)
+			var want := lerpf(1.75, 1.0, absf(at.y) / 0.75) * ns
+			var got := q.global_position.y - MapPlayer.FEET - top.y
+			if not q.grounded() or absf(got - want) > 0.05:
+				off.append([at, got, want])
+		check(off.is_empty(), "a house's roof is solid all over, at its slope (%s)" % [off])
+		q.velocity = Vector3.ZERO
+		q.global_position = top + Vector3(-1.4 * ns, MapPlayer.FEET + 0.1, 0)
+		cur[q.slot] = Vector3(1, 0, 0)
+		await ticks(90)
+		cur[q.slot] = Vector3.ZERO
+		check(q.global_position.x < top.x - 0.7 * ns or q.global_position.y - MapPlayer.FEET > top.y + ns, "...and so are its walls (%s)" % [q.global_position - top])
+	# the banks: solid just where they're drawn
+	var shores: MeshInstance3D = map_node.find_child("Shores", true, false)
+	var far := 0.0
+	var seen := 0
+	if shores != null:
+		var verts: PackedVector3Array = shores.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		for i in range(0, verts.size() - 2, 3 * 7):
+			var mid := (verts[i] + verts[i + 1] + verts[i + 2]) / 3.0
+			var y := mc.bank_y(mid.x, mid.z)
+			if y > -INF and md.cell_of(mid) != mc._mouth:
+				seen += 1
+				far = maxf(far, absf(y - mid.y))
+	check(seen > 200 and far < 0.02, "the banks are solid just where they're drawn (%d spots, %.3f off at most)" % [seen, far])
+	# out of every lake, every way: up the bank, never inside it
+	var lakes := 0
+	var under := 0.0
+	var stuck := []
+	var tried := {}
+	for z in md.depth:
+		for x in md.width:
+			var c := Vector2i(x, z)
+			var open := true
+			for oz in range(-1, 2):
+				for ox in range(-1, 2):
+					open = open and md.is_pool(x + ox, z + oz)
+			if not open or lakes >= 8 or tried.has(Vector2i(x / 8, z / 8)):
+				continue
+			tried[Vector2i(x / 8, z / 8)] = true
+			for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				lakes += 1
+				q.stand_up()
+				q.velocity = Vector3.ZERO
+				q.global_position = Vector3((x + 0.5) * MapData.CELL, md.pool_surface(c) - 0.4, (z + 0.5) * MapData.CELL)
+				await ticks(10)
+				cur[q.slot] = Vector3(d.x, d.y, 0)
+				var out := false
+				for i in 1500:  # (a high bank's top: a leap out)
+					cur[q.slot] = Vector3(d.x, d.y, InputFrame.JUMP if i % 60 < 15 and i > 200 else 0)
+					await ticks(1)
+					var f := q.feet_at()
+					var b := mc.bank_y(f.x, f.z)
+					if b > -INF:
+						under = maxf(under, b - f.y)
+					var on := md.cell_of(f)
+					if md.has_land(on.x, on.y) and not q.in_water:
+						out = true
+						break
+				cur[q.slot] = Vector3.ZERO
+				if not out:
+					stuck.append([c, d, q.global_position, md.cell_of(q.global_position)])
+	check(lakes > 0 and under < 0.05, "nobody swims through a lake's bank (%d swims, %.3f inside at most)" % [lakes, under])
+	var hung := []
+	for bc: Vector2i in mc._banks:  # (let go of right by a bank: it comes down, never hangs there)
+		if hung.size() > 5 or (bc.x + bc.y * 7) % 23 != 0:
+			continue
+		var at := Vector3((bc.x + 0.45) * MapData.CELL, mc.bank_y((bc.x + 0.45) * MapData.CELL, (bc.y + 0.55) * MapData.CELL) + 0.6, (bc.y + 0.55) * MapData.CELL)
+		var v := 0.0
+		var down := false
+		for i in 90:
+			v -= MapPlayer.GRAVITY / 60.0
+			var to := at + Vector3(0, v / 60.0, 0)
+			var hit: Variant = mc.flight_hit(at, to, 0.7, 1)
+			at = to if hit == null else hit.at
+			if hit != null and bool(hit.floor):
+				down = true
+				break
+		if not down:
+			hung.append([bc, at])
+	check(hung.is_empty(), "a prop let go of by a bank comes down on it (%s)" % [hung])
+	check(stuck.is_empty(), "...and every way out of a lake is climbed out of (%s)" % [stuck])
+	q.stand_up()
+	q.velocity = Vector3.ZERO
 	q.global_position = keep_at
 	map_node.cam_yaw = keep_yaw
 	await ticks(10)
@@ -4230,6 +4384,7 @@ func _bridge_tests() -> void:
 					sp_off.append(snappedf(sp_at.y - sp_map.surface_y(sp_at), 0.01))
 			check(sp_off.is_empty(), "pets on a slope stand on the ground round their leader (%s: %s)" % [sp_steep, sp_off])
 			await _steep_walk(q0, sp_map)
+			await _solid_slopes(q0, sp_map)
 		# A jump: the pets stay down (gravity brings any back, a jellyfish too), and no two pets overlap.
 		var pc_walk := 0
 		var pc_fly: int = PropModels.PETS.map(func(e: Array) -> String: return str(e[2])).find("jelly")

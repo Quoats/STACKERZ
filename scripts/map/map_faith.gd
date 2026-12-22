@@ -1272,6 +1272,12 @@ func _chapel_solids(c: Node3D) -> void:
 		cs.shape = sh
 		cs.position = b[0]
 		body.add_child(cs)
+	# its roof, open underneath, the gables, and the bell tower with its spire
+	MapBuilder.gable_collider(body, Vector3.ZERO, Vector2(2.45, 2.32), 2.71, 4.12, 0, 0.17)
+	for x in [-2.35, 2.35]:
+		MapBuilder.box_collider(body, Vector3(x, 3.15, 0), Vector3(0.1, 0.9, 2.8))
+	MapBuilder.box_collider(body, Vector3(0, 4.35, 0), Vector3(0.9, 0.9, 0.9))
+	MapBuilder.spire_collider(body, Vector3.ZERO, 0.5, 4.8, 5.7)
 
 
 func _pickup_model(i: int) -> void:

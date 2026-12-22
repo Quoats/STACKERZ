@@ -2021,7 +2021,7 @@ func _lift_pose(delta: float) -> bool:
 func _pet_pose(delta: float) -> bool:
 	if throw_t > 0.0 or not is_instance_valid(pet_held):
 		return false
-	var mid := pet_held.global_position + Vector3.UP * 0.32
+	var mid := pet_held.global_position + ground_up * 0.32
 	var side := rig.global_basis.z.normalized()
 	var inv := rig.global_transform.affine_inverse()
 	rig.grip = [inv * (mid + side * 0.3), inv * (mid - side * 0.3)]

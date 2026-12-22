@@ -8,6 +8,8 @@ class_name MapCollide extends RefCounted
 ##   - the arena's blocks and floor (MapBlocks: solid, one-way ledges, crumble, bounce, glass), or
 ##   - the island ground itself: each cell a column up to its top, flat or sloped (MapData.corners, the
 ##     same corners the terrain mesh is built from), and
+##   - the banks down into the water (MapShores.banks: a cell's little slopes, as they're drawn), and
+##   - sloped roofs (MapBuilder.slope_collider), and
 ##   - every other box in the world on a layer the player meets: ? boxes, props, gates, boss arena walls,
 ##     a boss's back, crumble slabs.
 ## Balls, enemies and the like still use the physics bodies.
@@ -30,7 +32,11 @@ var map: Node
 var blocks: MapBlocks = null   # an arena's blocks (and its floor), or none
 var carry: MapCarry = null     # the loose props lying about (boxes while they rest)
 var terrain := false           # the island ground as columns (an island, a level's section)
-var _clings := false           # its steep faces are walked on, each with its own up (_cling); a party game's stay walls
+var _clings := false           # its steep faces are walked on, each with its own up (_cling): the AntiGrav rule
+var _can_cling := false        # ...if there are any; a party game's stay walls
+var _mouth := Vector2i(-1, -1) # the hidden cave's way in: its pond's bank is open under _mouth_top there
+var _mouth_top := 0.0
+var _banks: Dictionary = {}    # water cell -> its bank's little columns (made from MapShores.banks when first met)
 var _corners: Dictionary = {}  # Vector2i cell -> PackedFloat32Array: its four top corners (world y)
 var _columns: Dictionary = {}  # Vector2i cell -> its ground column's box, made once (_boxes_in hands out the same one)
 var _relief := false           # the island has relief: its steep slopes are rock faces
@@ -48,7 +54,8 @@ func _init(p_map: Node, p_blocks: MapBlocks, p_terrain: bool) -> void:
 		var md: MapData = map.map
 		md.refresh_shape()
 		_relief = md.has_relief()
-		_clings = _relief and map.game == null
+		_can_cling = _relief and map.game == null
+		_clings = _can_cling and bool(Session.rule("anti_grav"))
 		for z in md.depth:
 			for x in md.width:
 				var g := md.ground_at(x, z)
@@ -60,10 +67,61 @@ func _init(p_map: Node, p_blocks: MapBlocks, p_terrain: bool) -> void:
 				var c: PackedFloat32Array = _corners[Vector2i(x, z)]
 				_columns[Vector2i(x, z)] = [x * MapData.CELL, COLUMN_FLOOR, z * MapData.CELL, (x + 1) * MapData.CELL,
 					maxf(maxf(c[0], c[1]), maxf(c[2], c[3])), (z + 1) * MapData.CELL, TERRAIN, c, minf(minf(c[0], c[1]), minf(c[2], c[3]))]
+		if MapBuilder.SHORES:
+			var sea: bool = map.get("open_sea") == true  # (a small map's sea is a splash: nothing to stand on)
+			var cave: MapCave = map.get("cave")
+			var drawn := MapShores.banks(md)
+			for bc: Vector2i in drawn:
+				if sea or bool(drawn[bc][2]):
+					_banks[bc] = drawn[bc]
+			if cave != null:
+				_mouth = cave.mouth_cell
+				_mouth_top = cave.mouth.y + MapCave.MOUTH_H + 0.3
+
+
+## A water cell's bank as columns, a quad each, sloped as drawn (the flat bottom of a pool: its own column does).
+func _bank_columns(c: Vector2i, made: Array) -> Dictionary:
+	var hs: PackedFloat32Array = made[0]
+	var n := MapShores.SUB
+	var size := MapData.CELL / n
+	var bed := float(_columns[c][4]) if _columns.has(c) and float(_columns[c][4]) == float(_columns[c][8]) else -INF  # (a flat one)
+	var out: Array = []
+	for j in n:
+		for i in n:
+			var k := PackedFloat32Array([hs[j * (n + 1) + i], hs[j * (n + 1) + i + 1], hs[(j + 1) * (n + 1) + i + 1], hs[(j + 1) * (n + 1) + i],
+				float(int(made[1]) >> (j * n + i) & 1)])
+			var high := maxf(maxf(k[0], k[1]), maxf(k[2], k[3]))
+			if c == _mouth and high <= _mouth_top:
+				continue
+			if high > bed + 0.01:
+				out.append([c.x * MapData.CELL + i * size, COLUMN_FLOOR if c != _mouth else _mouth_top, c.y * MapData.CELL + j * size, c.x * MapData.CELL + (i + 1) * size,
+					high, c.y * MapData.CELL + (j + 1) * size, TERRAIN if c != _mouth else 0, k, minf(minf(k[0], k[1]), minf(k[2], k[3]))])
+	return {"cols": out}
+
+
+## The bank's (or the shore's) height at x, z, world y; -INF where there's none.
+func bank_y(x: float, z: float) -> float:
+	var c := Vector2i(floori(x / MapData.CELL), floori(z / MapData.CELL))
+	var made: Variant = _banks.get(c)
+	if made == null:
+		return -INF
+	if made is Array:
+		made = _bank_columns(c, made)
+		_banks[c] = made
+	for b: Array in made.cols:
+		if x >= float(b[0]) and x < float(b[3]) and z >= float(b[2]) and z < float(b[5]):
+			return _top(b, x, z)
+	return _top(_columns[c], x, z) if _columns.has(c) else -INF
 
 
 ## Its players move by these sums from now on (a player who drops in is picked up on their first tick).
 func adopt() -> void:
+	var on := _can_cling and bool(Session.rule("anti_grav"))  # (the AntiGrav rule, changed any time: on every machine the same tick)
+	if on != _clings:
+		_clings = on
+		if not on:
+			for p: MapPlayer in map.players:
+				p.stand_up()
 	for p: MapPlayer in map.players:
 		if p.box_world != self:
 			p.box_world = self
@@ -77,6 +135,10 @@ func adopt() -> void:
 func flight_hit(a: Vector3, b: Vector3, h: float, mask: int) -> Variant:
 	var near := _boxes_in(minf(a.x, b.x) - R - 0.5, minf(a.y, b.y) - 0.5, minf(a.z, b.z) - R - 0.5,
 		maxf(a.x, b.x) + R + 0.5, maxf(a.y, b.y) + h + 0.5, maxf(a.z, b.z) + R + 0.5, mask)
+	if _blocked(near, a.x, a.y, a.z, h):  # (let go of right by something, touching it - a bank, a step: from beside or on top of it)
+		var free := _out_of(near, a.x, a.y, a.z, h)
+		b += free - a
+		a = free
 	var n := maxi(1, ceili(a.distance_to(b) / SUB))
 	var prev := a
 	for i in range(1, n + 1):
@@ -517,26 +579,35 @@ static func _height(p: MapPlayer) -> float:
 
 ## Box b's top for a body at x, z (a ground column's: its slope under the body's middle - see below).
 func _top(b: Array, x: float, z: float) -> float:
-	if b[6] != TERRAIN or float(b[8]) == float(b[4]):  # (a box, or flat ground: its top is its top)
+	if b.size() < 9 or float(b[8]) == float(b[4]):  # (a box, or flat ground: its top is its top)
 		return float(b[4])
 	# A slope is stood on at the body's middle (where its figure's feet are), not its uphill corner. A cell the
 	# body's middle is in: its surface there. A cell beside it the footprint reaches into: its slope carried on to the
 	# middle, but never over its own edge nearest the middle - so ground that runs smoothly on from cell to cell is
 	# stood on where it is, and a step up (a higher cell, a wall) still stops the body at its side.
 	var k: PackedFloat32Array = b[7]
-	var u := (x - float(b[0])) / MapData.CELL
-	var v := (z - float(b[2])) / MapData.CELL
+	var u := (x - float(b[0])) / (float(b[3]) - float(b[0]))
+	var v := (z - float(b[2])) / (float(b[5]) - float(b[2]))
 	var uc := clampf(u, 0.0, 1.0)
 	var vc := clampf(v, 0.0, 1.0)
 	var at_edge := _surface(k, uc, vc)
 	if uc == u and vc == v:
 		return at_edge
-	var on := k[0] + u * (k[1] - k[0]) + v * (k[2] - k[1]) if uc >= vc else k[0] + v * (k[3] - k[0]) + u * (k[2] - k[3])
+	var on: float
+	if k.size() > 4 and k[4] > 0.5:  # (split the other way)
+		on = k[0] + u * (k[1] - k[0]) + v * (k[3] - k[0]) if uc + vc <= 1.0 else k[2] + (1.0 - u) * (k[3] - k[2]) + (1.0 - v) * (k[1] - k[2])
+	else:
+		on = k[0] + u * (k[1] - k[0]) + v * (k[2] - k[1]) if uc >= vc else k[0] + v * (k[3] - k[0]) + u * (k[2] - k[3])
 	return minf(on, at_edge)
 
 
-## A cell's top at (u, v) across it (0..1), on its two triangles (as MapData.surface_y and the mesh).
+## A cell's top at (u, v) across it (0..1), on its two triangles (as MapData.surface_y and the mesh); a fifth number over
+## a half: split from its north-east corner to its south-west (a bank's quad, a spire's).
 static func _surface(k: PackedFloat32Array, u: float, v: float) -> float:
+	if k.size() > 4 and k[4] > 0.5:
+		if u + v <= 1.0:
+			return k[0] + u * (k[1] - k[0]) + v * (k[3] - k[0])
+		return k[2] + (1.0 - u) * (k[3] - k[2]) + (1.0 - v) * (k[1] - k[2])
 	if u >= v:
 		return k[0] + u * (k[1] - k[0]) + v * (k[2] - k[1])
 	return k[0] + v * (k[3] - k[0]) + u * (k[2] - k[3])
@@ -629,6 +700,18 @@ func _boxes_in(lx: float, ly: float, lz: float, hx: float, hy: float, hz: float,
 				var col: Variant = _columns.get(Vector2i(cx, cz))
 				if col != null and float(col[4]) >= ly and float(col[1]) <= hy:  # (its corners and its lowest one ride along: _top needs no look-up, and a flat one no sums)
 					out.append(col)
+		if not _banks.is_empty():
+			for cz in range(floori(lz / MapData.CELL), floori(hz / MapData.CELL) + 1):
+				for cx in range(floori(lx / MapData.CELL), floori(hx / MapData.CELL) + 1):
+					var made: Variant = _banks.get(Vector2i(cx, cz))
+					if made == null:
+						continue
+					if made is Array:
+						made = _bank_columns(Vector2i(cx, cz), made)
+						_banks[Vector2i(cx, cz)] = made
+					for b: Array in made.cols:
+						if float(b[4]) >= ly and float(b[1]) <= hy and float(b[3]) >= lx and float(b[0]) <= hx and float(b[5]) >= lz and float(b[2]) <= hz:
+							out.append(b)
 	_find_new()
 	if not _fixed.is_empty():  # (an island's props, by cell: one spanning several cells is handed over once)
 		_stamp += 1
@@ -721,6 +804,12 @@ var _still_grid := {}  # Vector2i cell -> the still extras over it, once their b
 var _still := {}  # CollisionShape3D -> its bounds, for the extras marked "still" (never moved once placed)
 
 
+## A slope's (MapBuilder.slope_collider) bounds in the world: bodies with slopes are only ever moved, not turned or grown.
+static func _slope_bounds(cs: CollisionShape3D) -> AABB:
+	var s: Array = cs.get_meta(&"slope")
+	return AABB(cs.global_position + (s[0] as Vector3), (s[1] as Vector3) - (s[0] as Vector3))
+
+
 static func _aabb(cs: CollisionShape3D) -> AABB:
 	if cs.shape is BoxShape3D:
 		var size := (cs.shape as BoxShape3D).size
@@ -737,13 +826,19 @@ func _scan(node: Node, deep: bool) -> void:
 		if (c is StaticBody3D or c is AnimatableBody3D) and not c.has_meta(&"blocks") and c.name != "Terrain":
 			for s in c.get_children():
 				if s is CollisionShape3D and not _seen.has(s) \
-						and ((s as CollisionShape3D).shape is BoxShape3D or (s as CollisionShape3D).shape is CylinderShape3D):
+						and ((s as CollisionShape3D).shape is BoxShape3D or (s as CollisionShape3D).shape is CylinderShape3D
+							or s.has_meta(&"slope") and c.has_meta(&"fixed")):
 					_seen[s] = true
 					if c.has_meta(&"fixed"):
-						var bb := _aabb(s)
+						var bb := _aabb(s) if not s.has_meta(&"slope") else _slope_bounds(s)
 						var f := [bb.position.x, bb.position.y, bb.position.z, bb.end.x, bb.end.y, bb.end.z, 0,
 							(c as CollisionObject3D).collision_layer, s,
 							[bb.position.x, bb.position.y, bb.position.z, bb.end.x, bb.end.y, bb.end.z, 0], 0]  # (its box; the last look-up it was met in)
+						if s.has_meta(&"slope"):  # (a roof's slope: a box with a sloped top, as a ground column's)
+							var k: PackedFloat32Array = (s.get_meta(&"slope")[2] as PackedFloat32Array).duplicate()
+							for q in 4:
+								k[q] += (s as CollisionShape3D).global_position.y
+							(f[9] as Array).append_array([k, minf(minf(k[0], k[1]), minf(k[2], k[3]))])
 						for cz in range(floori(bb.position.z / MapData.CELL), floori(bb.end.z / MapData.CELL) + 1):
 							for cx in range(floori(bb.position.x / MapData.CELL), floori(bb.end.x / MapData.CELL) + 1):
 								if not _fixed.has(Vector2i(cx, cz)):

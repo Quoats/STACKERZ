@@ -65,8 +65,7 @@ static func _huddle(i: int) -> Vector3:
 ## Where sprout i waits while its leader stands still: in a little huddle behind them (the way they face),
 ## two by two, clear of them.
 static func _behind(p: MapPlayer, i: int) -> Vector3:
-	var f := Vector3(p.face_dir.x, 0.0, p.face_dir.z)
-	f = f.normalized() if f.length_squared() > 0.01 else Vector3(0, 0, 1)
+	var f := _facing(p)
 	var side := Vector3(-f.z, 0.0, f.x)
 	var row := floori(i / 2.0)
 	return (-f * (0.7 + 0.42 * row) + side * (0.34 if i % 2 == 0 else -0.34)) * SIZE
@@ -78,7 +77,31 @@ static func _behind(p: MapPlayer, i: int) -> Vector3:
 const STEP_MAX := 1.1  # (world units: how far up or down from the leader's feet a pet's spot may be)
 
 
-func on_ground(goal: Vector3, feet: Vector3) -> Vector3:
+## The up a pet stands by at `at`: a steep face's own while AntiGrav holds the players to it, as theirs is
+## (MapCollide._up_at); else straight up.
+func _face_up(at: Vector3) -> Vector3:
+	var col := _collider()
+	if col == null or not col._clings or map == null:
+		return Vector3.UP
+	var c := map.cell_of(at)
+	return col._up_at(at) if map.has_land(c.x, c.y) and not col._is_gentle(c) else Vector3.UP
+
+
+## A way over the flat, `d`, along a face with up `u` (as steep as it is there), as if that up were straight up.
+static func _along(d: Vector3, u: Vector3) -> Vector3:
+	if u == Vector3.UP:
+		return d
+	return MapPlayer.frame_of(u).transposed() * Vector3(d.x, -(u.x * d.x + u.z * d.z) / maxf(u.y, 0.1), d.z)
+
+
+## The way they face over the flat of the world (on a steep face: up or down it), a unit long.
+static func _facing(p: MapPlayer) -> Vector3:
+	var f := p.turned(Vector3(p.face_dir.x, 0.0, p.face_dir.z))
+	f.y = 0.0
+	return f.normalized() if f.length_squared() > 0.01 else Vector3(0, 0, 1)
+
+
+func on_ground(goal: Vector3, feet: Vector3, on_face := false) -> Vector3:
 	if map == null:
 		return goal
 	var cave := MapCave.current
@@ -93,7 +116,7 @@ func on_ground(goal: Vector3, feet: Vector3) -> Vector3:
 		if not map.has_land(c.x, c.y):
 			continue
 		var y := map.surface_y(at)
-		if absf(y - feet.y) <= STEP_MAX:
+		if absf(y - feet.y) <= STEP_MAX or on_face and k == 1.0:  # (up or down a steep face they walked: right there on it)
 			at.y = y
 			return at
 	return Vector3(goal.x, feet.y, goal.z).lerp(feet, 0.7)
@@ -117,6 +140,10 @@ func _ground_y(at: Vector3) -> float:
 		return MapCave.current.box.position.y  # (the cave's floor, far under the island)
 	var c := map.cell_of(at)
 	if not map.has_land(c.x, c.y):
+		var bank_of := _collider()  # (a bank coming up out of the water; deeper than a pet floats, it's all water)
+		var bank := bank_of.bank_y(at.x, at.z) if bank_of != null else -INF
+		if bank > -INF and MapPlayer.water_hook.is_valid() and bank >= float(MapPlayer.water_hook.call(at)) - FLOAT_SINK:
+			return bank
 		return -INF
 	var g := map.surface_y(at)
 	var col = get_parent().get("collide") if get_parent() != null else null
@@ -158,7 +185,19 @@ func _fall(s: Sprout, delta: float) -> void:
 	var wet := float(MapPlayer.water_hook.call(at)) if MapPlayer.water_hook.is_valid() else -INF
 	var afloat := wet > -INF and (g == -INF or g < wet - FLOAT_SINK)
 	s.diving = false
-	s.slope_up = Vector3.UP  # (upright unless it's sat on the ground: the end of this)
+	var up := _face_up(at) if g > -INF and not afloat else Vector3.UP
+	s.slope_up = up  # (upright unless it's sat on the ground: the end of this)
+	if up != Vector3.UP:  # (on a steep face with its leader: its feet on it, and hopping or flying straight out from it)
+		var sky := s.lane == Lane.SKY
+		var out := maxf(SKY_H, s.lift + 0.8) + sin(s._t * 3.2 + float(s.variant)) * 0.08 if sky else s.lift
+		var k := 1.0 - exp(-(6.0 if sky else LIFT_EASE) * delta)
+		s.swimming = false
+		s.rest_y = -INF
+		s.vy = 0.0
+		s.hover = lerpf(s.hover, out, k)
+		s.global_position.y = g if at.y <= g or not sky and at.y - g < PET_STEP_UP else lerpf(at.y, g, k)
+		return
+	s.hover = lerpf(s.hover, 0.0, 1.0 - exp(-6.0 * delta)) if s.hover > 0.005 else 0.0
 	if s.lane == Lane.SKY:  # (a winged pet: flying along over the others, the ground's or the water's height under
 		s.swimming = false    # it, and up after its leader's big jumps and flights)
 		var floor_y := maxf(g, wet) if maxf(g, wet) > -INF else s.lead_y
@@ -171,6 +210,9 @@ func _fall(s: Sprout, delta: float) -> void:
 		var deep := minf(wet - UNDER_D, s.lead_y + 0.2)
 		if g > -INF:
 			deep = maxf(deep, g + 0.05)
+		var bank_col := _collider()
+		if bank_col != null:  # (over the bank it's drawn on, not through it)
+			deep = maxf(deep, bank_col.bank_y(at.x, at.z) + 0.05)
 		deep = minf(deep, wet - FLOAT_SINK)
 		s.global_position.y = lerpf(at.y, deep + sin(s._t * 1.8 + float(s.variant)) * 0.06, 1.0 - exp(-4.0 * delta))
 		s.swimming = false
@@ -540,7 +582,7 @@ func _process(delta: float) -> void:
 				_trails.erase(p)
 		var base := _ground_ref(feet)  # (the ground under the leader: the pets' spots are on the ground...)
 		var air: Array = _air.get(p, [])  # (...and their height over it, a pet's a moment after the one ahead's)
-		air.append(Vector2(_clock, 0.0 if p.grounded() else maxf(feet.y - base.y, 0.0)))  # (stood on a pad, a step, a prop: no jump, they stay on the ground)
+		air.append(Vector2(_clock, 0.0 if p.grounded() else maxf(feet.y - base.y, 0.0) * p.ground_up.y))  # (stood on a pad, a step, a prop: no jump, they stay on the ground)
 		while air.size() > 2 and (air[1] as Vector2).x < _clock - AIR_KEEP:
 			air.pop_front()
 		_air[p] = air
@@ -560,7 +602,8 @@ func _process(delta: float) -> void:
 				line[i].global_position = _feet(p) + _huddle(i)
 				line[i].aim = Vector3.INF
 			last = trail[trail.size() - 1]
-		if Vector2(last.x - base.x, last.z - base.z).length() > STEP:
+		var face := p.ground_up != Vector3.UP  # (on a steep face: measured along it, so the line's no longer than on the flat)
+		if (last.distance_to(base) if face else Vector2(last.x - base.x, last.z - base.z).length()) > STEP:
 			trail.append(base)
 			if trail.size() > maxi(TRAIL, _need(line.size())):
 				trail = trail.slice(trail.size() - maxi(TRAIL, _need(line.size())))
@@ -576,7 +619,8 @@ func _process(delta: float) -> void:
 			var n: int = in_lane[s.lane]
 			in_lane[s.lane] = n + 1
 			var k := maxi(trail.size() - 1 - (n + 1) * GAP, 0)
-			var goal := on_ground(_clear_of(trail[k], feet, n), base)
+			var spot := trail[k] if face and trail[k].distance_to(feet) >= CLEAR else _clear_of(trail[k], feet, n)
+			var goal := on_ground(spot, base, face or _face_up(spot) != Vector3.UP)
 			s.blend = Styles.model_blend(Styles.swap_distance(cam, s.global_position)) if cam != null else 0.0
 			s.far = s.blend >= 1.0
 			s.goal = goal
@@ -608,7 +652,7 @@ func _process(delta: float) -> void:
 		if col != null:  # (never into something solid: along its side, or round it)
 			_steer(s, was, delta)
 		var g := _ground_y(s.global_position)
-		if g > -INF and g > was.y + PET_STEP_UP:  # (a wall that way: it waits at its foot)
+		if g > -INF and g > was.y + PET_STEP_UP and _face_up(s.global_position) == Vector3.UP:  # (a wall that way: it waits at its foot)
 			s.global_position = was
 		_fall(s, delta)
 	_collide(delta)
@@ -735,7 +779,7 @@ func _in_arms(p: MapPlayer, s: Sprout, delta: float) -> void:
 	var arms := _arms(p)
 	var u := s.hop
 	var e := u * u * (3.0 - 2.0 * u)
-	s.global_position = s.hop_from.lerp(arms, e) + Vector3.UP * 0.9 * 4.0 * u * (1.0 - u)
+	s.global_position = s.hop_from.lerp(arms, e) + p.ground_up * 0.9 * 4.0 * u * (1.0 - u)
 	s.carried_pose(p, delta)
 	if u >= 1.0 and not s.has_meta(&"landed_in_arms"):
 		s.set_meta(&"landed_in_arms", true)
@@ -782,7 +826,7 @@ func _unbind(idx: int, at := Vector3.INF) -> void:
 func _arms(p: MapPlayer) -> Vector3:
 	var f := Vector3(p.face_dir.x, 0.0, p.face_dir.z)
 	f = f.normalized() if f.length_squared() > 0.01 else Vector3(0, 0, 1)
-	return _feet(p) + f * 0.42 + Vector3.UP * 0.5
+	return _feet(p) + p.turned(f * 0.42 + Vector3.UP * 0.5)
 
 
 ## Out of your arms without the game's say (diving into a stump): it hops down beside you.
@@ -927,15 +971,15 @@ static func _air_at(air: Array, t: float) -> float:
 ## A line's first trail: straight back from the leader the way they face (the levels' line behind them), on the ground.
 func _seed_trail(p: MapPlayer, base: Vector3, count: int) -> PackedVector3Array:
 	var collide = get_parent().get("collide") if get_parent() != null else null
-	var f := Vector3(p.face_dir.x, 0.0, p.face_dir.z)
-	f = f.normalized() if f.length_squared() > 0.01 else Vector3(0, 0, 1)
+	var f := _facing(p)
+	var face := p.ground_up != Vector3.UP
 	var out := PackedVector3Array()
 	var n := (count + 1) * GAP + 1
 	out.resize(n)
 	var last := base
 	var stopped := false
 	for j in range(n - 1, -1, -1):  # (out from the leader: once it runs into something solid - a stump, a rock -
-		var at := on_ground(base - f * STEP * float(n - 1 - j), base)  # the rest wait at the last clear spot)
+		var at := on_ground(base - f * STEP * float(n - 1 - j), base, face)  # the rest wait at the last clear spot)
 		if stopped or (collide is MapCollide and not (collide as MapCollide).clear_at(at.x, at.y + 0.05, at.z, 0.6)):
 			stopped = true
 			at = last
@@ -962,7 +1006,7 @@ func _extend_back(p: MapPlayer, trail: PackedVector3Array, base: Vector3, count:
 	var more := PackedVector3Array()
 	var n := _need(count) - trail.size()
 	for j in n:
-		more.append(on_ground(tail + back * STEP * float(n - j), base))
+		more.append(on_ground(tail + back * STEP * float(n - j), base, p.ground_up != Vector3.UP))
 	more.append_array(trail)
 	return more
 
@@ -1137,6 +1181,7 @@ class Sprout extends Node3D:
 	var pace := 0.0       # its leader's speed: it keeps up, however fast they go
 	var slope_up := Vector3.UP  # the up it leans to: the ground's under it, sat on a slope (MapFollowers._fall)
 	var _up := Vector3.UP
+	var hover := 0.0      # on a steep face: how far out from it it is, hopping or flying (world units: MapFollowers._fall)
 	var blend := 0.0      # how far through the swap to its billboard (Styles.model_blend)
 	var sea := false      # a sea pet: dives after its leader (MapFollowers.SEA_KINDS)
 	var flier := false    # a winged pet: flies up after its leader (MapFollowers.FLY_KINDS)
@@ -1162,7 +1207,7 @@ class Sprout extends Node3D:
 	## Leaning with the ground it sits on (MapPlayer.lean_toward), turned about where it touches it (its origin): a
 	## round pet then rests against a slope instead of half in it. Presentation only.
 	func lean(delta: float) -> void:
-		_up = _up.slerp(slope_up, 1.0 - exp(-10.0 * delta)).normalized()
+		_up = _up.slerp(slope_up, 1.0 - exp(-10.0 * delta)).normalized() if _up.dot(slope_up) < 0.99999 else slope_up
 		var b := Basis(Quaternion(Vector3.UP, _up)) if _up.angle_to(Vector3.UP) > 0.001 else Basis.IDENTITY
 		basis = b.scaled(Vector3.ONE * basis.get_scale().x)  # (keeping its size: a pipe's shrink, popping in)
 
@@ -1173,8 +1218,13 @@ class Sprout extends Node3D:
 
 	func carried_pose(p: MapPlayer, delta: float) -> void:
 		_t += delta
-		if _up != Vector3.UP:
+		hover = 0.0
+		if _up != p.ground_up:
 			upright()
+			if p.ground_up != Vector3.UP:  # (standing the way they do)
+				slope_up = p.ground_up
+				_up = p.ground_up
+				basis = MapPlayer.frame_of(_up).scaled(Vector3.ONE * basis.get_scale().x)
 		sprite.position.y = 0.0
 		if sprite.animation != &"idle":
 			sprite.play(&"idle")
@@ -1250,7 +1300,7 @@ class Sprout extends Node3D:
 			to.z = before.z + flat.y
 		to.y = before.y  # (its height is the ground's and gravity's alone: MapFollowers._fall)
 		global_position = to
-		var moved := global_position - before
+		var moved := MapFollowers._along(global_position - before, _up)  # (on a steep face: along it, by its own up)
 		var moving := Vector2(moved.x, moved.z).length() > 0.004
 		if absf(moved.x) > 0.002:
 			sprite.flip_h = moved.x < 0.0
@@ -1258,7 +1308,7 @@ class Sprout extends Node3D:
 		var anim := &"hop" if (moving and not wet) or lift > 0.05 else &"idle"  # (in the water: it paddles, no hopping)
 		if sprite.animation != anim:
 			sprite.play(anim)
-		sprite.position.y = absf(sin(_t * 11.0)) * 0.22 if moving and not wet else 0.0
+		sprite.position.y = (absf(sin(_t * 11.0)) * 0.22 if moving and not wet else 0.0) + hover / maxf(basis.get_scale().x, 0.01)
 		shadow.visible = not wet  # (no shadow on the water: its wake instead)
 		lean(delta)
 		var rock := sin(_t * (4.5 if moving else 2.2) + float(variant)) * (0.16 if moving else 0.08) if swimming else 0.0

@@ -537,7 +537,7 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 					hmi.position = top
 					hmi.scale = Vector3.ONE * ns
 					parent.add_child(hmi)
-				box_collider(solids, top + Vector3(0, 0.6 * ns, -0.15 * ns), Vector3(1.5, 1.2, 0.9) * ns)
+				house_colliders(solids, top, ns)
 				label(parent, top + Vector3(0, 2.4 * ns, 0), str(HOUSE_NAMES.get(kind, "Item House")) if open else "?", int(34 * sqrt(ns)))
 			"pipe":
 				if m.open_all:  # a 3D section's way back to its 2D level: a portal (2D <-> 3D is always a portal)
@@ -633,7 +633,9 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 				box_collider(solids, top + Vector3(0, 0.6 * gs, 0), Vector3(0.45, 1.2, 0.45) * gs)
 			"mushroom":
 				mushroom(_holder(statics, top, gs, c), Vector3.ZERO, c)
-				box_collider(solids, top + Vector3(0, 0.5 * gs, 0), Vector3(0.5, 1.0, 0.5) * gs)
+				box_collider(solids, top + Vector3(0, 0.33 * gs, 0), Vector3(0.3, 0.66, 0.3) * gs)  # (its stem, and its cap: walked under, stood on)
+				box_collider(solids, top + Vector3(0, 0.75 * gs, 0), Vector3(0.84, 0.22, 0.84) * gs)
+				spire_collider(solids, top, 0.42 * gs, 0.86 * gs, MUSH_B * gs + MUSH_H * gs)
 			"crystal":
 				crystal(_holder(statics, top, gs, c), Vector3.ZERO, c)
 				box_collider(solids, top + Vector3(0, 0.5 * gs, 0), Vector3(0.7, 1.0, 0.7) * gs)
@@ -649,7 +651,9 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 				box_collider(solids, top + Vector3(0, 0.36, 0), Vector3(1.0, 0.72, 0.8))
 			"coop":
 				coop(statics, top, float(p.get("turn", 0)))
-				box_collider(solids, top + Vector3(0, 0.55, -0.1), Vector3(1.3, 1.1, 1.0))
+				var ct := int(p.get("turn", 0))
+				box_collider(solids, top + _quarter(Vector3(0, 0.55, -0.1), ct), Vector3(1.3, 1.1, 1.0) if ct % 2 == 0 else Vector3(1.0, 1.1, 1.3))
+				gable_collider(solids, top + _quarter(Vector3(0, 0, -0.08), ct), Vector2(0.75, 0.52), 1.065, 1.435, ct)
 			"banner":
 				banner(parent, top, c)
 				box_collider(solids, top + Vector3(0, 1.1, 0), Vector3(0.16, 2.2, 0.16))
@@ -1505,6 +1509,63 @@ static func box_collider(body: StaticBody3D, center: Vector3, size: Vector3) -> 
 	cs.shape = b
 	cs.position = center
 	body.add_child(cs)
+
+
+## A box from `lo` to `hi` with a sloped top: `k`, its four top corners' heights (north-west, north-east, south-east,
+## south-west: MapCollide._surface; a fifth number, 1: split the other way). For roofs. On "fixed" bodies only.
+static func slope_collider(body: StaticBody3D, lo: Vector3, hi: Vector3, k: PackedFloat32Array) -> void:
+	if body == null:
+		return
+	var cs := CollisionShape3D.new()
+	var hull := ConvexPolygonShape3D.new()  # (for the rays, the balls and the rest that go by physics)
+	hull.points = PackedVector3Array([lo, Vector3(hi.x, lo.y, lo.z), Vector3(hi.x, lo.y, hi.z), Vector3(lo.x, lo.y, hi.z),
+		Vector3(lo.x, k[0], lo.z), Vector3(hi.x, k[1], lo.z), Vector3(hi.x, k[2], hi.z), Vector3(lo.x, k[3], hi.z)])
+	cs.shape = hull
+	cs.set_meta(&"slope", [lo, hi, k])
+	body.add_child(cs)
+
+
+## A pitched roof's two slopes, its ridge over `at`, `half` its half length along the ridge (x) and half depth across it
+## (y), from the eaves at height `y0` up to the ridge at `y1` (over `at`). `turns`: quarter turns. `thick`: a thin roof
+## open underneath (0: solid down to its eaves), in strips, each no lower inside than the roof's own underside.
+static func gable_collider(body: StaticBody3D, at: Vector3, half: Vector2, y0: float, y1: float, turns := 0, thick := 0.0) -> void:
+	var strips := 1 if thick <= 0.0 else 4
+	for side: float in [-1.0, 1.0]:
+		for i in strips:
+			var za := half.y * i / strips
+			var zb := half.y * (i + 1) / strips
+			var ya := at.y + lerpf(y1, y0, float(i) / strips)
+			var yb := at.y + lerpf(y1, y0, float(i + 1) / strips)
+			var a := _quarter(Vector3(-half.x, 0, za * side), turns)
+			var b := _quarter(Vector3(half.x, 0, zb * side), turns)
+			var lo := at + Vector3(minf(a.x, b.x), 0, minf(a.z, b.z))
+			var hi := at + Vector3(maxf(a.x, b.x), 0, maxf(a.z, b.z))
+			lo.y = yb - (thick if thick > 0.0 else 0.06)
+			hi.y = ya
+			var out := _quarter(Vector3(0, 0, side), turns)  # (the way this slope goes down)
+			var k := PackedFloat32Array([yb, yb, yb, yb])
+			for q in 4:
+				var x := -1.0 if q == 0 or q == 3 else 1.0
+				var z := -1.0 if q < 2 else 1.0
+				if x * out.x + z * out.z < 0.0:
+					k[q] = ya
+			slope_collider(body, lo, hi, k)
+
+
+## A four-sided spire (or a cap's dome, near enough): `half` wide each way, from `y0` at its edge up to `y1` in its middle.
+static func spire_collider(body: StaticBody3D, at: Vector3, half: float, y0: float, y1: float) -> void:
+	for q in 4:  # (north-west, north-east, south-east, south-west quarters: the middle is each one's far corner)
+		var x := -half if q == 0 or q == 3 else 0.0
+		var z := -half if q < 2 else 0.0
+		var k := PackedFloat32Array([at.y + y0, at.y + y0, at.y + y0, at.y + y0, float(q % 2)])
+		k[(q + 2) % 4] = at.y + y1
+		slope_collider(body, at + Vector3(x, y0 - 0.06, z), at + Vector3(x + half, y1, z + half), k)
+
+
+## A house's walls and its roof (house(), grown by `ns`).
+static func house_colliders(solids: StaticBody3D, top: Vector3, ns: float) -> void:
+	box_collider(solids, top + Vector3(0, 0.5, -0.025) * ns, Vector3(1.4, 1.0, 1.05) * ns)  # (its front a hair in: room to stand at the door)
+	gable_collider(solids, top, Vector2(0.85, 0.75) * ns, 1.0 * ns, 1.75 * ns)
 
 
 static func cylinder_collider(body: StaticBody3D, center: Vector3, radius: float, height: float) -> void:

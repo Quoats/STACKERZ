@@ -10,7 +10,8 @@ class_name MapShores
 ## it meets the terrain with no step. A pool is a round bowl so: its banks come down from the rim to the water (filled
 ## to the top) and on down to its floor.
 ##
-## Presentation only: walking, swimming and falling in still go by the cells (lockstep); the skirt has no collision.
+## The skirt is solid too: MapCollide takes the very heights it's drawn at (banks()), so nobody walks or swims through
+## a bank. Worked out with plain sums and DetMath only, and rounded: the same on every machine (lockstep).
 
 const SUB := 3               # quads across a cell, each way
 const SEA_REACH := 1         # cells out from the land the sea's skirt runs (past it: the open sea)
@@ -28,6 +29,24 @@ const PAD := 4
 
 
 static var _made := {}  # whole_key_of -> the skirt's mesh (null: none)
+static var _banks := {}  # whole_key_of -> banks()
+
+
+## The skirt's heights, for the players to stand on: water cell -> [its (SUB + 1)^2 heights row by row (world y), its
+## quads split the other way (a bit each), true for a pool's].
+static func banks(m: MapData) -> Dictionary:
+	var key := MapBuilder.whole_key_of(m, ["banks"])
+	if not _banks.has(key):
+		var b := _Build.new(m, false)
+		b.run()
+		_keep_banks(key, b.banks)
+	return _banks[key]
+
+
+static func _keep_banks(key: int, made: Dictionary) -> void:
+	if _banks.size() >= 8:
+		_banks.clear()
+	_banks[key] = made
 
 
 ## The skirt for the sea round `m`'s land and the banks of its pools; `blend_mat`: the blended ground's material (an
@@ -37,6 +56,7 @@ static func build(m: MapData, blend_mat: Material) -> MeshInstance3D:
 	if not _made.has(key):  # (built once a session per island as it is: coming back from a level, at once)
 		var b := _Build.new(m, blend_mat == null)
 		b.run()
+		_keep_banks(MapBuilder.whole_key_of(m, ["banks"]), b.banks)
 		var mesh: ArrayMesh = null
 		if not b.empty:
 			b.st.generate_normals()
@@ -57,7 +77,7 @@ static func build(m: MapData, blend_mat: Material) -> MeshInstance3D:
 ## The standard normal's cumulative distribution (an erf approximation, good to ~1e-4: plenty for a shape).
 static func _phi(x: float) -> float:
 	var t := 1.0 / (1.0 + 0.2316419 * absf(x))
-	var d := 0.3989423 * exp(-x * x * 0.5)
+	var d := 0.3989423 * DetMath.exp(-x * x * 0.5)
 	var p := d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))))
 	return 1.0 - p if x > 0.0 else p
 
@@ -76,6 +96,7 @@ class _Build:
 	var atlas: bool
 	var st := SurfaceTool.new()
 	var empty := true
+	var banks := {}  # (MapShores.banks)
 	var w: int  # padded width
 	var land := PackedByteArray()   # ground (the sea's land)
 	var bank := PackedByteArray()   # ground that isn't a pool (a pool's land)
@@ -218,7 +239,8 @@ class _Build:
 					if atlas and nd < best:
 						best = nd
 						tile = MapBuilder.TOP.get(m.ground_at(nc.x, nc.y), "sand_top")
-				hs[j * n + i] = h
+				hs[j * n + i] = roundf(h * 256.0) / 256.0
+		var other := 0
 		var ur := MapBuilder.uv_rect(tile) if atlas else Rect2()
 		var cell := MapData.CELL
 		for j in SUB:
@@ -229,12 +251,16 @@ class _Build:
 					vs.append(Vector3((c.x + float(q.x) / SUB) * cell, hs[q.y * n + q.x], (c.y + float(q.y) / SUB) * cell))
 					fs.append(Vector2(float(q.x) / SUB, float(q.y) / SUB))
 				# (split along the diagonal that follows the slope better: fewer creases across the curve)
-				var order := [0, 1, 2, 0, 2, 3] if absf(vs[0].y - vs[2].y) <= absf(vs[1].y - vs[3].y) else [0, 1, 3, 1, 2, 3]
+				var order := [0, 1, 2, 0, 2, 3]
+				if absf(vs[0].y - vs[2].y) > absf(vs[1].y - vs[3].y):
+					order = [0, 1, 3, 1, 2, 3]
+					other |= 1 << (j * SUB + i)
 				for q: int in order:
 					st.set_color(Color.WHITE if atlas else Color(0, 0, 0, 0))
 					st.set_uv(ur.position + fs[q] * ur.size if atlas else Vector2.ZERO)
 					st.set_uv2(Vector2.ZERO)
 					st.add_vertex(vs[q])
+		banks[c] = [hs, other, pool]
 
 	## The top of land cell `l` at point `q` (in cells) on its edge, world y: its corners, blended across it.
 	func _top_at(l: Vector2i, q: Vector2, water: float) -> float:

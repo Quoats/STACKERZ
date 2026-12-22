@@ -6,7 +6,8 @@ extends Node
 ## `--only=split`: two players apart on the island, teams on (names through the hills, the compasses).
 ## 8 the stack walks up the steepest mountainside, 9 the island again with just two, apart, teams on (then 7: they face
 ## each other).
-## 0 the camera low, or back up.
+## 0 the camera low, or back up. P everyone gets four pets (then 8: up the mountain with them), H onto a house's roof,
+## B into a lake, swimming at its bank.
 ## 4 all in sync, 5 the riders leaning the other way, 6 everyone lets go.
 
 var world
@@ -82,8 +83,8 @@ func _input_for(slot: int, _t: int) -> Vector3:
 		t += 1
 	if mode == 6 or mode == 8 and t > 200:
 		return Vector3(0, 0, InputFrame.JUMP) if mode == 8 and t % 200 < 4 else Vector3.ZERO
-	if mode == 8:
-		return Vector3(0, -1, 0)
+	if mode == 8 or mode == 7:
+		return Vector3(0, -1, 0) if mode == 8 or t < 28 else Vector3.ZERO
 	var x := 1.0 if (t / 50) % 2 == 0 else -1.0   # (back and forth, a jump now and then)
 	var b := InputFrame.RUN | (InputFrame.JUMP if t % 100 > 60 and t % 100 < 78 else 0)
 	if slot > 0 and mode == 5:
@@ -143,6 +144,34 @@ func _unhandled_key_input(e: InputEvent) -> void:
 			else:
 				world._paused = true
 				world._open_menu(GoodNews.new(world, 0), true)
+		KEY_P:
+			for p in world.players:
+				Session.parade[p.slot] = [1, 2, 3, 18]
+				world.followers.rebuild(p)
+		KEY_H, KEY_B:
+			mode = 6
+			var m2: MapData = world.map
+			var to := Vector3.INF
+			if (e as InputEventKey).keycode == KEY_H:
+				for nd: Dictionary in m2.nodes:
+					if to == Vector3.INF and (str(nd.type) == "minigame" or str(nd.type) == "house" and str(nd.get("kind", "items")) != "shop"):
+						to = m2.cell_top(m2.node_cell(nd)) + Vector3(0.6, 5.0, 1.0)
+			else:
+				for z in m2.depth:
+					for x in m2.width:
+						if to == Vector3.INF and m2.is_pool(x, z) and m2.is_pool(x, z + 1) and m2.is_pool(x + 1, z) and m2.has_land(x, z - 1):
+							to = Vector3((x + 0.5) * MapData.CELL, m2.pool_surface(Vector2i(x, z)) - 0.3, (z + 1.2) * MapData.CELL)
+				mode = 7
+			for i in world.players.size():
+				var p2 = world.players[i]
+				if p2.carrier != null:
+					MapStacking.detach(p2, Vector3.ZERO)
+				p2.stand_up()
+				p2.velocity = Vector3.ZERO
+				p2.global_position = to + Vector3(i * 0.9 - 0.9, 0, 0)
+			t = 0
+			if mode == 7:
+				world._turn(0, wrapf(-world.yaw_of(0), -PI, PI))
 		KEY_C: world._show_results()
 		KEY_F:  # (to the level's first checkpoint)
 			for c in world.entities:
