@@ -60,19 +60,22 @@ const DEFAULT_PAD := {
 	"jump": [JOY_BUTTON_A], "run": [JOY_BUTTON_X, JOY_BUTTON_B], "grab": [JOY_BUTTON_RIGHT_SHOULDER],
 	"crouch": [AXIS + JOY_AXIS_TRIGGER_LEFT], "duck": [AXIS + JOY_AXIS_TRIGGER_RIGHT], "pound": [AXIS + JOY_AXIS_TRIGGER_RIGHT], "spin": [JOY_BUTTON_Y], "spin_map": [JOY_BUTTON_Y],
 	"storage": [JOY_BUTTON_BACK],  # (View on an Xbox pad, Share / Create on a PlayStation one, Minus on a Switch)
-	"bot_wheel": [JOY_BUTTON_DPAD_DOWN], "dance_wheel": [JOY_BUTTON_RIGHT_STICK],
+	"power_wheel": [JOY_BUTTON_RIGHT_STICK], "bot_wheel": [JOY_BUTTON_DPAD_DOWN], "dance_wheel": [JOY_BUTTON_DPAD_UP],
 	"pause": [JOY_BUTTON_START], "back": [JOY_BUTTON_B], "prev": [JOY_BUTTON_LEFT_SHOULDER],
 	"next": [JOY_BUTTON_RIGHT_SHOULDER],
-	"sig_attack": [JOY_BUTTON_DPAD_RIGHT], "sig_stack": [JOY_BUTTON_DPAD_UP], "sig_throw": [JOY_BUTTON_DPAD_LEFT],
+	"sig_attack": [], "sig_stack": [], "sig_throw": [],  # (bot commands: the bot wheel; D-pad left / right just move)
 }
+## The touch buttons (TouchPad) where they differ from a pad's: its BAG button is the inventory on a tap and the
+## power-up wheel held, and its DANCE button is its own.
+const TOUCH_OWN := {"power_wheel": [], "dance_wheel": [JOY_BUTTON_RIGHT_STICK]}
 ## A Wii Remote + Nunchuk (WiimoteBridge: the same emulated buttons also serve the remote held sideways).
 const DEFAULT_WII := {
 	"jump": [JOY_BUTTON_A], "run": [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_Y], "grab": [JOY_BUTTON_DPAD_DOWN],
 	"crouch": [JOY_BUTTON_RIGHT_SHOULDER], "duck": [JOY_BUTTON_B], "pound": [JOY_BUTTON_B],
 	"spin": [JOY_BUTTON_X, JOY_BUTTON_GUIDE], "spin_map": [JOY_BUTTON_X, JOY_BUTTON_GUIDE],
-	"storage": [JOY_BUTTON_BACK], "bot_wheel": [], "dance_wheel": [], "pause": [JOY_BUTTON_START], "back": [JOY_BUTTON_B],
+	"storage": [JOY_BUTTON_BACK], "bot_wheel": [JOY_BUTTON_DPAD_UP], "dance_wheel": [], "pause": [JOY_BUTTON_START], "back": [JOY_BUTTON_B],
 	"prev": [JOY_BUTTON_DPAD_LEFT], "next": [JOY_BUTTON_DPAD_RIGHT],
-	"sig_attack": [], "sig_stack": [JOY_BUTTON_DPAD_UP], "sig_throw": [],
+	"sig_attack": [], "sig_stack": [], "sig_throw": [],
 }
 const PAD_NAMES := {
 	JOY_BUTTON_A: "A", JOY_BUTTON_B: "B", JOY_BUTTON_X: "X", JOY_BUTTON_Y: "Y", JOY_BUTTON_BACK: "Back",
@@ -97,6 +100,7 @@ const AXIS_NEG_NAMES := {JOY_AXIS_RIGHT_X: "Right stick left", JOY_AXIS_RIGHT_Y:
 
 static var _custom: Dictionary = {}  # profile -> {action: Array[int]} (only what was changed)
 static var _loaded := false
+static var _touch := {}  # DEFAULT_PAD with TOUCH_OWN over it
 
 
 static func profile(device: int) -> String:
@@ -140,6 +144,11 @@ static func defaults(device: int) -> Dictionary:
 		return DEFAULT_KB_A
 	if WiimoteBridge.is_virtual(device):
 		return DEFAULT_WII
+	if TouchPad.is_virtual(device):
+		if _touch.is_empty():
+			_touch = DEFAULT_PAD.duplicate()
+			_touch.merge(TOUCH_OWN, true)
+		return _touch
 	return DEFAULT_PAD
 
 

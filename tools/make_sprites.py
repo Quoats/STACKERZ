@@ -1027,6 +1027,8 @@ SPROUTS = [  # (body, cheek, top) for each rescued-friend variant
     ("#a8a5ab", "#ff8a2a", "cockatiel"),
     # the bosses' own pets, one for beating each (Session.BOSS_PETS, in that order)
     ("#ffe066", "#ff9a5a", "kingchick"), ("#7ac85a", "#ffd23a", "slimeking"), ("#bfe8ff", "#ff9ab0", "frostling"), ("#e4dcff", "#c8a0ff", "phantling"), ("#efe6d2", "#ff9a9a", "boneling"), ("#e8484a", "#ffd0a0", "drakeling"), ("#8a5a3a", "#ffb0a0", "calf"), ("#e8c49a", "#ff9a8a", "piratepup"), ("#f0c860", "#ff9a6a", "sphinx"), ("#8af06a", "#c8ffb0", "zorbling"),
+    # the secret pets: say their name in chat (Followers.CODE_PETS)
+    ("#efdcb8", "#ffa8b0", "lazyllama"), ("#fff2c4", "#ff9ab8", "annabanana"),
 ]
 GOLDEN_FROM = 78  # (the first golden sprout's index)
 
@@ -1596,6 +1598,37 @@ def sprout_variant_frames(v):
                 c.line(8 + sd * 2, t, 8 + sd * 4, t - 4, S(body, 0.7))
                 c.circle(8 + sd * 4, t - 4, 1.2, H("#ff6af0"))
             c.ellipse(8, cy + 2, 8, 1.5, H("#a8b0c4"))
+        elif top == "lazyllama":  # a dozy llama: one ear up and one flopped, a mop of wool, tucked hooves, a woven blanket, z's
+            for sd in (-1, 1):
+                c.rect(8 + sd * 6 - 1, cy, 2, 4, H("#d8484a"))  # the blanket's sides, peeping out
+                c.rect(8 + sd * 6 - 1, cy + 1, 2, 1, H("#ffd23a"))
+                c.rect(8 + sd * 6 - 1, cy + 3, 2, 1, H("#3a9ac8"))
+                c.ellipse(8 + sd * 3, cy + ry - 0.5, 2, 1.2, S(body, 1.4))
+                c.px(8 + sd * 3, cy + ry, H("#5a4030"))
+            c.ellipse(4.5, t - 3, 1.4, 4, body)  # (one ear up...)
+            c.line(4, t - 5, 4, t - 2, H("#f0a8b8"))
+            c.ellipse(11.5, t - 1.5, 1.4, 2.5, body)  # (...the other flopped over)
+            c.ellipse(13.5, t - 2.5, 2.4, 1.2, body)
+            c.ellipse(15, t - 1, 1.1, 1.8, S(body, 0.85))
+            for x, y in ((6.5, 0), (9.5, 0), (8, -1.5)):
+                c.circle(x, t + y, 1.9, H("#fffaf0"))
+            c.ellipse(8, cy + 1.8, 2.8, 2.6, H("#fffaf0"))
+            c.px(7, cy + 1, H("#7a5a4a"))
+            c.px(9, cy + 1, H("#7a5a4a"))
+        elif top == "annabanana":  # a banana, half peeled: the peel's a hood with its flaps hanging down, and a pink bow
+            peel, dark_peel, tip = H("#ffd83a"), H("#e0aa1e"), H("#6a4a22")
+            for sd in (-1, 1):
+                c.poly([(8 + sd * 3, t + 1), (8 + sd * 7, t + 3), (8 + sd * 8.5, cy + 4), (8 + sd * 5, cy)], peel)
+                c.line(8 + sd * 6, t + 3, 8 + sd * 7, cy + 2, dark_peel)
+            c.ellipse(8, t + 1, 6, 2.6, peel)
+            c.poly([(5, t), (8, t - 5), (10, t - 5), (11, t)], peel)
+            c.line(6, t, 8, t - 4, dark_peel)
+            c.rect(8, t - 6, 2, 2, tip)
+            c.px(10, t - 1, tip)
+            c.px(4, t + 1, tip)
+            c.poly([(11, t), (14, t - 2), (14, t + 2)], H("#ff6aa8"))
+            c.poly([(11, t), (8, t - 2), (8, t + 2)], H("#ff6aa8"))
+            c.px(11, t, H("#ffd0e4"))
         elif top == "prism":
             for k, col in enumerate(("#ff4a4a", "#ffa02a", "#ffe14d", "#4ad86a", "#4aa8ff", "#a86aff")):
                 r = 6.5 - k * 0.8
@@ -1611,11 +1644,20 @@ def sprout_variant_frames(v):
         else:
             c.rect(5, ey, 2, 2, H("#1a1a1a"))
             c.rect(10, ey, 2, 2, H("#1a1a1a"))
-            c.px(5, ey, H("#ffffff"))
-            c.px(10, ey, H("#ffffff"))
+            if top == "lazyllama":  # (half shut)
+                c.rect(4, ey, 3, 1, S(body, 0.7))
+                c.rect(10, ey, 3, 1, S(body, 0.7))
+            else:
+                c.px(5, ey, H("#ffffff"))
+                c.px(10, ey, H("#ffffff"))
         c.px(4, ey + 3, cheek)
         c.px(12, ey + 3, cheek)
-        frames.append(finish(c))
+        finish(c)
+        if top == "lazyllama":  # (a z, drifting: no outline)
+            zy = t - 9 - (1 if f == 1 else 0)
+            for x, y in ((0, 0), (1, 0), (2, 0), (3, 0), (2, 1), (1, 2), (0, 3), (1, 3), (2, 3), (3, 3)):
+                c.px(15 + x, zy + y, H("#4a86e8"))
+        frames.append(c)
     return frames
 
 

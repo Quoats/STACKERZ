@@ -1148,6 +1148,37 @@ func _new_moves_tests(p: MapPlayer) -> void:
 	await ticks(2)
 	check(p.mode == MapPlayer.Mode.ROLL and Vector2(p.velocity.x, p.velocity.z).length() > sp + MapPlayer.ROLL_BOOST * 0.5,
 		"map: the roll button again mid-roll boosts it (%.2f -> %.2f)" % [sp, Vector2(p.velocity.x, p.velocity.z).length()])
+	var roll_home := p.global_position
+	var first := p.roll_dir
+	var faced := true
+	var took := -1
+	cur[0] = Vector3(0, 1, InputFrame.RUN | InputFrame.CROUCH)
+	await ticks(1)
+	check(p.roll_dir.dot(first) < 0.6, "map: tapping the roll on turns it where you aim, at once (%.2f)" % p.roll_dir.dot(first))
+	for i in 20:
+		await ticks(1)
+		faced = faced and p.mode == MapPlayer.Mode.ROLL and p.face_dir.dot(p.roll_dir) > 0.999 \
+			and Vector3(p.velocity.x, 0, p.velocity.z).normalized().dot(p.roll_dir) > 0.98
+		if took < 0 and absf(p.roll_dir.dot(first)) < 0.05:
+			took = i
+	check(took >= 0 and took < 12, "map: a roll turns a corner with the stick (90 degrees in %d ticks)" % took)
+	check(faced, "map: ...facing and going the way it rolls all along")
+	var side := p.roll_dir
+	p.global_position = roll_home
+	cur[0] = Vector3(0, -1, InputFrame.RUN | InputFrame.CROUCH)
+	took = -1
+	for i in 40:
+		await ticks(1)
+		if took < 0 and p.roll_dir.dot(side) < -0.98:
+			took = i
+	check(took > 0 and p.mode == MapPlayer.Mode.ROLL and Vector3(p.velocity.x, 0, p.velocity.z).dot(side) < 0.0 and p.face_dir.dot(side) < -0.9,
+		"map: the stick against a roll brakes it, then it rolls back the other way (%d ticks)" % took)
+	var tt := MapPlayer.turn_toward(Vector3(1, 0, 0), Vector3(0, 0, 1), 0.5)
+	check(absf(tt.x - cos(0.5)) < 0.001 and absf(tt.z - sin(0.5)) < 0.001 and MapPlayer.turn_toward(tt, Vector3(0, 0, 1), 2.0) == Vector3(0, 0, 1),
+		"map: a turn goes the short way round, no further than asked")
+	p.global_position = roll_home
+	cur[0] = Vector3(1, 0, InputFrame.RUN | InputFrame.CROUCH)
+	await ticks(16)
 	cur[0] = Vector3(1, 0, InputFrame.CROUCH | InputFrame.JUMP)
 	await ticks(2)
 	var hs := Vector2(p.velocity.x, p.velocity.z).length()
@@ -4357,6 +4388,7 @@ func _bridge_tests() -> void:
 		check(not was.on and cage.on and Session.pets_of(q0.slot).has(v) and (Session.parade.get(q0.slot, []) as Array).has(v)
 			and q0.cheer_t > 0.0,
 			"Grab at a cage breaks it: the pet is theirs, follows them, and they cheer (%s, %s, %s, %s, %s)" % [cage.on, v, q0.slot, Session.parade, q0.cheer_t])
+		check(map_node.players.all(func(q: MapPlayer) -> bool: return Session.pets_of(q.slot).has(v)), "...and everyone playing has met it (it's the only one)")
 		await ticks(int(60 * (MapPlayer.CHEER_TIME + 0.7)))
 		check(map_node.followers._lines.has(q0) and (map_node.followers._lines[q0] as Array).size() == 1,
 			"...and it joins their line once it lands beside them")

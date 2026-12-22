@@ -1233,6 +1233,58 @@ func add_pet(slot: int, v: int) -> bool:
 	return true
 
 
+## Something there's only one of in the world (a hat in a gift, a caged pet out on an island, a boss's or a secret
+## pet), found by anyone: into the collection of everyone playing (`kind` "hats" or "pets"; not the bots). True if
+## it's new to any of them. Online, every machine does this on the same tick, and a guest keeps its own players' in
+## its own save too (keep_own). `slots`: who's playing (empty: the roster).
+func find_for_all(kind: String, id: Variant, slots: Array = []) -> bool:
+	if slots.is_empty():
+		for e in roster:
+			if not BotBrain.is_bot(int(e.get("device", 0))):
+				slots.append(int(e.slot))
+	var fresh := false
+	for slot: int in slots:
+		if kind == "pets":
+			fresh = add_pet(slot, int(id)) or fresh
+		elif not owns_hat(slot, str(id)) and not hats_for(slot).has(Hats.index_of(str(id))):
+			var o: Dictionary = owned_of(slot).duplicate(true)
+			(o.hats as Array).append(str(id))
+			set_owned(slot, o)
+			fresh = true
+	keep_own(kind, id)
+	return fresh
+
+
+## An online guest's own save: it plays with the host's collection, so what's found is kept in its own as well, for
+## its first player, its second... (its own slots, as when it plays alone).
+func keep_own(kind: String, id: Variant) -> void:
+	if not _own_economy is Dictionary:
+		return
+	var mine: Dictionary = _own_economy.owned
+	var n := 0
+	for e in (roster if Net.in_round else Net.lobby):
+		if int(e.get("peer", 1)) != Net.my_peer() or BotBrain.is_bot(int(e.get("device", 0))):
+			continue
+		var o: Dictionary = mine.get(n, {"hats": [], "trails": [], "trail": ""})
+		var l: Array = o.get(kind, [])
+		if not l.has(id):
+			l.append(id)
+		o[kind] = l
+		mine[n] = o
+		n += 1
+	_save_own("economy", "owned", mine)
+
+
+## One part of a guest's own save written while it plays the host's game.
+func _save_own(section: String, key: String, value: Variant) -> void:
+	if not persist:
+		return
+	var cfg := ConfigFile.new()
+	if open_save(cfg):
+		cfg.set_value(section, key, value)
+		write_save(cfg)
+
+
 ## The sprouts following `slot` (what Session.parade starts each run with).
 func set_pets_on(slot: int, vs: Array) -> void:
 	if owned_of(slot).get("pets_on", []) == vs:
@@ -1267,7 +1319,7 @@ func restore_own_economy() -> void:
 
 
 func save_economy() -> void:
-	if not persist or host_stats != null:
+	if not persist or host_stats != null or _own_economy != null:
 		return  # (tests; online guests play the host's game)
 	var cfg := ConfigFile.new()
 	var save_ok := open_save(cfg)  # (a file that won't read is never written over with just this part)
@@ -1636,12 +1688,7 @@ func unlock_boss_pet(boss: String) -> int:
 	var v := int(BOSS_PETS.get(boss, -1))
 	if v < 0:
 		return -1
-	var new := false
-	for e in roster:
-		new = add_pet(int(e.slot), v) or new
-	if new:
-		save_economy()
-	return v if new else -1
+	return v if find_for_all("pets", v) else -1
 const SHOP_PET_SEEDS := 6    # a shop sprout, in its island's seeds
 var stickers: Array = []     # the stickers collected on this save (Stickers.LIST ids), oldest first
 var stickers_hidden: Array = []  # ...the ones taken off the lobby's wall (the rest are on it)
@@ -1874,6 +1921,7 @@ func add_green(place: String, n: int) -> bool:
 		return false
 	greens[place] = green_bits(place) | (1 << (n - 1))
 	_save_greens()
+	_keep_own_green(place, 1 << (n - 1))
 	return true
 
 
@@ -1886,6 +1934,14 @@ func add_green_crown(place: String) -> void:
 		return
 	greens[place] = green_bits(place) | GREEN_CROWN_BIT
 	_save_greens()
+	_keep_own_green(place, GREEN_CROWN_BIT)
+
+
+## (a guest's own save keeps what's found in the host's game too: see find_for_all)
+func _keep_own_green(place: String, bit: int) -> void:
+	if _own_greens is Dictionary:
+		_own_greens[place] = int(_own_greens.get(place, 0)) | bit
+		_save_own("progress", "greens", _own_greens)
 
 
 func green_crowns() -> int:
@@ -1980,6 +2036,9 @@ func faith_bit(key: String, i: int) -> bool:
 func faith_set_bit(key: String, i: int) -> void:
 	faith[key] = int(faith.get(key, 0)) | (1 << i)
 	_save_faith()
+	if _own_faith is Dictionary:  # (a guest's own save keeps it too: see find_for_all)
+		_own_faith[key] = int(_own_faith.get(key, 0)) | (1 << i)
+		_save_own("progress", "faith", _own_faith)
 
 
 func faith_count(key: String, n: int) -> int:
@@ -2011,6 +2070,11 @@ func faith_add_scroll(island: String, k: int) -> void:
 	s[island] = int(s.get(island, 0)) | (1 << k)
 	faith["scrolls"] = s
 	_save_faith()
+	if _own_faith is Dictionary:  # (a guest's own save keeps it too: see find_for_all)
+		var own: Dictionary = _own_faith.get("scrolls", {})
+		own[island] = int(own.get(island, 0)) | (1 << k)
+		_own_faith["scrolls"] = own
+		_save_own("progress", "faith", _own_faith)
 
 
 func faith_scrolls() -> int:

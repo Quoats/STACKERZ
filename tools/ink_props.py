@@ -844,6 +844,9 @@ PET = {  # feature tokens per kind (see _feature)
     "phantling": ["hem", "crown"], "boneling": ["crown", "bolts"], "drakeling": ["horns", "wings_small"],
     "calf": ["horns", "snout"], "piratepup": ["eyepatch", "witchhat"], "sphinx": ["stripes", "crown"],
     "zorbling": ["antennae", "sparkles"],
+    # the secret pets (say their name in chat)
+    "lazyllama": ["ears_droopy", "blanket", "hooves", "wool_top", "muzzle_llama", "zzz", "lids"],
+    "annabanana": ["peel_flaps", "peel_hood", "bow_side"],
 }
 
 
@@ -1042,6 +1045,44 @@ def _feature(s, kind, tok, cx, top, cy, rx, body, cheek):
             s.part(s.blob(cx + side * 2.9, cy + 0.5, 1.3, 1.1, seed=74 + side), cheek, **DET)
     elif tok == "tiel_beak":  # a small pale beak
         s.part(s.poly([(cx - 0.9, cy + 0.2), (cx + 0.9, cy + 0.2), (cx, cy + 1.6)]), "#d6bcb6", **SOFT)
+    elif tok == "ears_droopy":  # a dozy llama's: one up, one flopped over
+        s.part(s.tube([(cx - 2.6, top + 1.0), (cx - 3.6, top - 2.6), (cx - 3.0, top - 5.4)], 2.4, 1.0), body)
+        s.part(s.tube([(cx - 3.0, top - 0.6), (cx - 3.5, top - 2.6), (cx - 3.1, top - 4.4)], 0.9, 0.4), "#f0a8b8", **DET)
+        s.part(s.tube([(cx + 2.6, top + 1.0), (cx + 3.8, top - 2.4), (cx + 6.0, top - 2.6), (cx + 7.4, top + 0.4)], 2.4, 1.2), body)
+        s.part(s.tube([(cx + 5.6, top - 2.0), (cx + 6.9, top - 0.2)], 0.8, 0.4), "#f0a8b8", **DET)
+    elif tok == "blanket":  # a woven blanket over its back, hanging down each side
+        for side in (-1, 1):
+            for k, col in enumerate(("#d8484a", "#f2c84b", "#3a9ac8")):
+                s.part(s.blob(cx + side * (rx - 0.5), cy + 0.6 + k * 1.2, 1.3, 0.75, seed=83), col, **SOFT)
+    elif tok == "hooves":
+        for side in (-1, 1):
+            s.part(s.blob(cx + side * 2.7, cy + 4.2, 1.9, 1.0, seed=84), mix(body, "#ffffff", 0.4), **SOFT)
+            s.part(s.blob(cx + side * 2.7, cy + 4.7, 0.9, 0.5, seed=85), "#5a4030", **DET)
+    elif tok == "wool_top":
+        for dx, dy in ((-1.9, 0.5), (1.9, 0.5), (0.0, -1.0)):
+            s.part(s.blob(cx + dx, top + dy, 1.9, 1.7, seed=86), "#fffaf0", **SOFT)
+    elif tok == "muzzle_llama":
+        s.part(s.blob(cx, cy + 1.9, 2.3, 2.3, seed=87), "#fffaf0", **DET)
+        for side in (-1, 1):
+            s.stroke([(cx + side * 0.6, cy + 0.7), (cx + side * 0.3, cy + 1.1)], 0.35, 0.25, "#7a5a4a")
+    elif tok == "zzz":
+        for x, y, r in ((cx + 8.6, top - 2.6, 0.8), (cx + 9.6, top - 5.6, 1.3)):
+            s.stroke([(x - r, y - r), (x + r, y - r), (x - r, y + r), (x + r, y + r)], 0.5, 0.5, "#6aa0f0")
+    elif tok == "peel_flaps":  # the peel, hanging down in strips
+        for side in (-1, 1):
+            s.part(s.poly([(cx + side * 2.6, top + 0.8), (cx + side * 6.2, top + 1.8), (cx + side * 7.6, cy + 3.2),
+                           (cx + side * 6.4, cy + 4.0), (cx + side * 4.6, cy)]), "#ffd83a")
+    elif tok == "peel_hood":
+        s.part(s.poly([(cx - 3.0, top + 0.6), (cx - 0.6, top - 4.2), (cx + 1.6, top - 4.6), (cx + 3.2, top + 0.6)]), "#ffd83a", **SOFT)
+        s.part(s.blob(cx, top + 1.0, 5.9, 2.3, seed=88), "#ffd83a", **SOFT)
+        s.part(s.blob(cx + 0.7, top - 4.7, 1.0, 0.8, seed=89), "#6a4a22", **SOFT)
+        s.stroke([(cx - 1.4, top + 0.8), (cx + 0.2, top - 3.6)], 0.35, 0.2, "#d89a1a")
+        for dx, dy in ((-3.4, 0.8), (-2.4, 1.8), (0.9, -1.4)):
+            s.part(s.blob(cx + dx, top + dy, 0.45, 0.35, seed=90), "#8a5a22", **DET)
+    elif tok == "bow_side":
+        for side in (-1, 1):
+            s.part(s.poly([(cx + 3.4, top + 0.6), (cx + 3.4 + side * 2.6, top - 1.2), (cx + 3.4 + side * 2.6, top + 2.2)]), "#ff6aa8", **SOFT)
+        s.part(s.blob(cx + 3.4, top + 0.6, 0.8, 0.8, seed=91), "#ffc0dc", **SOFT)
     elif tok in ("crest", "crest_fire"):
         col = "#ffb43a" if tok == "crest_fire" else dark
         for dx, h in ((-1.0, 2.6), (0.4, 3.4), (1.6, 2.4)):
@@ -1076,7 +1117,7 @@ def _feature(s, kind, tok, cx, top, cy, rx, body, cheek):
 
 def _follower(body_c, cheek_c, kind, h=20, frames=5):
     feats = PET.get(kind, [])
-    behind = {"wings_small", "wings_bat", "wings_bug", "fan", "tails", "mane", "ears_floppy", "flippers", "claws", "gills"}
+    behind = {"wings_small", "wings_bat", "wings_bug", "fan", "tails", "mane", "ears_floppy", "flippers", "claws", "gills", "ears_droopy", "peel_flaps"}
 
     def fn(f):
         s = sp(16, h, outer_ink=0.85, inner_ink=0.45)
@@ -1105,6 +1146,9 @@ def _follower(body_c, cheek_c, kind, h=20, frames=5):
                 s.stroke([(ex - 0.9, ey + 0.3), (ex, ey - 0.6), (ex + 0.9, ey + 0.3)], 0.45, 0.35)
             else:
                 s.eye(ex, ey, 0.75, 0.95, look=0.0)
+                if "lids" in feats:  # (half shut: it's nearly asleep)
+                    s.part(s.blob(ex, ey - 0.75, 1.15, 0.75, seed=92), mix(body_c, "#3a2244", 0.22), **DET)
+                    s.stroke([(ex - 1.1, ey - 0.1), (ex + 1.1, ey - 0.1)], 0.35, 0.3)
             s.part(s.blob(ex + side * 1.0, ey + 1.6, 0.9, 0.6, seed=61), cheek_c, alpha=200, **DET)
         if happy:
             s.part(s.blob(cx, ey + 2.0, 1.0, 0.8, seed=62), "#3a2a2a", **DET)

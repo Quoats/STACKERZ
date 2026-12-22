@@ -1235,6 +1235,37 @@ func sin_event(slot: int, why: String, light := false) -> void:
 			MapFaith.sin_event(get_tree().current_scene if is_inside_tree() else null, slot, why, light)
 
 
+signal pet_met(v: int, fresh: bool)   # a secret pet's name said in chat (fresh: new to someone here)
+
+## A secret pet's name said in chat (host or offline; Followers.CODE_PETS): everyone playing gets it. In an online
+## round it's a lockstep event, on the same tick everywhere; in the lobby, the host's save and each guest's own.
+func pet_code(v: int) -> void:
+	var ev := {op = "pet", v = v}
+	if lockstep != null:
+		if mode == Mode.HOSTING:
+			var at := lockstep.made + EVENT_MARGIN
+			_event_down.rpc(lockstep.round_id, at, ev)
+			_take_event(lockstep.round_id, at, ev)
+		return
+	var slots := []
+	for list: Array in [lobby, Session.roster]:
+		for i in list.size():
+			var s := int(list[i].get("slot", i))
+			if not BotBrain.is_bot(int(list[i].get("device", 0))) and not slots.has(s):
+				slots.append(s)
+	pet_met.emit(v, Session.find_for_all("pets", v, slots))
+	if mode == Mode.HOSTING:
+		_pet_down.rpc(v)
+		_sync_lobby()
+
+
+@rpc("authority", "call_remote", "reliable")
+func _pet_down(v: int) -> void:
+	if Followers.code_pet(v):
+		Session.keep_own("pets", v)
+		pet_met.emit(v, true)
+
+
 @rpc("authority", "call_remote", "reliable")
 func _event_down(round_id: int, at: int, ev: Dictionary) -> void:
 	_take_event(round_id, at, ev)
@@ -1874,6 +1905,9 @@ func _chat_host(peer: int, device: int, text: String, kind: String) -> void:
 	chat_from.emit(i, text, kind)
 	if mode == Mode.HOSTING:
 		_chat_down.rpc(who, colour, text, kind, i)
+	var pet := Followers.pet_of_code(text) if i >= 0 else -1
+	if pet >= 0:
+		pet_code(pet)
 
 
 @rpc("authority", "call_remote", "reliable")

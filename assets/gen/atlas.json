@@ -7087,6 +7087,58 @@
    },
    "ink": "res://assets/gen/sprites/ink/sprout_v96.png"
   },
+  "sprout_v97": {
+   "path": "res://assets/gen/sprites/sprout_v97.png",
+   "w": 56,
+   "h": 52,
+   "anims": {
+    "idle": [
+     0,
+     2,
+     3,
+     true
+    ],
+    "happy": [
+     2,
+     1,
+     1,
+     false
+    ],
+    "hop": [
+     3,
+     2,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/sprout_v97.png"
+  },
+  "sprout_v98": {
+   "path": "res://assets/gen/sprites/sprout_v98.png",
+   "w": 56,
+   "h": 52,
+   "anims": {
+    "idle": [
+     0,
+     2,
+     3,
+     true
+    ],
+    "happy": [
+     2,
+     1,
+     1,
+     false
+    ],
+    "hop": [
+     3,
+     2,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/sprout_v98.png"
+  },
   "mount_lizard": {
    "path": "res://assets/gen/sprites/mount_lizard.png",
    "w": 84,

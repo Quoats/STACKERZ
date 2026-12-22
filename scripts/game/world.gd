@@ -2495,6 +2495,15 @@ func _count_section_finds() -> void:
 					seeds_total += 1
 
 
+## Everyone playing who isn't a bot.
+func human_slots() -> Array:
+	var out := []
+	for q in players:
+		if not BotBrain.is_bot(int(_devices.get(q.slot, 0))):
+			out.append(q.slot)
+	return out
+
+
 ## Something found in a 3D section, for the level (the same as its 2D twin, without the level's own
 ## screen, which is away): kind "medal" (n 1-3), "seed" (n), "captive" (n = the sprout), "golden" (n = the
 ## world). `slot` found it. Returns what the section's screen says.
@@ -2522,10 +2531,7 @@ func section_got(kind: String, n: int, slot: int) -> String:
 				else "Rescued %s! (%d / %d)" % [Followers.NAMES[v], rescued, rescue_total]
 		"golden":
 			var v := Followers.golden_of_world(n)
-			var fresh := false
-			for q in players:
-				if not BotBrain.is_bot(int(_devices.get(q.slot, 0))) and Session.add_pet(q.slot, v):
-					fresh = true
+			var fresh := Session.find_for_all("pets", v, human_slots())
 			if p != null:
 				followers.add(p.position + Vector2(0, -6), v, p)
 			Achievements.add("golden_sprouts")
@@ -2577,10 +2583,7 @@ func collect_golden(e: Entity, p: Player) -> void:
 	if p != null:
 		SoulLight.lift(p.slot, SoulLight.FIND)
 	var v := Followers.golden_of_world(int(e.prop("world", maxi(Session.world_index_of(level_key), 0))))
-	var fresh := false
-	for q in players:
-		if not BotBrain.is_bot(int(_devices.get(q.slot, 0))) and Session.add_pet(q.slot, v):
-			fresh = true
+	var fresh := Session.find_for_all("pets", v, human_slots())
 	followers.add(e.position + Vector2(0, -6), v, p)
 	Achievements.add("golden_sprouts")
 	Session.award_sticker("gold_rush")

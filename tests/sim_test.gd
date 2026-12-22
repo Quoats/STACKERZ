@@ -1306,6 +1306,60 @@ func _new_worlds_tests() -> void:
 	await ticks(3)
 	check(Session.owns_hat(0, "duck") and Session.hats_for(0).has(Hats.index_of("duck")) and gift.opened,
 		"a secret gift gives its finder the hat inside, to keep")
+	print("== finds for everyone, and the secret pets")
+	Session.owned = {}
+	await boot(2, sandbox)
+	var gift2: Entity = world.spawn("secret_hat", p(0).position + Vector2(160, Tuning.FEET_Y), {"hat": "duck"})
+	p(0).place(gift2.position + Vector2(0, -20), false)
+	await ticks(3)
+	check(Session.owns_hat(0, "duck") and Session.owns_hat(1, "duck"), "P1 finds a hat: P2 has it too")
+	check(Followers.pet_of_code("lazyllama") == 97 and Followers.pet_of_code(" Lazy Llama! ") == 97 and Followers.pet_of_code("AnnaBanana") == 98
+		and Followers.pet_of_code("i like lazyllama") < 0 and Followers.pet_of_code("Tiel") < 0 and Followers.pet_of_code("") < 0,
+		"a secret pet's name is its code, however it's typed (and no other pet's is)")
+	check(not Session.pets_of(0).has(97) and Followers.how_to_meet(97).contains("chat"), "(not met yet: the inventory says how)")
+	var met := []
+	var hear := func(v: int, fresh: bool) -> void: met.append([v, fresh])
+	Net.pet_met.connect(hear)
+	Net._chat_times.clear()
+	var dev := int(Session.roster[0].device)
+	Net.chat_send(dev, "hello")
+	Net.chat_send(dev, "LazyLlama")
+	await ticks(2)
+	check(Session.pets_of(0).has(97) and Session.pets_of(1).has(97) and not Session.pets_of(0).has(98) and met == [[97, true]],
+		"\"LazyLlama\" in chat: everyone in the split screen gets it (%s)" % [met])
+	Net.chat_send(dev, "annabanana")
+	Net.chat_send(dev, "lazyllama")
+	await ticks(2)
+	check(Session.pets_of(1).has(98) and met == [[97, true], [98, true], [97, false]], "...and AnnaBanana; said again, it's already theirs (%s)" % [met])
+	Net.pet_met.disconnect(hear)
+	Net._chat_times.clear()
+	# An online guest plays the host's collection: what's found goes into its own save as well.
+	var keep_f := Session.faith
+	var keep_g := Session.greens
+	Session.faith = {}
+	Session.greens = {}
+	Session.owned = {}
+	Session.host_stats = {}
+	Session.use_host_economy({}, {}, {0: {"hats": ["duck"], "trails": [], "trail": ""}})
+	Session.use_host_faith({"fruit": 4})
+	Session.use_host_greens({"a": 1})
+	Session.faith_add_scroll("res://maps/world_1.json", 1)
+	Session.faith_set_bit("fruit", 0)
+	Session.add_green("a", 3)
+	Session.find_for_all("hats", "duck")
+	var in_round := Net.in_round
+	Net.in_round = true
+	Session.find_for_all("pets", 98)
+	Net.in_round = in_round
+	Session.host_stats = null
+	Session.restore_own_economy()
+	Session.restore_own_faith()
+	Session.restore_own_greens()
+	check(Session.faith_scroll("res://maps/world_1.json", 1) and Session.faith_bit("fruit", 0) and not Session.faith_bit("fruit", 2)
+		and Session.has_green("a", 3) and not Session.has_green("a", 1) and Session.pets_of(0).has(98) and Session.pets_of(1).has(98),
+		"a guest keeps what's found in the host's game, and only that (%s, %s, %s)" % [Session.faith, Session.greens, Session.owned])
+	Session.faith = keep_f
+	Session.greens = keep_g
 	Session.owned = keep_owned
 	Session.wallets = keep_w2
 	var vault := {"id": "vault", "type": "level", "cell": [0, 0], "secret": true}
@@ -3435,7 +3489,7 @@ func _wheel_tests() -> void:
 	# reading a device: a tap is Storage as it's let go, a hold opens the wheel and the stick picks
 	await boot(1)
 	WheelInput.reset()
-	var dev := 7777
+	var dev := TouchPad.DEVICE  # (its Storage button is both: a pad has a wheel button of its own)
 	var during := 0
 	for i in 4:
 		during |= int(WheelInput.filter(dev, Vector3(0, 0, InputFrame.STORAGE)).z)
@@ -3467,14 +3521,19 @@ func _wheel_tests() -> void:
 		"a pick stacks the stored power-up with the one held (%s, %s)" % [str(p(0).powers), str(Session.stored(0))])
 	# the wheel itself, over this machine's player's card
 	var pad := int(world._devices.get(0, -1))
+	_pad_button(pad, JOY_BUTTON_RIGHT_STICK, true)
+	await ticks(1)
+	check(int(WheelInput.filter(pad, Vector3(0, 0, InputFrame.STORAGE)).z) & InputFrame.STORAGE != 0, "a pad's View is just the inventory, at once")
 	for i in 4:
-		WheelInput.filter(pad, Vector3(0, -1, InputFrame.STORAGE))
+		WheelInput.filter(pad, Vector3(0, -1, 0))
 		await ticks(1)
 		if i == 0:
-			OS.delay_msec(WheelInput.HOLD_MS + 20)
+			OS.delay_msec(WheelInput.OTHER_MS + 20)
 	var w: PowerWheel = world._wheels.get(0)
 	check(w != null and w.is_inside_tree() and w.kinds == ["wings", "", "", "", "", "", "", ""] and w.held == ["jump", "speed"] and WheelInput.selected(pad) == 0,
-		"holding Storage opens the wheel over your card: every storage slot in slices, all you hold in the middle")
+		"holding the right stick's click opens the power-up wheel over your card: every storage slot in slices, all you hold in the middle")
+	_pad_button(pad, JOY_BUTTON_RIGHT_STICK, false)
+	await ticks(1)
 	WheelInput.filter(pad, Vector3.ZERO)
 	await ticks(1)
 	check(world._wheels.is_empty(), "...and letting go closes it")
@@ -3487,7 +3546,10 @@ func _wheel_tests() -> void:
 		and Bindings.get_binds(InputHub.KB_A, "power_wheel") == [KEY_V, Bindings.MOUSE + MOUSE_BUTTON_MIDDLE]
 		and Bindings.counts(InputHub.KB_A, "spin", Bindings.MOUSE + MOUSE_BUTTON_LEFT, false)
 		and not Bindings.counts(InputHub.KB_A, "spin", Bindings.MOUSE + MOUSE_BUTTON_LEFT, true)  # (a click in a menu isn't Back) and Bindings.get_binds(InputHub.KB_A, "sig_attack").is_empty()
-		and Bindings.get_binds(0, "bot_wheel") == [JOY_BUTTON_DPAD_DOWN] and Bindings.get_binds(0, "dance_wheel") == [JOY_BUTTON_RIGHT_STICK]
+		and Bindings.get_binds(0, "bot_wheel") == [JOY_BUTTON_DPAD_DOWN] and Bindings.get_binds(0, "dance_wheel") == [JOY_BUTTON_DPAD_UP]
+		and Bindings.get_binds(0, "power_wheel") == [JOY_BUTTON_RIGHT_STICK]
+		and ["sig_attack", "sig_stack", "sig_throw"].all(func(a: String) -> bool: return Bindings.get_binds(0, a).is_empty())
+		and Bindings.get_binds(TouchPad.DEVICE, "dance_wheel") == [JOY_BUTTON_RIGHT_STICK] and Bindings.get_binds(TouchPad.DEVICE, "power_wheel").is_empty()
 		and Bindings.KEY_ACTIONS.all(func(a: String) -> bool: return Bindings.LABELS.has(a))
 		and Bindings.PAD_ACTIONS.has("bot_wheel") and Bindings.PAD_ACTIONS.has("dance_wheel"),
 		"the bot command and dance wheels have their own hold buttons, keyboard and pad, in Controls")
@@ -3497,8 +3559,8 @@ func _wheel_tests() -> void:
 	var sig := InputFrame.make(0, 0, 0, int(got[1]))
 	check(got[0] == "bots" and sig.just(InputFrame.SIG_STACK) and sig.swap == 0,
 		"the bot wheel's pick presses that bot signal, once, like its own key (%s)" % got[0])
-	# the dance wheel: the right stick's click held, up (the first: Cheer), let go
-	got = await _hold_wheel(bp, JOY_BUTTON_RIGHT_STICK, Vector2(0, -1))
+	# the dance wheel: the D-pad's up held, up (the first: Cheer), let go
+	got = await _hold_wheel(bp, JOY_BUTTON_DPAD_UP, Vector2(0, -1))
 	check(got[0] == "dance" and InputFrame.make(0, 0, 0, int(got[1])).swap == WheelInput.DANCE_BASE,
 		"the dance wheel's pick goes out as the frame's wheel value (%s)" % got[0])
 	# a dance by hand: on from the input, off again as soon as you move

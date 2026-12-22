@@ -41,6 +41,12 @@ const ROLL_ENTRY_SPEED := Tuning.ROLL_ENTRY_SPEED * MAP_SCALE
 const SLIDE_ENTRY_SPEED := Tuning.SLIDE_ENTRY_SPEED * MAP_SCALE
 const ROLL_SPEED := Tuning.ROLL_SPEED * MAP_SCALE
 const ROLL_TIME := Tuning.ROLL_TIME
+# steering a roll in 3D: it turns after the stick at a set rate (radians a second), tighter the slower it goes...
+const ROLL_TURN := 10.0
+const ROLL_TURN_FAST := 6.0  # ...(at the fastest boost)
+const ROLL_SCRUB := 0.15     # a turn costs this much of the speed over a plain roll's, a radian
+const ROLL_BACK := -0.7      # the stick this far behind it (over 135 degrees): it brakes, then swings right round
+const ROLL_AIM := PI / 3     # tapping the roll on (a boost) turns it up to this much at once: it goes where you aim
 # the levels' newer moves (Player: continuous rolling, the roll jump, rolling out of a pound, the pound jump)
 const ROLL_BOOST := Tuning.ROLL_BOOST * MAP_SCALE
 const ROLL_BOOST_MAX := Tuning.ROLL_BOOST_MAX * MAP_SCALE
@@ -978,14 +984,25 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 				if dir.length() > 0.2:  # (it steers a slide but can't feed it: pushing it up to WALK never let one end)
 					hv = hv.lerp(dir * hv.length(), 1.0 - DetMath.exp(-1.2 * dt))
 			Mode.ROLL:
-				if dir.length() > 0.2:
-					roll_dir = roll_dir.lerp(dir, 1.0 - DetMath.exp(-2.0 * dt)).normalized()
 				# (as Player) faster than a run (boosts): eases back slowly; otherwise to roll speed
 				var sp := Vector3(velocity.x, 0, velocity.z).length()  # (after a boost or a pound roll this tick)
 				if sp > RUN + 10.0 * MAP_SCALE:
 					sp = lerpf(sp, ROLL_SPEED, ease_by(Tuning.ROLL_CARRY, dt))
 				else:
 					sp = lerpf(sp, ROLL_SPEED, ease_by(Tuning.GROUND_ACCEL * 0.8, dt))
+				if dir.length() > 0.2:
+					var want := dir.normalized()
+					if roll_dir.dot(want) < ROLL_BACK:  # (as Player) against the roll: brake, then swing round and roll back
+						sp -= Tuning.ROLL_BRAKE * 1.5 * MAP_SCALE * dt
+						if sp <= Tuning.ROLL_TURN_SPEED * MAP_SCALE:
+							sp = Tuning.ROLL_TURN_SPEED * MAP_SCALE
+							roll_dir = want
+							mode_t = maxf(mode_t, ROLL_TIME * 0.6)
+					else:
+						var quick := clampf((sp - ROLL_SPEED) / (ROLL_BOOST_MAX - ROLL_SPEED), 0.0, 1.0)
+						var was := roll_dir
+						roll_dir = turn_toward(roll_dir, want, lerpf(ROLL_TURN, ROLL_TURN_FAST, quick) * clampf(dir.length(), 0.4, 1.0) * dt)
+						sp -= maxf(sp - ROLL_SPEED, 0.0) * minf((roll_dir - was).length() * ROLL_SCRUB, 1.0)
 				hv = roll_dir * sp
 			Mode.RECOVER:
 				hv = hv.lerp(Vector3.ZERO, 1.0 - DetMath.exp(-10.0 * dt))
@@ -1005,7 +1022,11 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 	var turning := not thrown and wall_normal == Vector3.ZERO and wall_lock <= 0.0  # (on a wall you face away from it)
 	if turning and absf(dir.x) > 0.2:
 		facing = signf(dir.x)
-	if turning and dir.length() > 0.2 and mode != Mode.ROLL:
+	if turning and mode == Mode.ROLL:  # (rolling, it always faces the way it rolls)
+		face_dir = roll_dir
+	elif turning and air_roll and hv.length() > 0.5:  # (curled up in the air too)
+		face_dir = hv.normalized()
+	elif turning and dir.length() > 0.2:
 		face_dir = dir.normalized()
 
 	if pound == Pound.WINDUP:
@@ -1326,6 +1347,8 @@ func _update_mode(dt: float, dir: Vector3, horizontal: Vector3, on_floor: bool, 
 			# the roll button again (or RUN): faster, and the roll starts over (mash to keep rolling)
 			var sp := horizontal.length()
 			var boosted := maxf(sp, minf(sp + ROLL_BOOST, ROLL_BOOST_MAX))
+			if dir.length() > 0.2 and roll_dir.dot(dir.normalized()) >= ROLL_BACK:
+				roll_dir = turn_toward(roll_dir, dir.normalized(), ROLL_AIM)
 			velocity.x = roll_dir.x * boosted
 			velocity.z = roll_dir.z * boosted
 			mode_t = ROLL_TIME
@@ -1369,10 +1392,21 @@ func _update_mode(dt: float, dir: Vector3, horizontal: Vector3, on_floor: bool, 
 			next = Mode.CROUCH
 	if next == Mode.ROLL:
 		mode_t = ROLL_TIME
-		roll_dir = horizontal.normalized() if horizontal.length() > 0.1 else dir.normalized()
+		roll_dir = dir.normalized()  # (moving, always: where the stick points, not where the run was still drifting)
 		face_dir = roll_dir
 	mode = next
 	_set_collider_height(CROUCH_HEIGHT if mode in [Mode.CROUCH, Mode.CRAWL, Mode.SLIDE, Mode.ROLL] else BODY_HEIGHT)
+
+
+## `from` turned toward `to` (both flat, length 1) by at most `most` radians. (DetMath: the same on every machine.)
+static func turn_toward(from: Vector3, to: Vector3, most: float) -> Vector3:
+	var a := DetMath.atan2(from.x * to.z - from.z * to.x, from.x * to.x + from.z * to.z)
+	if absf(a) <= most:
+		return to
+	a = clampf(a, -most, most)
+	var c := DetMath.cos(a)
+	var s := DetMath.sin(a)
+	return Vector3(from.x * c - from.z * s, 0.0, from.x * s + from.z * c).normalized()
 
 
 func _set_collider_height(height: float) -> void:
@@ -1710,13 +1744,16 @@ func _process(_delta: float) -> void:
 		var old_state := String(sprite.animation).rsplit("_", true, 1)[0]
 		var old_count := sprite.sprite_frames.get_frame_count(sprite.animation)
 		var phase := float(sprite.frame) / maxf(old_count, 1) if old_state == state else 0.0
+		var part := sprite.frame_progress
 		if state == "skid" and old_state != "skid":
 			Vfx.sound(&"skid", global_position, color, 1.0, facing)
 		sprite.play(anim)
 		if old_state == state:
-			sprite.frame = mini(roundi(phase * sprite.sprite_frames.get_frame_count(anim)),
-				sprite.sprite_frames.get_frame_count(anim) - 1)
-	sprite.speed_scale = clampf(hs / RUN, 0.75, 1.4) if state in ["walk", "run", "crawl", "roll"] else 1.0
+			sprite.set_frame_and_progress(mini(roundi(phase * sprite.sprite_frames.get_frame_count(anim)),
+				sprite.sprite_frames.get_frame_count(anim) - 1), part)  # (on from where it was: turning never restarts a step or a tumble)
+	sprite.speed_scale = clampf(hs / RUN, 0.75, 1.4) if state in ["walk", "run", "crawl"] else 1.0
+	if state == "roll":  # (tumbling as fast as it goes)
+		sprite.speed_scale = clampf(hs / RUN, 0.75, 2.0)
 	sprite.rotation.z = 0.0
 	_juice(_delta)
 	var k := _squash
@@ -1790,8 +1827,19 @@ func _process(_delta: float) -> void:
 			rig.rotation.y = atan2(-to.z, to.x)
 		if praying and grounded():
 			rig.rotation.y = pray_yaw
+		var rolling := (mode == Mode.ROLL or air_roll) and mount == "" and dive_pose == ""
+		if rolling and _was_rolling:  # (swinging round smoothly, and banking into the turn)
+			var to_yaw := rig.rotation.y
+			rig.rotation.y = lerp_angle(_roll_yaw, to_yaw, 1.0 - exp(-24.0 * _delta))
+			var rate := angle_difference(_roll_yaw, rig.rotation.y) / maxf(_delta, 0.001)
+			_bank = lerpf(_bank, clampf(-rate * 0.07, -0.55, 0.55), 1.0 - exp(-12.0 * _delta))
+		else:
+			_bank *= exp(-12.0 * _delta)
+		_was_rolling = rolling
+		_roll_yaw = rig.rotation.y
 		rig.rotation.y += dive_spin
 		_lean_rig(_delta)
+		rig.rotation.x += _bank
 		if bubble:  # (turning slowly over as it floats)
 			rig.rotation.z += sin(bubble_t * 1.6) * 0.2
 			rig.rotation.x += sin(bubble_t * 1.1 + 1.0) * 0.12
@@ -1818,6 +1866,9 @@ const LEAN_MAX := 0.9    # radians: the most it ever leans (as the levels' Groun
 const LEAN_WALL := 1.45  # radians: only a sheer face (never stood on) isn't leaned against
 const SINK_MAX := 3.0    # world units: a gap under the feet bigger than this (stood on something else) isn't closed
 
+var _was_rolling := false  # drawing a roll (presentation): the way it's drawn facing, and its lean into a turn
+var _roll_yaw := 0.0
+var _bank := 0.0
 var _ground_on := false  # stood on the ground this frame, the ray under them on it (_fit_ground)
 
 

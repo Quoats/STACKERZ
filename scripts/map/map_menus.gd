@@ -562,7 +562,7 @@ class Inventory extends MapMenu:
 	func _toggle_pet(v: int) -> void:
 		if not owns_pet(v):
 			MapMenus._toast(map, ("Only sold in the shop (%d seeds of its island)" % Session.SHOP_PET_SEEDS) if Followers.shop_only(v)
-				else ("A golden sprout: it's hidden somewhere in its world" if Followers.golden(v) else "Free this one from a cage to meet it"), slot, false)
+				else Followers.how_to_meet(v), slot, false)
 			MapMenus.sfx(&"ui_back")
 			return
 		var line: Array = following().duplicate()

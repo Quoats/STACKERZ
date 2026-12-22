@@ -906,6 +906,7 @@ const PETS := [  # (body, cheek, kind) per pet (tools/make_sprites.py SPROUTS, g
 	["#ffd23a", "#ff9a3a", "flower"], ["#ffd23a", "#ff9a3a", "snowman"], ["#ffd23a", "#ff9a3a", "pumpkin"], ["#ffd23a", "#ff9a3a", "dragon"], ["#ffd23a", "#ff9a3a", "hat"], ["#ffd23a", "#ff9a3a", "shell"],
 	["#ffd23a", "#ff9a3a", "cactus"], ["#ffd23a", "#ff9a3a", "alien"], ["#a8a5ab", "#ff8a2a", "cockatiel"],
 	["#ffe066", "#ff9a5a", "kingchick"], ["#7ac85a", "#ffd23a", "slimeking"], ["#bfe8ff", "#ff9ab0", "frostling"], ["#e4dcff", "#c8a0ff", "phantling"], ["#efe6d2", "#ff9a9a", "boneling"], ["#e8484a", "#ffd0a0", "drakeling"], ["#8a5a3a", "#ffb0a0", "calf"], ["#e8c49a", "#ff9a8a", "piratepup"], ["#f0c860", "#ff9a6a", "sphinx"], ["#8af06a", "#c8ffb0", "zorbling"],
+	["#efdcb8", "#ffa8b0", "lazyllama"], ["#fff2c4", "#ff9ab8", "annabanana"],  # (the secret pets: Followers.CODE_PETS)
 ]
 
 const FEATURES := {  # each kind's features (tools/ink_props.py PET, generated)
@@ -913,6 +914,7 @@ const FEATURES := {  # each kind's features (tools/ink_props.py PET, generated)
 	"phantling": ["hem", "crown"], "boneling": ["crown", "bolts"], "drakeling": ["horns", "wings_small"],
 	"calf": ["horns", "snout"], "piratepup": ["eyepatch", "witchhat"], "sphinx": ["stripes", "crown"],
 	"zorbling": ["antennae", "sparkles"],
+	"lazyllama": ["ears_droopy", "blanket", "hooves", "wool_top", "muzzle_llama", "zzz", "lids"], "annabanana": ["peel_flaps", "peel_hood", "bow_side"],
 	"leaves": ["leaves"], "flower": ["flower"], "bigleaf": ["bigleaf"], "mushroom": ["toadstool"], "acorn": ["acorn"],
 	"bow": ["bow"], "crown": ["crown"], "beanie": ["beanie"], "star": ["startop"], "berries": ["berries"],
 	"sprout": ["babysprout"], "crystal": ["crystal"], "horn": ["unihorn"], "hat": ["witchhat"], "antlers": ["antlers"],
@@ -1044,7 +1046,7 @@ static func pet(v: int) -> Dictionary:
 		b.merge({"metal": true, "accent": "#c8781a", "pattern": "speckle", "cell": 1.1, "amount": 0.4}, true)
 	elif kind == "prism":
 		b.merge({"pattern": "facets", "cell": 2.2, "accent": "#9ab8f0", "amount": 0.55}, true)
-	elif kind in ["sheep", "llama", "koala", "hamster", "lion", "bear", "mole"]:
+	elif kind in ["sheep", "llama", "lazyllama", "koala", "hamster", "lion", "bear", "mole"]:
 		b.merge({"pattern": "speckle", "cell": 0.9, "amount": 0.3}, true)  # (fur)
 	elif kind in ["dino", "dragon", "goldragon", "turtle", "frog"]:
 		b.merge({"pattern": "scales", "cell": 1.3, "amount": 0.35}, true)
@@ -1091,6 +1093,12 @@ static func pet(v: int) -> Dictionary:
 		if names.has(n):
 			idle.append([n, "ry", 0.0, 0.0, 0.35, 0.0, 0.0, "spin"])
 			hop.append([n, "ry", 0.0, 0.0, 0.35, 0.0, 0.0, "spin"])
+	if feats.has("lids"):  # (dozing: long slow breaths)
+		idle[0] = ["root", "sy", 0.0, 0.07, 0.5, 0.0]
+	for n in ["zed0", "zed1"]:
+		if names.has(n):
+			idle.append([n, "py", 0.0, 0.8, 0.5, 0.0 if n == "zed0" else 0.4])
+			hop.append([n, "py", 0.0, 0.8, 0.5, 0.0 if n == "zed0" else 0.4])
 	for n in ["drop", "orb"]:
 		if names.has(n):
 			idle.append([n, "py", 0.0, 0.35, 1.5, 0.0])
@@ -1348,6 +1356,57 @@ static func _feature(tok: String, parts: Array, body: String, cheek: String, dar
 			parts.append(_p("blush", "sphere", [0.45, 1.0, 1.2], _surf(2.9, -0.5, 1.0, -0.2), cheek, {"mirror": true, "accent": mix(cheek, "#8a3a1a", 0.3), "pattern": "mottle", "cell": 0.4}))
 		"tiel_beak":
 			parts.append(_p("beak", "cone", [0.6, 1.3, 0.75], [4.9, -0.3, 0], "#d6bcb6", {"rot": [0, 0, -105], "accent": "#8a6a64"}))
+		"ears_droopy":  # a dozy llama's: one up, one flopped over
+			parts.append(_p("ear_up", "sphere", [0.8, 3.0, 1.15], [0.3, 6.6, -2.5], body, {"rot": [-10, 0, 0], "accent": dark, "pattern": "mottle", "cell": 1.0, "amount": 0.25}))
+			parts.append(_p("ear_up_in", "sphere", [0.35, 2.2, 0.6], [0.6, 0.1, 0], PINK, {"parent": "ear_up", "accent": "#c87888"}))
+			parts.append(_p("ear_low", "sphere", [0.8, 2.0, 1.15], [0.3, 5.7, 2.7], body, {"rot": [18, 0, 0], "accent": dark, "pattern": "mottle", "cell": 1.0, "amount": 0.25}))
+			parts.append(_p("ear", "sphere", [0.75, 1.0, 2.0], [0.4, 7.0, 4.6], body, {"rot": [38, 0, 0], "accent": dark, "pattern": "mottle", "cell": 1.0, "amount": 0.25}))
+			parts.append(_p("ear_in", "sphere", [0.35, 0.55, 1.4], [0.55, 0, 0.1], PINK, {"parent": "ear", "accent": "#c87888"}))
+		"blanket":  # a woven one over its back, in stripes
+			for i in 5:
+				var bx := -3.6 + i * 1.15
+				var br := sqrt(maxf(1.0 - pow(bx / BODY.x, 2), 0.0))
+				parts.append(_p("blanket%d" % i, "sphere", [0.75, BODY.y * br + 0.35, BODY.z * br + 0.35], [bx, 0.1, 0],
+					["#3a9ac8", GOLD, "#d8484a", GOLD, "#3a9ac8"][i], {"accent": ["#1a5a8a", "#c8781a", "#8a2030", "#c8781a", "#1a5a8a"][i], "pattern": "bands", "cell": 0.7, "amount": 0.4}))
+		"hooves":
+			parts.append(_p("paw", "sphere", [2.1, 1.0, 1.25], [4.3, -4.0, 2.3], mix(body, "#ffffff", 0.4), {"mirror": true, "accent": body, "pattern": "speckle", "cell": 0.5}))
+			parts.append(_p("hoof", "sphere", [0.8, 0.75, 1.0], [1.6, -0.1, 0], "#5a4030", {"parent": "paw", "accent": "#3a2618"}))
+		"wool_top":
+			var tufts := [[1.8, 4.6, 0.0], [0.9, 4.7, 1.7], [0.9, 4.7, -1.7], [-0.4, 5.3, 0.6], [2.6, 3.9, 1.3], [2.6, 3.9, -1.3]]
+			for i in tufts.size():
+				parts.append(_p("wool%d" % i, "sphere", [1.5, 1.35, 1.5], tufts[i], "#fffaf0", {"accent": "#d8ccb4", "pattern": "mottle", "cell": 0.6, "amount": 0.45}))
+		"muzzle_llama":
+			parts.append(_p("muzzle", "sphere", [1.9, 1.75, 1.9], [4.5, -1.5, 0], "#fffaf0", {"accent": "#e0d0b4", "pattern": "speckle", "cell": 0.5, "amount": 0.3}))
+			parts.append(_p("nostril", "sphere", [0.2, 0.3, 0.2], [1.72, 0.55, 0.5], "#7a5a4a", {"parent": "muzzle", "mirror": true}))
+			parts.append(_p("smile", "sphere", [0.2, 0.16, 0.7], [1.82, -0.35, 0], "#7a5a4a", {"parent": "muzzle"}))
+		"lids":  # (half shut: it's nearly asleep)
+			parts.append(_p("lid", "sphere", [0.9, 0.75, 1.25], _surf(2.2, 1.35, 1.0, -0.05), mix(body, SHADE, 0.2), {"mirror": true, "rot": [0, 0, -12], "hide": ["happy"], "accent": dark}))
+		"zzz":
+			for i in 2:
+				var zr := 0.75 + i * 0.45
+				parts.append(_p("zed%d" % i, "prism", [0.5], [0, 8.4 + i * 2.6, 6.6 + i * 1.1], "#6aa0f0", {"rot": [0, 90, 0], "accent": "#3a6ad0", "glow": true,
+					"points": [[-zr, zr], [zr, zr], [zr, zr * 0.6], [-zr * 0.35, -zr * 0.6], [zr, -zr * 0.6], [zr, -zr], [-zr, -zr], [-zr, -zr * 0.6], [zr * 0.35, zr * 0.6], [-zr, zr * 0.6]]}))
+		"peel_flaps":  # a half peeled banana's peel, hanging down in strips
+			for ff: Array in [["flap_s", 78.0, true], ["flap_b", 150.0, true]]:
+				var q := _dir(ff[1], 2.0, 0.35)
+				var out := Vector3(q.x, 0, q.z).normalized()
+				parts.append(_p(ff[0], "sphere", [1.9, 3.9, 0.55], q, "#ffd83a", {"mirror": ff[2], "rot": [-14, snappedf(rad_to_deg(atan2(out.x, out.z)), 0.1), 0],
+					"accent": "#e0a01e", "pattern": "grain", "cell": 0.8, "amount": 0.4}))
+				parts.append(_p(str(ff[0]) + "_tip", "sphere", [0.9, 1.3, 0.45], [0, -3.7, 0.55], "#e8b428", {"parent": ff[0], "rot": [-42, 0, 0], "accent": "#8a5a22"}))
+		"peel_hood":
+			parts.append(_p("hood", "sphere", [5.5, 2.9, 5.9], [-0.3, 3.4, 0], "#ffd83a", {"accent": "#e0a01e", "pattern": "grain", "cell": 0.9, "amount": 0.35}))
+			parts.append(_p("neck", "limb", [2.0, 1.15, 3.4], [-0.1, 5.2, 0], "#ffd83a", {"rot": [180, 0, -12], "accent": "#e0a01e", "pattern": "grain", "cell": 0.7, "amount": 0.4}))
+			parts.append(_p("neck_tip", "limb", [1.0, 0.75, 1.5], [0.6, 8.4, 0], "#6a4a22", {"rot": [180, 0, -30], "accent": "#3a2810", "pattern": "grain", "cell": 0.4}))
+			for i in 5:
+				var fr: Array = [[25.0, 38.0], [-35.0, 45.0], [70.0, 35.0], [-100.0, 40.0], [160.0, 42.0]][i]
+				var fa := deg_to_rad(fr[0])
+				var fe := deg_to_rad(fr[1])
+				var fq := Vector3(5.5 * cos(fe) * cos(fa), 2.9 * sin(fe), 5.9 * cos(fe) * sin(fa))
+				parts.append(_p("fleck%d" % i, "sphere", [0.5, 0.14, 0.35], fq, "#8a5a22", {"parent": "hood", "rot": _rot_to(Vector3(fq.x / 30.0, fq.y / 8.4, fq.z / 35.0)), "accent": "#5a3a12"}))
+		"bow_side":
+			parts.append(_p("bow", "sphere", [0.85, 0.85, 0.85], [3.7, 5.9, 2.4], "#ffc0dc", {"accent": "#ff6aa8"}))
+			for i in 2:
+				parts.append(_p("bow_loop%d" % i, "sphere", [0.6, 1.25, 1.65], [0, 0.1, -1.7 + i * 3.4], "#ff6aa8", {"parent": "bow", "rot": [25 - i * 50, 0, 0], "accent": "#c83a78", "pattern": "bands", "cell": 0.5, "amount": 0.35}))
 		"crest", "crest_fire":
 			var fire := tok == "crest_fire"
 			var col := "#ffb43a" if fire else dark

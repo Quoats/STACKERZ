@@ -425,6 +425,9 @@ yourself still steers. It's part of the keyboard's input, so it plays online lik
 | Spin, 2D levels | Y | E | Numpad 3 |
 | Spin, 3D world map | Y | E | Numpad 3 |
 | Inventory (world map) | View / Share | Tab | Numpad * |
+| Power-up wheel (hold) | Right stick click | V / middle click | hold Numpad * |
+| Bot command wheel (hold) | D-pad down | B | Numpad / |
+| Emote wheel (hold) | D-pad up | N | Numpad - |
 | Menu tabs (left / right) | LB / RB | Q / E | Numpad 4 / 6 |
 | Ground pound | Down or RT in 2D; RT in 3D | Ctrl (S in 2D) | Ctrl (Down in 2D) |
 | Crouch, crawl (no roll) | RT on the ground | | |
@@ -1944,8 +1947,8 @@ and the helper quits with it.
 - **Check:** `wiimote_test.exe` prints every button, the Nunchuk's id and stick, and the battery.
 - **With a Nunchuk:** stick moves, A jumps, C and 2 run, 1 and Home spin,
   B ground pounds in the air and crouches / crawls on the ground (never rolls), Z crouches / rolls / air rolls
-  (no pound), D-pad down grabs / throws, D-pad up stack signal, D-pad left / right previous / next,
-  + pause, - storage. Attack and throw signals aren't bound (rebind them on the Controls page).
+  (no pound), D-pad down grabs / throws, D-pad up (held) the bot command wheel, D-pad left / right previous / next,
+  + pause, - storage. The single bot signals aren't bound (rebind them on the Controls page).
   In every menu, including the small pop-ups, the D-pad moves like the stick and B goes back (in play B isn't Back).
   Every pad and keyboard can bind several keys to one action and one key to several actions: pressing a key adds it
   (pressing a bound one removes it), and a shared key shows a red warning row, but is still allowed.
@@ -2089,8 +2092,8 @@ the map walks along. It's a real teammate:
 
 **Signals** redirect bots in levels, on top of all that. Over your head a bubble
 shows the signal, in the style of the raised hands (`PassHints`), and on the bot that
-took it. All three are in Controls (default: D-pad right / up / left, which signal
-instead of moving during play; keys 1 2 3, Numpad 7 8 9):
+took it. Pick one from the bot command wheel (hold D-pad down, or B). Each can also have
+a button of its own in Controls (none by default, but Numpad 7 8 9 for Keyboard 2):
 
 - **Attack:** every bot you command goes after enemies near you (8 s).
 - **Stack:** the nearest climbs on your head and stays; press again and they hop off.
@@ -2872,3 +2875,13 @@ are saved in the progress file's "achievements" section.
 - **More verses**: 17 new ones for the loading screen, the verse of the day and results.
 - **Faster islands**: the first visit to an island loads quicker, with the far-off islands drawn just as before, and walking around takes a little less work.
 - **Flags face you**: checkpoint and goal flags in 3D stood edge-on and were hard to see. Now they face the camera.
+
+## v127 notes
+
+- **AntiGrav**: walking up steep hills and mountains is now a game rule, on by default. Turn it off and steep faces are walls again.
+- **Pets climb with you**: on a steep face your pets stand, hop and fly straight out from it, just like you do.
+- **Solid roofs and banks**: house, chapel and hen house roofs, giant mushroom caps, and the sloped sides of lakes, ponds and beaches are now solid where you see them.
+- **Better 3D rolling**: a roll turns with your stick, each tap goes where you aim, and pulling back brakes and swings you round. You always face the way you're rolling, and lean into turns.
+- **Two secret pets**: say the right name in chat and everyone playing gets one. Psst: LazyLlama and AnnaBanana.
+- **Finds are for everyone**: a hidden hat, or a caged pet out on an island, now goes to everyone playing. Online guests also keep the scrolls, fruit, armor, green coins, hats and secret pets found while they play.
+- **Controller wheels**: hold D-pad down for bot commands, D-pad up for emotes, and click and hold the right stick for power-ups. The single bot command buttons are off the D-pad, and View / Share opens the inventory straight away.

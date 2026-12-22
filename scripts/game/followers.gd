@@ -8,7 +8,7 @@ class_name Followers extends Node2D
 ## Presentation only: nothing here feeds back into the simulation, so they
 ## never touch online sync.
 
-const VARIANTS := 97
+const VARIANTS := 99
 ## Cages only ever hold the first CAGE_VARIANTS; the next SHOP_PETS are sold in the map's shop; the
 ## last GOLDEN are the golden sprouts, one hidden in each world (never in a cage or the shop).
 const CAGE_VARIANTS := 58
@@ -31,10 +31,41 @@ const NAMES: Array[String] = ["Sprout", "Daisy", "Leafy", "Shroomy", "Acorn", "B
 	"Goldbloom", "Goldfrost", "Goldpumpkin", "Golddrake", "Goldtex", "Goldpearl", "Goldsand", "Goldzorb",
 	"Tiel",
 	# the bosses' pets (Session.BOSS_PETS)
-	"Clucky", "Gloopy", "Frostbite", "Wisp", "Rattles", "Ember", "Toro", "Patches", "Sphinxy", "Zorbo"]
+	"Clucky", "Gloopy", "Frostbite", "Wisp", "Rattles", "Ember", "Toro", "Patches", "Sphinxy", "Zorbo",
+	# the secret pets (CODE_PETS)
+	"LazyLlama", "AnnaBanana"]
 ## The bosses' own pets: beat a boss and everyone playing gets its pet (Session.BOSS_PETS: which is whose).
 const BOSS_FROM := 87
 const BOSS_PET_COUNT := 10
+## The secret pets: say one's name in chat, like a code, and everyone playing gets it (Net.pet_code).
+const CODE_PETS: Array[int] = [97, 98]
+
+
+static func code_pet(v: int) -> bool:
+	return CODE_PETS.has(v)
+
+
+## The secret pet whose name `text` is (any case, spaces or marks: "Lazy Llama!"), or -1.
+static func pet_of_code(text: String) -> int:
+	var said := ""
+	for ch in text.to_lower():
+		if ch >= "a" and ch <= "z":
+			said += ch
+		elif ch >= "0" and ch <= "9":
+			return -1
+	for v in CODE_PETS:
+		if said == NAMES[v].to_lower():
+			return v
+	return -1
+
+
+## How to meet a pet you haven't yet (the inventory's words).
+static func how_to_meet(v: int) -> String:
+	if code_pet(v):
+		return "A secret pet: say its name in chat"
+	if boss_pet(v):
+		return "A boss's own pet: beat its boss to meet it"
+	return "A golden sprout: it's hidden somewhere in its world" if golden(v) else "Free this one from a cage to meet it"
 
 
 static func boss_pet(v: int) -> bool:

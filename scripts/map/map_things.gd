@@ -615,12 +615,22 @@ func _breaker(th: Dictionary) -> MapPlayer:
 	return null
 
 
-## An island's cage broken: its pet is `p`'s (Session.add_pet), and follows them if their line has room.
+## Everyone playing who isn't a bot.
+func _humans() -> Array:
+	var out := []
+	for q: MapPlayer in world.players:
+		if not BotBrain.is_bot(int(world._devices.get(q.slot, 0))):
+			out.append(q.slot)
+	return out
+
+
+## An island's cage broken: everyone playing has met its pet (there's only the one cage), and it follows `p` if
+## their line has room.
 func _free_pet(th: Dictionary, p: MapPlayer) -> void:
 	if p == null:
 		return
 	var v := MapProps.captive_variant(th.entity, map.cell_of(th.at))
-	var met := Session.add_pet(p.slot, v)
+	var met := Session.find_for_all("pets", v, _humans())
 	var line: Array = (Session.parade.get(p.slot, []) as Array).duplicate()
 	var joins := not line.has(v) and line.size() < Followers.MAX_PER_PLAYER
 	if joins:
@@ -628,7 +638,7 @@ func _free_pet(th: Dictionary, p: MapPlayer) -> void:
 		Session.parade[p.slot] = line
 		Session.set_pets_on(p.slot, line)
 	var pet_name := Followers.NAMES[v] if v < Followers.NAMES.size() else "a new pet"
-	_tell(("%s met %s!" % [Session.tag_of(p.slot), pet_name]) if met else "Freed %s!" % pet_name, Hud.pet_icon(v))
+	_tell(("%s met %s!" % ["Everyone" if _humans().size() > 1 else Session.tag_of(p.slot), pet_name]) if met else "Freed %s!" % pet_name, Hud.pet_icon(v))
 	_pet_get(p, v, th, joins)
 
 
@@ -845,20 +855,12 @@ func _take(th: Dictionary, p: MapPlayer) -> void:
 		"secret_hat":
 			var hat := str(th.entity.get("hat", "duck"))
 			if hat.begins_with("crown_") and Hats.index_of(hat) >= 0:  # a world's own crown: for everyone playing
-				for q: MapPlayer in world.players:
-					if not BotBrain.is_bot(int(world._devices.get(q.slot, 0))):
-						var qo: Dictionary = Session.owned_of(q.slot).duplicate(true)
-						if not (qo.hats as Array).has(hat):
-							(qo.hats as Array).append(hat)
-							Session.set_owned(q.slot, qo)
+				Session.find_for_all("hats", hat, _humans())
 				world.hud.flash("You found the %s! (a hat to wear)" % Hats.name_of(Hats.index_of(hat)), 2.6, Hats.texture(Hats.index_of(hat)), Color(1.0, 0.85, 0.3))
 				Sfx.play(&"secret", th.at)
 				_crown_get(p, Hats.index_of(hat), th)
 				return
-			var o: Dictionary = Session.owned_of(p.slot).duplicate(true)
-			if Hats.index_of(hat) >= 0 and not (o.hats as Array).has(hat) and not Session.hats_for(p.slot).has(Hats.index_of(hat)):
-				(o.hats as Array).append(hat)
-				Session.set_owned(p.slot, o)
+			if Hats.index_of(hat) >= 0 and Session.find_for_all("hats", hat, _humans()):  # (for everyone: there's only the one)
 				Achievements.add("secrets")
 			else:
 				Session.add_coins(p.slot, SECRET_COINS)

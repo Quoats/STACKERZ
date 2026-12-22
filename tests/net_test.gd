@@ -257,6 +257,8 @@ func _host_main() -> void:
 	check(str(first[2]).length() == Net.CHAT_MAX and not str(first[2]).contains(char(7)), "chat: ...capped at %d characters, control characters stripped" % Net.CHAT_MAX)
 	var spam := _chat.filter(func(l: Array) -> bool: return str(l[2]).begins_with("spam")).size()
 	check(spam >= 1 and spam + 1 <= Net.CHAT_RATE, "chat: a flood is cut to %d lines (%d of 12 spam lines got through)" % [Net.CHAT_RATE, spam])
+	Net.pet_code(97)  # (a secret pet's name said in the lobby)
+	check(range(Net.lobby.size()).all(func(i: int) -> bool: return Session.pets_of(i).has(97)), "a secret pet said in the lobby: everyone in it gets it")
 	Net.chat_send(HOST_PAD, "hello guest", "me")
 	var guest_id: int = multiplayer.get_peers()[0]
 	check(await until(func() -> bool: return Net._pings.has(guest_id), 5.0) and Net.pick_delay() == Lockstep.MIN_DELAY,
@@ -447,6 +449,9 @@ func _guest_main() -> void:
 		"guest: the host's chat line (/me) reaches this machine, named")
 	check(_chat.any(func(l: Array) -> bool: return str(l[2]).begins_with("hi from the guest") and l[0] == "P2"),
 		"guest: its own line comes back from the host, as everyone else sees it")
+	check(await until(func() -> bool: return Session.pets_of(1).has(97), 10.0) and Session._own_economy is Dictionary
+		and (Session._own_economy.owned as Dictionary).has(1) and (Session._own_economy.owned[0].pets as Array).has(97),
+		"guest: the secret pet's in the room's collection, and in both its players' own")
 	await until(func() -> bool: return int(Net.lobby[0].color) == 0 and not Net.lobby[0].has("look"), 10.0)
 	await _ready_up_and_start()
 

@@ -6,7 +6,8 @@ class_name InputHub extends RefCounted
 ## The defaults below; players can rebind them (Bindings, the pause menu's Controls page).
 ## Gamepad (Xbox names): stick/D-pad move, A jump, X or B run, RB grab,
 ##   RT ground pound (mid-air) and crouch / crawl with no roll (on the ground), LT crouch (mid-air: air roll),
-##   Y spin, Start pause, B back, LB/RB prev/next.
+##   Y spin, Start pause, B back, LB/RB prev/next. Held: right stick click the power-up wheel, D-pad down the
+##   bot command wheel, D-pad up the emote wheel (WheelInput).
 ##   In 2D, stick / D-pad down also crouches and crawls (InputFrame.DOWN); in 3D,
 ##   down only moves. LT still rolls in both.
 ## Keyboard A: WASD, Space jump, Shift run, F grab, Ctrl pound, C crouch, E spin (2D and 3D islands),
@@ -18,7 +19,7 @@ class_name InputHub extends RefCounted
 ## On the 2.5D world map all four direction keys are movement-only: W / Up stop
 ## jumping there (up_jumps = false), and S / Down do not crouch or pound. Space /
 ## Numpad 0 jump; Ctrl / RT pound in the air. Storage uses its own bind (Tab /
-## Numpad * / right-stick click), separate from Spin.
+## Numpad * / a pad's View), separate from Spin.
 
 const KB_A := -1
 const KB_B := -2

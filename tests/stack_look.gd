@@ -146,8 +146,18 @@ func _unhandled_key_input(e: InputEvent) -> void:
 				world._open_menu(GoodNews.new(world, 0), true)
 		KEY_P:
 			for p in world.players:
-				Session.parade[p.slot] = [1, 2, 3, 18]
+				Session.parade[p.slot] = [97, 98, 3, 18]
 				world.followers.rebuild(p)
+		KEY_M:  # (the two secret pets, big, facing the camera and side on)
+			for i in 4:
+				var big := BossModel.new("pet_%d" % (97 + i % 2))
+				world.add_child(big)
+				big.scale *= 5.0
+				big.play("idle", 0.1)
+				var yaw: float = world.yaw_of(0)
+				var side := Vector3(cos(yaw), 0, -sin(yaw))
+				big.global_position = world.players[0].global_position + side * (i * 2.6 - 3.9) + Vector3(-sin(yaw), 0, -cos(yaw)) * 1.5
+				big.rotation.y = yaw - PI / 2 + (0.35 if i < 2 else 1.7)
 		KEY_H, KEY_B:
 			mode = 6
 			var m2: MapData = world.map

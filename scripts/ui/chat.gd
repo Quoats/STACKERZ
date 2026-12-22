@@ -82,6 +82,7 @@ func _ready() -> void:
 	Net.chat_heard.connect(_heard)
 	Net.chat_from.connect(func(slot: int, text: String, kind: String) -> void: ChatBubbles.show(get_tree(), slot, text, kind))
 	Net.changed.connect(_roster_changed)
+	Net.pet_met.connect(_pet_met)
 
 
 # --- opening and closing ------------------------------------------------------------------------------------
@@ -283,6 +284,19 @@ func _heard(who: String, colour: int, text: String, kind: String) -> void:
 		add_line("[color=#%s]* [/color]%s [color=#%s]%s[/color]" % [c.to_html(false), name_bb, c.lightened(0.45).to_html(false), _esc(text)])
 	else:
 		add_line("<%s> %s" % [name_bb, _esc(text)])
+
+
+## A secret pet's name was said (Net.pet_code): it's everyone's now.
+func _pet_met(v: int, fresh: bool) -> void:
+	if not fresh:
+		system("%s is already yours: it's in the Inventory's Pets tab." % Followers.NAMES[v], NOTE)
+		return
+	system("%s joins everyone playing! Bring it along from the Inventory's Pets tab." % Followers.NAMES[v])
+	MapMenus.sfx(&"secret")
+	var scene := get_tree().current_scene
+	var hud: Variant = scene.get(&"hud") if scene != null else null
+	if hud is Hud:
+		(hud as Hud).flash("Everyone met %s! (a secret pet)" % Followers.NAMES[v], 3.0, Hud.pet_icon(v), Hud.GOOD)
 
 
 ## A line from the game itself (joined, left, a command's answer).

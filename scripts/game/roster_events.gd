@@ -32,6 +32,10 @@ static func apply(on: Node, ev: Dictionary) -> void:
 			Net.roster_joined(e)
 		"sin":  # (unkind words in chat: a dark deed, on this tick on every machine)
 			MapFaith.sin_event(on, int(ev.get("slot", -1)), str(ev.get("why", "")), bool(ev.get("light", false)))
+		"pet":  # (a secret pet's name said in chat: everyone playing gets it)
+			var v := int(ev.get("v", -1))
+			if Followers.code_pet(v):
+				Net.pet_met.emit(v, Session.find_for_all("pets", v))
 		"travel":  # (the full map's fast travel: everyone off to that island, on the same tick everywhere)
 			if on.has_method("map_travel"):
 				on.map_travel(str(ev.get("map", "")))

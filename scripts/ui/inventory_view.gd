@@ -774,7 +774,7 @@ func _refresh_pets() -> void:
 	_preview_name.text = menu.pet_name(v)
 	if not menu.owns_pet(v):
 		_info.text = ("Only sold in the shop: %d seeds of its island" % Session.SHOP_PET_SEEDS) if Followers.shop_only(v) \
-			else ("A golden sprout: one is hidden somewhere in each world..." if Followers.golden(v) else "Not met yet: free it from a cage")
+			else Followers.how_to_meet(v)
 	else:
 		_info.text = "%s  -  %d / %d following you%s" % ["Following you" if on.has(v) else "Resting at home",
 			on.size(), Followers.MAX_PER_PLAYER, "  (from the shop)" if Followers.shop_only(v)
