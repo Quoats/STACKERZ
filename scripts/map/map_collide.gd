@@ -663,7 +663,10 @@ func _floor_under(near: Array, x: float, y: float, z: float, drop: float) -> flo
 ## Out of anything solid the body's inside, by the shortest way each time (a few goes, for corners). A ground
 ## column has no underside: out of it is up, or off its side.
 func _out_of(near: Array, x: float, y: float, z: float, h: float) -> Vector3:
-	for k in 4:
+	var from := Vector3(x, y, z)
+	for k in 5:
+		if k == 4:  # (still in: down through the floor of a house and back up, over and over. Out of the lot at once)
+			return _out_of_all(near, from, h) if _blocked(near, x, y, z, h) else Vector3(x, y, z)
 		var hit: Array = []
 		for b: Array in near:
 			if b[6] != 1 and _overlaps(b, x, y, z, h):
@@ -684,6 +687,46 @@ func _out_of(near: Array, x: float, y: float, z: float, h: float) -> Vector3:
 		else:
 			y += ways[best]
 	return Vector3(x, y, z)
+
+
+## Right out of a building someone's been put down inside (its walls and roof together): out of the nearest side with
+## room to stand, else up on top. Never down: the ground's there. Its front (+z, the door) wins a near tie.
+func _out_of_all(near: Array, at: Vector3, h: float) -> Vector3:
+	var lo := Vector3.INF
+	var hi := -Vector3.INF
+	var used := {}
+	var spots: Array = [at]
+	for k in 6:
+		var grew := false
+		for q: Vector3 in spots:
+			for i in near.size():
+				var b: Array = near[i]
+				if used.has(i) or b[6] == 1 or b[6] == TERRAIN and b[7] is PackedFloat32Array and float(b[1]) == COLUMN_FLOOR \
+						or not _overlaps(b, q.x, q.y, q.z, h):
+					continue
+				used[i] = true
+				grew = true
+				lo = Vector3(minf(lo.x, float(b[0])), minf(lo.y, float(b[1])), minf(lo.z, float(b[2])))
+				hi = Vector3(maxf(hi.x, float(b[3])), maxf(hi.y, float(b[4])), maxf(hi.z, float(b[5])))
+		if not grew:
+			break
+		spots = [Vector3(at.x, at.y, hi.z + R), Vector3(at.x, at.y, lo.z - R), Vector3(hi.x + R, at.y, at.z),
+			Vector3(lo.x - R, at.y, at.z), Vector3(at.x, hi.y, at.z)]
+		var best := -1
+		var best_d := INF
+		for i in spots.size():
+			var q: Vector3 = spots[i]
+			for up in ([0.0, 0.5, 1.0] if i < 4 else [0.0]):  # (the ground out there a little higher)
+				if not _blocked(near, q.x, q.y + float(up), q.z, h):
+					var d := q.distance_to(at) + float(up) - (0.05 if i == 0 else 0.0)
+					if d < best_d:
+						best_d = d
+						best = i
+						spots[i] = Vector3(q.x, q.y + float(up), q.z)
+					break
+		if best >= 0:
+			return spots[best]
+	return at
 
 
 ## Every box touching the given bounds, as [x0, y0, z0, x1, y1, z1, kind (, cell x, cell z: a ground column)].

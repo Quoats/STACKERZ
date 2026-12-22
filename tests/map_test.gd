@@ -985,6 +985,55 @@ func _solid_slopes(q: MapPlayer, md: MapData) -> void:
 		await ticks(90)
 		cur[q.slot] = Vector3.ZERO
 		check(q.global_position.x < top.x - 0.7 * ns or q.global_position.y - MapPlayer.FEET > top.y + ns, "...and so are its walls (%s)" % [q.global_position - top])
+	# nobody's ever left inside a house, a minigame's or the shop: put down in one, they're straight out and can walk off
+	var held_in := []
+	var bad_spots := []
+	var through := []
+	for hn: Dictionary in md.nodes:
+		if not str(hn.get("type", "")) in ["house", "minigame"]:
+			continue
+		var ht := md.cell_top(md.node_cell(hn))
+		var hs := MapBuilder.node_scale(md, "house")
+		var shop := str(hn.get("kind", "")) == "shop"
+		for off: Vector2 in [Vector2.ZERO, Vector2(0.4, 0.2), Vector2(-0.5, -0.3), Vector2(0.1, 0.45), Vector2(-0.6, 0.0)]:
+			q.stand_up()
+			q.velocity = Vector3.ZERO
+			q.global_position = ht + Vector3(off.x * hs, MapPlayer.FEET + 0.1, off.y * hs)
+			await ticks(12)
+			var was := q.global_position
+			var free := mc.clear_at(was.x, was.y - MapPlayer.FEET + 0.05, was.z, 0.9)
+			var walked := 0.0
+			for way: Vector2 in [Vector2(0, 1), Vector2(0, -1), Vector2(1, 0), Vector2(-1, 0)]:
+				cur[q.slot] = Vector3(way.x, way.y, 0)
+				await ticks(12)
+				walked = maxf(walked, Vector2(q.global_position.x - was.x, q.global_position.z - was.z).length())
+			cur[q.slot] = Vector3.ZERO
+			if not free or walked < 0.4:
+				held_in.append([str(hn.id), off, was - ht, walked])
+		var stand := MapBuilder.stand_spot(md, hn)
+		var back: Vector3 = map_node.respawn_point(stand)
+		for s: Vector3 in [stand, back]:
+			if not mc.clear_at(s.x, s.y + 0.1, s.z, 0.9):
+				bad_spots.append([str(hn.id), s - ht])
+		if shop:
+			continue
+		for way: Vector2 in [Vector2(0, -1), Vector2(0, 1), Vector2(1, 0), Vector2(-1, 0)]:  # (at each wall, sprinting, jumping, rolling)
+			for b: int in [InputFrame.RUN, InputFrame.RUN | InputFrame.CROUCH, InputFrame.SPIN]:
+				q.velocity = Vector3.ZERO
+				q.bonk_t = 0.0
+				q.global_position = ht + Vector3(-way.x * (0.7 * hs + 0.6), MapPlayer.FEET + 0.1, -way.y * (0.55 * hs + 0.6))
+				cur[q.slot] = Vector3(way.x, way.y, b)
+				for i in 30:
+					await ticks(1)
+					var in_it := q.global_position - ht
+					if absf(in_it.x) < 0.7 * hs + 0.2 and absf(in_it.z) < 0.55 * hs + 0.2 and in_it.y - MapPlayer.FEET < hs * 0.9:
+						through.append([str(hn.id), way, b, in_it])
+						break
+				cur[q.slot] = Vector3.ZERO
+	check(held_in.is_empty(), "nobody's left stuck inside a house: straight out of it, free to walk (%s)" % [held_in])
+	check(bad_spots.is_empty(), "coming back by a house puts you out in front of it, clear of its walls (%s)" % [bad_spots])
+	check(through.is_empty(), "a house's walls hold on every side, sprinting, rolling and spinning (%s)" % [through])
+	q.bonk_t = 0.0
 	# a lake's bowl is rock all through: no sand from the coast in its corners
 	var lake_f := MapBuilder.blend_field(md, MapBuilder.blend_layers(md))
 	var lake_a := lake_f[0].get_image()
@@ -3328,7 +3377,9 @@ func _island_seed_tests() -> void:
 	await _load_map("res://maps/world_1.json")
 	var seed_th := {}
 	for th: Dictionary in map_node.things.things:
-		if str(th.type) == "seed" and str(th.key) != "" and not th.on and not Session.has_island_crown(str(th.key)):
+		if str(th.type) == "seed" and str(th.key) != "" and not th.on and not Session.has_island_crown(str(th.key)) \
+				and not map_node.things.things.any(func(o: Dictionary) -> bool:  # (one out in the open, not shut in a quake block)
+					return str(o.type) == "quake_block" and Vector2(o.at.x - th.at.x, o.at.z - th.at.z).length() < 2.0):
 			seed_th = th
 			break
 	check(not seed_th.is_empty(), "World 1 has a seed out on the island")

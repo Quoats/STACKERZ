@@ -617,6 +617,8 @@ func _spawn_players() -> void:
 		n = map.nodes[0]
 	var base := map.cell_top(map.node_cell(n)) + Vector3(0, 0, 1.6) if not n.is_empty() \
 		else map.cell_top(Vector2i(map.width / 2, map.depth / 2))
+	if str(n.get("type", "")) in ["house", "minigame"]:  # (back out at its door)
+		base = MapBuilder.stand_spot(map, n)
 	# (an open island's spawn platform: everyone in a block round its middle, clear of the posts on its rim)
 	var on_dais: bool = not n.is_empty() and str(n.get("type", "")) == "start" and map.has_relief() \
 		and not map.extra.has("game") and not (map.open_all and map.arrive_portal)
@@ -2244,7 +2246,7 @@ func respawn_point(near: Vector3) -> Vector3:
 	var stops: Array[Vector3] = checkpoints.duplicate()
 	for n in map.nodes:
 		if map.is_unlocked(n):
-			stops.append(map.cell_top(map.node_cell(n)))
+			stops.append(MapBuilder.stand_spot(map, n))
 	for at in stops:
 		if at.distance_to(near) < best_d:
 			best_d = at.distance_to(near)
@@ -4275,7 +4277,7 @@ func _tick_beam(dt: float) -> void:
 			if _beam_t >= BEAM_UP_TIME:
 				var origin := players[0].global_position
 				var land := map.nearest_ground(map.node_cell(_beam_target))
-				var target := map.cell_top(land)
+				var target := MapBuilder.stand_spot(map, _beam_target) if land == map.node_cell(_beam_target) else map.cell_top(land)
 				var reach := MapCheck.walkable(map, land)  # (everyone keeps their place around P1, on land they can walk from)
 				for p in players:
 					var offset := p.global_position - origin

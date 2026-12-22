@@ -2889,3 +2889,8 @@ are saved in the progress file's "achievements" section.
 ## v128 notes
 
 - **Cleaner lakes**: the jagged white patches in the corners of lakes and ponds are gone. The whole lake bed is now stone, matching its banks.
+
+## v129 notes
+
+- **No more getting stuck in houses**: fast travel, respawns and coming back from a minigame now put you in front of the door (or the shop's counter), never inside the walls. If you ever do end up inside a building, you're moved straight out.
+- **Solid house walls**: houses and minigame buildings are solid exactly where they're drawn, on every side.

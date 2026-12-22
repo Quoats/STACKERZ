@@ -1479,6 +1479,22 @@ static func node_scale(m: MapData, type: String) -> float:
 	return float(NODE_SIZE.get(type, 1.0)) if m.has_relief() else 1.0
 
 
+## Where to stand at place `n` (its feet): out in front of a house's door or a stall's counter, never in its walls -
+## everywhere someone's put down by it (fast travel, back from a minigame, after a wipe) goes by this. Any other place:
+## its middle.
+static func stand_spot(m: MapData, n: Dictionary) -> Vector3:
+	var top := m.cell_top(m.node_cell(n))
+	var type := str(n.get("type", ""))
+	if type != "house" and type != "minigame":
+		return top
+	var ns := node_scale(m, "house")
+	if type == "house" and str(n.get("kind", "items")) == "shop":
+		var sk := ns * STALL_SCALE
+		var out: float = float(STALL_SOLIDS[0][1].z) * sk + 0.55
+		return top + _quarter(Vector3(0, 0, out), stall_facing(m, m.node_cell(n), sk))
+	return top + Vector3(0, 0, 0.55 * ns + 0.5)
+
+
 static func pipe_label(n: Dictionary) -> String:
 	var to := str(n.get("to", ""))
 	var dm := MapData.load_file(to) if Content.exists(to) else null
@@ -1564,7 +1580,7 @@ static func spire_collider(body: StaticBody3D, at: Vector3, half: float, y0: flo
 
 ## A house's walls and its roof (house(), grown by `ns`).
 static func house_colliders(solids: StaticBody3D, top: Vector3, ns: float) -> void:
-	box_collider(solids, top + Vector3(0, 0.5, -0.025) * ns, Vector3(1.4, 1.0, 1.05) * ns)  # (its front a hair in: room to stand at the door)
+	box_collider(solids, top + Vector3(0, 0.3, 0) * ns, Vector3(1.4, 1.4, 1.1) * ns)  # (the walls as drawn, and on down into the ground)
 	gable_collider(solids, top, Vector2(0.85, 0.75) * ns, 1.0 * ns, 1.75 * ns)
 
 
