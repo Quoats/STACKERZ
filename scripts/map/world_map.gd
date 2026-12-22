@@ -1244,10 +1244,11 @@ func on_cosmetics_changed(slot: int) -> void:
 				p.set_costume(Session.costume_of(slot))
 			if followers != null:
 				followers.rebuild(p)
-			var c :=Session.color_index_of(slot)
-			if p.color != c:
-				p.set_color(c)
-				hud.recolor_card(slot, c)
+			# (always, not only when the number changes: every look of your own is the same colour number, so going
+			# from one saved look to another left the name tag and the card in the old colour)
+			var c := Session.color_index_of(slot)
+			p.set_color(c)
+			hud.recolor_card(slot, c)
 			return
 
 

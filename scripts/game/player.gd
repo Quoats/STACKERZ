@@ -2289,7 +2289,7 @@ func _hold_anims(delta: float) -> void:
 class Tag extends Node2D:
 	var _shown_finished := false
 	var _shown_slot := -1
-	var _shown_color := -1
+	var _shown_color := Color(0, 0, 0, 0)
 	var _shown_stack := ""
 
 	func _ready() -> void:
@@ -2310,14 +2310,14 @@ class Tag extends Node2D:
 			- (Tuning.MOUNT_RAISE if bottom.mount != "" else 0.0))
 		var signature := ""
 		for member in members:
-			signature += "%d:%d|" % [member.slot, member.color]
+			signature += "%d:%s|" % [member.slot, Session.look_color(member.color).to_html()]  # (a look can change its colour)
 		if signature != _shown_stack:
 			_shown_stack = signature
 			queue_redraw()
-		if p.finished != _shown_finished or p.slot != _shown_slot or p.color != _shown_color:  # all that changes the drawing
+		if p.finished != _shown_finished or p.slot != _shown_slot or Session.look_color(p.color) != _shown_color:  # all that changes the drawing
 			_shown_finished = p.finished
 			_shown_slot = p.slot
-			_shown_color = p.color
+			_shown_color = Session.look_color(p.color)
 			queue_redraw()
 
 	func _draw() -> void:

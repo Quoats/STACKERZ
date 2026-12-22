@@ -1378,6 +1378,8 @@ static func _glass_material() -> StandardMaterial3D:
 func _repaint() -> void:
 	_own.clear()
 	for entry: Array in _paint:
+		if not is_instance_valid(entry[0]):
+			continue  # (a part that's gone: the rest still repaint)
 		var mi := entry[0] as MeshInstance3D
 		var shared := material(entry[1], entry[2], entry[3], _tone, entry[4])
 		var fades := bool((entry[4] as Dictionary).get("fade", false)) and shared.next_pass != null

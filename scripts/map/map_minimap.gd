@@ -138,7 +138,8 @@ func _sig() -> PackedInt32Array:
 	for p: Node in host.players:
 		var pos := (p as Node3D).global_position
 		var face: Vector3 = p.get("face_dir")
-		sig.append_array([roundi(pos.x * 4.0), roundi(pos.z * 4.0), roundi(atan2(face.x, face.z) * 20.0), int(p.get("color"))])
+		sig.append_array([roundi(pos.x * 4.0), roundi(pos.z * 4.0), roundi(atan2(face.x, face.z) * 20.0),
+			Session.look_color(int(p.get("color"))).to_rgba32() & 0x7fffffff])
 	return sig
 
 

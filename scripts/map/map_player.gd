@@ -2234,7 +2234,7 @@ func set_stack_nameplate(members: Array[MapPlayer], anchor_y: float) -> void:
 	for member in members:
 		var name := Session.tag_of(member.slot)
 		names.append(name)
-		signature_parts.append("%s:%d" % [name, member.color])
+		signature_parts.append("%s:%s" % [name, Session.look_color(member.color).to_html()])  # (a look can change its colour)
 	tag.text = " + ".join(names)
 	tag.visible = members.size() <= 1
 	tag.position.y = anchor_y

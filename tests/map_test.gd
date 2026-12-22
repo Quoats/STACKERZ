@@ -3936,6 +3936,31 @@ func _thing_tests() -> void:
 	map_node._mini._cycle(0, 0, 1)
 	await ticks(20)
 	check(absf(map_node.hud._chips.scale.x - map_cards) < 0.01, "...and changing a colour keeps the HUD cards the same size")
+	# one look of their own to another: the same colour number, a new colour
+	var me0: Dictionary = Session.roster[0]
+	var was_entry := me0.duplicate(true)
+	var own := Session.COLORS.size() + 3
+	me0.color = own
+	Session.set_custom_look(own, {color = Color(0.1, 0.1, 0.1), name = "Mine 1"})
+	map_node.mini_apply(0)
+	await ticks(3)
+	var hero0: MapPlayer = map_node.players[0]
+	var card0: Hud.Chip = map_node.hud._chips_by_slot[0]
+	var old_face := card0._face.texture
+	var old_sig: PackedInt32Array = map_node.minimap._sig() if map_node.minimap != null else PackedInt32Array()
+	IconStudio._cache[IconStudio.player_key(own, "", -1)] = old_face
+	Session.set_custom_look(own, {color = Color(0.0, 0.0, 1.0), name = "Mine 2"})
+	map_node.mini_apply(0)
+	await ticks(3)
+	check(hero0.tag.modulate == Color(0, 0, 1), "changing from one saved look to another recolours the name tag at once")
+	check(card0._style.border_color == Color(0, 0, 1) and card0._face.texture != old_face,
+		"...and the HUD card: its edge and its portrait")
+	check(not IconStudio.ready(IconStudio.player_key(own, "", -1)), "...with no picture of the old look kept")
+	check(old_sig.is_empty() or map_node.minimap._sig()[9] != old_sig[9], "...and the minimap's arrow")
+	me0.clear()
+	me0.merge(was_entry)
+	Session.custom_looks.erase(own)
+	map_node.on_cosmetics_changed(0)
 	map_node._mini.close(0)
 	await ticks(3)
 	await _press(0, InputFrame.STORAGE)

@@ -20,6 +20,7 @@ var _spr2: Sprite2D
 var _cam: Camera3D
 var _stage: Node3D
 var _busy := ""
+var _stale := false        # its look changed while it was being drawn
 var _wait := 0
 var _subject: Node3D
 
@@ -50,6 +51,19 @@ static func ready(key: String) -> bool:
 static func clear() -> void:
 	_cache.clear()
 	_queue.clear()
+
+
+## Look `index` changed (a saved look put on: every look of your own shares one number): its pictures are drawn afresh.
+static func forget_look(index: int) -> void:
+	for key: String in _cache.keys():
+		if _of_look(key, index):
+			_cache.erase(key)
+	if _inst != null and is_instance_valid(_inst) and _of_look(_inst._busy, index):
+		_inst._stale = true  # (the one being drawn now is in the old look: not kept)
+
+
+static func _of_look(key: String, index: int) -> bool:
+	return key.begins_with("player|%d|" % index) or key.begins_with("player2d|%d|" % index)
 
 
 static func _ensure() -> void:
@@ -106,6 +120,9 @@ func _process(_delta: float) -> void:
 			return
 		var two_d := _busy.begins_with("player2d|")
 		var img := (_vp2 if two_d else _vp).get_texture().get_image()
+		if _stale:
+			_stale = false
+			img = null  # (asked for again by whoever shows it)
 		if two_d:
 			if img != null and not img.is_empty():
 				_cache[_busy] = ImageTexture.create_from_image(img)

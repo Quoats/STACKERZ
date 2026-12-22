@@ -452,6 +452,7 @@ static func _on_look_changed(index: int) -> void:
 				apply_look(cache[key], Session.look(index))
 	for k in [true, false]:
 		_portraits.erase("%d|%s" % [index, k])
+	IconStudio.forget_look(index)
 
 
 ## The head and shoulders of a player in their look, as an ordinary texture

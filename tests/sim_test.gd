@@ -2584,6 +2584,12 @@ func _looks_tests() -> void:
 	var face := Hud.portrait(own)
 	check(face != null and face.get_width() == int(SpriteLibrary.PORTRAIT.size.x * SpriteLibrary.sheet_scale()),
 		"the HUD portrait is baked in the look (an ordinary texture for cards and toasts)")
+	var marks := p(1).get_children().filter(func(c: Node) -> bool: return &"_shown_color" in c)
+	Session.set_custom_look(own, {color = Color(0, 0, 1), name = "Blue Too"})
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(marks.size() == 1 and marks[0]._shown_color == Color(0, 0, 1) and Hud.portrait(own) != face,
+		"one look of their own changed for another redraws the name tag and the HUD portrait")
 	Session.custom_looks.erase(own)
 	await _rig_tests()
 
