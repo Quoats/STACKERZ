@@ -2854,3 +2854,12 @@ are saved in the progress file's "achievements" section.
 - **The inventory button in the lobby** (Tab, View, Minus) opens your little inventory; hold it for the full one.
 - **Hats and costumes look the same in 2D and 3D**: the same colours, size and angle, with brighter gold and chrome. Outlines are the same width in all three art styles.
 - **Experimental off hides everything**: Light and Dark coins no longer show in the editors, and the Book counts good deeds and sins.
+
+## v125 notes
+
+- **Stacks in sync catch fire**: when everyone on a stack moves together, each player burns with a flame in their own colour, growing as the sync builds. In levels and on the islands.
+- **You can hear the sync**: sounds as it starts, grows, reaches full and stops, with a crackle while it burns.
+- **Walk up mountains**: on the islands and in 3D levels, start up a steep hill and just keep going. Gravity and the camera turn with you as if the hillside were flat ground, so a whole stack can stand straight out from the side of a mountain, and jumps land back on it.
+- **Name tags you can always find**: names on the islands show through hills, trees and buildings in each player's colour, brighter when you look their way and a little darker when you look away. (In party games they stay hidden behind walls.)
+- **Compasses follow your friends**: every other player is a numbered marker in their own colour, tracked live.
+- **Splitscreen looks straight ahead**: a player far off in front of you is now in the middle of your part of the screen, not off by the dividing line.
