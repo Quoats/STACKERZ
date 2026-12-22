@@ -1644,7 +1644,8 @@ func state_values() -> PackedFloat64Array:
 		var at := p.global_position
 		v.append_array(PackedFloat64Array([p.slot, at.x, at.y, at.z, p.velocity.x, p.velocity.y, p.velocity.z,
 			int(p.grounded()), int(p.was_on_floor), p.coyote_t, p.buffer_t, p.bounce_t, p.mode, p.mode_t,
-			p.roll_dir.x, p.roll_dir.y, p.roll_dir.z, p.jumps_used, p.jump_chain, p.chain_t, p.powers.size()]))
+			p.roll_dir.x, p.roll_dir.y, p.roll_dir.z, p.jumps_used, p.jump_chain, p.chain_t, p.powers.size(),
+			p.stack_sync, p.sync_wait[0] + p.sync_wait[2] * 16]))
 		for power in p.powers:
 			v.append(float(str(power).hash()))
 		v.append_array(PackedFloat64Array([
@@ -1832,6 +1833,7 @@ func _tick(dt: float) -> void:
 	if collide != null:
 		collide.adopt()
 		collide.carry = carry
+	StackSync.tick(players, tick)  # (who's in step on each stack: before anyone moves)
 	for p in players:
 		if p.bubble or p.out:
 			continue
@@ -1850,6 +1852,7 @@ func _tick(dt: float) -> void:
 			continue
 		if p.global_position.y < ((map.floor_height(under.x, under.y) + map.cell_relief(under.x, under.y)) * MapData.STEP - 1.0 if map.is_pool(under.x, under.y) else _sea_y - 1.15):
 			_splash(p)  # (the sea; a pool only below its floor)
+	StackSync.after(players)
 	if World.laps_on:
 		World._lap("players step")
 	if grounds != null:

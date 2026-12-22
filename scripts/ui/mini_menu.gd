@@ -33,7 +33,7 @@ var icons: Dictionary = {}  # row -> its little picture (see set_page)
 var hold_button := InputFrame.PAUSE
 var device := -100000       # whose it is (taps on its rows press for this device: Hud.tap_steps)
 var full_ok := true
-var _hud: Hud
+var _hud  # the Hud, or what stands in for it (the lobby's: LobbyMini)
 var _title: Label
 var _rows: MiniRows
 var _ring: Ring
@@ -68,7 +68,7 @@ class Ring extends Control:
 			draw_arc(c, r, -PI * 0.5, -PI * 0.5 + TAU * value, 32, Color(1.0, 0.85, 0.2), 5.0)
 
 
-func _init(p_hud: Hud, p_slot: int, p_color: Color, p_hold: int, p_full_ok: bool) -> void:
+func _init(p_hud, p_slot: int, p_color: Color, p_hold: int, p_full_ok: bool) -> void:
 	_hud = p_hud
 	slot = p_slot
 	hold_button = p_hold
@@ -220,7 +220,7 @@ func _process(dt: float) -> void:
 		queue_free()
 		return
 	# As big as the card is: the cards shrink to fit a big group, and so does this (to a point).
-	var card := _hud.mini_anchor(slot)
+	var card: Rect2 = _hud.mini_anchor(slot)
 	var now_color := Session.look_color(Session.color_index_of(slot))
 	if not now_color.is_equal_approx(_color):
 		set_color(now_color)
@@ -276,13 +276,13 @@ func footprint(f: float) -> Vector2:
 ## Straight over its card, kept on screen.
 func desired_center(f := -1.0) -> float:
 	var half := footprint(crowd if f < 0.0 else f).x * 0.5
-	var screen := _hud.mini_screen()
+	var screen: Vector2 = _hud.mini_screen()
 	return clampf(_hud.mini_anchor(slot).get_center().x, half + 4.0, maxf(screen.x - half - 4.0, half + 4.0))
 
 
 ## Where the top of it is, and its bottom (on the card), at crowd scale `f`.
 func band(f: float) -> Vector2:
-	var card := _hud.mini_anchor(slot)
+	var card: Rect2 = _hud.mini_anchor(slot)
 	if _down:
 		var top := card.end.y - 3.0
 		return Vector2(top, top + footprint(f).y)

@@ -15,6 +15,11 @@ const JOIN := 9.0        # two players this close (world units) are in one group
 const PART := 13.0       # ...and stay in it until they're this far apart
 const CLIP := 0.36       # a group past this much of the screen's width / height from its middle splits off (well out to the side first)
 const LINE_PX := 5.0     # the line between two parts (half its width, at 1080p)
+const ZOOM_PART := 1.6   # two players whose zooms are this many times apart don't share a view...
+const ZOOM_JOIN := 1.4   # ...until they're this close again
+const TOO_FAR := 1.7     # a group the shared camera sees from this many times further off than its own zoom would
+                         # (someone zoomed right out, someone not) splits off too: on screen isn't enough, it has to
+                         # be big enough to see and steer
 
 ## The cameras drawing the island this frame, besides the map's own (MapEnemies / MapProps / the followers choose
 ## model or billboard by the nearest one).
@@ -35,6 +40,8 @@ var _abs := {}             # slot -> yaw
 var _pitch := {}           # slot -> its own view's tilt (as cam_pitch)
 var _own := {}             # slot -> true: in a view of its own this frame (not the map camera's)
 var _cam := {}             # group key -> [target, distance]: each own camera's smoothed follow
+var _zk := {}              # group key -> its own zoom, eased on its own (nobody else's zoom moves it)
+var dropped := {}          # slot -> true: in a group past MAX_VIEWS (packed: it shows in a lens, MapLens)
 var _layer: CanvasLayer
 var _rect: ColorRect
 var _mat: ShaderMaterial
@@ -67,7 +74,9 @@ func regroup(framed: Array[MapPlayer]) -> Array:
 			var a := framed[i]
 			var b := framed[j]
 			var together: bool = _group_of.get(a.slot, -1) == _group_of.get(b.slot, -2)
-			if a.global_position.distance_to(b.global_position) < (PART if together else JOIN):
+			if a.global_position.distance_to(b.global_position) < (PART if together else JOIN) \
+					and _zooms_apart(a.slot, b.slot) < (ZOOM_PART if together else ZOOM_JOIN):  # (side by side, one zoomed
+				# right out and one not: a view each, both players drawn in both)
 				var ra: int = find.call(i)
 				var rb: int = find.call(j)
 				if ra != rb:
@@ -91,7 +100,41 @@ func regroup(framed: Array[MapPlayer]) -> Array:
 			_group_of[p.slot] = key
 	if changed:
 		_glide = 0.35
+	dropped.clear()
+	for g: Array in out.slice(MAX_VIEWS):
+		for p: MapPlayer in g:
+			dropped[p.slot] = true
 	return out.slice(0, MAX_VIEWS)
+
+
+## How many times further in one of these players is zoomed than the other (1: the same).
+static func _zooms_apart(a: int, b: int) -> float:
+	var x := maxf(StageCamera.extra_zoom(a), 0.01)
+	var y := maxf(StageCamera.extra_zoom(b), 0.01)
+	return maxf(x, y) / minf(x, y)
+
+
+## The zoom group `key`'s view uses: its own player's setting (Session.zoom_of), eased on its own - so another
+## player's zooming never moves (or wobbles) it.
+func _zoom_of(key: int, dt: float) -> float:
+	var want := StageCamera.extra_zoom(key)
+	var z := lerpf(float(_zk.get(key, want)), want, 1.0 - exp(-3.0 * dt))
+	_zk[key] = z
+	return z
+
+
+## How far off the view of group `g` would be, at its own zoom (as update() places it).
+func want_distance(g: Array, dt := 0.0) -> float:
+	var key := (g[0] as MapPlayer).slot
+	var zk := _zoom_of(key, dt) if dt > 0.0 else float(_zk.get(key, StageCamera.extra_zoom(key)))
+	return clampf(21.0 + spread_of(g) * 0.6, 21.0, 42.0) / maxf(zk, 0.1)
+
+
+## Is group `g` too small in the shared camera to see and steer (the camera much further off than its own zoom)?
+func _too_far(g: Array, k := 1.0) -> bool:
+	if _zooms_apart(-1, (g[0] as MapPlayer).slot) > ZOOM_PART * lerpf(k, 1.0, 0.2):  # (or far closer than it wants)
+		return true
+	return camera.global_position.distance_to(middle_of(g)) > want_distance(g) * TOO_FAR * k * HitchLog.far
 
 
 ## This player's camera turn on top of the map camera's (their own view's way round).
@@ -184,7 +227,7 @@ func update(gs: Array, on: bool, dt: float) -> void:
 				off_edge = true
 				break
 			var u := camera.unproject_position(at) - mid
-			if (u.x / r.x) * (u.x / r.x) + (u.y / r.y) * (u.y / r.y) > 1.0:
+			if (u.x / r.x) * (u.x / r.x) + (u.y / r.y) * (u.y / r.y) > 1.0 or _too_far(g):
 				off_edge = true
 				break
 		if not off_edge:
@@ -235,9 +278,7 @@ func update(gs: Array, on: bool, dt: float) -> void:
 		var key := (g[0] as MapPlayer).slot
 		var yaw := float(host.cam_yaw) if i == 0 else float(_abs[(g[0] as MapPlayer).slot])
 		var want_at := middle_of(g) - Vector3(0, 0.5, 0)
-		# (each view its own player's zoom (Session.zoom_of), eased as the shared one is when a cinematic steps it aside)
-		var zk := float(host.get("_zoom_k")) * StageCamera.extra_zoom(key) / maxf(StageCamera.extra_zoom(), 0.01)
-		var want_d := clampf(21.0 + spread_of(g) * 0.6, 21.0, 42.0) / maxf(zk, 0.1)
+		var want_d := want_distance(g, dt)  # (each view its own player's zoom, eased on its own)
 		var follow: Array = _cam.get(key, [want_at, want_d])
 		var at: Vector3 = (follow[0] as Vector3).lerp(want_at, 1.0 - exp(-6.0 * dt))
 		var d: float = lerpf(float(follow[1]), want_d, 1.0 - exp(-2.5 * dt))
@@ -284,7 +325,7 @@ func _rejoined(gs: Array, t: Transform3D, size: Vector2) -> bool:
 		if camera.is_position_behind(at):
 			return false
 		var u := camera.unproject_position(at) - mid
-		if (u.x / r.x) * (u.x / r.x) + (u.y / r.y) * (u.y / r.y) > 1.0:
+		if (u.x / r.x) * (u.x / r.x) + (u.y / r.y) * (u.y / r.y) > 1.0 or _too_far(g, 0.85):
 			return false
 	return true
 

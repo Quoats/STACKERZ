@@ -31,19 +31,15 @@ static func same_stack(a: Player, b: Player) -> bool:
 	return bottom_of(a) == bottom_of(b)
 
 
-## Each player on your head makes your jump weaker by the same factor.
-static func weight_factor(p: Player) -> float:
-	var n := 0
-	var r := p.carried
-	while r != null:
-		n += 1
-		r = r.carried
-	return carry_weight(n)
+## STACKERZ: every player on your head makes your jump stronger, and more so the more in sync they are
+## (StackSync). 1 for anyone not at the bottom of a stack.
+static func power_factor(p: Player) -> float:
+	return StackSync.jump_power(p)
 
 
-## Jump power carrying `n` players: one rides free, each one past that costs CARRY_WEIGHT (2D and 3D alike).
-static func carry_weight(n: int) -> float:
-	return maxf(1.0 - Tuning.CARRY_WEIGHT * float(maxi(n - 1, 0)), Tuning.CARRY_WEIGHT_MIN)
+## Jump power carrying `n` players (not counting their sync): each one adds StackSync.RIDER_JUMP (2D and 3D alike).
+static func carry_power(n: int) -> float:
+	return 1.0 + minf(StackSync.RIDER_JUMP * float(n), StackSync.RIDER_JUMP_MAX)
 
 
 # ============================================================================
@@ -94,6 +90,7 @@ static func detach(rider: Player, vel: Vector2) -> void:
 	rider.head_grace = 0.0
 	rider.climb_t = 0.0
 	rider.pickup_cd = Tuning.PICKUP_COOLDOWN
+	rider.sync_wait.fill(0)
 
 
 ## The bottom of a tower was bonked: everyone on it is thrown clear, the way it was

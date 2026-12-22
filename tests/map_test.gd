@@ -442,9 +442,9 @@ func _stacking_tests(base: MapPlayer, rider: MapPlayer) -> void:
 		and base.stack_name_labels[2].modulate == Session.look_color(rider.color)
 		and base.tag.position.y > 1.8,
 		"a stack shows ordered, player-colored names with a neutral outlined plus")
-	check(is_equal_approx(MapStacking.weight_factor(base), 1.0) and is_equal_approx(Stacking.carry_weight(2), 0.9)
-		and is_equal_approx(Stacking.carry_weight(3), 0.8),
-		"one rider is carried at full power; each one past that costs 10%, as in 2D")
+	check(MapStacking.power_factor(base) > 1.0 and is_equal_approx(MapStacking.power_factor(base), StackSync.jump_power(base))
+		and base.speed_mult() > rider.speed_mult(),
+		"STACKERZ: a rider makes the stack stronger (jump and speed), as in 2D")
 	await get_tree().process_frame
 	check(String(base.sprite.animation).begins_with("pickup_")
 		and String(rider.sprite.animation).begins_with("pickup_"),
@@ -577,7 +577,7 @@ func _stacking_tests(base: MapPlayer, rider: MapPlayer) -> void:
 	cur[rider.slot] = Vector3(0, 0, InputFrame.JUMP)
 	await ticks(1)
 	cur[rider.slot] = Vector3.ZERO
-	await ticks(1)
+	await ticks(StackSync.WINDOW + 1)  # (it waits that long for the bottom to jump with it)
 	check(base.carried == null and rider.carrier == null and rider.velocity.y > 0.0,
 		"Jump dismounts a rider with an upward hop")
 	base.global_position = ground + Vector3(0, MapPlayer.FEET + 0.1, 1.6)
@@ -1151,12 +1151,18 @@ func _inventory_tests() -> void:
 	var col := Collectables.list(0)
 	var pr := Collectables.progress(0)
 	check(inv.tab == MapMenus.Inventory.Tab.COLLECT and inv.count() == col.size() and col.size() >= 50
-		and pr.y == col.size() and pr.x <= pr.y and str(inv.lines()[1]).begins_with("Found "),
+		and pr.y > col.size() and pr.x <= pr.y and str(inv.lines()[1]).begins_with("Found "),
 		"after Favourites: Collectables, every one listed with how many are found (%d / %d)" % [pr.x, pr.y])
 	var named := true
 	for e in col:
 		named = named and str(e.name) != "" and str(e.desc) != "" and e.icon is Texture2D
 	check(named, "...each with its name, description and picture, found or not")
+	var seeds_right := MapScreen.LAYOUT.size() == Session.WORLDS.size()
+	for w in Session.WORLDS.size():
+		var isle: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(MapScreen.LAYOUT.keys()[w]))
+		var there := (isle.entities as Array).filter(func(e) -> bool: return e is Dictionary and str(e.get("type", "")) == "seed").size()
+		seeds_right = seeds_right and there == int(Collectables.ISLE_SEEDS.get(Session.WORLDS[w].name, Collectables.SEEDS_PER_PLACE))
+	check(seeds_right, "...and the seeds it counts are the ones on the islands")
 	var fv: Array = MapFaith.FORGIVEN
 	var said := Voice.clips("Ann is forgiven. %s. %s" % [fv[1], fv[0]], ["Ann"])
 	var all_there := not said.is_empty()
@@ -1654,7 +1660,7 @@ func _enemy_tests() -> void:
 	p.powers.assign(["parrot"])
 	p.jumps_used = Tuning.MAX_JUMPS
 	p._jump(Vector3.ZERO, false, p.input)
-	check(absf(p.velocity.y - (-Tuning.PARROT_FLAP) * MapPlayer.MAP_SCALE * MapStacking.weight_factor(p) * p.jump_mult()) < 0.01,
+	check(absf(p.velocity.y - (-Tuning.PARROT_FLAP) * MapPlayer.MAP_SCALE * MapStacking.power_factor(p) * p.jump_mult()) < 0.01,
 		"the parrot's flaps past your double jump are its own, lighter (as the levels')")
 	p.powers.assign(["cutlass"])
 	p._start_spin(false)
@@ -4911,10 +4917,33 @@ func _split_tests() -> void:
 	var vc: Camera3D = sp.camera_of(1)
 	var to_b := b.global_position - vc.global_position
 	check(vc != map_node.camera and Vector2(to_b.x, to_b.z).length() < 50.0, "P2's camera follows P2")
-	b.global_position = a.global_position + Vector3(-1.0, 0, 0)
-	for i in 30:
+	# Each their own zoom: P1 zooming never moves P2's view, and no zoom of one hides the other.
+	var zooms := [Session.settings.get("cam_zoom", 0.0), Session.settings.get("cam_zoom_by", {})]
+	for i in 120:
 		await get_tree().process_frame
-	check(not sp.active, "together again: one camera")
+	var still: Vector3 = sp.camera_of(1).global_position
+	var far_a: float = map_node.camera.global_position.distance_to(a.global_position)
+	Session.set_zoom(a.slot, -1.0)
+	var wiggle := 0.0
+	for i in 90:
+		await get_tree().process_frame
+		wiggle = maxf(wiggle, sp.camera_of(1).global_position.distance_to(still) if sp.active else INF)
+	check(wiggle < 0.05 and map_node.camera.global_position.distance_to(a.global_position) > far_a * 2.0,
+		"P1 zooming right out: only P1's view moves, P2's doesn't stir (%.3f)" % wiggle)
+	b.global_position = a.global_position + Vector3(-1.0, 0, 0)
+	for i in 90:
+		await get_tree().process_frame
+	check(sp.active and sp.groups.size() == 2
+		and sp.camera_of(1).global_position.distance_to(b.global_position) < map_node.camera.global_position.distance_to(b.global_position) * 0.6,
+		"side by side with P1 zoomed right out: still a view each, P2's close up on P2")
+	Session.set_zoom(a.slot, 0.0)
+	Session.set_zoom(b.slot, 0.0)
+	map_node._turn(b.slot, wrapf(map_node.cam_yaw - map_node.yaw_of(b.slot), -PI, PI))
+	for i in 90:
+		await get_tree().process_frame
+	check(not sp.active, "together again, zoomed alike: one camera")
+	Session.settings["cam_zoom"] = zooms[0]
+	Session.settings["cam_zoom_by"] = zooms[1]
 
 
 ## A coin of `kind` ("coin", "green", "blue", with `extra`: its look, n, set) put into the map's coins at `at`.

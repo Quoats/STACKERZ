@@ -43,7 +43,8 @@ func _init(p: Player) -> void:
 
 func _process(_delta: float) -> void:
 	var sp := player.sprite
-	visible = Session.teams_on() and player.team > 0 and not player.dead and sp != null
+	var sync := StackSync.aura(player) if not player.dead else 0.0  # (in step on a stack: its colours, growing)
+	visible = (sync > 0.02 or (Session.teams_on() and player.team > 0)) and not player.dead and sp != null
 	if not visible:
 		return
 	var view := sp.get_node_or_null("RigView") as Sprite2D
@@ -67,6 +68,12 @@ func _process(_delta: float) -> void:
 		flip_v = sp.flip_v
 	k *= absf(sp.global_scale.x) if sp.is_inside_tree() else 1.0
 	var mat := material as ShaderMaterial
+	if sync > 0.02:
+		var a := StackSync.aura_color(player)
+		var pulse := 0.85 + 0.15 * sin(Time.get_ticks_msec() / 140.0)
+		mat.set_shader_parameter(&"col", Color(a.r, a.g, a.b, minf(0.25 + 0.7 * sync, 0.95) * pulse))
+		mat.set_shader_parameter(&"radius", RING_PX * (0.8 + 1.4 * sync) / maxf(k, 0.01))
+		return
 	var c := Session.team_color(player.team)
 	mat.set_shader_parameter(&"col", Color(c.r, c.g, c.b, 0.9))
 	mat.set_shader_parameter(&"radius", RING_PX / maxf(k, 0.01))

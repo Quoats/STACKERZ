@@ -99,6 +99,25 @@ func of_type(t: String) -> Array:
 	return world.entities.filter(func(e: Entity) -> bool: return e.type == t and e.alive)
 
 
+## How much stronger a jump pressed by the bottom and all its `n` riders on the same tick gets (StackSync alone).
+func _kick_of(n: int) -> float:
+	var all: Array = []
+	for i in n + 1:
+		var q := Player.new()
+		q.input = InputFrame.make(0, 0.0, 0.0, J)
+		if i > 0:
+			q.carrier = all[i - 1]
+			all[i - 1].carried = q
+		all.append(q)
+	StackSync.tick(all, 5000)
+	all[0].velocity.y = -100.0  # (its jump, as step() would)
+	StackSync.after(all)
+	var k: float = all[0].velocity.y / -100.0
+	for q in all:
+		q.free()
+	return k
+
+
 func jump_height(slot: int, hold_ticks: int) -> float:
 	var start := p(slot).position.y
 	var top := start
@@ -153,14 +172,58 @@ func _run() -> void:
 	var solo := await jump_height(0, 60)
 	press(0, GRAB); await ticks(1); press(0, 0); await ticks(10)
 	var loaded := await jump_height(0, 60)
-	check(absf(loaded / solo - 1.0) < 0.06, "one rider rides free: full jump height (height ratio %.2f)" % (loaded / solo))
-	check(is_equal_approx(Stacking.carry_weight(2), 0.9) and is_equal_approx(Stacking.carry_weight(4), 0.7),
-		"each rider past the first costs 10% jump power")
+	check(loaded / solo > 1.03, "STACKERZ: a rider makes the stack jump higher, not lower (height ratio %.2f)" % (loaded / solo))
+	check(Stacking.carry_power(1) > 1.0 and Stacking.carry_power(3) > Stacking.carry_power(2)
+		and Stacking.carry_power(20) == Stacking.carry_power(4), "each rider adds jump power, up to four")
 	check(p(1).carrier == p(0), "rider stays on through a jump")
 	p(0).facing = 1
 	press(0, GRAB); await ticks(1); press(0, 0)
 	check(p(1).carrier == null and p(1).thrown and p(1).velocity.x > 1000.0, "grab again throws the rider")
 	await ticks(90)
+
+	print("== stacks in sync")
+	await boot(3)
+	press(0, GRAB); await ticks(1); press(0, 0); await ticks(10)
+	check(p(1).carrier == p(0), "(a stack)")
+	var lone := Stacking.power_factor(p(0))
+	press(0, RUN, 1.0)
+	press(1, 0, -1.0)
+	await ticks(60)
+	check(p(1).stack_sync == 0, "a rider holding the other way: no sync")
+	press(1, RUN, 1.0)
+	await ticks(150)
+	check(p(1).stack_sync > StackSync.FULL / 2 and StackSync.aura(p(1)) > 0.2 and Stacking.power_factor(p(0)) > lone
+		and p(0).speed_mult() > 1.1, "running the same way as the bottom builds the stack's sync: a glow, more speed and jump (%d)" % p(1).stack_sync)
+	var sync_was := p(1).stack_sync
+	press(0, RUN | J, 1.0)
+	await ticks(3)
+	press(1, RUN | J, 1.0)
+	await ticks(2)
+	check(p(1).carrier == p(0) and p(1).stack_sync >= mini(sync_was + StackSync.PULSE - 10, StackSync.FULL),
+		"a rider jumping a moment after the bottom jumps with it: in sync, it stays on")
+	press(0, RUN, 1.0)
+	press(1, RUN, 1.0)
+	await until(func() -> bool: return p(0).grounded, 120)
+	await ticks(20)
+	press(1, J, 1.0)
+	await ticks(2)
+	press(1, 0)
+	check(p(1).carrier == p(0), "a rider's own jump waits a moment (the bottom might jump too)...")
+	await ticks(StackSync.WINDOW + 2)
+	check(p(1).carrier == null and p(0).speed_mult() == 1.0 and Stacking.power_factor(p(0)) == 1.0,
+		"...then it leaps off as before (and the bottom, alone, has no stack power)")
+	press(0, 0)
+	await until(func() -> bool: return p(1).grounded or p(1).carrier != null, 120)
+	Stacking.attach(p(1), p(0), 0.0)
+	await ticks(20)
+	for i in StackSync.WINDOW + 4:  # (a new press every other tick)
+		press(1, J if i % 2 == 0 else 0)
+		await ticks(1)
+	check(p(1).carrier == null, "a rider mashing jump still gets off")
+	press(1, 0)
+
+	var solo_kick := _kick_of(1)
+	check(solo_kick > 1.0 and is_equal_approx(_kick_of(9), solo_kick), "a jump in sync is one kick, however tall the stack (%.2f)" % solo_kick)
 
 	print("== towers")
 	await boot(3)
@@ -182,6 +245,7 @@ func _run() -> void:
 	check(p(1).carrier == p(0), "falling onto a head without jump = ride")
 	await ticks(20)
 	press(1, J); await ticks(1); press(1, 0); await ticks(2)
+	await until(func() -> bool: return p(1).carrier == null, StackSync.WINDOW + 2)  # (it waits for the bottom's own)
 	check(p(1).carrier == null and p(1).velocity.y < 0.0, "jump while riding jumps off")
 	await ticks(80)
 	p(1).place(p(0).position + Vector2(0, -160), false)
@@ -197,6 +261,7 @@ func _run() -> void:
 	p(1).place(p(0).position + Vector2(0, -160), false)
 	await ticks(40)
 	press(1, SPIN); await ticks(1); press(1, 0); await ticks(2)
+	await until(func() -> bool: return p(1).carrier == null, StackSync.WINDOW + 2)  # (it waits for the bottom's own)
 	check(p(1).carrier == null and absf(p(1).velocity.x) > 100.0, "spin while riding dismounts sideways")
 
 	print("== level objects")

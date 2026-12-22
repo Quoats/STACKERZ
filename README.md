@@ -2841,3 +2841,16 @@ are saved in the progress file's "achievements" section.
 
 - **Praying at chapels is now Experimental too**: kneeling to pray, the lantern and repenting at a chapel only happen with the Experimental game rule on, and so do the shadows the lantern drives off. Off, a sin is still written in the Book but never blocks a level, pipe or fast travel, and it reminds you "If we confess our sins, he is faithful and just to forgive us." Crosses, verses, scrolls, fruit, the Armor of God, the Deceiver and the Great White Throne stay for everyone, and chapels are still a safe place.
 - **Faster islands**: the Great White Throne, chapels and shop stalls are each drawn as one or two pieces instead of dozens, a few hundred fewer draw calls on World 1 (most felt in the browser and on phones).
+
+## v124 notes
+
+- **Stacks are powerful now**: the more players on a stack, the faster it runs and rolls and the higher it jumps (it used to jump lower). In levels and on the islands.
+- **Move as one**: riders who hold the same way as the player at the bottom, and press the same jumps, rolls, spins and pounds at about the same moment, build up the stack's sync. A glow in the stack's mixed colours grows round everyone, and the whole stack gets faster and jumps higher. A jump or roll pressed together gets an extra kick. A rider's own jump off the stack now waits about an eighth of a second, so jumping together keeps you on.
+- **Towers that bend**: riders run in step with the bottom and jump when it does, and they sway: thrown back as it sprints off, forward as it brakes, and leaning whichever way they hold.
+- **A warm voice reads aloud**: verses, finds and the Great White Throne are read by a recorded natural voice, the same on every computer and phone, instead of the computer's own.
+- **Collectables**: a new inventory tab with everything there is to find: crowns, seeds, green coins, green crowns, verse scrolls, the fruit of the Spirit and the Armor of God. Each has its name, description and count, greyed out until you find it, with a bar for the whole game.
+- **Finds held up high**: scrolls, fruit and armor are held overhead like crowns and seeds.
+- **Splitscreen zoom**: zooming your own view no longer nudges anyone else's, and players zoomed very differently each keep their own part of the screen, even side by side. When it's too packed for another part, a magnifying lens shows whoever's left out.
+- **The inventory button in the lobby** (Tab, View, Minus) opens your little inventory; hold it for the full one.
+- **Hats and costumes look the same in 2D and 3D**: the same colours, size and angle, with brighter gold and chrome. Outlines are the same width in all three art styles.
+- **Experimental off hides everything**: Light and Dark coins no longer show in the editors, and the Book counts good deeds and sins.

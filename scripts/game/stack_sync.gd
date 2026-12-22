@@ -1,0 +1,179 @@
+class_name StackSync extends RefCounted
+
+## Stacks in sync, in the levels (Player) and on the islands (MapPlayer) alike. STACKERZ: the more of you on a
+## stack the more power it has, and riders who move as one with the bottom - holding the same way, pressing the
+## same jumps, rolls, spins and pounds as it does (within WINDOW ticks either side) - build up the stack's sync,
+## which makes all of it run faster, jump higher and roll further. Like synced pounds, but always on, with no words
+## on screen: a glow in the stack's colours grows round them as it builds (aura(), presentation).
+## A rider's own jump or spin waits WINDOW ticks before it leaps off, so a press a moment ahead of the bottom's
+## counts as in sync (and they stay on). The sim's: ints, on the same tick on every machine.
+
+const WINDOW := 8           # ticks: presses this close together are one press
+const FULL := 240           # a rider's sync, full (about 4 s of moving as one)
+const PULSE := 45           # a press in sync
+const MISS := 15            # the bottom pressed and this rider didn't follow
+const ACTIONS: Array[int] = [InputFrame.JUMP, InputFrame.CROUCH, InputFrame.SPIN, InputFrame.POUND]
+const RIDER_SPEED := 0.04   # each rider: this much faster (more players, more power)...
+const RIDER_SPEED_MAX := 0.16
+const RIDER_JUMP := 0.03    # ...and this much higher
+const RIDER_JUMP_MAX := 0.12
+const SYNC_SPEED := 0.2     # all of them fully in sync: this much faster again...
+const SYNC_JUMP := 0.12     # ...and higher
+const KICK := 0.08          # a jump or roll pressed in sync: that move this much stronger at once
+
+static var now := 0         # this tick (set by tick(), before anyone steps)
+
+
+## Every tick, before the players step: who pressed what, and each rider's sync with its stack's bottom.
+static func tick(players: Array, t: int) -> void:
+	now = t
+	for p in players:
+		for i in ACTIONS.size():
+			if _just(p, i):
+				p.sync_press[i] = t
+	for b in players:
+		if b.carrier != null:
+			continue
+		if b.carried == null:
+			b.stack_sync = 0
+			continue
+		var r = b.carried
+		var sum := 0
+		var n := 0
+		while r != null:
+			_rider(b, r, t)
+			sum += int(r.stack_sync)
+			n += 1
+			r = r.carried
+		b.stack_sync = sum / maxi(n, 1)  # (the bottom's: the stack's, for its glow)
+
+
+## After the players step, each tick: a press in sync makes the move it started stronger (sync_kick) - once for each
+## of the bottom's presses, so a stack of twelve isn't thrown into the sky twelve times over.
+static func after(players: Array) -> void:
+	for b in players:
+		if int(b.sync_kicks) == 0:
+			continue
+		for i in ACTIONS.size():
+			if int(b.sync_kicks) & (1 << i) != 0 and int(b.sync_hit[i]) != int(b.sync_press[i]):
+				b.sync_hit[i] = b.sync_press[i]
+				b.sync_kick(ACTIONS[i])
+		b.sync_kicks = 0
+
+
+static func _just(p, i: int) -> bool:
+	var f: InputFrame = p.input
+	return f.just(ACTIONS[i]) or (i == 3 and f.just(InputFrame.DOWN))
+
+
+static func _rider(b, r, t: int) -> void:
+	var d := 0
+	var bd: Vector2 = b.sync_dir()
+	var rd: Vector2 = r.sync_dir()
+	if bd != Vector2.ZERO:
+		var dot := bd.dot(rd)
+		d += 1 if dot > 0.7 else (-1 if dot > -0.2 else -3)
+		if dot > 0.7 and b.input.is_held(InputFrame.RUN) == r.input.is_held(InputFrame.RUN):
+			d += 1
+	elif rd != Vector2.ZERO:
+		d -= 1
+	for i in ACTIONS.size():
+		var bt: int = b.sync_press[i]
+		var rt: int = r.sync_press[i]
+		if bt > int(r.sync_hit[i]) and absi(bt - rt) <= WINDOW and (bt == t or rt == t):
+			r.sync_hit[i] = bt
+			r.sync_wait[i] = 0  # (pressed with the bottom: the rider stays on)
+			d += PULSE
+			b.sync_kicks |= 1 << i  # (once a press, however many are with it: after() gives it)
+		elif bt == t - WINDOW - 1 and bt > int(r.sync_hit[i]):
+			d -= MISS
+	r.stack_sync = clampi(int(r.stack_sync) + d, 0, FULL)
+
+
+## A rider pressed action `i` (or didn't: `pressed` false): true when it's time to really leap off - WINDOW ticks
+## after a press the bottom didn't make too. A press with the bottom's (just before, or in the next WINDOW) stays on.
+static func rider_goes(r, i: int, pressed: bool) -> bool:
+	if pressed and int(r.sync_wait[i]) == 0:  # (pressed again while it waits: still the first press's wait, or
+		# someone mashing the button would never get off)
+		var b = r
+		while b.carrier != null:
+			b = b.carrier
+		if int(b.sync_press[i]) >= now - WINDOW:
+			return false
+		r.sync_wait[i] = WINDOW
+		return false
+	if int(r.sync_wait[i]) > 0:
+		r.sync_wait[i] = int(r.sync_wait[i]) - 1
+		return int(r.sync_wait[i]) == 0
+	return false
+
+
+## A stack's sync, 0 (none) to 1 (every rider fully in step), read off its bottom.
+static func level(b) -> float:
+	var r = b.carried
+	var sum := 0
+	var n := 0
+	while r != null:
+		sum += int(r.stack_sync)
+		n += 1
+		r = r.carried
+	return float(sum) / float(FULL * maxi(n, 1)) if n > 0 else 0.0
+
+
+static func riders(b) -> int:
+	var n := 0
+	var r = b.carried
+	while r != null:
+		n += 1
+		r = r.carried
+	return n
+
+
+## How much faster the bottom of a stack runs and rolls (1 alone, or riding).
+static func speed_power(p) -> float:
+	if p.carrier != null or p.carried == null:
+		return 1.0
+	return (1.0 + minf(RIDER_SPEED * riders(p), RIDER_SPEED_MAX)) * (1.0 + SYNC_SPEED * level(p))
+
+
+## How much higher the bottom of a stack jumps (1 alone).
+static func jump_power(p) -> float:
+	if p.carrier != null or p.carried == null:
+		return 1.0
+	return (1.0 + minf(RIDER_JUMP * riders(p), RIDER_JUMP_MAX)) * (1.0 + SYNC_JUMP * level(p))
+
+
+## How much of its own sway each rider adds to the tower's bend: all of it on a small stack, less on a tall one
+## (it bends, it never curls over). Presentation.
+static func sway_share(p) -> float:
+	var b = p
+	while b.carrier != null:
+		b = b.carrier
+	return minf(1.0, 2.5 / float(maxi(riders(b), 1)))
+
+
+# --- Presentation ------------------------------------------------------------------------------------------
+
+## How bright `p`'s sync glow is, 0..1 (a rider: its own sync; the bottom: the stack's). Presentation.
+static func aura(p) -> float:
+	if p.carrier == null and p.carried == null:
+		return 0.0
+	return smoothstep(0.12, 1.0, float(p.stack_sync) / float(FULL))
+
+
+## The glow's colour: the whole stack's colours mixed, so everyone in it shines the same. Presentation.
+static func aura_color(p) -> Color:
+	var b = p
+	while b.carrier != null:
+		b = b.carrier
+	var c := Color(0, 0, 0)
+	var n := 0
+	while b != null:
+		c += Session.look_color(int(b.color))
+		n += 1
+		b = b.carried
+	c = c / float(maxi(n, 1))
+	c.a = 1.0
+	var mix: Color = c.lightened(0.25)
+	# (mixed colours go brown: the same hue, bright and clear)
+	return Color.from_hsv(mix.h, clampf(mix.s * 1.4, 0.5, 0.9), 1.0)

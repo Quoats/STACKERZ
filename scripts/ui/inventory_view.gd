@@ -284,7 +284,7 @@ func _build_collect() -> Control:
 	words.add_child(_col_name)
 	_col_desc = UiKit.text(22)
 	_col_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_col_desc.custom_minimum_size = Vector2(width - 170, 84)
+	_col_desc.custom_minimum_size = Vector2(width - 170, 124)
 	words.add_child(_col_desc)
 	var grid := GridContainer.new()
 	grid.columns = MapMenus.Inventory.GRID_COLS
@@ -314,27 +314,26 @@ func _build_collect() -> Control:
 func _refresh_collect() -> void:
 	var list := Collectables.list(menu.slot)
 	var cells: Array = _cells[MapMenus.Inventory.Tab.COLLECT]
-	var found := 0
+	var pr := Collectables.progress(menu.slot)
 	for k in mini(cells.size(), list.size()):
 		var got := bool(list[k].found)
-		found += int(got)
 		_mark(cells[k], k == menu.sel, false, false)
 		(cells[k].icon as CanvasItem).modulate = Color.WHITE if got else Color(0.3, 0.3, 0.36, 0.75)  # (greyed: not found yet)
-	_col_bar.max_value = maxi(list.size(), 1)
-	_col_bar.value = found
-	_col_count.text = "%d / %d found" % [found, list.size()]
+	_col_bar.max_value = maxi(pr.y, 1)
+	_col_bar.value = pr.x
+	_col_count.text = "%d / %d found" % [pr.x, pr.y]
 	if list.is_empty():
 		return
 	var e: Dictionary = list[clampi(menu.sel, 0, list.size() - 1)]
 	var got := bool(e.found)
 	_col_icon.texture = e.icon
 	_col_icon.modulate = Color.WHITE if got else Color(0.3, 0.3, 0.36, 0.8)
-	_col_group.text = str(e.group) + ("" if got else "  -  not found yet")
+	_col_group.text = str(e.group) + ("  -  not found yet" if not got else "  -  found" if int(e.need) == 1 else "  -  %d / %d found" % [e.have, e.need])
 	_col_name.text = str(e.name)
 	_col_name.add_theme_color_override("font_color", Color.GOLD if got else Color(0.6, 0.62, 0.7))
 	_col_desc.text = str(e.desc)
 	_col_desc.modulate = Color.WHITE if got else Color(1, 1, 1, 0.6)
-	_info.text = "%d%% of the game's collectables found" % roundi(100.0 * found / maxf(list.size(), 1.0))
+	_info.text = "%d%% of the game's collectables found" % floori(100.0 * pr.x / maxf(pr.y, 1.0))
 	_refresh_hints("")
 
 

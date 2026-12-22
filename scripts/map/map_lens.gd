@@ -37,8 +37,8 @@ func step(dt: float) -> void:
 	if on:  # (nearest first: who's likeliest to matter)
 		var away: Array[MapPlayer] = []
 		for p: MapPlayer in host.players:
-			if framed.has(p) or p.out or not p.visible:
-				continue
+			if (framed.has(p) and not host.split.dropped.has(p.slot)) or p.out or not p.visible:
+				continue  # (one of ours too, when the screen's too packed to split for them: a lens)
 			if host.split.on_screen(p.global_position + Vector3(0, 0.5, 0)) == Vector2.INF:
 				away.append(p)
 		var cam: Camera3D = host.camera

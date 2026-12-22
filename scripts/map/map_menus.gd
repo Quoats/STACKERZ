@@ -442,7 +442,7 @@ class Inventory extends MapMenu:
 				var pr := Collectables.progress(slot)
 				out.append("Found %d / %d" % [pr.x, pr.y])
 				if sel >= 0 and sel < l.size():
-					out.append("%s%s: %s" % [l[sel].name, "" if l[sel].found else " (not found yet)", l[sel].desc])
+					out.append("%s (%d / %d): %s" % [l[sel].name, l[sel].have, l[sel].need, l[sel].desc])
 		if tab != Tab.POWERS and Favourites.has(slot, fav_key(tab, sel)):
 			out.append("(a favourite)")
 		return out

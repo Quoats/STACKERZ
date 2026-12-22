@@ -3002,6 +3002,7 @@ func _combos() -> void:
 	await until(func() -> bool: return p(0).carrier != null, 60)
 	await ticks(5)
 	press(0, SPIN); await ticks(1); press(0, 0)
+	await until(func() -> bool: return p(0).carrier == null, StackSync.WINDOW + 2)  # (it waits for the bottom's own spin)
 	check(p(0).carrier == null and absf(p(0).velocity.x) > 100.0 and p(0).velocity.y < 0.0, "spin dismounts sideways")
 	await until(func() -> bool: return p(0).grounded, 90)
 

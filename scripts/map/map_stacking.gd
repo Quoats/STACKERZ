@@ -62,13 +62,9 @@ static func same_stack(a: MapPlayer, b: MapPlayer) -> bool:
 	return bottom_of(a) == bottom_of(b)
 
 
-static func weight_factor(p: MapPlayer) -> float:
-	var count := 0
-	var rider := p.carried
-	while rider != null:
-		count += 1
-		rider = rider.carried
-	return Stacking.carry_weight(count)
+## STACKERZ: the more on the stack (and the more in sync), the stronger its jump (StackSync, as in 2D).
+static func power_factor(p: MapPlayer) -> float:
+	return StackSync.jump_power(p)
 
 
 static func on_grab(p: MapPlayer, players: Array[MapPlayer]) -> bool:
@@ -144,6 +140,7 @@ static func detach(rider: MapPlayer, launch: Vector3) -> void:
 	rider.climb_t = 0.0
 	rider.climb_dur = 0.0
 	rider.pickup_cd = PICKUP_COOLDOWN
+	rider.sync_wait.fill(0)
 	_sync_stack_presentation(base)
 	_sync_stack_presentation(rider)
 

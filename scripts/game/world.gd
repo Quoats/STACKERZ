@@ -1209,12 +1209,14 @@ func _tick(dt: float) -> void:
 			Stacking.on_grab(p, free)
 			if had == null and p.carried == null and p.mount == "" and p.carrier == null:
 				_lift_prop(p)  # nobody to pick up: a rock or a pot, if one's at your feet
+	StackSync.tick(free, tick_count)  # (who's in step on each stack: before anyone moves)
 	for p in free:
 		if p.carrier != null:
 			p.step_carried(dt)
 	for p in free:
 		if p.carrier == null:
 			p.step(dt)
+	StackSync.after(free)
 	for t in twins:
 		if not t.dead and not t.twin_away:
 			t.step(dt)
@@ -4037,7 +4039,8 @@ func state_values() -> PackedFloat64Array:
 			p.pound, p.pound_t, p.dizzy_t, p.mount.hash(), p.flutter_t, int(p.ladder), p.wind, int(p.air_roll), p.pound_tick, p.sync_tick,
 			p.power_cd, p.dash_t, int(p.dashed), p.last_ground.x, p.last_ground.y, p.paddle_t,
 			p.knock_t, p.last_hit_by, p.last_hit_t, p.wall_dir, p.wall_side, p.wall_t, p.wall_lock, p.kicked_side, p.jet_fuel, int(p.jet_on),
-			p.roll_jump_t, p.pound_land_t, int(p.pound_run), int(p.pound_jump_armed), p.bonk_t, p.spin_age, int(p.spin_hold), int(p.stun_on_land)]))
+			p.roll_jump_t, p.pound_land_t, int(p.pound_run), int(p.pound_jump_armed), p.bonk_t, p.spin_age, int(p.spin_hold), int(p.stun_on_land),
+			p.stack_sync, p.sync_wait[0] + p.sync_wait[2] * 16]))
 	for e in entities:
 		e.snapshot(v)
 	for t in twins:

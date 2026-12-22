@@ -40,6 +40,14 @@ var invuln := 0.0
 var thrown := false
 var carrier: Player = null  # who I am standing on / held by
 var carried: Player = null  # who is on my head
+var stack_sync := 0          # on a stack: how in step with its bottom (StackSync; the bottom's: the stack's)
+var sync_press := PackedInt32Array([-1000, -1000, -1000, -1000])  # the tick each of StackSync.ACTIONS was last pressed
+var sync_hit := PackedInt32Array([-1000, -1000, -1000, -1000])    # the bottom's press each was last matched with
+var sync_kicks := 0          # the bottom's presses matched this tick (bits; StackSync.after)
+var sync_wait := PackedInt32Array([0, 0, 0, 0])  # a rider's jump / spin waiting to see if the bottom presses it too
+var _lean := 0.0             # a rider's sway on the stack, and how fast it's swaying (presentation)
+var _lean_v := 0.0
+var _lean_bv := 0.0          # (the bottom's speed last frame: how hard it sped up or braked)
 var climb_t := 0.0
 var climb_dur := 0.0
 var climb_from := Vector2.ZERO
@@ -927,7 +935,10 @@ func step_carried(_dt: float) -> void:
 	wall_dir = 0
 	if absf(input.move_x) > 0.2:
 		facing = 1 if input.move_x > 0.0 else -1
-	var wants_jump := input.just(InputFrame.JUMP) or (head_grace > 0.0 and input.is_held(InputFrame.JUMP))
+	# (a jump or spin waits a moment: pressed with the bottom's, it's in sync and they stay on - StackSync)
+	var go_jump := StackSync.rider_goes(self, 0, input.just(InputFrame.JUMP))
+	var go_spin := StackSync.rider_goes(self, 2, input.just(InputFrame.SPIN))
+	var wants_jump := go_jump or (head_grace > 0.0 and input.is_held(InputFrame.JUMP))
 	if wants_jump:
 		var base_vx := carrier.velocity.x
 		Stacking.detach(self, Vector2(base_vx + input.move_x * Tuning.WALK_SPEED * 0.5,
@@ -936,7 +947,7 @@ func step_carried(_dt: float) -> void:
 		jump_t = 0.0
 		buffer_t = 0.0
 		Vfx.sound(&"jump", position, color, 1.0, facing)
-	elif input.just(InputFrame.SPIN):
+	elif go_spin:
 		Stacking.dismount(self)
 
 
@@ -1086,13 +1097,13 @@ func _swim_stroke() -> void:
 		_set_mode(Mode.NORMAL)
 	var leap := not level.in_water(position - Vector2(0, Tuning.SWIM_PROBE + Tuning.SWIM_LEAP_ROOM))
 	if leap:
-		velocity.y = Tuning.SWIM_LEAP * jump_mult() * Stacking.weight_factor(self)
+		velocity.y = Tuning.SWIM_LEAP * jump_mult() * Stacking.power_factor(self)
 	else:  # underwater: a stroke the way the stick points (up if it's let go)
 		var aim := Vector2(input.move_x, input.move_y)
 		if aim.length() < 0.3:
 			aim = Vector2(0, -1)
 		aim = aim.normalized()
-		velocity.y = absf(Tuning.SWIM_STROKE) * aim.y * Stacking.weight_factor(self)
+		velocity.y = absf(Tuning.SWIM_STROKE) * aim.y * Stacking.power_factor(self)
 		velocity.x += Tuning.SWIM_STROKE_SIDE * aim.x
 	jumps_used = 1 if leap else 0
 	jump_t = 0.0 if leap else -1.0  # a leap is cut short like a jump; a stroke isn't
@@ -1183,7 +1194,7 @@ func _roll_jump() -> void:
 	var sp := maxf(absf(velocity.x), Tuning.ROLL_SPEED) * Tuning.ROLL_JUMP_BOOST
 	_set_mode(Mode.NORMAL)
 	velocity.x = facing * minf(sp, maxf(Tuning.ROLL_JUMP_MAX, absf(velocity.x)))
-	velocity.y = Tuning.ROLL_JUMP_VELOCITY * jump_mult() * Stacking.weight_factor(self)
+	velocity.y = Tuning.ROLL_JUMP_VELOCITY * jump_mult() * Stacking.power_factor(self)
 	break_chain()
 	air_jumped = false
 	jumps_used = 1
@@ -1387,7 +1398,7 @@ func _try_jump() -> void:
 			v = Tuning.CHAIN_JUMP_3
 	else:
 		break_chain()
-	velocity.y = v * jump_mult() * Stacking.weight_factor(self)
+	velocity.y = v * jump_mult() * Stacking.power_factor(self)
 	jumps_used = maxi(jumps_used, 0) + 1
 	if jump_chain == 3:
 		jumps_used = max_jumps()  # the cartwheel is the finish: no air jump after it
@@ -1414,7 +1425,7 @@ func _variable_jump(dt: float) -> void:
 	if velocity.y >= 0.0:
 		jump_t = -1.0
 	elif not input.is_held(InputFrame.JUMP) and jump_t > Tuning.JUMP_MIN_HOLD:
-		var floor_v := Tuning.MIN_JUMP_VELOCITY * jump_mult() * Stacking.weight_factor(self)
+		var floor_v := Tuning.MIN_JUMP_VELOCITY * jump_mult() * Stacking.power_factor(self)
 		velocity.y = maxf(velocity.y * Tuning.JUMP_CUT, floor_v)
 		jump_t = -1.0
 
@@ -1542,7 +1553,23 @@ func speed_mult() -> float:
 		"": m *= Tuning.PADDLE_SPEED if swim else 1.0  # treading water
 	if in_water:
 		m *= Tuning.SWIM_SPEED
-	return m
+	return m * StackSync.speed_power(self)  # (the bottom of a stack: faster with every rider, more so in sync)
+
+
+## Which way this player holds (StackSync compares a rider's with its bottom's).
+func sync_dir() -> Vector2:
+	return Vector2(signf(input.move_x), 0.0) if absf(input.move_x) > 0.3 else Vector2.ZERO
+
+
+## A press in sync on this stack (its bottom): the move it made, stronger at once. The sim's.
+func sync_kick(action: int) -> void:
+	if action == InputFrame.JUMP and velocity.y < 0.0:
+		velocity.y *= 1.0 + StackSync.KICK
+	elif action == InputFrame.CROUCH and mode == Mode.ROLL:
+		velocity.x *= 1.0 + StackSync.KICK
+	else:
+		return
+	Vfx.spawn("sparkle", position + Vector2(0, Tuning.FEET_Y), color)
 
 
 ## Moon Boots: low gravity.
@@ -1800,6 +1827,14 @@ func place(pos: Vector2, give_invuln: bool) -> void:
 
 func _process(delta: float) -> void:
 	sprite.flip_h = facing < 0
+	if _sprite_home == Vector2.ZERO:
+		_sprite_home = sprite.position
+	if carrier == null and stack_shift + Vector2(stack_tilt, _lean) != Vector2.ZERO:  # (off the stack: stood straight again)
+		_lean = 0.0
+		_lean_v = 0.0
+		stack_tilt = 0.0
+		stack_shift = Vector2.ZERO
+		sprite.position = _sprite_home
 	if ladder:  # hand over hand: flip back and forth while moving
 		if velocity.length() > 10.0:
 			_climb_anim += delta
@@ -1861,6 +1896,8 @@ func _process(delta: float) -> void:
 	elif anim == &"swim":  # underwater: the body turned the way you're swimming (presentation)
 		var tilt := clampf(atan2(velocity.y, absf(velocity.x) + 60.0), -1.2, 1.2) * facing
 		sprite.rotation = tilt
+	if carrier != null:
+		_stack_pose(delta)
 	if dead:
 		visible = dead_pop
 		sprite.rotation = 0.0
@@ -2137,11 +2174,43 @@ func _have(anim: StringName, instead: StringName) -> StringName:
 	return anim if sprite.sprite_frames != null and sprite.sprite_frames.has_animation(anim) else instead
 
 
+## On a stack (presentation): in step with the bottom's run (the same frame), swaying on a spring - left behind
+## as it speeds off or brakes, leaning the way the rider holds - and the tower bending with every sway below.
+const LEAN_INERTIA := 0.00011   # radians per px/s^2 the bottom speeds up or brakes
+const LEAN_HOLD := 0.14         # leaning the way the rider holds (into the run: in sync, it stands tall)
+const LEAN_SPRING := 70.0
+const LEAN_DAMP := 7.0
+const LEAN_MAX := 0.45
+var _sprite_home := Vector2.ZERO
+var stack_tilt := 0.0            # how far over it leans with everyone under it, and where that puts it (its picture)
+var stack_shift := Vector2.ZERO
+
+
+func _stack_pose(delta: float) -> void:
+	var b := Stacking.bottom_of(self)
+	var dt := maxf(delta, 0.001)
+	var acc := (b.velocity.x - _lean_bv) / dt
+	_lean_bv = b.velocity.x
+	var want := clampf(-acc * LEAN_INERTIA, -LEAN_MAX, LEAN_MAX) + input.move_x * LEAN_HOLD
+	_lean_v += ((want - _lean) * LEAN_SPRING - _lean_v * LEAN_DAMP) * dt
+	_lean = clampf(_lean + _lean_v * dt, -LEAN_MAX, LEAN_MAX)
+	# (its carrier's own bend, worked out on its turn: at most a frame old)
+	stack_tilt = carrier.stack_tilt + _lean * StackSync.sway_share(self)
+	stack_shift = carrier.stack_shift + Tuning.HEAD_OFFSET.rotated(carrier.stack_tilt) - Tuning.HEAD_OFFSET
+	sprite.rotation += stack_tilt
+	sprite.position = _sprite_home.rotated(stack_tilt) + stack_shift
+	if sprite.animation == b.sprite.animation and sprite.sprite_frames != null \
+			and b.sprite.frame < sprite.sprite_frames.get_frame_count(sprite.animation):
+		sprite.frame = b.sprite.frame  # (step for step with the bottom)
+
+
 func _pick_animation() -> StringName:
 	if ladder:
 		return &"jump"
-	if carrier != null:
+	if carrier != null:  # (riding: moving as one with the bottom - its run, its jump)
 		var bottom := Stacking.bottom_of(self)
+		if not bottom.grounded:
+			return &"jump" if bottom.velocity.y < 0.0 else _have(&"fall", &"jump")
 		var s := absf(bottom.velocity.x)
 		return &"run" if s > Tuning.RUN_ANIM_SPEED else (&"walk" if s > 10.0 else &"idle")
 	if bonk_t > 0.0:

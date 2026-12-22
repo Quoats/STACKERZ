@@ -100,6 +100,16 @@ var jump_chain := 0
 var chain_t := 0.0
 var carrier: MapPlayer = null
 var carried: MapPlayer = null
+var stack_sync := 0          # on a stack: how in step with its bottom (StackSync; the bottom's: the stack's)
+var sync_press := PackedInt32Array([-1000, -1000, -1000, -1000])  # the tick each of StackSync.ACTIONS was last pressed
+var sync_hit := PackedInt32Array([-1000, -1000, -1000, -1000])    # the bottom's press each was last matched with
+var sync_kicks := 0          # the bottom's presses matched this tick (bits; StackSync.after)
+var sync_wait := PackedInt32Array([0, 0, 0, 0])  # a rider's jump / spin waiting to see if the bottom presses it too
+var _lean := 0.0             # a rider's sway on the stack, and how fast it's swaying (presentation)
+var _lean_v := 0.0
+var _lean_bv := 0.0          # (the bottom's speed last frame: how hard it sped up or braked)
+var _sync_on := false       # its sync glow on the figure (presentation)
+var _sync_glow: ShaderMaterial
 var climb_from := Vector3.ZERO
 var climb_t := 0.0
 ## On a ladder (MapThings "ladder"): {at, toward, top_y, base_y}; {} when not.
@@ -534,7 +544,7 @@ func _swim_stroke(f: InputFrame) -> void:
 	buffer_t = 0.0
 	coyote_t = 0.0
 	if surfaced:
-		velocity.y = -Tuning.SWIM_LEAP * MAP_SCALE * jump_mult() * MapStacking.weight_factor(self)
+		velocity.y = -Tuning.SWIM_LEAP * MAP_SCALE * jump_mult() * MapStacking.power_factor(self)
 		jumps_used = 1
 		jump_t = 0.0
 		cutting = true
@@ -602,7 +612,25 @@ func speed_mult() -> float:
 	match mount:
 		"yak": m *= Tuning.YAK_SPEED
 		"horse": m *= Tuning.HORSE_SPEED
-	return m
+	return m * StackSync.speed_power(self)  # (the bottom of a stack: faster with every rider, more so in sync)
+
+
+## Which way this player wants to go, on the ground (StackSync compares a rider's with its bottom's).
+func sync_dir() -> Vector2:
+	var w := Vector2(wish.x, wish.z)
+	return w.normalized() if w.length() > 0.3 else Vector2.ZERO
+
+
+## A press in sync on this stack (its bottom): the move it made, stronger at once (as Player). The sim's.
+func sync_kick(action: int) -> void:
+	if action == InputFrame.JUMP and velocity.y > 0.0:
+		velocity.y *= 1.0 + StackSync.KICK
+	elif action == InputFrame.CROUCH and mode == Mode.ROLL:
+		velocity.x *= 1.0 + StackSync.KICK
+		velocity.z *= 1.0 + StackSync.KICK
+	else:
+		return
+	Vfx.spawn("sparkle", global_position, color)
 
 
 func grav_mult() -> float:
@@ -769,9 +797,13 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 	catch_t = maxf(catch_t - dt, 0.0)
 	throw_t = maxf(throw_t - dt, 0.0)
 	if carrier != null:
-		if not frozen and f.just(InputFrame.JUMP):
+		wish = dir if not frozen else Vector3.ZERO
+		# (a jump or spin waits a moment: pressed with the bottom's, it's in sync and they stay on - StackSync)
+		var go_jump := StackSync.rider_goes(self, 0, not frozen and f.just(InputFrame.JUMP))
+		var go_spin := StackSync.rider_goes(self, 2, not frozen and f.just(InputFrame.SPIN))
+		if go_jump:
 			MapStacking.dismount(self, dir)
-		elif not frozen and f.just(InputFrame.SPIN):
+		elif go_spin:
 			MapStacking.dismount(self, dir, true)
 		return
 	if not ladder.is_empty():
@@ -972,7 +1004,7 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 	_sprinting = sprint
 	if pound == Pound.NONE and cutting and velocity.y > 0.0 and not f.is_held(InputFrame.JUMP) \
 			and (jump_t < 0.0 or jump_t > Tuning.JUMP_MIN_HOLD):
-		velocity.y = maxf(velocity.y * JUMP_CUT, MIN_JUMP * MapStacking.weight_factor(self))
+		velocity.y = maxf(velocity.y * JUMP_CUT, MIN_JUMP * MapStacking.power_factor(self))
 		cutting = false
 	if velocity.y <= 0.0 or not f.is_held(InputFrame.JUMP):
 		cutting = false
@@ -1132,7 +1164,7 @@ func _jump(dir: Vector3, from_ground: bool, f: InputFrame) -> void:
 		pound_land_t = 0.0
 		jump_chain = 0
 		chain_t = 0.0
-		velocity.y = POUND_JUMP * MapStacking.weight_factor(self)
+		velocity.y = POUND_JUMP * MapStacking.power_factor(self)
 		jumps_used = 1
 		jump_t = 0.0
 		coyote_t = 0.0
@@ -1147,7 +1179,7 @@ func _jump(dir: Vector3, from_ground: bool, f: InputFrame) -> void:
 			and dir.length() > 0.25 and hv.normalized().dot(dir.normalized()) > 0.5
 		jump_chain = jump_chain + 1 if chaining else 1
 		chain_t = 0.0
-		velocity.y = JUMP * float(CHAIN_JUMPS[jump_chain - 1]) * MapStacking.weight_factor(self) * jump_mult()
+		velocity.y = JUMP * float(CHAIN_JUMPS[jump_chain - 1]) * MapStacking.power_factor(self) * jump_mult()
 		jumps_used = 1 if jump_chain < 3 else 2  # the cartwheel is the finish: no air jump after it
 		jump_t = 0.0
 		mode = Mode.NORMAL
@@ -1164,12 +1196,12 @@ func _jump(dir: Vector3, from_ground: bool, f: InputFrame) -> void:
 		jump_chain = 0
 		chain_t = 0.0
 		jump_t = -1.0
-		velocity.y = JUMP * MapStacking.weight_factor(self) * jump_mult()  # an air jump is as strong as a ground one
+		velocity.y = JUMP * MapStacking.power_factor(self) * jump_mult()  # an air jump is as strong as a ground one
 		if mount == "bat":  # (as Player) the bat's flaps
 			velocity.y = -Tuning.BAT_FLAP * MAP_SCALE
 			Vfx.sound(&"flutter", global_position, color, 1.0, facing)
 		elif mount == "" and has_power("parrot") and jumps_used > Tuning.MAX_JUMPS:  # (as Player) past your double jump,
-			velocity.y = -Tuning.PARROT_FLAP * MAP_SCALE * MapStacking.weight_factor(self) * jump_mult()  # the parrot's flaps
+			velocity.y = -Tuning.PARROT_FLAP * MAP_SCALE * MapStacking.power_factor(self) * jump_mult()  # the parrot's flaps
 			Vfx.sound(&"flutter", global_position, color, 1.3, facing)
 		elif mount == "camel":
 			Vfx.sound(&"flutter", global_position, color, 0.8, facing)
@@ -1206,7 +1238,7 @@ func _roll_jump() -> void:
 	var along := roll_dir if roll_dir.length() > 0.1 else face_dir
 	velocity.x = along.x * sp
 	velocity.z = along.z * sp
-	velocity.y = ROLL_JUMP * MapStacking.weight_factor(self)
+	velocity.y = ROLL_JUMP * MapStacking.power_factor(self)
 	mode = Mode.NORMAL
 	_set_collider_height(BODY_HEIGHT)
 	jumps_used = 1
@@ -1465,6 +1497,25 @@ func _update_team() -> void:
 			_set_glow(_team_glow)
 
 
+## In step on a stack: a glow in the stack's colours round the figure, growing with its sync (StackSync.aura).
+## Presentation. (Teams on, the team glow comes back once it fades.)
+func _sync_aura() -> void:
+	var a := StackSync.aura(self) if rig != null and not out else 0.0
+	var on := a > 0.02
+	if on != _sync_on:
+		_sync_on = on
+		if on and _sync_glow == null:
+			_sync_glow = ShaderMaterial.new()
+			_sync_glow.shader = RigModel.hull_shader()
+			_sync_glow.set_shader_parameter(&"push", (RigModel.OUTLINE[RigModel.Context.MAP][3] + 1.0) * PX)
+		_set_glow(_sync_glow if on else (_team_glow if _team_shown > 0 else null))
+	if on:
+		var c := StackSync.aura_color(self)
+		var pulse := 0.85 + 0.15 * sin(Time.get_ticks_msec() / 140.0)
+		_sync_glow.set_shader_parameter(&"color", Color(c.r, c.g, c.b, minf(0.25 + 0.7 * a, 0.95) * pulse))
+		_sync_glow.set_shader_parameter(&"width", 3.0 + 6.0 * a)
+
+
 func _set_glow(m: Material) -> void:
 	if rig == null:
 		return
@@ -1525,6 +1576,7 @@ func _show_bubble() -> void:
 
 func _process(_delta: float) -> void:
 	_update_team()
+	_sync_aura()
 	if _team_ring != null and _team_ring.visible and shadow != null:
 		_team_ring.global_position = shadow.global_position + Vector3(0, 0.005, 0)
 	visible = not out and not cam_hide and not dive_gone and (bubble or invuln <= 0.0 or cheer_t > 0.0 or int(invuln * 12.0) % 2 == 0)
@@ -1565,6 +1617,8 @@ func _process(_delta: float) -> void:
 		state = "ride"  # sat on its back, as in a level (the figure too: the rig's own ride pose)
 	elif carried != null and mode == Mode.ROLL:
 		state = "roll"  # rolling the whole stack along
+	elif carrier != null and not MapStacking.bottom_of(self).grounded():
+		state = "jump" if MapStacking.bottom_of(self).velocity.y > 0.0 else "fall"  # (riding: in the air with the stack)
 	elif carrier != null or carried != null:
 		state = "run" if hs > RUN * 0.8 else "walk" if hs > 0.3 else "idle"
 	elif pound == Pound.WINDUP:
@@ -1737,8 +1791,17 @@ func _fit_ground(dt: float) -> void:
 
 
 func _lean_rig(dt: float) -> void:
-	if carrier != null and is_instance_valid(carrier):  # (riding: leaning with whoever's under them, in step)
-		_lean_up = carrier._lean_up
+	if carrier != null and is_instance_valid(carrier):  # (riding: leaning with whoever's under them, and its own sway)
+		var b := MapStacking.bottom_of(self)
+		var hv := Vector2(b.velocity.x, b.velocity.z)
+		var acc := (hv.length() - _lean_bv) / maxf(dt, 0.001)
+		_lean_bv = hv.length()
+		var fwd := hv.normalized() if hv.length() > 0.1 else Vector2(b.face_dir.x, b.face_dir.z).normalized()
+		var hold := Vector2(wish.x, wish.z).dot(fwd)  # (holding the way it goes: leaning into it, in sync)
+		var want := clampf(-acc * 0.012, -0.4, 0.4) + hold * 0.12
+		_lean_v += ((want - _lean) * 70.0 - _lean_v * 7.0) * dt
+		_lean = clampf(_lean + _lean_v * dt, -0.45, 0.45)
+		_lean_up = (carrier._lean_up + Vector3(fwd.x, 0.0, fwd.y) * _lean * StackSync.sway_share(self)).normalized()
 	else:
 		var on := _ground_on
 		var want := lean_toward(ray.get_collision_normal()) if on else Vector3.UP

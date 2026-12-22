@@ -7,6 +7,8 @@ class_name StyleAudit
 
 
 static func is_ink_path(path: String) -> bool:
+	if path.get_file() in ["char_mat_ink.png", "mapchar_mat_ink.png"]:
+		return false  # (the players' sheets: every style reads these, for the same outline rings - SpriteLibrary._sheet)
 	return path.contains("/ink/") or path.get_file().get_basename().ends_with("_ink") or path.contains("_ink_") \
 		or path.contains("chests_ink")
 

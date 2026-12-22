@@ -66,7 +66,6 @@ var _name_editor: NameEditor   # (the same for typing a player's name)
 var _nav := PadNav.new()       # one player working the lobby menu and its panels (_nav_device)
 var _nav_device := NO_NAV
 var _nav_stack: Array[Control] = []  # the menu, then what it opened; the last one has the cursor
-var _view_held: Dictionary = {}      # device -> the View / Minus button down last frame
 var _page := ""                # "" the lobby, "front" the main menu, "online" Host / Join
 var _front: Control
 var _front_list: VBoxContainer
@@ -1368,16 +1367,42 @@ class InvHud extends RefCounted:
 		pass
 
 
-func _open_lobby_inventory(i: int) -> void:
-	if _inv_menu != null or _look_editor != null or _name_editor != null or Net.lobby[i].ready:
-		return
-	_end_pad_menu()
+var _mini: LobbyMini = null
+
+
+## Session.roster made from the lobby: what the inventories read and change.
+func _lobby_roster() -> Array:
 	var roster: Array = []
 	for k in Net.lobby.size():
 		var e: Dictionary = (Net.lobby[k] as Dictionary).duplicate(true)
 		e.slot = k
 		roster.append(e)
 	Session.roster.assign(roster)
+	return roster
+
+
+## The inventory button in the lobby: the little one out of their card, as in play (or straight to the full one with
+## the little menus turned off).
+func _open_mini_inventory(i: int, device: int) -> void:
+	if _inv_menu != null or _look_editor != null or _name_editor != null:
+		return
+	if not bool(Session.settings.get("mini_pause", true)):
+		_open_lobby_inventory(i)
+		return
+	_lobby_roster()
+	if _mini == null:
+		_mini = LobbyMini.new(self)
+		add_child(_mini)
+	_mini.open(i, device)
+
+
+func _open_lobby_inventory(i: int) -> void:
+	if _inv_menu != null or _look_editor != null or _name_editor != null or Net.lobby[i].ready:
+		return
+	_end_pad_menu()
+	if _mini != null:
+		_mini.mini.close_all()
+	var roster := _lobby_roster()
 	_inv_host = InvHost.new()
 	_inv_host.lobby = self
 	for e: Dictionary in roster:
@@ -1755,6 +1780,8 @@ func _on_join() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if _mini != null:
+		_mini.check()
 	if Net.in_round:
 		return
 	_anim_t += delta
@@ -1795,6 +1822,9 @@ func _physics_process(delta: float) -> void:
 		if typing and d < 0:
 			continue  # the keyboard is typing an address
 		var i := Net.slot_of(Net.my_peer(), d)
+		if _mini != null and i >= 0 and _mini.is_open(i):  # their little inventory: only they're in it
+			_mini.step(i, f, delta)
+			continue
 		if _look_editor != null and d == _look_editor.driver:
 			if _look_editor.nav(f, delta):
 				_close_look_editor()
@@ -2028,6 +2058,9 @@ func _handle(i: int, device: int, f: InputFrame) -> void:
 	if f.just(InputFrame.CROUCH) and not s.ready:
 		_open_look_editor(i, device)
 		return
+	if f.just(InputFrame.STORAGE) and not s.ready:  # the inventory key (Tab / View / Minus): the inventory, as in play
+		_open_mini_inventory(i, device)
+		return
 	if f.just(InputFrame.JUMP) and not s.ready:
 		Net.lobby_input(device, Net.READY)
 	elif f.just(InputFrame.BACK):
@@ -2047,11 +2080,6 @@ func _handle(i: int, device: int, f: InputFrame) -> void:
 		else:
 			_open_pad_menu(device)
 			return
-	if device >= 0:  # View / Minus: the menu, ready or not
-		var view := InputHub.joy_button(device, JOY_BUTTON_BACK)
-		if view and not _view_held.get(device, false):
-			_open_pad_menu(device)
-		_view_held[device] = view
 
 
 func _add_card() -> void:

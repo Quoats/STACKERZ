@@ -1,68 +1,111 @@
 class_name Collectables extends RefCounted
 
-## Every one-of-a-kind thing to find in the game, for the inventory's Collectables tab: the verse scrolls, the
-## fruit of the Spirit, the Armor of God, the crowns and each island's green crown. Each one:
-##   {group, name, desc, found, icon}  (icon: a Texture2D)
+## Everything there is to find in the game, for the inventory's Collectables tab: the crowns, seeds, green coins and
+## green crowns of each world, the verse scrolls, the fruit of the Spirit and the Armor of God. Each one:
+##   {group, name, desc, have, need, found, icon}  (have / need: how many of it, 1 for a one-off; found: any yet)
 ## Read from the save (Session): nothing here changes the game.
 
-const GROUPS: Array[String] = ["Verse scrolls", "Fruit of the Spirit", "The Armor of God", "Crowns", "Green crowns"]
+const GROUPS: Array[String] = ["Crowns", "Seeds", "Green coins", "Green crowns", "Verse scrolls", "Fruit of the Spirit",
+	"The Armor of God"]
 const PX := 64
+const SEEDS_PER_PLACE := 5          # in each level, and out on each island...
+const ISLE_SEEDS := {"Wild West": 2}  # ...but these (map_test checks it against the maps)
+const KEEP := 20                    # list() is worked out again this often (ticks): the menu asks all the time
 
-static var _names := {}   # map path -> its island's name
 static var _icons := {}   # icon key -> Texture2D
+static var _cache: Array[Dictionary] = []
+static var _cache_key := []
 
 
-## Every collectable, in GROUPS order, for `slot` (the crowns to wear are per player; the rest are the game's).
+## Every collectable, in GROUPS order, for `slot` (the world crowns are per player; the rest are the game's).
 static func list(slot: int) -> Array[Dictionary]:
+	var key := [slot, Engine.get_physics_frames() / KEEP]
+	if key != _cache_key:
+		_cache = _list(slot)
+		_cache_key = key
+	return _cache
+
+
+## "Wild West's", "Sunny Meadows'".
+static func _of(name: String) -> String:
+	return name + ("'" if name.ends_with("s") else "'s")
+
+
+static func _one(group: int, name: String, desc: String, have: int, need: int, icon: Texture2D) -> Dictionary:
+	return {group = GROUPS[group], name = name, desc = desc, have = mini(have, need), need = need, found = have > 0, icon = icon}
+
+
+static func _list(slot: int) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	var paths: Array = MapScreen.LAYOUT.keys()
+	var st: Dictionary = Session.progress()
+	var paths: Array = MapScreen.LAYOUT.keys()  # (the islands, in Session.WORLDS' order)
+	# The levels' and islands' gold, silver and bronze crowns, then each world's own.
+	var tiers := [0, 0, 0]
+	var isle_seeds := {}
+	for k: Variant in st:
+		if not st[k] is Dictionary:
+			continue
+		var e: Dictionary = st[k]
+		var isle := str(k).begins_with(Session.ISLE)
+		if isle or Session.LEVELS.has(str(k)):
+			for t in 3:
+				tiers[t] += int(int(e.get("medals", 0)) & (1 << t) != 0)
+		if isle and e.has("island"):
+			isle_seeds[int(e.island)] = int(isle_seeds.get(int(e.island), 0)) + mini(int(e.get("seeds", 0)), 1)
+	for t in 3:
+		var tier: String = Session.CROWN_TIERS[t]
+		out.append(_one(0, "%s crowns" % tier.capitalize(), "One %s crown is hidden in every level and on every island. The first one you find is yours to wear." % tier,
+			tiers[t], Session.LEVELS.size() + paths.size(), Hats.texture(Hats.index_of("crown_" + tier))))
+	var wearable := Session.hats_for(slot)
+	for id: String in Hats.WORLD_CROWNS:
+		var h := Hats.index_of(id)
+		out.append(_one(0, Hats.name_of(h), Hats.where_found(h) + " Once found, it's yours to wear.", int(wearable.has(h)), 1, Hats.texture(h)))
+	var seeds: Array[Dictionary] = []
+	var coins: Array[Dictionary] = []
+	var crowns: Array[Dictionary] = []
+	for w in Session.WORLDS.size():
+		var where := str(Session.WORLDS[w].name)
+		var levels: Array = Session.WORLDS[w].levels
+		var isle_place := CoinKinds.place_of_map(str(paths[w]))
+		var got := int(isle_seeds.get(w, 0))
+		var green := Session.green_count(isle_place)
+		var done := int(Session.has_green_crown(isle_place))
+		for l: String in levels:
+			var bits := int((st.get(l, {}) as Dictionary).get("seeds", 0))
+			for i in SEEDS_PER_PLACE:
+				got += int(bits & (1 << i) != 0)
+			green += Session.green_count(l)
+			done += int(Session.has_green_crown(l))
+		seeds.append(_one(1, str(Session.SEED_NAMES[w]), "%s seeds, in its levels and out on its island. Its shop takes them for pets, and every %d seeds you find hatch a rare sprout."
+			% [_of(where), Session.SEEDS_PER_HATCH], got, SEEDS_PER_PLACE * levels.size() + int(ISLE_SEEDS.get(where, SEEDS_PER_PLACE)),
+			Art.icon("seed_" + str(Session.SEED_KINDS[w]))))
+		coins.append(_one(2, "Green coins: " + where, "%d are hidden in each of %s levels, and %d more on its island." % [CoinKinds.GREEN_PER_PLACE, _of(where),
+			CoinKinds.GREEN_PER_PLACE], green, CoinKinds.GREEN_PER_PLACE * (levels.size() + 1), Art.icon(CoinKinds.GREEN)))
+		crowns.append(_one(3, "Green crowns: " + where, "Find all %d green coins in one of %s levels, or on its island, and its green crown appears where the last one was."
+			% [CoinKinds.GREEN_PER_PLACE, _of(where)], done, levels.size() + 1, _icon("green_crown")))
+	out.append_array(seeds)
+	out.append_array(coins)
+	out.append_array(crowns)
 	for i in paths.size():
 		for k in 3:
 			var v: Array = MapFaith.scroll_verse(i * 3 + k)
-			out.append({group = GROUPS[0], name = "Scroll: " + str(v[1]), found = Session.faith_scroll(str(paths[i]), k),
-				desc = "\"%s\"\nHidden on %s." % [v[0], island_name(str(paths[i]))], icon = _icon("scroll")})
-	for f in MapFaith.FRUITS.size():
-		var fr: Array = MapFaith.FRUITS[f]
-		var where := island_name(str(paths[f])) if f < paths.size() else island_name(str(paths[0]))
-		out.append({group = GROUPS[1], name = "Fruit: " + str(fr[0]), found = Session.faith_bit("fruit", f),
-			desc = "One of the fruit the Holy Spirit grows in us (Galatians 5:22-23). At a market on %s: pay at the honesty box." % where,
-			icon = _icon("fruit%d" % f)})
+			out.append(_one(4, "Scroll: " + str(v[1]), "\"%s\"\nHidden on %s island." % [v[0], _of(Session.WORLDS[i].name)],
+				int(Session.faith_scroll(str(paths[i]), k)), 1, _icon("scroll")))
+	for f in MapFaith.FRUITS.size():  # (one an island, and the last on the first one too: MapFaith)
+		out.append(_one(5, "Fruit: " + str(MapFaith.FRUITS[f][0]), "One of the fruit the Holy Spirit grows in us (Galatians 5:22-23). Hidden on %s island."
+			% _of(Session.WORLDS[f % paths.size()].name), int(Session.faith_bit("fruit", f)), 1, _icon("fruit%d" % f)))
 	for a in MapFaith.ARMOR.size():
-		var ar: Array = MapFaith.ARMOR[a]
-		out.append({group = GROUPS[2], name = str(ar[0]), found = Session.faith_armor(a),
-			desc = "A piece of the Armor of God (Ephesians 6:11). Wearing it: %s." % ar[1], icon = _icon("armor%d" % a)})
-	var wearable := Session.hats_for(slot)
-	for h in Hats.count():
-		if Hats.found_only(h):
-			out.append({group = GROUPS[3], name = Hats.name_of(h), found = wearable.has(h), desc = Hats.where_found(h) + " Found, it's yours to wear.",
-				icon = Hats.texture(h)})
-	for p: String in paths:
-		out.append({group = GROUPS[4], name = "Green crown: " + island_name(p), found = Session.has_green_crown(CoinKinds.place_of_map(p)),
-			desc = "Find all %d green coins hidden on %s and its green crown appears." % [CoinKinds.GREEN_PER_PLACE, island_name(p)],
-			icon = _icon("green_crown")})
+		out.append(_one(6, str(MapFaith.ARMOR[a][0]), "A piece of the Armor of God (Ephesians 6:11): %s. Hidden on %s island."
+			% [MapFaith.ARMOR[a][1], _of(Session.WORLDS[a + 1].name)], int(Session.faith_armor(a)), 1, _icon("armor%d" % a)))
 	return out
 
 
-## How many of list() are found: [found, all].
+## How many there are of everything: [found, all].
 static func progress(slot: int) -> Vector2i:
-	var l := list(slot)
-	var n := 0
-	for e in l:
-		n += int(bool(e.found))
-	return Vector2i(n, l.size())
-
-
-static func island_name(path: String) -> String:
-	if not _names.has(path):
-		var nm := path.get_file().get_basename().capitalize()
-		var f := FileAccess.open(path, FileAccess.READ)
-		if f != null:
-			var head := f.get_buffer(mini(400, f.get_length())).get_string_from_utf8()
-			var m := RegEx.create_from_string("\"name\"\\s*:\\s*\"([^\"]*)\"").search(head)
-			if m != null:
-				nm = m.get_string(1)
-		_names[path] = nm
-	return str(_names[path])
+	var n := Vector2i.ZERO
+	for e in list(slot):
+		n += Vector2i(int(e.have), int(e.need))
+	return n
 
 
 # --- Icons: drawn smooth (anti-aliased) once ------------------------------------------------------------

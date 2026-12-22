@@ -138,12 +138,32 @@ def lane_env():
 
 def run_godot(args, timeout=600):
     cmd = [GODOT, "--headless", "--fixed-fps", "60", "--path", ROOT] + args
-    try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace",
-                           env=lane_env())
-        return p.returncode, p.stdout + p.stderr
-    except subprocess.TimeoutExpired as e:
-        return -1, (e.stdout or "") + "\nTIMED OUT after %d s" % timeout
+    # Its output goes to a file as it runs (tests/logs, to look at live or after a hang). A script error stops a
+    # suite's checks without ending it, so that ends it here too, rather than after the whole timeout.
+    logs = os.path.join(LANES, "logs")
+    os.makedirs(logs, exist_ok=True)
+    scene = next((os.path.basename(a)[:-5] for a in args if a.endswith(".tscn")), "import")
+    path = os.path.join(logs, scene + ("_relay" if any("--relay" in a for a in args) else "_24" if args[1:] == SOAK24 else "") + ".log")
+    with open(path, "wb") as f:
+        p = subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, env=lane_env())
+        t0 = time.time()
+        size, quiet = -1, time.time()
+        note = ""
+        while p.poll() is None:
+            time.sleep(0.25)
+            now = os.path.getsize(path)
+            if now != size:
+                size, quiet = now, time.time()
+            if time.time() - t0 > timeout:
+                note = "\nTIMED OUT after %d s" % timeout
+            elif time.time() - quiet > 60 and b"SCRIPT ERROR" in open(path, "rb").read():
+                note = "\nTIMED OUT: stopped, a script error and then nothing for a minute"
+            if note:
+                p.kill()
+                p.wait()
+                break
+    out = open(path, encoding="utf-8", errors="replace").read()
+    return (-1 if note else p.returncode), out + note
 
 
 def run_suite(name):
