@@ -12,7 +12,7 @@ architecture). This file is the short version plus what changed most recently.
   This is **not** a git repo.
 - **Run it:** `rebuild/play.bat` (sets `SDL_JOYSTICK_RAWINPUT=1` so more than 4
   Xbox pads work).
-- **Who plays it:** the user and their little brothers. It does **not** need to be
+- **Who plays it:** the user and their friends. It does **not** need to be
   kid-friendly or fair.
 
 ## Rules that matter

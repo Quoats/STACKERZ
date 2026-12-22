@@ -81,11 +81,27 @@ func _go(map: bool) -> void:
 			Stacking.attach(world.players[i], base, 0.1)
 
 
+func _restack(at: Vector3) -> void:
+	for i in range(3, 0, -1):
+		if world.players[i].carrier != null:
+			MapStacking.detach(world.players[i], Vector3.ZERO)
+	world.players[0].mode = MapPlayer.Mode.NORMAL
+	world.players[0].bonk_t = 0.0
+	world.players[0].velocity = Vector3.ZERO
+	world.players[0].global_position = at
+	for i in range(1, 4):
+		MapStacking.attach(world.players[i], world.players[i - 1], 0.0)
+
+
 func _input_for(slot: int, _t: int) -> Vector3:
 	if slot == 0:
 		t += 1
 	if mode == 6 or mode == 8 and t > 200:
 		return Vector3(0, 0, InputFrame.JUMP) if mode == 8 and t % 200 < 4 else Vector3.ZERO
+	if mode == 9:  # (rolling in step, there and back: the roll held, and pressed again now and then)
+		var k := t % 260
+		var go := 1.0 if (t / 260) % 2 == 0 else -1.0
+		return Vector3(0.0 if on_map else go, go if on_map else 0.0, InputFrame.RUN | (InputFrame.CROUCH if k > 30 and k % 60 > 3 else 0))
 	if mode == 8 or mode == 7:
 		return Vector3(0, -1, 0) if mode == 8 or t < 28 else Vector3.ZERO
 	var x := 1.0 if (t / 50) % 2 == 0 else -1.0   # (back and forth, a jump now and then)
@@ -101,6 +117,21 @@ func _unhandled_key_input(e: InputEvent) -> void:
 	match (e as InputEventKey).keycode:
 		KEY_1: _go(false)
 		KEY_2: _go(true)
+		KEY_U:  # (the stack rolling in step; on the island up and down the beach)
+			t = 0
+			if on_map:
+				_restack(world.map.cell_top(world.map.node_cell(world.map.node("start"))) + Vector3(-13.0, 3.0, -8.0))
+			mode = 9
+		KEY_K:  # (the stack stood on a chapel's or a house's slanted roof, the next on each press)
+			mode = 6
+			var tops := []
+			for nd: Dictionary in world.map.nodes:
+				if str(nd.type) in ["house", "minigame"]:
+					tops.append(world.map.cell_top(world.map.node_cell(nd)))
+			lake_i += 1
+			_restack(tops[(lake_i / 2) % tops.size()] + Vector3(0.7 if lake_i % 2 == 0 else -0.7, 6.0, 0.6))
+			world._turn(0, wrapf(PI / 2 - world.yaw_of(0), -PI, PI))  # (seen from the side)
+			world.cam_pitch = 0.3
 		KEY_3:
 			if on_map:
 				mode = 6

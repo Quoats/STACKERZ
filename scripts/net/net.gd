@@ -587,7 +587,9 @@ func _hello(protocol: int, build: String, version: String, players: Array, plat 
 	if in_round:
 		_kick(id, "A game is in progress - try again from the lobby")
 		return
-	for p in players:
+	for p: Variant in players.slice(0, Session.MAX_PLAYERS):
+		if not p is Array or p.size() < 2 or not p[0] is int or not p[1] is int or BotBrain.is_bot(p[0]):
+			continue
 		if lobby.size() < Session.MAX_PLAYERS and slot_of(id, int(p[0])) < 0:
 			_add_player(id, int(p[0]), int(p[1]), p[2] if p.size() > 2 and p[2] is Dictionary else {},
 				str(p[3]) if p.size() > 3 else "")
@@ -617,6 +619,7 @@ func _on_peer_disconnected(id: int) -> void:
 	if not multiplayer.is_server():
 		return
 	_plats.erase(id)
+	_asks.erase(id)
 	if away.erase(id):
 		_away_state.rpc(away.keys())
 	lobby.assign(lobby.filter(func(e: Dictionary) -> bool: return e.peer != id))
@@ -652,10 +655,31 @@ func _pong(sent: int) -> void:
 		return
 	var id := multiplayer.get_remote_sender_id()
 	var trips: Array = _pings.get(id, [])
-	trips.append(Time.get_ticks_msec() - sent)
+	trips.append(clampi(Time.get_ticks_msec() - sent, 0, 10000))
 	if trips.size() > PING_KEEP:
 		trips.pop_front()
 	_pings[id] = trips
+
+
+## Host: whether the guest whose message this is has sent a sensible number lately (each is answered to the whole room,
+## so one machine sending thousands would drown it). More than ASKS_MAX in ASKS_MSEC are dropped.
+const ASKS_MAX := 200
+const ASKS_MSEC := 2000
+var _asks: Dictionary = {}  # peer -> [when this count began, how many]
+
+
+func _room_for_one() -> bool:
+	return room_for_ask(multiplayer.get_remote_sender_id())
+
+
+func room_for_ask(id: int) -> bool:
+	var now := Time.get_ticks_msec()
+	var a: Array = _asks.get(id, [now, 0])
+	if now - int(a[0]) > ASKS_MSEC:
+		a = [now, 0]
+	a[1] += 1
+	_asks[id] = a
+	return int(a[1]) <= ASKS_MAX
 
 
 ## Host: a guest's worst recent round trip in ms (0 until measured).
@@ -715,7 +739,7 @@ func lobby_input(device: int, action: int, arg := 0) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _lobby_request(device: int, action: int, arg: int) -> void:
-	if multiplayer.is_server():
+	if multiplayer.is_server() and _room_for_one() and not (action == JOIN and BotBrain.is_bot(device)):
 		_apply(multiplayer.get_remote_sender_id(), device, action, arg)
 
 
@@ -916,7 +940,7 @@ func drop_bots() -> void:
 ## A guest's change to the lobby's bots, made on the host (bots are its players).
 @rpc("any_peer", "call_remote", "reliable")
 func _bot_request(op: String, i: int, args: Array) -> void:
-	if not multiplayer.is_server() or in_round:
+	if not multiplayer.is_server() or in_round or not _room_for_one():
 		return
 	match op:
 		"add": add_bot()
@@ -944,8 +968,23 @@ func roster_event(ev: Dictionary) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _event_up(round_id: int, ev: Dictionary) -> void:
-	if multiplayer.is_server() and lockstep != null and round_id == lockstep.round_id:
-		_host_event(multiplayer.get_remote_sender_id(), ev)
+	if multiplayer.is_server() and lockstep != null and round_id == lockstep.round_id and _room_for_one():
+		var clean := clean_event(ev)
+		if not clean.is_empty():
+			_host_event(multiplayer.get_remote_sender_id(), clean)
+
+
+## A guest's roster change as the game sends them: one of EVENT_OPS (never the host's own: a sin, a pet), plain numbers
+## and words, and without what only the host decides (which slot it is on the wire, whose it is).
+static func clean_event(ev: Dictionary) -> Dictionary:
+	if not EVENT_OPS.has(str(ev.get("op", ""))):
+		return {}
+	var out := {}
+	for k: Variant in ev:
+		if typeof(k) in [TYPE_STRING, TYPE_STRING_NAME] and out.size() < 24 and not str(k) in ["wire", "peer"] \
+				and typeof(ev[k]) in [TYPE_BOOL, TYPE_INT, TYPE_FLOAT, TYPE_STRING, TYPE_STRING_NAME]:
+			out[str(k)] = Session.plain(ev[k])
+	return out
 
 
 # --- How early each machine's frames come: its lead follows (Lockstep.lead) ---
@@ -1335,7 +1374,7 @@ func lobby_name(device: int, player_name: String) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _lobby_name(device: int, player_name: String) -> void:
-	if multiplayer.is_server():
+	if multiplayer.is_server() and _room_for_one():
 		_apply_name(multiplayer.get_remote_sender_id(), device, player_name)
 
 
@@ -1361,7 +1400,7 @@ func lobby_look(device: int, look: Dictionary) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _lobby_look(device: int, look: Dictionary) -> void:
-	if multiplayer.is_server():
+	if multiplayer.is_server() and _room_for_one():
 		_apply_look(multiplayer.get_remote_sender_id(), device, look)
 
 
@@ -1450,7 +1489,8 @@ func set_rule(key: String, value: Variant) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _rule_request(key: String, value: Variant) -> void:
-	if multiplayer.is_server() and not in_round and Session.RULES.has(key):
+	if multiplayer.is_server() and not in_round and Session.RULES.has(key) and _room_for_one() \
+			and typeof(value) == typeof(Session.DEFAULT_SETTINGS.get(key)):  # (it goes in the host's settings file)
 		Session.set_setting(key, value)
 		_sync_lobby()
 
@@ -1476,12 +1516,15 @@ func economy_edit(i: int) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _economy_request(i: int, owned_one: Dictionary, storage: Dictionary, next_powers: Dictionary, map_powers: Dictionary) -> void:
-	if not multiplayer.is_server() or in_round or i < 0 or i >= lobby.size():
+	if not multiplayer.is_server() or in_round or i < 0 or i >= lobby.size() or not _room_for_one():
 		return
-	Session.owned[i] = owned_one
-	Session.storage = storage
-	Session.next_powers = next_powers
-	Session.map_powers = map_powers
+	if int(lobby[i].peer) != multiplayer.get_remote_sender_id() and not BotBrain.is_bot(int(lobby[i].device)):
+		return  # (their own players' things, or a bot's: never someone else's)
+	# (it's written into the host's save: only what belongs there)
+	Session.owned[i] = Session.clean_owned(owned_one)
+	Session.storage = Session.clean_powers(storage)
+	Session.next_powers = Session.clean_powers(next_powers)
+	Session.map_powers = Session.clean_powers(map_powers)
 	Session.save_economy()
 	_sync_lobby()
 
@@ -2044,7 +2087,7 @@ func _take_frames(from: int, round_id: int, tick: int, bundle: PackedByteArray) 
 	if lockstep == null or round_id > lockstep.round_id:
 		if mode == Mode.JOINED or mode == Mode.HOSTING:
 			var list: Array = _early.get(round_id, [])
-			if list.size() < 20000:
+			if list.size() < 20000 and (_early.has(round_id) or _early.size() < 8):
 				list.append([from, tick, bundle])
 				_early[round_id] = list
 		return
@@ -2073,7 +2116,7 @@ func _set_tab_hidden(hidden: bool) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _away_report(hidden: bool) -> void:
-	if multiplayer.is_server():
+	if multiplayer.is_server() and _room_for_one():
 		_apply_away(multiplayer.get_remote_sender_id(), hidden)
 
 

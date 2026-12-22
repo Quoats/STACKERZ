@@ -5,6 +5,7 @@ extends Node
 
 const J := InputFrame.JUMP
 const RUN := InputFrame.RUN
+const C := InputFrame.CROUCH
 const GRAB := InputFrame.GRAB
 const CROUCH := InputFrame.CROUCH
 const SPIN := InputFrame.SPIN
@@ -233,6 +234,66 @@ func _run() -> void:
 
 	var solo_kick := _kick_of(1)
 	check(solo_kick > 1.0 and is_equal_approx(_kick_of(9), solo_kick), "a jump in sync is one kick, however tall the stack (%.2f)" % solo_kick)
+
+	print("== stacks rolling in step")
+	var fast := []
+	for n in [0, 1, 2]:  # (how many riders roll along: none of two, one, both)
+		await boot(3)
+		Stacking.attach(p(1), p(0), 0.0)
+		Stacking.attach(p(2), p(1), 0.0)
+		for i in 3:
+			press(i, RUN, 1.0)
+		await ticks(25)
+		press(0, RUN | C, 1.0)
+		await ticks(3)
+		for i in range(1, n + 1):
+			press(i, RUN | C, 1.0)
+		await ticks(12)
+		check(p(0).mode == Player.Mode.ROLL and StackSync.rollers(p(0)) == n and p(1).carrier == p(0) and p(2).carrier == p(1),
+			"%d of two riders pressing the roll with the bottom roll along, on the stack" % n)
+		await get_tree().process_frame
+		check((p(1).sprite.animation == &"roll") == (n > 0) and (p(2).sprite.animation == &"roll") == (n > 1),
+			"...curled up, the others on their feet")
+		if n > 0:
+			check(p(1).sprite.frame == p(0).sprite.frame and p(1).stack_shift.y > 3.0, "...tumbling turn for turn, close on the one below")
+		await ticks(10)
+		fast.append(absf(p(0).velocity.x))
+		if n == 2:
+			p(0).position.x = 180.0  # (back to the open ground: something's in the way by now)
+			press(0, RUN, 1.0); await ticks(1); press(0, RUN | C, 1.0)
+			press(1, RUN, 1.0)
+			await ticks(StackSync.WINDOW + 3)
+			check(p(1).carrier == p(0) and p(0).mode == Player.Mode.ROLL and not p(1).sync_roll and p(2).sync_roll, "rolled on faster, one who let go is up on their feet; one who held on rolls (%s)" % [[p(0).mode, p(0).position, p(1).sync_roll, p(2).sync_roll]])
+			press(0, 0); press(2, 0)
+			await until(func() -> bool: return p(0).mode != Player.Mode.ROLL and p(0).grounded, 200)
+			await ticks(2)
+			check(not p(2).sync_roll, "...and the roll over, so is theirs")
+	check(fast[1] > fast[0] + 60.0 and fast[2] > fast[1] and fast[1] > Tuning.RUN_SPEED, "the more roll in step, the faster (%s)" % str(fast))
+	check(StackSync.bot_ride(p(1)) == Vector3.ZERO, "(a bot on top holds nothing while nobody rolls)")
+	await boot(2)
+	Stacking.attach(p(1), p(0), 0.0)
+	press(0, RUN | C, 1.0); await ticks(1)
+	check(int(StackSync.bot_ride(p(1)).z) == RUN | C, "...and rolls along when the bottom does")
+
+	print("== a stack on a slope")
+	await boot(3)
+	Stacking.attach(p(1), p(0), 0.0)
+	Stacking.attach(p(2), p(1), 0.0)
+	await ticks(20)
+	p(0).tilt.set_process(false)
+	p(0).tilt.set_notify_transform(false)
+	p(0).tilt.rotation = 0.6
+	p(0).tilt.position = p(0).tilt.pivot + Vector2(0, 9) - p(0).tilt.pivot.rotated(0.6)
+	for i in 4:
+		await get_tree().process_frame
+	var at := func(q: Player) -> Vector2:  # (its feet, as drawn)
+		return q.sprite.global_position + Vector2(0.0, Tuning.FEET_Y - Tuning.SPRITE_OFFSET.y).rotated(q.sprite.global_rotation)
+	var lean := 0.6
+	for i in [1, 2]:  # (each one's feet on the head of the one below, at its lean; standing up a little straighter)
+		var off: float = (at.call(p(i)) as Vector2).distance_to(at.call(p(i - 1)) + Tuning.HEAD_OFFSET.rotated(lean))
+		lean *= 1.0 - StackSync.STAND_UP
+		check(off < 2.5 and absf(p(i).sprite.global_rotation - lean) < 0.08,
+			"rider %d's feet are on the leaning head below, not in the air beside it (%.2f px off)" % [i, off])
 
 	print("== towers")
 	await boot(3)
@@ -2142,6 +2203,7 @@ func _costume_and_name_tests(sandbox: int) -> void:
 	var pieces := 0
 	var rig := RigModel.new(RigModel.Context.MAP, 1.0)
 	add_child(rig)
+	_security()
 	for id in Costumes.ids():  # every costume's 3D gear builds on a figure
 		rig.set_costume(id)
 		pieces += rig._gear.size()
@@ -4003,3 +4065,56 @@ func _boss3d_tests() -> void:
 	await until(func() -> bool: return world.section == null, 120)
 	check(p(0).finished and p(1).finished, "...and the goal past it clears the level")
 	Session.play_path = ""
+
+## What another machine, or a save someone sent, can't do.
+func _security() -> void:
+	print("== security: saves and other machines' messages")
+	check(Session.safe_text('[a]\n\nx={"name": "Object( is just a word)", "n": [1, 2.5, Color(1, 0, 0, 1)]}\n'), "a plain save reads, whatever its words say")
+	for bad: String in ['x=Object(Node,"script":null)', 'x=[Resource("res://a.gd")]', 'x={"a": "b\\"c", "d": ExtResource("1")}', 'x=Object\n(Node)']:
+		check(not Session.safe_text("[a]\n\n" + bad), "...but one that makes objects is refused (%s)" % bad.left(24).c_escape())
+	var path := "user://_security_test.cfg"
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string('[a]\n\nx=Object(Node,"name":"n")\n')
+	f.close()
+	var cfg := ConfigFile.new()
+	check(Session.load_cfg(cfg, path) == ERR_FILE_CORRUPT and cfg.get_sections().is_empty(), "...before any of it is made")
+	var good := ConfigFile.new()
+	good.set_value("s", "v", {"wallets": {0: 5}, "looks": [Color.RED, "a\"b"], "t": &"n"})
+	good.save(path)
+	check(Session.load_cfg(cfg, path) == OK and cfg.get_value("s", "v") == good.get_value("s", "v"), "a real save comes back the same")
+	DirAccess.remove_absolute(path)
+	var pw := Session.clean_powers({0: ["speed", "nonsense", 7, "jump"], 99: ["speed"], "x": ["speed"], 1: 5, 2: ["speed"].duplicate()})
+	check(pw == {0: ["speed", "jump"], 2: ["speed"]}, "a guest's power-ups: real ones, for real players (%s)" % str(pw))
+	var ow := Session.clean_owned({"hats": 3, "pets": [1, "a"], "costume": [], "trail": "gold", "deep": [[[[[[1]]]]]], "n": self})
+	check(not ow.has("hats") and ow.pets == [1] and not ow.has("costume") and ow.trail == "gold" and ow.n == null, "...and what they own, the right kinds of thing")
+	check(Net.clean_event({"op": "sin", "slot": 0}).is_empty() and Net.clean_event({}).is_empty(), "a guest can't send the host's own events")
+	check(Net.clean_event({"op": "travel", "map": "m", "wire": 3, "peer": 1, "x": {}}) == {"op": "travel", "map": "m"}, "...nor say whose slot something is")
+	check(Net.clean_event({op = "join", device = 2, name = "Sam"}) == {"op": "join", "device": 2, "name": "Sam"}, "...while a real one goes through whole")
+	var room := 0
+	for i in 500:
+		room += int(Net.room_for_ask(-77))
+	Net._asks.erase(-77)
+	check(room == Net.ASKS_MAX, "a flood of requests is cut off (%d of 500 heard)" % room)
+	# a machine that sends one frame from far ahead, then leaves: nobody waits for the ones between
+	var sent: Array[int] = []
+	var ls := Lockstep.new(1, 2, {0: 0})
+	ls.read_device = func(_d: int, _t: int) -> Vector3: return Vector3.ZERO
+	ls.send_frames = func(t: int, _b: PackedByteArray) -> void: sent.append(t)
+	ls.send_hash = func(_t: int, _h: int) -> void: pass
+	ls.started = true
+	var one := PackedByteArray([1])
+	one.append_array(InputFrame.new().encode())
+	ls.produce(0)
+	ls.receive(ls.delay + 1, one)
+	ls.receive(ls.delay + 40, one)
+	ls.receive(1 << 30, one)
+	check(not ls._frames.has(1 << 30), "a frame from an impossible tick isn't kept")
+	ls.drop([1])
+	var ran := 0
+	for t in range(1, ls.delay + 80):
+		ls.produce(t - 1)
+		if not ls.has_tick(t):
+			break
+		ls.simulated(t, func() -> PackedFloat64Array: return PackedFloat64Array())
+		ran = t
+	check(ran == ls.delay + 79, "...and one sent early by someone who left stalls nobody (ran to %d)" % ran)

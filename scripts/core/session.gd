@@ -185,7 +185,7 @@ const RULES: Array[String] = ["lives", "pvp", "teams", "player_collision", "coin
 ## Teams (the "teams" rule): name, colour. Team 0 is nobody's, so it's against everyone.
 const TEAMS := [["No team", Color(0.8, 0.82, 0.88)], ["Red", Color(0.95, 0.27, 0.27)], ["Blue", Color(0.3, 0.55, 1.0)],
 	["Green", Color(0.3, 0.85, 0.4)], ["Yellow", Color(1.0, 0.85, 0.25)],
-	["Orange", Color(1.0, 0.52, 0.1)], ["Purple", Color(0.62, 0.34, 0.95)], ["Pink", Color(1.0, 0.5, 0.8)],
+	["Orange", Color(1.0, 0.52, 0.1)], ["Purple", Color(0.45, 0.1, 0.85)], ["Pink", Color(1.0, 0.55, 0.75)],
 	["Cyan", Color(0.25, 0.92, 0.95)], ["Black", Color(0.05, 0.05, 0.07)], ["White", Color(1.0, 1.0, 1.0)]]
 var settings: Dictionary = DEFAULT_SETTINGS.duplicate()
 ## World map state. map_path: which map to show; map_return: {map, node} to come
@@ -253,7 +253,7 @@ func _ready() -> void:
 	_adopt_old_save()
 	_adopt_legacy()
 	var sc := ConfigFile.new()
-	if sc.load(SETTINGS_PATH) == OK:
+	if load_cfg(sc, SETTINGS_PATH) == OK:
 		var saved: Dictionary = sc.get_value("settings", "values", {})
 		for k in saved:
 			if DEFAULT_SETTINGS.has(k):
@@ -300,10 +300,94 @@ func _phone_defaults() -> void:
 	save_settings.call_deferred()
 
 
+## A save's text holds nothing but plain values. Godot's config files can also spell out objects and scripts, made as
+## the file is read: a save someone sent you, or one fetched with a save code, could run code of its own. The game never
+## saves any, so a file with one isn't read.
+static func safe_text(text: String) -> bool:
+	if _strings == null:
+		_strings = RegEx.create_from_string("\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"")
+		_objects = RegEx.create_from_string("\\b(Object|Resource|SubResource|ExtResource)\\b")
+	return _objects.search(_strings.sub(text, "\"\"", true)) == null
+
+
+static var _strings: RegEx
+static var _objects: RegEx
+
+
+## ConfigFile.load, for a save: refused if it isn't plain values (safe_text).
+static func load_cfg(cfg: ConfigFile, path: String) -> Error:
+	if not FileAccess.file_exists(path):
+		return ERR_FILE_NOT_FOUND
+	var text := FileAccess.get_file_as_string(path)
+	if text == "" and FileAccess.get_open_error() != OK:
+		return FileAccess.get_open_error()
+	if not safe_text(text):
+		push_warning("%s isn't a plain save: not read" % path.get_file())
+		return ERR_FILE_CORRUPT
+	return cfg.parse(text)
+
+
+## Something another machine sent, as plain values of a sensible size: numbers, words, colours, and short lists and
+## dictionaries of them. Anything else is left out (null).
+static func plain(v: Variant, depth := 0) -> Variant:
+	match typeof(v):
+		TYPE_NIL, TYPE_BOOL, TYPE_INT, TYPE_COLOR:
+			return v
+		TYPE_FLOAT:
+			return v if is_finite(v) else 0.0
+		TYPE_STRING, TYPE_STRING_NAME:
+			return str(v).left(200)
+		TYPE_ARRAY:
+			var out: Array = []
+			if depth < 4:
+				for x: Variant in (v as Array).slice(0, 1000):
+					out.append(plain(x, depth + 1))
+			return out
+		TYPE_DICTIONARY:
+			var out := {}
+			if depth < 4:
+				for k: Variant in v:
+					if out.size() >= 300:
+						break
+					if typeof(k) in [TYPE_INT, TYPE_STRING, TYPE_STRING_NAME]:
+						out[k if k is int else str(k).left(64)] = plain(v[k], depth + 1)
+			return out
+	return null
+
+
+## Players' power-ups from another machine ({slot: [kinds]}): real slots and real kinds only, no more than fit.
+static func clean_powers(d: Dictionary) -> Dictionary:
+	var kinds: Array = load("res://scripts/entities/pickups.gd").POWER_KINDS
+	var out := {}
+	for k: Variant in d:
+		if not k is int or k < 0 or k >= MAX_PLAYERS:
+			continue
+		if d[k] is Array:
+			out[k] = (d[k] as Array).filter(func(x: Variant) -> bool: return x is String and x in kinds).slice(0, STORAGE_MAX)
+		elif d[k] is String and d[k] in kinds:
+			out[k] = d[k]
+	return out
+
+
+## What a player owns, from another machine: the lists and picks it can hold, each of the right kind.
+static func clean_owned(d: Dictionary) -> Dictionary:
+	var p: Dictionary = plain(d)
+	for k: String in ["hats", "trails", "costumes", "favs", "pets", "pets_on"]:
+		if p.has(k) and not p[k] is Array:
+			p.erase(k)
+	for k: String in ["trail", "costume"]:
+		if p.has(k) and not p[k] is String:
+			p.erase(k)
+	for k: String in ["pets", "pets_on"]:
+		if p.has(k):
+			p[k] = (p[k] as Array).filter(func(x: Variant) -> bool: return x is int or x is float)
+	return p
+
+
 ## The slot's file into `cfg`, before changing a part of it: true if it read (or there's no file yet). False:
 ## it's there but won't read (locked by something, half written) - don't write it, or the rest of the save is gone.
 func open_save(cfg: ConfigFile) -> bool:
-	return cfg.load(save_path) == OK or not FileAccess.file_exists(save_path)
+	return load_cfg(cfg, save_path) == OK or not FileAccess.file_exists(save_path)
 
 
 ## `cfg` over the slot's file safely: written beside it first, then swapped in, so a crash mid-write leaves the
@@ -341,7 +425,7 @@ func load_progress() -> void:
 	stickers_hidden = []
 	sticker_spots = {}
 	var cfg := ConfigFile.new()
-	if cfg.load(save_path) == OK:
+	if load_cfg(cfg, save_path) == OK:
 		unlocked = clampi(int(cfg.get_value("progress", "unlocked", 1)), 1, LEVELS.size())
 		stats = cfg.get_value("progress", "stats", {})
 		greens = cfg.get_value("progress", "greens", {})
@@ -434,7 +518,7 @@ func use_slot(n: int) -> void:
 	save_path = slot_path(n)
 	if persist:
 		var sc := ConfigFile.new()
-		sc.load(SETTINGS_PATH)
+		load_cfg(sc, SETTINGS_PATH)
 		sc.set_value("saves", "slot", n)
 		sc.save(SETTINGS_PATH)
 	load_progress()
@@ -459,7 +543,7 @@ func slot_summary(n: int) -> String:
 	if n == DEV_SLOT:
 		return "100%: everything unlocked, for playtesting"
 	var cfg := ConfigFile.new()
-	if cfg.load(slot_path(n)) != OK:
+	if load_cfg(cfg, slot_path(n)) != OK:
 		return "Empty"
 	var st: Dictionary = cfg.get_value("progress", "stats", {})
 	var medals := 0
@@ -875,7 +959,7 @@ func save_settings() -> void:
 	if not persist:
 		return
 	var cfg := ConfigFile.new()
-	cfg.load(SETTINGS_PATH)
+	load_cfg(cfg, SETTINGS_PATH)
 	cfg.set_value("settings", "values", settings)
 	cfg.save(SETTINGS_PATH)
 
@@ -2623,7 +2707,7 @@ static func clean_look(l: Dictionary) -> Dictionary:
 		roughness = clampf(float(l.get("roughness", PAINT_ROUGHNESS)), 0.0, 1.0),
 		emissive = clampf(float(l.get("emissive", 0.0)), 0.0, 2.0), name = str(l.get("name", "Custom")).left(16)}
 	if l.get("wear") is Dictionary:
-		out.wear = l.wear  # (a saved look's name and cosmetics)
+		out.wear = plain(l.wear)  # (a saved look's name and cosmetics)
 	return out
 
 

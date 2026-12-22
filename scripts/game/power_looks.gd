@@ -88,6 +88,8 @@ static func spot(kind: String) -> String:
 ## The looks someone with `powers` shows: [kind, spot], the newest of each spot (and every aura).
 static func shown(powers: Array, weapon: String) -> Array:
 	var out: Array = []
+	if powers.is_empty():
+		return out
 	var taken := {}
 	for i in range(powers.size() - 1, -1, -1):
 		var k := str(powers[i])
@@ -135,6 +137,7 @@ class Looks2D extends Node2D:
 	var player: Player
 	var _sprites: Array[Sprite2D] = []
 	var _aura := ""
+	var _drew := false  # an aura's on the screen (one more redraw takes it off)
 	var _t := 0.0
 
 	func _init(p: Player) -> void:
@@ -193,7 +196,9 @@ class Looks2D extends Node2D:
 					s.visible = true
 		for i in range(used, _sprites.size()):
 			_sprites[i].visible = false
-		queue_redraw()
+		if _aura != "" or _drew:  # (nothing to draw without one)
+			_drew = _aura != ""
+			queue_redraw()
 
 	## Where a point of the figure (rig units, feet at 0) is drawn: moved, raised, spun and flipped with its sprite.
 	static func on_sprite(sp: Node2D, at: Vector3) -> Vector2:
@@ -275,6 +280,10 @@ class Looks3D extends Node3D:
 		_show_aura(aura, sit)
 
 	func _billboards(list: Array, sit: float) -> void:
+		if list.is_empty():
+			for s: String in _sprites:
+				(_sprites[s] as Sprite3D).visible = false
+			return
 		var p := player
 		var cam := get_viewport().get_camera_3d()
 		var right := cam.global_basis.x if cam != null else Vector3.RIGHT

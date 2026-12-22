@@ -152,8 +152,11 @@ func _poll() -> void:
 	_flush()
 
 
+const MAX_BIG := 32 * 1024 * 1024  # the most one packet in pieces may add up to
+
+
 func _read(m: PackedByteArray) -> void:
-	if m.is_empty():
+	if m.is_empty() or (m[0] in [DATA, DATA_PART, RAW, PEER_IN, PEER_OUT] and m.size() < 5) or (m[0] == WELCOME and m.size() < 9):
 		return
 	match m[0]:
 		DATA, DATA_PART:
@@ -163,6 +166,9 @@ func _read(m: PackedByteArray) -> void:
 				if not _parts.has(from):
 					_parts[from] = PackedByteArray()
 				_parts[from].append_array(body)
+				if _parts[from].size() > MAX_BIG:  # (nothing the game sends comes near it)
+					_parts.erase(from)
+					_disconnect_peer(from, true)
 				return
 			if _parts.has(from):
 				var whole: PackedByteArray = _parts[from]

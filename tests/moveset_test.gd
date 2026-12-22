@@ -1794,6 +1794,9 @@ func _bot_teams() -> void:
 			var cb := Session.team_color(b)
 			apart = minf(apart, Vector3(ca.r - cb.r, ca.g - cb.g, ca.b - cb.b).length())
 	check(apart > 0.25, "...each in a colour of its own (closest two %.2f apart)" % apart)
+	var purple := Session.team_color(6)
+	var pink := Session.team_color(7)
+	check(pink.get_luminance() - purple.get_luminance() > 0.35, "...purple deep and pink pale, so a glow of one isn't taken for the other")
 	var was: int = Session.team_of(0)
 	var picked := {}
 	for i in Session.TEAMS.size():

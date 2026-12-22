@@ -868,6 +868,21 @@ func _open_chest(c: Dictionary, p: MapPlayer) -> void:
 
 
 ## The 3D player models too slow here (RigModel.watch): back to the billboards.
+var _tally_t := 0.0  # till the next count
+
+
+## The top bar's counts of what's been found here.
+func _tally_finds() -> void:
+	if _seed_label != null:
+		_seed_label.text = "%d" % Session.island_seeds(_seed_island)
+	if _green_label != null:
+		_green_label.text = "%d/%d" % [green_found(), greens_needed()]
+	if _sprout_label != null:
+		_sprout_label.text = "%d/%d" % [island_sprouts_found(), _island_cages.size()]
+	if _level_tally.is_valid():  # (a level's 3D part: what's been found in this level)
+		_level_tally.call()
+
+
 ## Every wallet of the players on the map, added up (the top-right tally).
 func team_coins() -> int:
 	var n := 0
@@ -1117,14 +1132,10 @@ func _process(delta: float) -> void:
 	_net_bots.step(delta)  # (...and its own Bots page)
 	if _bank_label != null:
 		_bank_label.text = "%d" % team_coins()
-	if _seed_label != null:
-		_seed_label.text = "%d" % Session.island_seeds(_seed_island)
-	if _green_label != null:
-		_green_label.text = "%d/%d" % [green_found(), greens_needed()]
-	if _sprout_label != null:
-		_sprout_label.text = "%d/%d" % [island_sprouts_found(), _island_cages.size()]
-	if _level_tally.is_valid():  # (a level's 3D part: what's been found in this level)
-		_level_tally.call()
+	_tally_t -= delta
+	if _tally_t <= 0.0:  # (counted through the whole save: ten times a second, not every frame)
+		_tally_t = 0.1
+		_tally_finds()
 	if _seed_icon != null and _seed_icon.has_meta(&"key") and Engine.get_process_frames() % 20 == 0:
 		var key := str(_seed_icon.get_meta(&"key"))  # (the seed's 3D model picture, once IconStudio has drawn it)
 		var t := Hud.model_icon(key, key)
@@ -1649,7 +1660,7 @@ func state_values() -> PackedFloat64Array:
 		v.append_array(PackedFloat64Array([p.slot, at.x, at.y, at.z, p.velocity.x, p.velocity.y, p.velocity.z,
 			int(p.grounded()), int(p.was_on_floor), p.coyote_t, p.buffer_t, p.bounce_t, p.mode, p.mode_t,
 			p.roll_dir.x, p.roll_dir.y, p.roll_dir.z, p.jumps_used, p.jump_chain, p.chain_t, p.powers.size(),
-			p.stack_sync, p.sync_wait[0] + p.sync_wait[2] * 16, p.ground_up.x, p.ground_up.y, p.ground_up.z]))
+			p.stack_sync, p.sync_wait[0] + p.sync_wait[2] * 16 + int(p.sync_roll) * 256, p.ground_up.x, p.ground_up.y, p.ground_up.z]))
 		for power in p.powers:
 			v.append(float(str(power).hash()))
 		v.append_array(PackedFloat64Array([
@@ -2560,6 +2571,10 @@ func _blocks_and_coins(dt: float) -> void:
 				(reach_cells[key] as Array).append(p)
 	for i in range(_coins.size() - 1, -1, -1):
 		var c := _coins[i]
+		if magnets.is_empty():  # (a coin at rest keeps its cell: with nobody in it there's nothing more to ask)
+			var cell: Variant = c.get("cell")
+			if cell != null and not reach_cells.has(cell):
+				continue
 		var sp: Sprite3D = c.node
 		var kind := str(c.get("kind", ""))
 		var kind_c := kind if c.has("kind") else "coin"
@@ -2584,10 +2599,14 @@ func _blocks_and_coins(dt: float) -> void:
 					best = p.global_position.distance_to(sp.position)
 			if to_p != null:
 				sp.position = sp.position.move_toward(to_p.global_position, Tuning.MAGNET_SPEED * MapPlayer.MAP_SCALE * dt)
+				c.erase("cell")
 		if kind == "blue" and not bool(c.get("on", false)):
 			continue  # (an outline: nobody can take it until its switch)
 		var at := sp.position
-		var reach: Variant = reach_cells.get(Vector2i(floori(at.x / 2.0), floori(at.z / 2.0)))
+		var in_cell := Vector2i(floori(at.x / 2.0), floori(at.z / 2.0))
+		if not c.has("pop"):
+			c.cell = in_cell
+		var reach: Variant = reach_cells.get(in_cell)
 		if reach == null:
 			continue  # (nobody near enough)
 		for p: MapPlayer in reach:

@@ -345,7 +345,7 @@ static func _load() -> void:
 		return
 	_loaded = true
 	var cfg := ConfigFile.new()
-	if cfg.load(PATH) != OK:
+	if Session.load_cfg(cfg, PATH) != OK:
 		return
 	for key in cfg.get_sections():
 		var mine := {}

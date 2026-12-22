@@ -110,7 +110,7 @@ func reload() -> void:
 	borrowed = false
 	_own_done = {}
 	var cfg := ConfigFile.new()
-	if cfg.load(Session.save_path) == OK:
+	if Session.load_cfg(cfg, Session.save_path) == OK:
 		stats = cfg.get_value("achievements", "stats", {})
 		done = cfg.get_value("achievements", "done", {})
 	if Session.save_slot == Session.DEV_SLOT:  # (the DEV slot: every achievement, so every hat they give)

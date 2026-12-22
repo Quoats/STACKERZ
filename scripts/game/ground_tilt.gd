@@ -86,4 +86,6 @@ func _process(delta: float) -> void:
 static func _grounded(body: Node2D) -> bool:
 	if body.get("ground_tilt_always") == true:  # (most bodies don't have it: null)
 		return true
+	if body is Player and (body as Player).carrier != null:
+		return false  # (on someone's head: it leans with them, not with whatever ground is near)
 	return body is CharacterBody2D and (body as CharacterBody2D).is_on_floor()

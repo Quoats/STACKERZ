@@ -299,7 +299,7 @@ static func think(p: Player, w: World) -> Vector3:
 		if (fun_over or p.bot_plan == "hop_off") and w.tick_count % 8 == 0:
 			p.bot_plan = ""
 			return Vector3(0.0, 0.0, InputFrame.JUMP)
-		return Vector3.ZERO
+		return StackSync.bot_ride(p)  # (rolling along when the bottom rolls)
 	if p.thrown:
 		return Vector3.ZERO  # in flight: hands off, or it would steer out of a catch
 	if w._warp_from != null and is_instance_valid(w._warp_from):
@@ -1935,7 +1935,7 @@ static func think_map(p: MapPlayer, map: Node) -> Vector3:
 		if p.bot_plan == "hop_off":
 			p.bot_plan = ""
 			return Vector3(0.0, 0.0, InputFrame.JUMP)
-		return Vector3.ZERO
+		return StackSync.bot_ride(p)  # (rolling along when the bottom rolls)
 	_map_cache(map)
 	var lead: MapPlayer = _map_lead
 	var line: int = _map_line.get(p.slot, 0)

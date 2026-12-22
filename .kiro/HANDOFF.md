@@ -2,7 +2,7 @@
 
 ## Project Context
 **Project**: Stackerz - Cooperative multiplayer platformer (2D levels + 3D world map)
-**Location**: `c:\Users\Administrator\Desktop\ProjectPlatformer\rebuild\`
+**Location**: `rebuild\`
 **Engine**: Godot 4.3
 **Language**: GDScript
 

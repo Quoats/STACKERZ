@@ -34,6 +34,7 @@ var progress := 0.0     # the download, 0..1
 var _dir := ""
 var _req: HTTPRequest
 var _new_build := ""
+var _new_sha := ""      # the release zip's checksum, from the site: a download that isn't it is thrown away
 var _task := -1
 var _unpack_error := ""
 var _shown_pct := -1
@@ -93,6 +94,10 @@ func _on_version(ok: bool, body: PackedByteArray) -> void:
 		return
 	new_version = str(v.get("version", "?"))
 	_new_build = str(v.build)
+	_new_sha = str(v.get("sha256", "")).to_lower()
+	if _new_sha.length() != 64:
+		_fail("the site gives no checksum for %s" % str(v.get("version", "?")))
+		return
 	if _staged_build() == _new_build:  # (unpacked last time, but the swap at close didn't happen)
 		_ready_now()
 		return
@@ -116,6 +121,9 @@ func _on_zip(ok: bool, _body: PackedByteArray) -> void:
 
 ## (A worker thread: the exe is ~180 MB, unpacking it on the main thread would freeze the game.)
 func _unpack() -> void:
+	if FileAccess.get_sha256(_dir.path_join(ZIP)).to_lower() != _new_sha:
+		_unpack_error = "the download isn't the release the site names"  # (cut short, tampered with, or not up yet)
+		return
 	var zip := ZIPReader.new()
 	if zip.open(_dir.path_join(ZIP)) != OK:
 		_unpack_error = "the download isn't a zip"
@@ -128,7 +136,7 @@ func _unpack() -> void:
 	var stage := _dir.path_join(STAGE)
 	DirAccess.make_dir_recursive_absolute(stage)
 	for name: String in m.files:
-		if name.contains("/") or name.contains("\\") or name.begins_with(".") or not zip.file_exists("STACKERZ/" + name):
+		if name.contains("/") or name.contains("\\") or name.contains(":") or name.begins_with(".") or not zip.file_exists("STACKERZ/" + name):
 			_unpack_error = "the zip is missing %s" % name
 			break
 		var data := zip.read_file("STACKERZ/" + name)

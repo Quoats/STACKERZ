@@ -3,3 +3,16 @@
 __pycache__/
 *.pyc
 tools/island_preview/
+# never public: keys, logins, logs, this computer's own settings
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.keystore
+*.log
+.claude/
+.vscode/
+.idea/
+export_credentials.cfg
+secrets.json

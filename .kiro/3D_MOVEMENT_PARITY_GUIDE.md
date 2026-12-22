@@ -2,7 +2,7 @@
 
 ## Project Context
 **Project**: Stackerz - Cooperative multiplayer platformer
-**Location**: `c:\Users\Administrator\Desktop\ProjectPlatformer\rebuild\`
+**Location**: `rebuild\`
 **Files**: 
 - 2D Player: `scripts/game/player.gd` (1523 lines)
 - 3D Player: `scripts/map/map_player.gd` (700+ lines)

@@ -855,7 +855,7 @@ func set_costume(id: String) -> void:
 ## figure stands up on it (spring shoes, moon boots: `lift` rig units). `anim`: the gear's own ("fly": the
 ## jetpack's flame, the wings beating).
 var _wear: Dictionary = {}     # "model@anchor" -> [BossModel...]
-var _wear_key := ""
+var _wear_list: Array = []
 var lift := 0.0
 var gear_anim := "idle"
 ## Hands put on something (rig space, feet at 0, facing +x): [+z hand, -z hand], or [] for the pose's own.
@@ -866,10 +866,9 @@ var grip: Array = []
 func set_gear(list: Array, p_lift := 0.0, anim := "idle") -> void:
 	lift = p_lift
 	gear_anim = anim
-	var key := str(list)
-	if key == _wear_key:
+	if list == _wear_list:
 		return
-	_wear_key = key
+	_wear_list = list.duplicate()
 	for k: String in _wear:
 		for m: Node in _wear[k]:
 			m.queue_free()

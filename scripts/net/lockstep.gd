@@ -58,6 +58,8 @@ var _theirs: Dictionary = {}         # tick -> {peer: hash} that arrived before 
 var _strike: Dictionary = {}         # peer -> true: its last hash check didn't match (one miss is let go, see _compare)
 var _added: Dictionary = {}          # slot -> the first tick it plays: players who dropped in mid-round (Net.roster_event)
 var _sim := 0                        # the tick simulated last (produce())
+var _done := 0                       # ...and the last one stepped through (simulated())
+const TOO_FAR := 1800                # ticks ahead (30 s) past which another machine's word isn't kept
 var _margin: Dictionary = {}         # slot -> the fewest ticks early its frames have come since the last report
 
 
@@ -114,6 +116,8 @@ static func _offline_frame() -> PackedByteArray:
 
 
 func receive(tick: int, bundle: PackedByteArray) -> void:
+	if tick < 0 or tick > maxi(_sim, _done) + TOO_FAR:
+		return  # (nobody can be that far ahead: they'd be waiting for us)
 	if not _frames.has(tick):
 		_frames[tick] = {}
 	var at: Dictionary = _frames[tick]
@@ -263,9 +267,16 @@ func slots_in(bundle: PackedByteArray) -> Array[int]:
 func drop(slots: Array[int]) -> void:
 	if slots.is_empty():
 		return
-	var from := delay + 1
+	# (the first tick any of them is missing, found by looking: never taken from the newest one they claimed to send, or
+	# a machine that sent one frame from far ahead and left would leave everyone waiting for the ones in between)
+	var from := -1
 	for s in slots:
-		from = maxi(from, _last.get(s, delay) + 1)
+		var t := maxi(maxi(_sim, _done), delay) + 1
+		if _added.has(s):
+			t = maxi(t, int(_added[s]))
+		while _frames.has(t) and (_frames[t] as Dictionary).has(s):
+			t += 1
+		from = t if from < 0 else mini(from, t)
 	for s in slots:
 		_gone[s] = from
 	for t in range(from, made + 1):
@@ -281,6 +292,7 @@ func drop(slots: Array[int]) -> void:
 ## record and send the state hash.
 func simulated(tick: int, values: Callable) -> void:
 	_frames.erase(tick)
+	_done = tick
 	if tick % MARGIN_EVERY == 0 and tick > MARGIN_EVERY * 2 and report_margins.is_valid() and not _margin.is_empty():
 		report_margins.call(_margin)
 		_margin = {}
@@ -314,7 +326,7 @@ static func coarse(state: PackedFloat64Array) -> PackedFloat64Array:
 func remote_hash(peer: int, tick: int, h: int) -> void:
 	if _own.has(tick):
 		_compare(tick, peer, h)
-	elif tick > _newest_own():
+	elif tick > _newest_own() and tick <= maxi(_sim, _done) + TOO_FAR:
 		if not _theirs.has(tick):
 			_theirs[tick] = {}
 		_theirs[tick][peer] = h

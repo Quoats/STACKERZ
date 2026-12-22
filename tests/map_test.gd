@@ -623,6 +623,47 @@ func _stacking_tests(base: MapPlayer, rider: MapPlayer) -> void:
 	check(rider.grounded() and not rider.thrown,
 		"a soft landing clears the thrown state so later catches are intentional")
 
+	MapStacking.attach(rider, base, 0.0)
+	await ticks(30)
+	# a stack stood on a slope that leans north or south: each on the head below, not beside it
+	base.set_process(false)
+	var made := base.rig == null  # (headless there are no 3D figures: one to lean)
+	if made:
+		base.rig = RigModel.new(RigModel.Context.MAP, 1.0)
+		base.add_child(base.rig)
+		base.rig.global_position = base.feet_at()
+	for lean: Vector3 in [Vector3(0.0, 0.85, 0.5), Vector3(0.5, 0.85, 0.0)]:
+		base._lean_up = lean.normalized()
+		for i in 3:
+			MapStacking.sync(map_node.players)
+			await get_tree().process_frame
+		var want := base.drawn_point(rider.global_position) - rider.global_position
+		var off := rider.sprite.position - Vector3(0.0, rider.sprite.position.y, 0.0)
+		check(want.length() > 0.5 and absf(off.x - want.x) < 0.06 and absf(off.z - want.z) < 0.06,
+			"a stack on a slope: the rider's picture is on the leaning head (%s, wants %s)" % [off, want])
+	if made:
+		base.rig.free()
+		base.rig = null
+	base.set_process(true)
+	# rolling in step: the rider curls up with the bottom, close on it
+	base.mode = MapPlayer.Mode.ROLL
+	base.sync_press[1] = StackSync.now
+	rider.sync_press[1] = StackSync.now
+	StackSync.after(map_node.players)
+	check(rider.sync_roll and StackSync.rollers(base) == 1 and StackSync.roll_cruise(base, MapPlayer.ROLL_SPEED, MapPlayer.RUN) > MapPlayer.RUN
+		and StackSync.roll_top(base) > 1.1, "a rider pressing the roll with the bottom rolls along: faster than a run")
+	base._process(0.1)
+	rider._process(0.1)
+	check(String(rider.sprite.animation).begins_with("roll_") and rider.sprite.frame == base.sprite.frame and rider._stack_shift.y < -0.3,
+		"...tumbling turn for turn with it, close on it (%s, %.2f)" % [rider.sprite.animation, rider._stack_shift.y])
+	base.mode = MapPlayer.Mode.NORMAL
+	StackSync.after(map_node.players)
+	check(not rider.sync_roll, "...until the roll is over")
+	for i in 4:
+		await get_tree().process_frame
+	MapStacking.detach(rider, Vector3(0.0, 1.0, 0.0))
+	await ticks(8)
+
 
 ## Each player's wallet, Storage bind, the shop (pause menu) and the Toad houses.
 func _economy_tests() -> void:
@@ -3397,7 +3438,7 @@ func _island_seed_tests() -> void:
 		await ticks(1)
 		if seed_th.on:
 			break
-	await ticks(2)
+	await ticks(12)  # (the counters are looked at ten times a second)
 	var label: Label = map_node._seed_label
 	check(w == 0 and seed_th.on and Session.island_seeds(w) == count_was + 1 and Session.seeds_total() == total_was + 1
 		and label != null and label.text == "%d" % (count_was + 1),

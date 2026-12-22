@@ -142,6 +142,7 @@ static func detach(rider: MapPlayer, launch: Vector3) -> void:
 	rider.climb_dur = 0.0
 	rider.pickup_cd = PICKUP_COOLDOWN
 	rider.sync_wait.fill(0)
+	rider.sync_roll = false
 	_sync_stack_presentation(base)
 	_sync_stack_presentation(rider)
 
@@ -308,7 +309,8 @@ static func _sync_stack_presentation(p: MapPlayer) -> void:
 	var level := 0
 	var member: MapPlayer = base
 	while member != null:
-		member.sprite.position.z = (count - level) * MapPlayer.STACK_VISUAL_DEPTH
+		# (and where its carrier's lean puts it: set without that, a stack leaning north or south came apart)
+		member.sprite.position.z = (count - level) * MapPlayer.STACK_VISUAL_DEPTH + member._stack_shift.z
 		level += 1
 		member = member.carried
 

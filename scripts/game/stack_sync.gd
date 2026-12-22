@@ -21,6 +21,11 @@ const SYNC_SPEED := 0.2     # all of them fully in sync: this much faster again.
 const SYNC_JUMP := 0.12     # ...and higher
 const KICK := 0.08          # a jump or roll pressed in sync: that move this much stronger at once
 
+const ROLL_EACH := 0.12     # rolling in step: the stack rolls along this much faster than it runs, for each rider rolling too...
+const ROLL_EACH_MAX := 0.6
+const ROLL_TOP := 0.16      # ...and boosts, slopes and rolled-out pounds can take it this much over their usual tops
+const ROLL_TOP_MAX := 0.8
+
 static var now := 0         # this tick (set by tick(), before anyone steps)
 
 
@@ -59,11 +64,83 @@ static func after(players: Array) -> void:
 				b.sync_hit[i] = b.sync_press[i]
 				b.sync_kick(ACTIONS[i])
 		b.sync_kicks = 0
+	for b in players:
+		if b.carrier == null:
+			b.sync_roll = false
+			if b.carried != null:
+				_roll_along(b)
+
+
+## Who's rolling with the bottom: a rider that presses the roll with it (within WINDOW), or any time while it rolls,
+## curls up too, until the roll's over. The bottom rolling it on faster (the roll button again) leaves behind whoever
+## neither presses with it nor holds on. Through the air between two rolls they stay with it.
+static func _roll_along(b) -> void:
+	var rolling: bool = b.sync_rolling()
+	var over: bool = not rolling and b.sync_landed()
+	var bt: int = b.sync_press[1]
+	var r = b.carried
+	while r != null:
+		var rt: int = r.sync_press[1]
+		if over:
+			r.sync_roll = false
+		elif rolling and rt >= now - WINDOW:
+			r.sync_roll = true
+		elif rolling and bt == now - WINDOW - 1 and absi(rt - bt) > WINDOW and not r.input.is_held(InputFrame.CROUCH):
+			r.sync_roll = false
+		r = r.carried
+
+
+## How many riders are rolling with the bottom.
+static func rollers(b) -> int:
+	var n := 0
+	var r = b.carried if b.carrier == null else null
+	while r != null:
+		n += int(r.sync_roll)
+		r = r.carried
+	return n
+
+
+## The speed a roll settles at: `roll` alone; in step, faster than the stack runs (`run`), more so the more roll along.
+static func roll_cruise(p, roll: float, run: float) -> float:
+	var n := rollers(p)
+	return roll if n == 0 else run * p.speed_mult() * (1.0 + minf(ROLL_EACH * n, ROLL_EACH_MAX))
+
+
+## How far over its usual tops a roll can be boosted (1 alone).
+static func roll_top(p) -> float:
+	return 1.0 + minf(ROLL_TOP * rollers(p), ROLL_TOP_MAX)
+
+
+## A rider curled up, rolling along with the stack right now (for how it's drawn, and what it does).
+static func rolls_along(p) -> bool:
+	if p.carrier == null or not p.sync_roll:
+		return false
+	var b = p
+	while b.carrier != null:
+		b = b.carrier
+	return b.sync_rolling()
+
+
+## What a bot riding a stack holds: the bottom's roll, so it rolls along too.
+static func bot_ride(p) -> Vector3:
+	var b = p
+	while b.carrier != null:
+		b = b.carrier
+	if not b.sync_rolling() and not b.input.is_held(InputFrame.CROUCH):
+		return Vector3.ZERO
+	return Vector3(0.0, 0.0, int(b.input.held) & (InputFrame.CROUCH | InputFrame.RUN))
 
 
 static func _just(p, i: int) -> bool:
 	var f: InputFrame = p.input
-	return f.just(ACTIONS[i]) or (i == 3 and f.just(InputFrame.DOWN))
+	if f.just(ACTIONS[i]) or (i == 3 and f.just(InputFrame.DOWN)):
+		return true
+	if i != 1 or not f.just(InputFrame.RUN):
+		return false
+	var b = p  # (RUN rolls a roll on, too)
+	while b.carrier != null:
+		b = b.carrier
+	return b.sync_rolling()
 
 
 static func _rider(b, r, t: int) -> void:
@@ -141,6 +218,11 @@ static func jump_power(p) -> float:
 	if p.carrier != null or p.carried == null:
 		return 1.0
 	return (1.0 + minf(RIDER_JUMP * riders(p), RIDER_JUMP_MAX)) * (1.0 + SYNC_JUMP * level(p))
+
+
+## Each rider stands this much of the way back up from the lean of the one below (their feet still on its head), so a
+## tower on a slope bends up straight instead of lying over. Presentation.
+const STAND_UP := 0.25
 
 
 ## How much of its own sway each rider adds to the tower's bend: all of it on a small stack, less on a tall one

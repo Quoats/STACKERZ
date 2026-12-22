@@ -127,6 +127,11 @@ func _get_done(result: int, response: int, _headers: PackedStringArray, body: Pa
 	if typeof(data) != TYPE_DICTIONARY or typeof(data.get("files")) != TYPE_DICTIONARY:
 		status = "That save couldn't be read"
 		return
+	for f in data.files:  # (whatever a code brings back is someone's file: plain values only)
+		if typeof(data.files[f]) == TYPE_STRING and not Session.safe_text(data.files[f]):
+			status = "That save isn't safe to load"
+			JavaScriptBridge.eval("alert(%s)" % JSON.stringify(status), true)
+			return
 	var when := str(data.get("updated", "")).substr(0, 10)
 	var ok = JavaScriptBridge.eval("confirm(%s)" % JSON.stringify(
 		"Load the save %s (backed up %s)? It replaces the saves in this browser." % [pretty(_fetching), when]), true)

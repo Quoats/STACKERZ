@@ -177,4 +177,4 @@
 
 **Last Updated**: Session with Claude Sonnet 4.5
 **Project**: Stackerz (Godot 4.3)
-**Location**: `c:\Users\Administrator\Desktop\ProjectPlatformer\rebuild\`
+**Location**: `rebuild\`

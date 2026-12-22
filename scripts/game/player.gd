@@ -43,6 +43,7 @@ var carried: Player = null  # who is on my head
 var stack_sync := 0          # on a stack: how in step with its bottom (StackSync; the bottom's: the stack's)
 var sync_press := PackedInt32Array([-1000, -1000, -1000, -1000])  # the tick each of StackSync.ACTIONS was last pressed
 var sync_hit := PackedInt32Array([-1000, -1000, -1000, -1000])    # the bottom's press each was last matched with
+var sync_roll := false       # a rider rolling along with its stack's bottom (StackSync)
 var sync_kicks := 0          # the bottom's presses matched this tick (bits; StackSync.after)
 var sync_wait := PackedInt32Array([0, 0, 0, 0])  # a rider's jump / spin waiting to see if the bottom presses it too
 var _lean := 0.0             # a rider's sway on the stack, and how fast it's swaying (presentation)
@@ -211,7 +212,7 @@ func _init() -> void:
 	# (the figure and all it wears are placed every frame, on the frame it shows: smoothed between physics ticks each
 	# piece trailed the body by its own bit - shoes off the feet at a run. The player itself is still smoothed)
 	fx.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	var tilt := GroundTilt.new()  # leans the figure, hat and mount with slopes (presentation only)
+	tilt = GroundTilt.new()  # leans the figure, hat and mount with slopes (presentation only)
 	tilt.name = "GroundTilt"
 	tilt.pivot = Vector2(0, Tuning.FEET_Y)
 	add_child(tilt)
@@ -1186,7 +1187,8 @@ func _start_roll(speed: float) -> void:
 ## The roll button (or RUN) mid-roll: faster (up to ROLL_BOOST_MAX on the flat) and the roll starts over.
 func _boost_roll() -> void:
 	var sp := absf(velocity.x) if signf(velocity.x) == facing else 0.0
-	velocity.x = facing * maxf(sp, minf(sp + Tuning.ROLL_BOOST, Tuning.ROLL_BOOST_MAX))
+	var top := StackSync.roll_top(self)  # (riders rolling with you: further, and faster)
+	velocity.x = facing * maxf(sp, minf(sp + Tuning.ROLL_BOOST * top, Tuning.ROLL_BOOST_MAX * top))
 	mode_t = Tuning.ROLL_TIME
 	Vfx.sound(&"roll_boost", position, color, 0.9 + 0.3 * clampf(sp / Tuning.ROLL_BOOST_MAX, 0.0, 1.0), facing)
 
@@ -1218,6 +1220,8 @@ func _update_mode(dt: float) -> void:
 	# Rolling off a ledge: stand up in the air with the roll's speed (and the
 	# coyote jump / air jump), instead of a recovery that stalls you mid-air.
 	if (mode == Mode.ROLL or mode == Mode.RECOVER) and not grounded and _can_stand():
+		if mode == Mode.ROLL and StackSync.rollers(self) > 0:
+			roll_jump_t = Tuning.ROLL_JUMP_TIME  # (a stack rolling in step keeps its speed over the gap, and rolls on)
 		_set_mode(Mode.NORMAL)
 		return
 	# The roll button (C / LT) held as a ground pound lands, or RUN pressed afresh during
@@ -1237,6 +1241,9 @@ func _update_mode(dt: float) -> void:
 			if downhill() != facing:  # rolling down a slope lasts to the bottom
 				mode_t -= dt
 			var stalled := downhill() == -facing and absf(velocity.x) < Tuning.ROLL_STALL
+			if mode_t <= 0.0 and not stalled and StackSync.rollers(self) > 0 and input.is_held(InputFrame.CROUCH) \
+					and input.is_held(InputFrame.RUN) and absf(input.move_x) >= Tuning.CRAWL_STICK:
+				mode_t = Tuning.ROLL_TIME  # (rolling in step: held, it rolls on and on)
 			if mode_t <= 0.0 or stalled:
 				mode = Mode.RECOVER
 				mode_t = Tuning.RECOVER_TIME
@@ -1325,6 +1332,8 @@ func _move_horizontal(dt: float) -> void:
 			var sp := absf(velocity.x) if signf(velocity.x) == facing else 0.0
 			var hill := downhill()
 			var steep := absf(get_floor_normal().x) if grounded else 0.0
+			var with := StackSync.rollers(self)
+			var cruise := StackSync.roll_cruise(self, Tuning.ROLL_SPEED, Tuning.RUN_SPEED)
 			if f.move_x * facing < -0.5:
 				# Stick against the roll: brake, then swing round and roll back.
 				sp -= Tuning.ROLL_BRAKE * dt
@@ -1334,15 +1343,15 @@ func _move_horizontal(dt: float) -> void:
 					mode_t = maxf(mode_t, Tuning.ROLL_TIME * 0.6)
 			elif hill == facing:
 				# Rolling with gravity: speed up down the slope.
-				sp = minf(maxf(sp, Tuning.ROLL_SPEED) + Tuning.ROLL_SLOPE_ACCEL * steep * dt, maxf(sp, Tuning.ROLL_SLOPE_MAX))
+				sp = minf(maxf(sp, Tuning.ROLL_SPEED) + Tuning.ROLL_SLOPE_ACCEL * steep * dt, maxf(sp, Tuning.ROLL_SLOPE_MAX * StackSync.roll_top(self)))
 			elif hill == -facing:
 				# Uphill eats the momentum.
-				sp = maxf(sp - Tuning.ROLL_UPHILL_DRAG * steep * dt, 0.0)
+				sp = maxf(sp - Tuning.ROLL_UPHILL_DRAG * steep * dt / (1.0 + with), 0.0)
 			elif sp > Tuning.RUN_SPEED * speed_mult() + 10.0:
 				# Faster than any run (a slope, boosts): eases back down slowly on the flat.
-				sp = lerpf(sp, Tuning.ROLL_SPEED, Tuning.ROLL_CARRY)
+				sp = lerpf(sp, cruise, Tuning.ROLL_CARRY)
 			else:
-				sp = lerpf(sp, Tuning.ROLL_SPEED, Tuning.GROUND_ACCEL * 0.8)
+				sp = lerpf(sp, cruise, Tuning.GROUND_ACCEL * 0.8)
 			velocity.x = facing * sp
 		Mode.RECOVER:
 			velocity.x = lerpf(velocity.x, 0.0, 0.12)
@@ -1562,6 +1571,15 @@ func speed_mult() -> float:
 ## Which way this player holds (StackSync compares a rider's with its bottom's).
 func sync_dir() -> Vector2:
 	return Vector2(signf(input.move_x), 0.0) if absf(input.move_x) > 0.3 else Vector2.ZERO
+
+
+## Rolling along the ground, and landed (StackSync: riders roll with the bottom of their stack).
+func sync_rolling() -> bool:
+	return mode == Mode.ROLL
+
+
+func sync_landed() -> bool:
+	return grounded
 
 
 ## A press in sync on this stack (its bottom): the move it made, stronger at once. The sim's.
@@ -1889,6 +1907,9 @@ func _process(delta: float) -> void:
 			Vfx.sound(&"spin", global_position, color, 0.8, facing)
 		sprite.play(anim)
 	sprite.speed_scale = 2.0 if air_roll else 1.0  # the air roll tumbles twice as fast
+	if mode == Mode.ROLL and carried != null and StackSync.rollers(self) > 0:
+		sprite.speed_scale = clampf(absf(velocity.x) / 380.0, 1.0, 2.4)  # (a stack rolling in step: a blur)
+	_curl = lerpf(_curl, 1.0 if mode == Mode.ROLL or StackSync.rolls_along(self) else 0.0, 1.0 - exp(-18.0 * delta))
 	sprite.rotation = TAU * Tuning.SPIN_TURNS_PER_SEC * spin_age * facing if spin_t > 0.0 else 0.0
 	if flip_t > 0.0 and spin_t <= 0.0:  # cartwheel: one eased turn over the jump
 		sprite.rotation = TAU * smoothstep(0.0, 1.0, 1.0 - flip_t / Tuning.CARTWHEEL_TIME) * facing
@@ -2184,6 +2205,9 @@ const LEAN_HOLD := 0.14         # leaning the way the rider holds (into the run:
 const LEAN_SPRING := 70.0
 const LEAN_DAMP := 7.0
 const LEAN_MAX := 0.45
+const ROLL_DROP := 8.0          # px: whoever's on someone curled up in a roll stands this much lower
+var _curl := 0.0                # how far into a roll it's drawn, 0..1
+var tilt: GroundTilt            # leans the figure with the ground
 var _sprite_home := Vector2.ZERO
 var stack_tilt := 0.0            # how far over it leans with everyone under it, and where that puts it (its picture)
 var stack_shift := Vector2.ZERO
@@ -2198,8 +2222,16 @@ func _stack_pose(delta: float) -> void:
 	_lean_v += ((want - _lean) * LEAN_SPRING - _lean_v * LEAN_DAMP) * dt
 	_lean = clampf(_lean + _lean_v * dt, -LEAN_MAX, LEAN_MAX)
 	# (its carrier's own bend, worked out on its turn: at most a frame old)
-	stack_tilt = carrier.stack_tilt + _lean * StackSync.sway_share(self)
-	stack_shift = carrier.stack_shift + Tuning.HEAD_OFFSET.rotated(carrier.stack_tilt) - Tuning.HEAD_OFFSET
+	# (the bottom leans with the ground and is lowered onto it: the whole tower goes with it)
+	var on_ground := carrier.carrier == null
+	var under := carrier.tilt.rotation if on_ground else carrier.stack_tilt
+	var from := carrier.stack_shift  # (where its feet are drawn, from where they'd stand)
+	if on_ground:
+		from = carrier.tilt.position + carrier.tilt.pivot.rotated(under) - carrier.tilt.pivot
+	stack_tilt = under * (1.0 - StackSync.STAND_UP) + _lean * StackSync.sway_share(self)
+	stack_shift = from + (Tuning.HEAD_OFFSET + Vector2(0.0, ROLL_DROP * carrier._curl)).rotated(under) - Tuning.HEAD_OFFSET
+	if StackSync.rolls_along(self):
+		sprite.flip_h = b.facing < 0
 	sprite.rotation += stack_tilt
 	sprite.position = _sprite_home.rotated(stack_tilt) + stack_shift
 	if sprite.animation == b.sprite.animation and sprite.sprite_frames != null \
@@ -2212,6 +2244,8 @@ func _pick_animation() -> StringName:
 		return &"jump"
 	if carrier != null:  # (riding: moving as one with the bottom - its run, its jump)
 		var bottom := Stacking.bottom_of(self)
+		if sync_roll and bottom.mode == Mode.ROLL:
+			return &"roll"  # (curled up, tumbling along with it)
 		if not bottom.grounded:
 			return &"jump" if bottom.velocity.y < 0.0 else _have(&"fall", &"jump")
 		var s := absf(bottom.velocity.x)

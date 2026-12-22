@@ -275,8 +275,11 @@ def publish_web(version):
             short = re.search(r"v\d+[\w.]*", version)  # ("beta 24 players v12" -> "v12", like the Windows badge)
             stamp_file = os.path.join(DIST, "web", "build_stamp.txt")  # (fresh_updates: the page compares it)
             stamp = open(stamp_file).read().strip() if os.path.exists(stamp_file) else ""
+            import hashlib  # (the updater keeps only a download with this checksum: scripts/core/updater.gd)
+            with open(os.path.join(DIST, "STACKERZ-%s.zip" % version), "rb") as z:
+                sha = hashlib.sha256(z.read()).hexdigest()
             json.dump({"version": short.group(0) if short else version, "build": build_id()[:12], "size": size,
-                       "stamp": stamp}, f)
+                       "stamp": stamp, "sha256": sha}, f)
         run = lambda *a: subprocess.run(["git", *a], cwd=work, check=True, capture_output=True, text=True)
         run("init", "-q", "-b", "gh-pages")
         run("add", "-A")

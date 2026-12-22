@@ -109,6 +109,7 @@ var carried: MapPlayer = null
 var stack_sync := 0          # on a stack: how in step with its bottom (StackSync; the bottom's: the stack's)
 var sync_press := PackedInt32Array([-1000, -1000, -1000, -1000])  # the tick each of StackSync.ACTIONS was last pressed
 var sync_hit := PackedInt32Array([-1000, -1000, -1000, -1000])    # the bottom's press each was last matched with
+var sync_roll := false       # a rider rolling along with its stack's bottom (StackSync)
 var sync_kicks := 0          # the bottom's presses matched this tick (bits; StackSync.after)
 var sync_wait := PackedInt32Array([0, 0, 0, 0])  # a rider's jump / spin waiting to see if the bottom presses it too
 var _lean := 0.0             # a rider's sway on the stack, and how fast it's swaying (presentation)
@@ -677,6 +678,15 @@ func sync_dir() -> Vector2:
 	return w.normalized() if w.length() > 0.3 else Vector2.ZERO
 
 
+## Rolling along the ground, and landed (StackSync: riders roll with the bottom of their stack).
+func sync_rolling() -> bool:
+	return mode == Mode.ROLL
+
+
+func sync_landed() -> bool:
+	return grounded()
+
+
 ## A press in sync on this stack (its bottom): the move it made, stronger at once (as Player). The sim's.
 func sync_kick(action: int) -> void:
 	if action == InputFrame.JUMP and velocity.y > 0.0:
@@ -991,10 +1001,11 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 			Mode.ROLL:
 				# (as Player) faster than a run (boosts): eases back slowly; otherwise to roll speed
 				var sp := Vector3(velocity.x, 0, velocity.z).length()  # (after a boost or a pound roll this tick)
+				var cruise := StackSync.roll_cruise(self, ROLL_SPEED, RUN)  # (riders rolling with you: faster than a run)
 				if sp > RUN + 10.0 * MAP_SCALE:
-					sp = lerpf(sp, ROLL_SPEED, ease_by(Tuning.ROLL_CARRY, dt))
+					sp = lerpf(sp, cruise, ease_by(Tuning.ROLL_CARRY, dt))
 				else:
-					sp = lerpf(sp, ROLL_SPEED, ease_by(Tuning.GROUND_ACCEL * 0.8, dt))
+					sp = lerpf(sp, cruise, ease_by(Tuning.GROUND_ACCEL * 0.8, dt))
 				if dir.length() > 0.2:
 					var want := dir.normalized()
 					if roll_dir.dot(want) < ROLL_BACK:  # (as Player) against the roll: brake, then swing round and roll back
@@ -1351,7 +1362,8 @@ func _update_mode(dt: float, dir: Vector3, horizontal: Vector3, on_floor: bool, 
 		if not frozen and (input.just(InputFrame.CROUCH) or input.just(InputFrame.RUN)):
 			# the roll button again (or RUN): faster, and the roll starts over (mash to keep rolling)
 			var sp := horizontal.length()
-			var boosted := maxf(sp, minf(sp + ROLL_BOOST, ROLL_BOOST_MAX))
+			var top := StackSync.roll_top(self)  # (riders rolling with you: further, and faster)
+			var boosted := maxf(sp, minf(sp + ROLL_BOOST * top, ROLL_BOOST_MAX * top))
 			if dir.length() > 0.2 and roll_dir.dot(dir.normalized()) >= ROLL_BACK:
 				roll_dir = turn_toward(roll_dir, dir.normalized(), ROLL_AIM)
 			velocity.x = roll_dir.x * boosted
@@ -1691,6 +1703,8 @@ func _process(_delta: float) -> void:
 		rig.fade(beam_k)
 	var hs := Vector2(velocity.x, velocity.z).length()
 	var state := "idle"
+	var along := StackSync.rolls_along(self)
+	_curl = lerpf(_curl, 1.0 if mode == Mode.ROLL or along else 0.0, 1.0 - exp(-18.0 * _delta))
 	pop_spring = maxf(pop_spring - _delta, 0.0)
 	if bubble:
 		state = "crouch"  # (the sprite's nearest; the figure curls up: its own "bubble", below)
@@ -1714,6 +1728,8 @@ func _process(_delta: float) -> void:
 		state = "ride"  # sat on its back, as in a level (the figure too: the rig's own ride pose)
 	elif carried != null and mode == Mode.ROLL:
 		state = "roll"  # rolling the whole stack along
+	elif along:
+		state = "roll"  # ...and curled up on it, tumbling along in step
 	elif carrier != null and not MapStacking.bottom_of(self).grounded():
 		state = "jump" if MapStacking.bottom_of(self).velocity.y > 0.0 else "fall"  # (riding: in the air with the stack)
 	elif carrier != null or carried != null:
@@ -1770,10 +1786,14 @@ func _process(_delta: float) -> void:
 	sprite.speed_scale = clampf(hs / RUN, 0.75, 1.4) if state in ["walk", "run", "crawl"] else 1.0
 	if state == "roll":  # (tumbling as fast as it goes)
 		sprite.speed_scale = clampf(hs / RUN, 0.75, 2.0)
+	if along:  # (turn for turn with the bottom)
+		var bs := MapStacking.bottom_of(self).sprite
+		if String(bs.animation).begins_with("roll_") and state == "roll":
+			sprite.set_frame_and_progress(mini(bs.frame, sprite.sprite_frames.get_frame_count(sprite.animation) - 1), bs.frame_progress)
 	sprite.rotation.z = 0.0
 	_juice(_delta)
 	var k := _squash
-	if mode == Mode.ROLL or air_roll:
+	if mode == Mode.ROLL or air_roll or along:
 		k *= Vector2(0.92, 0.92)
 	elif pound == Pound.DROP:
 		k *= Vector2(0.85, 1.1)
@@ -1843,7 +1863,7 @@ func _process(_delta: float) -> void:
 			rig.rotation.y = atan2(-to.z, to.x)
 		if praying and grounded():
 			rig.rotation.y = pray_yaw
-		var rolling := (mode == Mode.ROLL or air_roll) and mount == "" and dive_pose == ""
+		var rolling := (mode == Mode.ROLL or air_roll or along) and mount == "" and dive_pose == ""
 		if rolling and _was_rolling:  # (swinging round smoothly, and banking into the turn)
 			var to_yaw := rig.rotation.y
 			rig.rotation.y = lerp_angle(_roll_yaw, to_yaw, 1.0 - exp(-24.0 * _delta))
@@ -1933,7 +1953,7 @@ func _lean_rig(dt: float) -> void:
 		var want := clampf(-acc * 0.012, -0.4, 0.4) + hold * 0.12
 		_lean_v += ((want - _lean) * 70.0 - _lean_v * 7.0) * dt
 		_lean = clampf(_lean + _lean_v * dt, -0.45, 0.45)
-		_lean_up = (carrier._lean_up + Vector3(fwd.x, 0.0, fwd.y) * _lean * StackSync.sway_share(self)).normalized()
+		_lean_up = (carrier._lean_up.lerp(Vector3.UP, StackSync.STAND_UP) + Vector3(fwd.x, 0.0, fwd.y) * _lean * StackSync.sway_share(self)).normalized()
 	else:
 		var on := _ground_on
 		var want := lean_toward(unturned(ray.get_collision_normal())) if on else Vector3.UP
@@ -1955,12 +1975,17 @@ func drawn_point(q: Vector3) -> Vector3:
 	return pivot + turned(turn * unturned(q - pivot)) + shift
 
 
+const ROLL_DROP := 0.6  # world units: whoever's on someone curled up in a roll stands this much lower
+var _curl := 0.0        # how far into a roll it's drawn, 0..1
+
+
 ## A rider's picture onto its carrier's drawn head (drawn_point): the sprite (and the figure in it) moved by the
 ## difference, x and z kept apart from the stack's own depth order (MapStacking._sync_stack_presentation).
 func _ride_carrier() -> void:
 	var want := Vector3.ZERO
 	if carrier != null and is_instance_valid(carrier):
-		want = unturned(carrier.drawn_point(global_position) - global_position)
+		# (someone curled up in a roll is lower: whoever's on them comes down with it)
+		want = unturned(carrier.drawn_point(global_position - ground_up * ROLL_DROP * carrier._curl) - global_position)
 	sprite.position.x += want.x - _stack_shift.x
 	sprite.position.z += want.z - _stack_shift.z
 	sprite.position.y += want.y  # (y is set afresh every frame above)
@@ -2085,7 +2110,7 @@ func _dive_rig() -> void:
 ## Someone stood on your head: both hands up holding them by the feet, as you hold a prop (the carry pose standing
 ## still; walking, running and jumping, the legs keep their own pose and the hands stay up on them).
 func _lift_pose(delta: float) -> bool:
-	if throw_t > 0.0 or mode == Mode.ROLL or not is_instance_valid(carried):
+	if throw_t > 0.0 or mode == Mode.ROLL or StackSync.rolls_along(self) or not is_instance_valid(carried):
 		return false
 	var feet := drawn_point(carried.global_position + turned(Vector3(0, -FEET + 0.1, 0)))  # (where the rider's drawn)
 	var side := rig.global_basis.z.normalized()
@@ -2140,6 +2165,8 @@ var _ride_t := 0.0       # presentation: the 3D rider's bob on its mount (frames
 
 
 func _show_mount(delta: float, hs: float) -> void:
+	if mount == "" and _mount_shown == "":
+		return  # (on foot, as nearly everyone nearly always is)
 	var style := "%s|%s|%s" % [Styles.of("pets"), RigModel.wanted(), Art.sheet_ink("mount_" + mount)]
 	if mount != _mount_shown or style != _mount_style:
 		_mount_shown = mount
