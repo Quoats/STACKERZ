@@ -2836,3 +2836,8 @@ are saved in the progress file's "achievements" section.
 - **Your progress in Light and Dark** (Experimental): each level's card shows its Light and Dark coins and which version it is today, and the Book counts them and tells the time.
 - **More deeds in levels**: carrying a friend along is a good deed ("Carry each other's burdens"), and leaving a friend in their bubble with you right there is neglect. A bubble you hide in on purpose never counts, and nor does a dark bubble.
 - **Every level has its version** (Experimental): levels from the lobby play their Dark version by night and their Light version by day.
+
+## v123 notes
+
+- **Praying at chapels is now Experimental too**: kneeling to pray, the lantern and repenting at a chapel only happen with the Experimental game rule on, and so do the shadows the lantern drives off. Off, a sin is still written in the Book but never blocks a level, pipe or fast travel, and it reminds you "If we confess our sins, he is faithful and just to forgive us." Crosses, verses, scrolls, fruit, the Armor of God, the Deceiver and the Great White Throne stay for everyone, and chapels are still a safe place.
+- **Faster islands**: the Great White Throne, chapels and shop stalls are each drawn as one or two pieces instead of dozens, a few hundred fewer draw calls on World 1 (most felt in the browser and on phones).
