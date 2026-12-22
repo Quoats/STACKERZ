@@ -112,7 +112,7 @@ func _init(p_hud, p_slot: int, p_color: Color, p_hold: int, p_full_ok: bool) -> 
 
 
 ## Shows a page: a title, its rows and which is picked (a few rows around it at a time).
-## `icons` (optional): row -> {texture, material, modulate}, drawn small between the row's name and its value
+## `icons` (optional): row -> {texture, material, modulate}, drawn small before the row's name ("[cap] : Hat < Ball Cap >")
 ## ("Hat   < Ball Cap >": the name is before the three spaces).
 func set_page(p_title: String, p_lines: Array, p_sel: int, p_icons: Dictionary = {}) -> void:
 	lines = p_lines

@@ -1,13 +1,14 @@
 class_name MiniRows extends Control
 
 ## The rows of a MiniMenu, drawn by one control: a cursor move is one redraw, not a row of UiTexts
-## freed and made again. A row with a picture ("Hat   < Ball Cap >") shows its name, the picture, then
-## its value, the same as before. (Like MenuPanel, for the little menus.)
+## freed and made again. A row with a picture ("Hat   < Ball Cap >") shows the picture first, then
+## its name and value: "[cap] : Hat < Ball Cap >" (the cursor's ">" stays outside it). (Like MenuPanel, for the little menus.)
 
 signal tapped(line: int, at: float)   # a row tapped: which line of the page, and where across it (0..1)
 
 const GAP := 2.0
 const ICON_GAP := 6.0
+const WORD_GAP := 0.5                 # a space between a row's name and value, of the text's size
 
 var font: Font
 var px := 24
@@ -37,13 +38,17 @@ func set_rows(rows: Array) -> void:
 		var r := {line = int(d.line), colour = d.colour, icon_node = null, y = y, h = lh}
 		if not icon.is_empty() and icon.get("texture") != null and text.contains("   "):
 			var cut := text.find("   ")
-			r.name = UiText.parse(Hud.colourize(text.substr(0, cut)))[0]
+			var named := text.substr(0, cut)
+			var cursor := named.begins_with("> ")
+			r.lead = UiText.parse(">")[0] if cursor else []
+			r.lead_w = (UiText.line_width(r.lead, font, px) + px * WORD_GAP) if cursor else 0.0
+			r.name = UiText.parse(Hud.colourize(": " + named.trim_prefix("> ")))[0]
 			r.value = UiText.parse(Hud.colourize(text.substr(cut + 3)))[0]
 			var side := px * 1.4
 			var tall := side * float(icon.get("scale", 1.0))
 			r.name_w = UiText.line_width(r.name, font, px)
 			r.value_w = UiText.line_width(r.value, font, px)
-			r.w = float(r.name_w) + ICON_GAP + side + ICON_GAP + float(r.value_w)
+			r.w = float(r.lead_w) + side + ICON_GAP + float(r.name_w) + px * WORD_GAP + float(r.value_w)
 			r.h = maxf(lh, tall)
 			var t := _icon_node(used)
 			used += 1
@@ -87,7 +92,7 @@ func _place() -> void:
 		r.x = (size.x - float(r.w)) * 0.5
 		if r.icon_node != null:
 			var t: TextureRect = r.icon_node
-			t.position = Vector2(float(r.x) + float(r.name_w) + ICON_GAP, float(r.y) + (float(r.h) - t.size.y) * 0.5)
+			t.position = Vector2(float(r.x) + float(r.lead_w), float(r.y) + (float(r.h) - t.size.y) * 0.5)
 	queue_redraw()
 
 
@@ -110,9 +115,11 @@ func _draw() -> void:
 		var colour: Color = r.colour
 		if r.icon_node != null:
 			var ty := float(r.y) + (float(r.h) - lh) * 0.5
-			UiText.draw_pieces(self, r.name, font, px, colour, Vector2(float(r.x), ty))
-			var vx := float(r.x) + float(r.name_w) + ICON_GAP + (r.icon_node as TextureRect).size.x + ICON_GAP
-			UiText.draw_pieces(self, r.value, font, px, colour, Vector2(vx, ty))
+			if float(r.lead_w) > 0.0:
+				UiText.draw_pieces(self, r.lead, font, px, colour, Vector2(float(r.x), ty))
+			var nx := float(r.x) + float(r.lead_w) + (r.icon_node as TextureRect).size.x + ICON_GAP
+			UiText.draw_pieces(self, r.name, font, px, colour, Vector2(nx, ty))
+			UiText.draw_pieces(self, r.value, font, px, colour, Vector2(nx + float(r.name_w) + px * WORD_GAP, ty))
 			continue
 		var y := float(r.y)
 		var lines: Array = r.parsed

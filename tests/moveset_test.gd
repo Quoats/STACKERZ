@@ -1915,6 +1915,16 @@ func _mini_menus() -> void:
 	var inv_rows: MiniRows = world._mini.menus[0].menu._rows
 	var pictured := inv_rows.shown_rows().filter(func(r: Dictionary) -> bool: return r.icon)
 	check(pictured.size() >= 2, "the little inventory shows a picture of your colour and costume (%d rows)" % pictured.size())
+	var words := func(line: Array) -> String: return "".join(line.map(func(q: Array) -> String: return str(q[0])))
+	var in_order := true
+	for r: Dictionary in inv_rows._rows:
+		if r.icon_node != null:  # (icon : name < value >, with nothing over anything else, the cursor's mark outside it)
+			var pic: TextureRect = r.icon_node
+			var left := float(r.x) + float(r.lead_w)
+			in_order = in_order and is_equal_approx(pic.position.x, left) and str(words.call(r.name)).begins_with(": ") \
+				and (float(r.lead_w) > 0.0) == (int(r.line) == 0) \
+				and pic.position.x + pic.size.x + float(r.name_w) + float(r.value_w) < float(r.x) + float(r.w)
+	check(in_order, "...the picture first, then the name and what's worn")
 	var menu0: MiniMenu = world._mini.menus[0].menu
 	menu0.nav(InputFrame.make(0, 0.0, 1.0, 0), 1.0 / 60.0)  # down a row
 	var still := menu0._rows.shown_rows().filter(func(r: Dictionary) -> bool: return r.icon)
