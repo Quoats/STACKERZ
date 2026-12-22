@@ -80,7 +80,7 @@ var input := InputFrame.new()
 var step_max := STEP_UP
 var climb_lag := 0.0  # (presentation: a climb out of the water, the picture easing up after the body)
 var climb_grade := 0.0  # how steep the ground it's walking up was (rise over run, a little smoothed): slows it
-const UPHILL_SLOW := 1.3  # (a 45 degree climb: under half speed)
+const UPHILL_SLOW := 0.6  # (a 45 degree climb: under half speed)
 var warp_t := 0.0     # beaming off a warp pad (MapThings._tick_warping): held still, nothing hurts
 var cheer_t := 0.0    # a crown just found: held up overhead this long (no control, nothing hurts; CrownGet shows it)
 const CHEER_TIME := 1.7
@@ -110,6 +110,7 @@ var _lean_v := 0.0
 var _lean_bv := 0.0          # (the bottom's speed last frame: how hard it sped up or braked)
 var _sync_on := false       # its sync glow on the figure (presentation)
 var _sync_glow: ShaderMaterial
+var _sync_flame: MeshInstance3D   # ...and the fire behind it (SyncFlame)
 var climb_from := Vector3.ZERO
 var climb_t := 0.0
 ## On a ladder (MapThings "ladder"): {at, toward, top_y, base_y}; {} when not.
@@ -237,7 +238,7 @@ var hat_sprite: Sprite3D
 var hat := -1
 var shadow: MeshInstance3D
 var tag: Label3D
-var stack_name_labels: Array[Label3D] = []
+var stack_names: Array[Dictionary] = []  # a stack's names, each in its colour: {text, color, outline, outline_size} (MapTags)
 var stack_name_signature := ""
 var stack_name_anchor_y := 1.8
 var ray: RayCast3D
@@ -249,7 +250,7 @@ var box_world: Object = null   # a 3D arena's MapBlocks: moves this body by plai
 var box_hits := 0              # (box_world) what the last move met: 1 floor, 2 wall, 4 ceiling
 var box_wall := Vector3.ZERO   # (box_world) the wall's normal
 var _team_shown := 0           # teams on: the team glow and bar shown (as on a level's player; 0: none)
-var _team_bar: Sprite3D        # the team's colour under the name tag
+var tag_bar := Color(0, 0, 0, 0)  # the team's colour under the name tag (MapTags draws it; clear: none)
 var _team_ring: MeshInstance3D # a soft glow on the ground under them
 var _team_glow: ShaderMaterial # a team-coloured hull round the 3D figure
 
@@ -272,6 +273,50 @@ func ceiled() -> bool:
 
 func wall_n() -> Vector3:
 	return box_wall if box_world != null else get_wall_normal()
+
+
+## Its own up: straight up, or on a steep face of an island's hills the way that face looks (MapCollide._cling turns
+## it). Walking, jumping, gravity, throws and the stack on its head all go by it: `velocity`, `face_dir` and `wish`
+## are as if this were straight up, and turned() makes them the world's. Part of the simulation (sqrt and plain sums
+## only: the same on every machine).
+var ground_up := Vector3.UP
+
+
+## The turn that takes straight up to `u` (a unit vector) by the shortest way.
+static func frame_of(u: Vector3) -> Basis:
+	if u == Vector3.UP:
+		return Basis.IDENTITY
+	var k := 1.0 / maxf(1.0 + u.y, 0.05)
+	return Basis(Vector3(1.0 - u.x * u.x * k, -u.x, -u.x * u.z * k), u, Vector3(-u.x * u.z * k, -u.z, 1.0 - u.z * u.z * k))
+
+
+## A way by its own up, as the world's; and back.
+func turned(v: Vector3) -> Vector3:
+	return v if ground_up == Vector3.UP else frame_of(ground_up) * v
+
+
+func unturned(v: Vector3) -> Vector3:
+	return v if ground_up == Vector3.UP else frame_of(ground_up).transposed() * v
+
+
+func feet_at() -> Vector3:
+	return global_position - ground_up * FEET
+
+
+## Its up turned to `u`, about its feet (at `feet`).
+func set_up(u: Vector3, feet: Vector3) -> void:
+	if u != ground_up:
+		ground_up = u
+		basis = frame_of(u)
+	global_position = feet + u * FEET
+
+
+## Straight up again, its speed in the world as it was (into water, a bubble, onto a ladder).
+func stand_up() -> void:
+	if ground_up == Vector3.UP:
+		return
+	velocity = turned(velocity)
+	set_up(Vector3.UP, feet_at())
 
 
 func _init() -> void:
@@ -807,8 +852,11 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 			MapStacking.dismount(self, dir, true)
 		return
 	if not ladder.is_empty():
+		stand_up()
 		_ladder_step(dt, dir if not frozen else Vector3.ZERO, frozen)
 		return
+	if ground_up != Vector3.UP and water_hook.is_valid() and global_position.y + CHEST < float(water_hook.call(global_position)):
+		stand_up()  # (in the water: afloat, straight up)
 	var on_floor := grounded()
 	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
 	wish = dir if not frozen else Vector3.ZERO
@@ -892,7 +940,7 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 			Sfx.play(&"sprint_on", global_position, 1.0, false)  # (the sprint key: a little cue)
 		if on_floor and dir.length() > 0.2 and mode == Mode.NORMAL and pound == Pound.NONE and not in_water and mount == "":
 			kick = true
-			Vfx.spawn("dust_run", global_position - Vector3(0, FEET, 0) - Vector3(dir.x, 0, dir.z).normalized() * 0.35, -1, {"scale": 1.25})
+			Vfx.spawn("dust_run", feet_at() - turned(Vector3(dir.x, 0, dir.z).normalized()) * 0.35, -1, {"scale": 1.25})
 	if not frozen and has_power("spurs") and not on_floor and not dashed and f.just(InputFrame.RUN) and pound == Pound.NONE \
 			and not air_roll and not in_water and carrier == null and carried == null and mode == Mode.NORMAL:
 		dashed = true
@@ -1031,7 +1079,7 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 	if global_position.y - before.y > STEP_UP * 0.5 and step_max > STEP_UP:  # (out of the water: eased up)
 		climb_lag = maxf(climb_lag, global_position.y - before.y)
 	var went := Vector2(global_position.x - before.x, global_position.z - before.z).length()
-	if grounded() and went > 0.002:  # how steeply it climbed this step (for the next one's pace)
+	if grounded() and went > 0.002 and ground_up == Vector3.UP:  # (on a face of its own up: as easy as flat ground)  # how steeply it climbed this step (for the next one's pace)
 		climb_grade = lerpf(climb_grade, clampf((global_position.y - before.y) / went, 0.0, 3.0), 0.5)
 	else:
 		climb_grade *= 0.5
@@ -1447,21 +1495,10 @@ func bounce(v: float) -> void:
 ## the name, and a glow round them (a hull round the 3D figure, and a soft ring on the ground).
 func _update_team() -> void:
 	var team := Session.team_of(slot) if Session.teams_on() else 0
-	if team == _team_shown and (team == 0 or _team_bar != null):
+	if team == _team_shown and (team == 0 or _team_ring != null):
 		return
 	_team_shown = team
-	if _team_bar == null:
-		_team_bar = Sprite3D.new()
-		var img := Image.create(1, 1, false, Image.FORMAT_RGBA8)
-		img.fill(Color.WHITE)
-		_team_bar.texture = ImageTexture.create_from_image(img)
-		_team_bar.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		_team_bar.no_depth_test = true
-		_team_bar.fixed_size = true
-		_team_bar.shaded = false
-		_team_bar.pixel_size = tag.pixel_size
-		_team_bar.render_priority = 1
-		tag.add_child(_team_bar)
+	if _team_ring == null:
 		_team_ring = MeshInstance3D.new()
 		var q := QuadMesh.new()
 		q.size = Vector2(1.25, 1.25)
@@ -1473,15 +1510,9 @@ func _update_team() -> void:
 		_team_ring.top_level = true
 		add_child(_team_ring)
 	var c := Session.team_color(maxi(team, 1))
-	_team_bar.visible = team != 0
 	_team_ring.visible = team != 0
 	(_team_ring.material_override as ShaderMaterial).set_shader_parameter(&"color", c)
-	var w := tag.font.get_string_size(tag.text, HORIZONTAL_ALIGNMENT_LEFT, -1, tag.font_size).x if tag.font != null \
-		else ThemeDB.fallback_font.get_string_size(tag.text, HORIZONTAL_ALIGNMENT_LEFT, -1, tag.font_size).x
-	_team_bar.scale = Vector3(w + 6.0, 4.0, 1.0)
-	_team_bar.modulate = c
-	_team_bar.position = Vector3.ZERO
-	_team_bar.offset = Vector2(0.0, -float(tag.font_size) * 0.78 / _team_bar.scale.y)  # (just under the name, in screen pixels: it's fixed size)
+	tag_bar = Color(c, 1.0) if team != 0 else Color(0, 0, 0, 0)
 	if rig != null:
 		if team == 0:
 			_set_glow(null)
@@ -1500,8 +1531,25 @@ func _update_team() -> void:
 ## In step on a stack: a glow in the stack's colours round the figure, growing with its sync (StackSync.aura).
 ## Presentation. (Teams on, the team glow comes back once it fades.)
 func _sync_aura() -> void:
-	var a := StackSync.aura(self) if rig != null and not out else 0.0
+	var a := StackSync.aura(self) if not out else 0.0
 	var on := a > 0.02
+	if _sync_flame != null:
+		_sync_flame.visible = on and visible
+	if on:
+		if _sync_flame == null:
+			_sync_flame = SyncFlame.make_3d(slot)
+			add_child(_sync_flame)
+		var body: Node3D = rig if rig != null else sprite
+		var feet := body.get_global_transform_interpolated()
+		if rig == null:
+			feet.origin += feet.basis * Vector3(0, -(FEET_ROW - 42.0) * PX, 0)
+		_sync_flame.global_transform = Transform3D(Basis.IDENTITY, feet.origin - Vector3(0, 0.08, 0))
+		var fire := _sync_flame.material_override as ShaderMaterial
+		fire.set_shader_parameter(&"col", StackSync.aura_color(self))
+		fire.set_shader_parameter(&"power", a)
+		fire.set_shader_parameter(&"lean", feet.basis.y.normalized())
+		fire.set_shader_parameter(&"span", SyncFlame.SIZE_3D * SyncFlame.grown(a))
+	on = on and rig != null
 	if on != _sync_on:
 		_sync_on = on
 		if on and _sync_glow == null:
@@ -1513,7 +1561,7 @@ func _sync_aura() -> void:
 		var c := StackSync.aura_color(self)
 		var pulse := 0.85 + 0.15 * sin(Time.get_ticks_msec() / 140.0)
 		_sync_glow.set_shader_parameter(&"color", Color(c.r, c.g, c.b, minf(0.25 + 0.7 * a, 0.95) * pulse))
-		_sync_glow.set_shader_parameter(&"width", 3.0 + 6.0 * a)
+		_sync_glow.set_shader_parameter(&"width", 4.0 + 2.5 * a)
 
 
 func _set_glow(m: Material) -> void:
@@ -1578,10 +1626,9 @@ func _process(_delta: float) -> void:
 	_update_team()
 	_sync_aura()
 	if _team_ring != null and _team_ring.visible and shadow != null:
-		_team_ring.global_position = shadow.global_position + Vector3(0, 0.005, 0)
+		_team_ring.global_transform = Transform3D(frame_of(ground_up), shadow.global_position + ground_up * 0.005)
 	visible = not out and not cam_hide and not dive_gone and (bubble or invuln <= 0.0 or cheer_t > 0.0 or int(invuln * 12.0) % 2 == 0)
 	_show_bubble()
-	_update_stack_nameplate_layout()
 	_show_signal()
 	_show_hands(_delta)
 	var turned := get_viewport().get_camera_3d().global_rotation.y if get_viewport().get_camera_3d() != null else 0.0
@@ -1754,10 +1801,10 @@ func _process(_delta: float) -> void:
 	_portal_fx()
 	if ray.is_colliding():
 		var p := ray.get_collision_point()
-		var above := global_position.y - FEET - p.y
-		shadow.global_position = p + Vector3(0, 0.03, 0)
+		var above := (global_position - p).dot(ground_up) - FEET
+		shadow.global_position = p + ground_up * 0.03
 		var s := clampf(1.0 - above * 0.18, 0.35, 1.0)
-		shadow.scale = Vector3(s, 1, s)
+		shadow.global_basis = frame_of(ground_up) * Basis.from_scale(Vector3(s, 1, s))
 		shadow.visible = carrier == null and portal_k < 0.5
 	else:
 		shadow.visible = false
@@ -1780,7 +1827,7 @@ func _fit_ground(dt: float) -> void:
 	_ground_on = false
 	var want := 0.0
 	if grounded() and not bubble and mount == "" and ladder.is_empty() and dive_pose == "" and carrier == null and ray.is_colliding():
-		var gap := global_position.y - FEET - ray.get_collision_point().y
+		var gap := (global_position - ray.get_collision_point()).dot(ground_up) - FEET
 		if gap > -0.05 and gap < SINK_MAX:
 			_ground_on = true
 			want = maxf(gap, 0.0)
@@ -1804,7 +1851,7 @@ func _lean_rig(dt: float) -> void:
 		_lean_up = (carrier._lean_up + Vector3(fwd.x, 0.0, fwd.y) * _lean * StackSync.sway_share(self)).normalized()
 	else:
 		var on := _ground_on
-		var want := lean_toward(ray.get_collision_normal()) if on else Vector3.UP
+		var want := lean_toward(unturned(ray.get_collision_normal())) if on else Vector3.UP
 		_lean_up = _lean_up.slerp(want, 1.0 - exp(-(12.0 if on else 6.0) * dt)).normalized()
 	var local := Basis(Vector3.UP, rig.rotation.y).inverse() * _lean_up  # (in the figure's own turn)
 	rig.rotation.x = atan2(local.z, local.y)
@@ -1815,12 +1862,12 @@ func _lean_rig(dt: float) -> void:
 ## with the figure (_sink) and turned with its lean, about its feet - so a rider sits in the hands, leaning with
 ## them, and the hands reach where the rider is drawn. Presentation only.
 func drawn_point(q: Vector3) -> Vector3:
-	var shift := Vector3(0.0, -_sink, 0.0) + _stack_shift
+	var shift := turned(Vector3(0.0, -_sink, 0.0) + _stack_shift)
 	if rig == null:
 		return q + shift
 	var pivot := rig.global_position - shift  # (its feet, as they'd stand upright and unlowered)
 	var turn := Basis(Quaternion(Vector3.UP, _lean_up.normalized())) if _lean_up.length_squared() > 0.5 else Basis.IDENTITY
-	return pivot + turn * (q - pivot) + shift
+	return pivot + turned(turn * unturned(q - pivot)) + shift
 
 
 ## A rider's picture onto its carrier's drawn head (drawn_point): the sprite (and the figure in it) moved by the
@@ -1828,7 +1875,7 @@ func drawn_point(q: Vector3) -> Vector3:
 func _ride_carrier() -> void:
 	var want := Vector3.ZERO
 	if carrier != null and is_instance_valid(carrier):
-		want = carrier.drawn_point(global_position) - global_position
+		want = unturned(carrier.drawn_point(global_position) - global_position)
 	sprite.position.x += want.x - _stack_shift.x
 	sprite.position.z += want.z - _stack_shift.z
 	sprite.position.y += want.y  # (y is set afresh every frame above)
@@ -1955,7 +2002,7 @@ func _dive_rig() -> void:
 func _lift_pose(delta: float) -> bool:
 	if throw_t > 0.0 or mode == Mode.ROLL or not is_instance_valid(carried):
 		return false
-	var feet := drawn_point(carried.global_position + Vector3(0, -FEET + 0.1, 0))  # (where the rider's drawn)
+	var feet := drawn_point(carried.global_position + turned(Vector3(0, -FEET + 0.1, 0)))  # (where the rider's drawn)
 	var side := rig.global_basis.z.normalized()
 	var inv := rig.global_transform.affine_inverse()
 	rig.grip = [inv * (feet + side * 0.2), inv * (feet - side * 0.2)]
@@ -2083,7 +2130,7 @@ func _juice(delta: float) -> void:
 	_dust_t -= delta
 	var hs := Vector2(velocity.x, velocity.z).length()
 	if grounded() and carrier == null and hs > RUN * 0.85 and _dust_t <= 0.0:  # running: dust behind you (as the levels)
-		Vfx.spawn("dust_run", global_position + Vector3(0, -FEET, 0), color)
+		Vfx.spawn("dust_run", feet_at(), color)
 		_dust_t = 0.16
 	if wall_normal != Vector3.ZERO:  # sliding down a wall: dust scraped off it, and the scrape (as the levels)
 		if not _seen_wall:
@@ -2146,7 +2193,7 @@ func set_stack_nameplate(members: Array[MapPlayer], anchor_y: float) -> void:
 	var signature := "|".join(signature_parts)
 	if signature == stack_name_signature:
 		return
-	_clear_stack_name_labels()
+	stack_names = []
 	stack_name_signature = signature
 	if members.size() <= 1:
 		return
@@ -2158,55 +2205,7 @@ func set_stack_nameplate(members: Array[MapPlayer], anchor_y: float) -> void:
 		var member := members[i]
 		tokens.append({"text": "P%d" % (member.slot + 1),
 			"color": Session.look_color(member.color), "outline": Color.BLACK, "outline_size": tag.outline_size})
-	for token in tokens:
-		var segment := Label3D.new()
-		segment.text = token.text
-		segment.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		segment.no_depth_test = true
-		segment.fixed_size = true
-		segment.pixel_size = tag.pixel_size
-		segment.font = tag.font
-		segment.font_size = tag.font_size
-		segment.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		segment.outline_size = token.outline_size
-		segment.modulate = token.color
-		segment.outline_modulate = token.outline
-		segment.top_level = true
-		add_child(segment)
-		stack_name_labels.append(segment)
-	_update_stack_nameplate_layout()
-
-
-func _clear_stack_name_labels() -> void:
-	for segment in stack_name_labels:
-		remove_child(segment)
-		segment.queue_free()
-	stack_name_labels.clear()
-
-
-func _update_stack_nameplate_layout() -> void:
-	if stack_name_labels.is_empty():
-		return
-	var camera := get_viewport().get_camera_3d()
-	if camera == null:
-		return
-	var anchor := global_position + Vector3(0.0, stack_name_anchor_y, 0.0)
-	var screen_center := camera.unproject_position(anchor)
-	var view_depth := -camera.global_transform.basis.z.dot(anchor - camera.global_position)
-	var widths: Array[float] = []
-	var total_width := 0.0
-	for segment in stack_name_labels:
-		var font := segment.font if segment.font != null else ThemeDB.fallback_font
-		var width := font.get_string_size(segment.text, HORIZONTAL_ALIGNMENT_LEFT, -1,
-			segment.font_size).x + 4.0  # snug, like the levels
-		widths.append(width)
-		total_width += width
-	var cursor := -total_width * 0.5
-	for i in stack_name_labels.size():
-		var center_x := cursor + widths[i] * 0.5
-		stack_name_labels[i].global_position = camera.project_position(
-			screen_center + Vector2(center_x, 0.0), view_depth)
-		cursor += widths[i]
+	stack_names = tokens
 
 
 ## Idle dances on the map too (Player._idle_dance's): stand still long enough - a Dancer bot soon - and

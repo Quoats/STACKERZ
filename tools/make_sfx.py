@@ -818,6 +818,67 @@ def twin_split():
     return mix(pop, seq(np.zeros(int(SR * 0.03)), a), seq(np.zeros(int(SR * 0.14)), b))
 
 
+def fire(d, lo, hi, swell):
+    """Rising fire: noise opening up from lo to hi Hz, swelling to its peak at `swell` (0..1)."""
+    n = int(SR * d)
+    t = np.linspace(0, 1, n)
+    x = noise(d)
+    x = lowpass(x, lo * (hi / lo) ** np.minimum(t / swell, 1.0)) - lowpass(x, 120.0)
+    e = np.where(t < swell, (t / swell) ** 1.6, np.exp(-5.0 * (t - swell) / (1 - swell)))
+    return x * e
+
+
+def sync_start():
+    # a stack falls into step: it catches fire (a whoomph), and a warm fifth under it
+    d = 0.5
+    low = osc(sweep(70, 150, d), "sine") * env(int(SR * d), 0.05, 7) * 0.6
+    chord = mix(tone(note("D4"), d, "triangle", 0.5, 6, 0.03), tone(note("A4"), d, "triangle", 0.5, 6, 0.06)) * 0.22
+    return mix(fire(d, 300, 3800, 0.35) * 1.3, low, chord)
+
+
+def sync_up():
+    # it grows: a lick of flame with a bright bell on it (played higher at each step)
+    d = 0.42
+    bell = mix(tone(note("D5"), d, "sine", 0.5, 7), tone(note("D6"), d, "sine", 0.5, 10) * 0.4, tone(note("A5"), d, "triangle", 0.5, 9) * 0.35)
+    return mix(fire(d, 700, 5200, 0.25) * 0.7, delay(bell * 0.42, 0.07, 0.35))
+
+
+def sync_full():
+    # as hot as it gets: a big burst and the whole chord ringing
+    d = 0.95
+    boom = osc(sweep(150, 42, 0.4), "sine") * env(int(SR * 0.4), 0.003, 9) * 0.8
+    notes = [note(n) for n in ("D4", "A4", "D5", "F#5", "A5", "D6")]
+    chord = mix(*[seq(np.zeros(int(SR * 0.028 * i)), tone(f, d - 0.03 * i, "triangle", 0.5, 3.6, 0.004)) for i, f in enumerate(notes)]) * 0.17
+    return mix(fire(d, 500, 7000, 0.12) * 1.1, boom, delay(chord, 0.11, 0.3))
+
+
+def sync_stop():
+    # out of step: the fire's blown out, a sigh going down
+    d = 0.5
+    n = int(SR * d)
+    x = noise(d)
+    hiss = (lowpass(x, sweep(4200, 260, d)) - lowpass(x, 90.0)) * env(n, 0.01, 7)
+    fall = osc(sweep(note("A4"), note("D4") * 0.5, d), "triangle") * env(n, 0.01, 7) * 0.32
+    return mix(hiss * 1.2, fall)
+
+
+def sync_loop():
+    # the fire while it burns, round and round: a soft roar and crackles (its end melts into its start)
+    d, x_d = 2.4, 0.4
+    n, xn = int(SR * d), int(SR * x_d)
+    raw = rng.uniform(-1, 1, n + xn)
+    t = np.arange(n + xn) / SR
+    roar = (lowpass(raw, 620.0) - lowpass(raw, 110.0)) * 1.5 * (0.8 + 0.2 * np.sin(2 * np.pi * 3.1 * t) * np.sin(2 * np.pi * 1.3 * t))
+    snaps = np.zeros(n + xn)
+    for at in rng.uniform(0.02, d + x_d - 0.05, 34):
+        i, m = int(at * SR), int(SR * rng.uniform(0.004, 0.018))
+        snaps[i:i + m] += rng.uniform(-1, 1, m) * np.exp(-np.linspace(0, 6, m)) * rng.uniform(0.15, 0.55)
+    y = roar + lowpass(snaps, 5200.0)
+    k = np.linspace(0, 1, xn)
+    y[:xn] = y[:xn] * np.sqrt(k) + y[n:n + xn] * np.sqrt(1 - k)
+    return y[:n]
+
+
 MOUNT_SOUNDS = [mount_lizard_sprint, mount_lizard_pound, mount_yak_sprint, mount_yak_pound, mount_bat_sprint,
                 mount_bat_pound, mount_horse_sprint, mount_horse_pound, mount_turtle_sprint, mount_turtle_pound,
                 mount_camel_sprint, mount_camel_pound, mount_saucer_sprint, mount_saucer_pound]
@@ -829,7 +890,8 @@ SOUNDS = [jump, double_jump, land, land_hard, skid, spin, grab, throw, bounce, r
           stomp, kick, hurt, die, coin, medal, rescue, switch, gate, spring, cannon, thud,
           boss_hit, boss_down, roar, talk, pipe, secret, bubble, pop, lens_open, lens_tick, lens_break, bubble_swoosh, bubble_bonk, one_up, lose, game_over,
           pound, mount, flutter, cheer, crumble, bumper, boom, snort, puff, beam_out, beam_in, tp_join, tp_leave,
-          wall_slide, wall_jump, fireball, hammer, jet, coins_lost, boss_sting, pound_jump, roll_boost, bonk] + MOUNT_SOUNDS + [sprint_on, alarm, zap, stump_thwomp, twin_split]  # (new ones at the end: the noise seed keeps the rest identical)
+          wall_slide, wall_jump, fireball, hammer, jet, coins_lost, boss_sting, pound_jump, roll_boost, bonk] + MOUNT_SOUNDS + [sprint_on, alarm, zap, stump_thwomp, twin_split,
+                                                                                                sync_start, sync_up, sync_full, sync_stop, sync_loop]  # (new ones at the end: the noise seed keeps the rest identical)
 
 
 def write(name, x):

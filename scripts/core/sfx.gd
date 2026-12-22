@@ -56,6 +56,7 @@ const MIX := {
 	"wall_slide": [-12.0, 0.12], "wall_jump": [-5.0, 0.05], "fireball": [-6.0, 0.08], "hammer": [-5.0, 0.06],
 	"jet": [-10.0, 0.1], "coins_lost": [-3.0, 0.0], "boss_sting": [-2.0, 0.0], "pound_jump": [-4.0, 0.04], "roll_boost": [-7.0, 0.08], "bonk": [-4.0, 0.05], "sprint_on": [-13.0, 0.05], "alarm": [-8.0, 0.2], "zap": [-4.0, 0.08],
 	"stump_thwomp": [-1.0, 0.03], "twin_split": [-2.0, 0.0],
+	"sync_start": [-5.0, 0.03], "sync_up": [-6.0, 0.0], "sync_full": [-3.0, 0.0], "sync_stop": [-6.0, 0.03],
 }
 
 var volume_db := 0.0:

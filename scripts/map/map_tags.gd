@@ -6,12 +6,15 @@ class_name MapTags extends MeshInstance3D
 ## the inventory, a team), only no camera draws it (layers 0). Here each tag's words are drawn once into an
 ## atlas (a SubViewport that re-renders only when a new name or colour turns up), and every frame each shown
 ## tag becomes a quad at the tag's spot; the shader turns it to face the camera and keeps it the same size on
-## screen, as a fixed-size billboard Label3D does - in every split-screen view at once. Drawing only: nothing
-## here touches the game.
+## screen, as a fixed-size billboard Label3D does - in every split-screen view at once. A stack's names and a team's
+## underline are part of the same picture, so they sit right in every view.
+## The names show through the land and everything on it (but not in a party game: no seeing who hides where), full and
+## bright where that view's looking, dimmer toward its edges. Drawing only: nothing here touches the game.
 
 const SCALE := 2                 # the atlas is drawn this many times the tag's size (sharp on a phone's screen)
 const ATLAS_W := 1024
 const PAD := 2
+const BAR := 10                  # the room under a name (and over it) for a team's underline, in the atlas
 
 var map: Node
 var _vp: SubViewport
@@ -26,6 +29,7 @@ var _font: Font
 var _size := 20
 var _outline := 9
 var _shadows: MultiMeshInstance3D
+var _through := true             # the names show through the world
 
 
 func _init(p_map: Node) -> void:
@@ -88,6 +92,10 @@ func _place_shadows() -> void:
 func _process(_delta: float) -> void:
 	_place_shadows()
 	var f := Engine.get_process_frames()
+	var through: bool = map.get("game") == null
+	if through != _through:
+		_through = through
+		_mat.shader = _shader(through)
 	var verts := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var corners := PackedVector2Array()
@@ -104,12 +112,13 @@ func _process(_delta: float) -> void:
 				_outline = t.outline_size
 				_mat.set_shader_parameter(&"pixel_size", t.pixel_size / SCALE)
 			t.layers = 0  # (drawn here from now on)
-		if t.text == "" or not t.is_visible_in_tree():
+		var stack: bool = not p.stack_names.is_empty()
+		if t.text == "" or not (p.is_visible_in_tree() if stack else t.is_visible_in_tree()):
 			continue
-		var key := t.text + "|" + t.modulate.to_html()
+		var key: String = (p.stack_name_signature if stack else t.text) + "|" + t.modulate.to_html() + "|" + p.tag_bar.to_html()
 		var e: Variant = _entries.get(key)
 		if e == null:
-			e = _add(t.text, t.modulate)
+			e = _add(key, p.stack_names if stack else [{text = t.text, color = t.modulate, outline = Color.BLACK, outline_size = _outline}], p.tag_bar)
 		if f < int(e[1]):
 			continue  # (its words go into the atlas this frame: shown from the next)
 		var r: Rect2 = e[0]
@@ -139,7 +148,7 @@ func _process(_delta: float) -> void:
 
 
 ## A new name (or colour) into the atlas: on the shelf, or the atlas started again when it's full.
-func _add(text: String, col: Color) -> Array:
+func _add(key: String, words: Array, bar: Color) -> Array:
 	if _entries.size() >= 96:  # (names come and go - stacks, renames: start again rather than grow for ever)
 		_entries.clear()
 		_order.clear()
@@ -147,11 +156,13 @@ func _add(text: String, col: Color) -> Array:
 		_row_h = 0
 	var s := _size * SCALE
 	var o := _outline * SCALE
-	var crowned := text.begins_with(Session.CROWN_MARK)  # (the host: the lobby's crown before the name)
-	var words := text.trim_prefix(Session.CROWN_MARK)
-	var w := ceili(_font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, s).x) + o + PAD * 2 \
-		+ (ceili(_crown_w(s)) if crowned else 0)
-	var h := ceili(_font.get_height(s)) + o + PAD * 2
+	var long := 0.0
+	for d: Dictionary in words:
+		long += _font.get_string_size(str(d.text).trim_prefix(Session.CROWN_MARK), HORIZONTAL_ALIGNMENT_LEFT, -1, s).x
+		if str(d.text).begins_with(Session.CROWN_MARK):  # (the host: the lobby's crown before the name)
+			long += _crown_w(s)
+	var w := ceili(long) + o + PAD * 2
+	var h := ceili(_font.get_height(s)) + o + PAD * 2 + (BAR * 2 if bar.a > 0.0 else 0)  # (the name stays in the middle)
 	w = mini(w, ATLAS_W)
 	if _shelf.x + w > ATLAS_W:
 		_shelf = Vector2i(0, _shelf.y + _row_h)
@@ -165,8 +176,8 @@ func _add(text: String, col: Color) -> Array:
 		for e: Array in _entries.values():  # (a bigger atlas: every tag's UVs change, and it's drawn again)
 			e[1] = Engine.get_process_frames() + 1
 	var e := [r, Engine.get_process_frames() + 1]
-	_entries[text + "|" + col.to_html()] = e
-	_order.append([text, col, r])
+	_entries[key] = e
+	_order.append([words, bar, r])
 	_ink.queue_redraw()
 	_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	return e
@@ -179,16 +190,23 @@ func _draw_atlas() -> void:
 	var o := _outline * SCALE
 	for d: Array in _order:
 		var r: Rect2 = d[2]
-		var at := Vector2(r.position.x + PAD + o * 0.5, r.position.y + PAD + o * 0.5 + _font.get_ascent(s))
-		var text: String = d[0]
-		if text.begins_with(Session.CROWN_MARK):
-			text = text.trim_prefix(Session.CROWN_MARK)
-			var cw := _crown_w(s)
-			var ch := cw * 8.0 / 11.0
-			_ink.draw_texture_rect(Hud.host_crown(), Rect2(at.x, at.y - _font.get_ascent(s) * 0.5 - ch * 0.6, cw - s * 0.2, ch), false)
-			at.x += cw
-		_font.draw_string_outline(_ink.get_canvas_item(), at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, s, o, Color.BLACK)
-		_font.draw_string(_ink.get_canvas_item(), at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, s, d[1])
+		var bar: Color = d[1]
+		var at := Vector2(r.position.x + PAD + o * 0.5, r.position.y + PAD + o * 0.5 + _font.get_ascent(s) + (BAR if bar.a > 0.0 else 0))
+		if bar.a > 0.0:
+			var under := Rect2(r.position.x + PAD, r.end.y - BAR - 2, r.size.x - PAD * 2, BAR)
+			_ink.draw_rect(under, Color.BLACK)
+			_ink.draw_rect(under.grow(-2.0), bar)
+		for w: Dictionary in d[0]:
+			var text := str(w.text)
+			if text.begins_with(Session.CROWN_MARK):
+				text = text.trim_prefix(Session.CROWN_MARK)
+				var cw := _crown_w(s)
+				var ch := cw * 8.0 / 11.0
+				_ink.draw_texture_rect(Hud.host_crown(), Rect2(at.x, at.y - _font.get_ascent(s) * 0.5 - ch * 0.6, cw - s * 0.2, ch), false)
+				at.x += cw
+			_font.draw_string_outline(_ink.get_canvas_item(), at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, s, int(w.outline_size) * SCALE, w.outline)
+			_font.draw_string(_ink.get_canvas_item(), at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, s, w.color)
+			at.x += _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, s).x
 
 
 ## The crown's room before a host's name (its width, with a little gap) at text size s.
@@ -196,29 +214,37 @@ func _crown_w(s: float) -> float:
 	return s * 1.25
 
 
-static var _shader_res: Shader
+static var _shaders := {}   # shows through the world? -> Shader
 
-static func _shader() -> Shader:
-	if _shader_res == null:
-		_shader_res = Shader.new()
-		_shader_res.code = """
+static func _shader(through := true) -> Shader:
+	if not _shaders.has(through):
+		var sh := Shader.new()
+		_shaders[through] = sh
+		sh.code = """
 shader_type spatial;
-render_mode unshaded, cull_disabled, blend_premul_alpha, skip_vertex_transform, shadows_disabled, fog_disabled;
+render_mode unshaded, cull_disabled, blend_premul_alpha, skip_vertex_transform, shadows_disabled, fog_disabled%s;
 uniform sampler2D atlas : source_color, filter_linear;
 uniform float pixel_size = 0.0004;
+varying float look;   // 1 where this view looks, 0 at its edges
 void vertex() {
 	vec4 c = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
-	// in the world: a billboard of a set size (its size on the screen at the usual camera distance), hidden behind
-	// what stands in front of it; a little toward the camera, so the player's own hat never cuts it
+	// in the world: a billboard of a set size (its size on the screen at the usual camera distance), but never too
+	// small to read far off; a little toward the camera, so the player's own hat never cuts it
+	bool deep = PROJECTION_MATRIX[3][3] == 0.0;
+	vec2 on = c.xy * vec2(PROJECTION_MATRIX[0][0], PROJECTION_MATRIX[1][1]) / (deep ? max(-c.z, 0.01) : 1.0);
+	on *= 1.0 + vec2(notEqual(vec2(PROJECTION_MATRIX[2][0], PROJECTION_MATRIX[2][1]), vec2(0.0)));  // (split screen: a part's half as big)
+	look = 1.0 - smoothstep(0.3, 1.0, length(on));
 	float sc = PROJECTION_MATRIX[3][3] != 0.0 ? 1.0 / abs(PROJECTION_MATRIX[1][1]) : 14.0;
+	sc *= deep ? max(1.0, -c.z / 24.0) : 1.0;
 	c.xy += UV2 * pixel_size * sc;
 	c.z += 0.3;
 	VERTEX = c.xyz;
 }
 void fragment() {
 	vec4 t = texture(atlas, UV);
-	ALBEDO = t.rgb * COLOR.a;
-	ALPHA = t.a * COLOR.a;
+	float a = COLOR.a * mix(0.55, 1.0, look);
+	ALBEDO = t.rgb * a * mix(0.7, 1.15, look);
+	ALPHA = t.a * a;
 }
-"""
-	return _shader_res
+""" % (", depth_test_disabled" if through else "")
+	return _shaders[through]

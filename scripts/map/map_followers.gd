@@ -51,7 +51,7 @@ func set_models(on: bool) -> void:
 
 
 static func _feet(p: MapPlayer) -> Vector3:
-	return p.global_position - Vector3(0, MapPlayer.FEET, 0)
+	return p.feet_at()
 
 
 ## Where sprout i waits before its leader has walked anywhere: a little huddle

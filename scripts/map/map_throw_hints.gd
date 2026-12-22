@@ -75,7 +75,7 @@ func trajectory_for(p: MapPlayer) -> PackedVector3Array:
 		var item := carry.preview(p)
 		if item.is_empty():
 			return PackedVector3Array()
-		return simulate(item.from, item.velocity, MapPlayer.GRAVITY, MapPlayer.MAX_FALL, Vector3.ZERO,
+		return simulate(item.from, item.velocity, MapPlayer.GRAVITY, MapPlayer.MAX_FALL, Vector3.ZERO,  # (a prop: the world's down)
 			item.height, item.mask, MapStacking.ARC_TIME, -MapCarry.BOUNCE)
 	var players: Array[MapPlayer] = world.get("players")
 	var plan := MapStacking.preview(p, players)
@@ -84,19 +84,34 @@ func trajectory_for(p: MapPlayer) -> PackedVector3Array:
 	var rider := p.carried
 	return simulate(rider.global_position, plan.velocity, MapPlayer.GRAVITY * rider.grav_mult(),
 		MapPlayer.MAX_FALL * (Tuning.MOON_FALL if rider.has_power("moon_boots") else 1.0),
-		Vector3(0.0, MapPlayer.FEET, 0.0), MapPlayer.BODY_HEIGHT, rider.collision_mask, plan.duration, 0.0)
+		Vector3(0.0, MapPlayer.FEET, 0.0), MapPlayer.BODY_HEIGHT, rider.collision_mask, plan.duration, 0.0, rider.ground_up)
 
 
 ## A flight as the sim flies it (MapPlayer / MapCarry: gravity, a fall cap, speed kept; off a wall its speed
 ## times `wall_k`), from `pos` (`feet` above the bottom) to where it first comes down on something.
 func simulate(pos: Vector3, velocity: Vector3, gravity: float, max_fall: float, feet: Vector3, height: float,
-		mask: int, duration: float, wall_k: float) -> PackedVector3Array:
+		mask: int, duration: float, wall_k: float, up := Vector3.UP) -> PackedVector3Array:
 	var points := PackedVector3Array([pos])
 	var elapsed := 0.0
 	var collide: MapCollide = world.get("collide")
 	var space := get_world_3d().direct_space_state
 	while elapsed < duration and pos.y > -40.0:
 		velocity.y = maxf(velocity.y - gravity * STEP, -max_fall)
+		if up != Vector3.UP and collide != null:  # (off a steep face: gravity pulls to it - MapCollide._cling)
+			var foot := up * feet.y
+			var to := pos + MapPlayer.frame_of(up) * velocity * STEP
+			var land: Variant = collide.face_hit(pos - foot, to - foot) if velocity.y <= 0.5 else null
+			if land != null:
+				points.append((land.at as Vector3) + foot)
+				break
+			points.append(to)
+			pos = to
+			elapsed += STEP
+			var turn := collide.air_up(up, to - foot)
+			if turn != up:
+				velocity = MapPlayer.frame_of(turn).transposed() * (MapPlayer.frame_of(up) * velocity)
+				up = turn
+			continue
 		var next := pos + velocity * STEP
 		if collide != null:
 			var hit: Variant = collide.flight_hit(pos - feet, next - feet, height, mask)
@@ -156,7 +171,7 @@ func _refresh() -> void:
 			dot.visible = true
 		if catcher == null:
 			var ring := _rings[slot_index]
-			ring.position = points[points.size() - 1] - Vector3(0.0, (MapPlayer.FEET if p.carried != null else 0.0) - 0.04, 0.0)
+			ring.position = points[points.size() - 1] - p.ground_up * ((MapPlayer.FEET if p.carried != null else 0.0) - 0.04)
 			var white := _material(Color.WHITE)
 			if ring.material_override != white:
 				ring.material_override = white

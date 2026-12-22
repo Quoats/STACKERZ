@@ -237,6 +237,7 @@ func _ready() -> void:
 	add_child(throw_hints)
 	add_child(MapCrosshair.new(self))
 	add_child(MapTags.new(self))  # (every name tag: one draw)
+	add_child(SyncSound.new(self))
 	followers = MapFollowers.new()
 	add_child(followers)
 	followers.map = map  # (their spots go on the ground: MapFollowers.on_ground)
@@ -927,7 +928,7 @@ func _card_compasses(on: bool, dt: float) -> void:
 		c.position = Vector2(x0, r.position.y - tall if up else r.end.y).round()
 		var shown := on and chip.is_visible_in_tree() and cam != null and is_instance_valid(cam)
 		if cam != null and is_instance_valid(cam):
-			var fwd := -cam.global_basis.z
+			var fwd := level_look(cam)
 			c.follow(atan2(-fwd.x, -fwd.z), cam.global_position, shown, dt)
 		else:
 			c.follow(0.0, Vector3.ZERO, false, dt)
@@ -1067,7 +1068,7 @@ func _process(delta: float) -> void:
 	_area_title(delta)
 	_place_hints()
 	if compass != null and camera != null:  # (an island's compass: not in a level's part, a party game, a cinematic, nor over a menu)
-		var fwd := -camera.global_basis.z
+		var fwd := level_look(camera)
 		var compass_on := _opening_t <= 0.0 and not InputHub.map_open and _menu == null and not _paused \
 			and game == null and _beam == Beam.NONE
 		var parted := split != null and split.active  # (splitscreen: each player's own small one over their card instead)
@@ -1076,14 +1077,13 @@ func _process(delta: float) -> void:
 		_card_compasses(compass_on and parted, delta)
 	if minimap != null and camera != null:
 		var mine: Array = players.filter(func(p: MapPlayer) -> bool: return _is_mine(p.slot))
-		minimap.follow(-camera.global_basis.z, mine, _minimap_spot(), bool(Session.settings.get("minimap", true))
+		minimap.follow(level_look(camera), mine, _minimap_spot(), bool(Session.settings.get("minimap", true))
 			and _opening_t <= 0.0 and not InputHub.map_open and not in_section() and game == null and _beam == Beam.NONE, delta)
 	if camera != null:
 		_shake = maxf(_shake - delta * 30.0, 0.0)
 		var k := _shake * 0.006
-		var held := split.main_off if split != null else Vector2.ZERO  # (splitscreen: the first view's shift)
-		camera.h_offset = held.x + (_shake_rng.randf_range(-k, k) if k > 0.0 else 0.0)
-		camera.v_offset = held.y + (_shake_rng.randf_range(-k, k) if k > 0.0 else 0.0)
+		camera.h_offset = (_shake_rng.randf_range(-k, k) if k > 0.0 else 0.0)
+		camera.v_offset = (_shake_rng.randf_range(-k, k) if k > 0.0 else 0.0)
 	if lenses == null and ((hud != null and game == null) or (game != null and game.open)):  # (an open party arena: lenses too)
 		lenses = MapLens.new(self)
 		add_child(lenses)
@@ -1645,7 +1645,7 @@ func state_values() -> PackedFloat64Array:
 		v.append_array(PackedFloat64Array([p.slot, at.x, at.y, at.z, p.velocity.x, p.velocity.y, p.velocity.z,
 			int(p.grounded()), int(p.was_on_floor), p.coyote_t, p.buffer_t, p.bounce_t, p.mode, p.mode_t,
 			p.roll_dir.x, p.roll_dir.y, p.roll_dir.z, p.jumps_used, p.jump_chain, p.chain_t, p.powers.size(),
-			p.stack_sync, p.sync_wait[0] + p.sync_wait[2] * 16]))
+			p.stack_sync, p.sync_wait[0] + p.sync_wait[2] * 16, p.ground_up.x, p.ground_up.y, p.ground_up.z]))
 		for power in p.powers:
 			v.append(float(str(power).hash()))
 		v.append_array(PackedFloat64Array([
@@ -1836,6 +1836,7 @@ func _tick(dt: float) -> void:
 	StackSync.tick(players, tick)  # (who's in step on each stack: before anyone moves)
 	for p in players:
 		if p.bubble or p.out:
+			p.stand_up()
 			continue
 		var mv := Vector2(p.input.move_x, p.input.move_y)
 		var dir := basis_right * mv.x - basis_fwd * mv.y
@@ -2339,8 +2340,12 @@ func _player_contacts(dt := 1.0 / 60.0) -> void:
 			if a == b or b.bubble or b.out or MapStacking.same_stack(a, b):
 				continue
 			var flat := Vector2(a.global_position.x - b.global_position.x, a.global_position.z - b.global_position.z)
-			var d := flat.length()
 			var head := b.global_position.y + HEAD_TOP
+			if b.ground_up != Vector3.UP:  # (b on a steep face: over their head is out from it)
+				var rel := b.unturned(a.global_position - b.global_position)
+				flat = Vector2(rel.x, rel.z)
+				head = HEAD_TOP - rel.y + a.global_position.y
+			var d := flat.length()
 			if rides and d < HEAD_LAND and was >= head - 0.05 and feet <= head + 0.3:
 				MapStacking.attach(a, MapStacking.top_of(b), MapStacking.SNAP_TIME)
 				Sfx.play(&"ride", a.global_position)
@@ -2356,7 +2361,8 @@ func _player_contacts(dt := 1.0 / 60.0) -> void:
 				pull = b  # (the nearest head under them)
 				pull_d = d
 		if pull != null and pull_d > 0.001:
-			var to := Vector3(pull.global_position.x - a.global_position.x, 0.0, pull.global_position.z - a.global_position.z)
+			var to := pull.unturned(pull.global_position - a.global_position)
+			to = pull.turned(Vector3(to.x, 0.0, to.z))
 			var step := minf(HEAD_PULL * (1.0 - pull_d / HEAD_PULL_R) * dt, pull_d)
 			a.global_position += to / pull_d * step
 	for i in players.size():
@@ -2366,6 +2372,14 @@ func _player_contacts(dt := 1.0 / 60.0) -> void:
 			if a.carrier != null or b.carrier != null or a.bubble or b.bubble or a.out or b.out:
 				continue
 			var d := Vector3(b.global_position.x - a.global_position.x, 0, b.global_position.z - a.global_position.z)
+			if a.ground_up != Vector3.UP:  # (on a steep face: apart along it)
+				var rel := a.unturned(b.global_position - a.global_position)
+				var gap := Vector2(rel.x, rel.z).length()
+				if gap < 0.55 and gap > 0.001 and absf(rel.y) < 0.8 and not MapStacking.same_stack(a, b):
+					var off := a.turned(Vector3(rel.x, 0.0, rel.z) / gap * (0.55 - gap) * 0.5)
+					a.global_position -= off
+					b.global_position += off
+				continue
 			if absf(d.x) >= 0.55 or absf(d.z) >= 0.55:
 				continue  # (nowhere near: most pairs, most of the time)
 			var l := d.length()
@@ -2705,6 +2719,26 @@ func _tick_opening(dt: float) -> void:
 		_arrival = false
 
 
+## Which way a camera looks as if everyone stood straight up (on a steep face it's turned with them: "ahead" is still
+## the way the face goes up, not the sky).
+static func level_look(cam: Camera3D) -> Vector3:
+	return MapPlayer.frame_of(cam.get_meta(&"up", Vector3.UP)).transposed() * -cam.global_basis.z
+
+
+## The up of a view following these players: theirs averaged, eased (presentation only).
+static func view_up(who: Array, was: Vector3, dt: float) -> Vector3:
+	var want := Vector3.ZERO
+	for p: MapPlayer in who:
+		if is_instance_valid(p):
+			want += MapStacking.bottom_of(p).ground_up
+	want = want.normalized() if want.length() > 0.1 else Vector3.UP
+	var u := was.lerp(want, 1.0 - DetMath.exp(-4.0 * dt)).normalized()
+	return want if u.dot(want) > 0.99999 else u
+
+
+var _cam_up := Vector3.UP
+
+
 func _update_camera(dt: float, snap: bool) -> void:
 	var framed := _framed()
 	var eyes := PackedVector3Array()  # (the 2D <-> 3D swap goes by the nearest player: Styles.swap_distance)
@@ -2810,12 +2844,15 @@ func _update_camera(dt: float, snap: bool) -> void:
 		var s := smoothstep(0.0, 1.0, clampf(1.0 - (_opening_t - 0.6) / (OPENING_TIME - 1.2), 0.0, 1.0))
 		pitch = lerpf(deg_to_rad(9.0), cam_pitch, s)
 		look_up = (1.0 - s) * d * 0.32
-	var cam_at := at + Basis(Vector3.UP, yaw) * (Vector3(0, DetMath.sin(pitch), DetMath.cos(pitch)) * d)
+	_cam_up = Vector3.UP if snap or game != null or _opening_t > 0.0 or _beam != Beam.NONE else view_up(framed, _cam_up, dt)
+	var stand := MapPlayer.frame_of(_cam_up)  # (on a steep face the view turns with them: the face is its flat ground)
+	var cam_at := at + stand * (Basis(Vector3.UP, yaw) * (Vector3(0, DetMath.sin(pitch), DetMath.cos(pitch)) * d))
 	if _opening_t <= 0.0 and (game == null or game.open):  # (over hills and cliffs, the group never behind the ground)
-		cam_at.y = _clear_of_ground(at + Vector3(0, 0.5, 0), cam_at)
+		cam_at = _clear_of_ground(at + _cam_up * 0.5, cam_at, _cam_up)
 	camera.global_position = cam_at
-	camera.look_at(at + Vector3(0, 0.5 + look_up, 0))
-	var ear_aim := at + Vector3(0, 0.5, 0)
+	camera.look_at(at + _cam_up * (0.5 + look_up), _cam_up)
+	camera.set_meta(&"up", _cam_up)
+	var ear_aim := at + _cam_up * 0.5
 	var ear_d := cam_at.distance_to(ear_aim)
 	if ears != null and ear_d > 0.001:
 		ears.global_position = ear_aim + (cam_at - ear_aim) / ear_d * minf(ear_d, EARS_NEAR + maxf(ear_d - EARS_USUAL, 0.0))
@@ -2862,21 +2899,21 @@ func _split_framed(framed: Array[MapPlayer]) -> Array[MapPlayer]:
 ## still looking at them). Presentation only; eased so it doesn't jump at a ledge's edge.
 var _cam_lift := 0.0
 
-func _clear_of_ground(look: Vector3, cam: Vector3) -> float:
+func _clear_of_ground(look: Vector3, cam: Vector3, up := Vector3.UP) -> Vector3:
 	if cave != null and cave.contains(look):  # (down in the cave: the island's ground is all far overhead)
 		_cam_lift = 0.0
-		return cam.y
-	var need := cam.y
+		return cam
+	var need := 0.0
 	for i in range(3, 11):
 		var t := float(i) / 10.0
 		var pt := look.lerp(cam, t)
 		var ground := map.surface_y(pt) if map.has_land(map.cell_of(pt).x, map.cell_of(pt).y) else -INF
 		if ground == -INF:
 			continue
-		need = maxf(need, look.y + (ground + CAM_CLEAR - look.y) / t)
-	var lift := need - cam.y
+		need = maxf(need, (ground + CAM_CLEAR - pt.y) * up.y / t)  # (out along the view's own up)
+	var lift := need
 	_cam_lift = lift if lift > _cam_lift else lerpf(_cam_lift, lift, 0.08)  # (up at once, down gently)
-	return cam.y + _cam_lift
+	return cam + up * _cam_lift
 
 
 # ============================================================================

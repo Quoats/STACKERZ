@@ -158,22 +158,13 @@ static func sway_share(p) -> float:
 static func aura(p) -> float:
 	if p.carrier == null and p.carried == null:
 		return 0.0
-	return smoothstep(0.12, 1.0, float(p.stack_sync) / float(FULL))
+	return smoothstep(0.04, 0.85, float(p.stack_sync) / float(FULL))
 
 
-## The glow's colour: the whole stack's colours mixed, so everyone in it shines the same. Presentation.
+## The glow's colour: each player's own, bright (a stack burns in all its players' colours). Presentation.
 static func aura_color(p) -> Color:
-	var b = p
-	while b.carrier != null:
-		b = b.carrier
-	var c := Color(0, 0, 0)
-	var n := 0
-	while b != null:
-		c += Session.look_color(int(b.color))
-		n += 1
-		b = b.carried
-	c = c / float(maxi(n, 1))
-	c.a = 1.0
-	var mix: Color = c.lightened(0.25)
-	# (mixed colours go brown: the same hue, bright and clear)
-	return Color.from_hsv(mix.h, clampf(mix.s * 1.4, 0.5, 0.9), 1.0)
+	var c := Session.look_color(int(p.color))
+	if c.s < 0.15:  # (white, grey, black: a pale fire, not a made-up hue)
+		var v := maxf(c.v, 0.75)
+		return Color(v, v, v)
+	return Color.from_hsv(c.h, clampf(c.s * 1.1, 0.5, 0.95), 1.0)

@@ -74,7 +74,7 @@ func _process(delta: float) -> void:
 		look = p.color
 		_dress()
 	var ground := bool(_style.ground)
-	var at := p.global_position + Vector3(0.0, -MapPlayer.FEET + (0.03 if ground else DROP_Y), 0.0)
+	var at := p.global_position + p.ground_up * (-MapPlayer.FEET + (0.03 if ground else DROP_Y))
 	if p.visible and (not ground or p.grounded()) \
 			and (_last == Vector3.INF or at.distance_to(_last) > float(_style.every) * MapPlayer.MAP_SCALE):
 		_last = at

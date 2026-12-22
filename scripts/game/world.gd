@@ -317,6 +317,7 @@ func _ready() -> void:
 		Achievements.reach("bots_party", players.filter(func(p: Player) -> bool: return p.is_a_bot()).size())
 	followers = Followers.new(self)
 	_actors.add_child(followers)
+	add_child(SyncSound.new(self))
 	_actors.add_child(PassHints.new(self))
 	_actors.move_child(followers, 0)
 	if not from_editor and level.minigame.is_empty():

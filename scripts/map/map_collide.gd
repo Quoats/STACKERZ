@@ -30,6 +30,7 @@ var map: Node
 var blocks: MapBlocks = null   # an arena's blocks (and its floor), or none
 var carry: MapCarry = null     # the loose props lying about (boxes while they rest)
 var terrain := false           # the island ground as columns (an island, a level's section)
+var _clings := false           # its steep faces are walked on, each with its own up (_cling); a party game's stay walls
 var _corners: Dictionary = {}  # Vector2i cell -> PackedFloat32Array: its four top corners (world y)
 var _columns: Dictionary = {}  # Vector2i cell -> its ground column's box, made once (_boxes_in hands out the same one)
 var _relief := false           # the island has relief: its steep slopes are rock faces
@@ -47,6 +48,7 @@ func _init(p_map: Node, p_blocks: MapBlocks, p_terrain: bool) -> void:
 		var md: MapData = map.map
 		md.refresh_shape()
 		_relief = md.has_relief()
+		_clings = _relief and map.game == null
 		for z in md.depth:
 			for x in md.width:
 				var g := md.ground_at(x, z)
@@ -94,6 +96,8 @@ func flight_hit(a: Vector3, b: Vector3, h: float, mask: int) -> Variant:
 ## the rise (a ceiling). Ledges only hold you from above. Steps up to STEP_UP are walked up (slopes too),
 ## drops up to SNAP_DOWN stepped down. Sets p.box_hits / p.box_wall for grounded(), walled(), ceiled(), wall_n().
 func move(p: MapPlayer, dt: float) -> void:
+	if _clings and _cling(p, dt):
+		return
 	var h := _height(p)
 	var x := p.global_position.x
 	var y := p.global_position.y - MapPlayer.FEET  # (the feet: the body runs from y to y + h)
@@ -149,8 +153,8 @@ func move(p: MapPlayer, dt: float) -> void:
 				x = nx
 				z = nz
 				continue
-			if can_step and rise > 0.0 and rise <= step_max and not _blocked(near, nx, y + rise, nz, h) \
-					and (rise > MapPlayer.STEP_UP or not (_relief and rise > STEEP_LIP and _steep(nx, nz, y + rise))):
+			if can_step and rise > 0.0 and (rise <= step_max or _clings and rise < CLING_RISE and _face_on(nx, nz, y, rise)) \
+					and not _blocked(near, nx, y + rise, nz, h) and (_clings or rise > MapPlayer.STEP_UP or not (_relief and rise > STEEP_LIP and _steep(nx, nz, y + rise))):
 				x = nx  # (a low step or a slope: up onto it)
 				z = nz
 				y += rise
@@ -202,7 +206,7 @@ func move(p: MapPlayer, dt: float) -> void:
 			y = top
 			vy = 0.0
 			hits |= 1
-	if _relief and hits & 1 != 0:  # (on a rock face: no footing - down it you go)
+	if _relief and not _clings and hits & 1 != 0:  # (on a rock face: no footing - down it you go)
 		var down := _downhill(x, z, y)
 		if down != Vector3.ZERO:
 			hits &= ~1
@@ -215,6 +219,224 @@ func move(p: MapPlayer, dt: float) -> void:
 	p.velocity = Vector3(vx, vy, vz)
 	p.box_hits = hits
 	p.box_wall = wall if hits & 2 != 0 else Vector3.ZERO
+
+
+# --- Steep faces, each with its own up ----------------------------------------------------------------------------
+# On an island, ground steeper than TILT_FROM turns whoever walks onto it: their up eases round to the way the face
+# looks, and they walk, run, jump and stand in stacks on it as if it were flat. In the air by it, gravity pulls to the
+# face; more than CLING_UP away from the ground, or over none, it turns back to straight down.
+const TILT_FROM := 0.85     # the ground's normal's up part where the turn begins (about 32 degrees) ...
+const TILT_FULL := STEEP_NY # ... and where it's all the way round
+const TILT_EASE := 0.16     # of the way each tick, on the ground
+const TILT_AIR := 0.07      # ... in the air
+const CLING_UP := 6.0       # world units over the ground
+const CLING_RISE := 1.3     # how high over the feet a face can come up in one short step and still be landed on
+const CLING_GAP := 0.3      # feet this near the ground (a push, a rounding) are still on it
+
+
+func _cell(q: Vector3) -> Vector2i:
+	return Vector2i(floori(q.x / MapData.CELL), floori(q.z / MapData.CELL))
+
+
+## Cell c's ground at q's x and z (held to the cell's own edges), world y.
+func _surf(c: Vector2i, q: Vector3) -> float:
+	return _surface(_corners[c], clampf(q.x / MapData.CELL - c.x, 0.0, 1.0), clampf(q.z / MapData.CELL - c.y, 0.0, 1.0))
+
+
+## The normal of cell c's triangle at q.
+func _facet(c: Vector2i, q: Vector3) -> Vector3:
+	var k: PackedFloat32Array = _corners[c]
+	var dx: float
+	var dz: float
+	if clampf(q.x / MapData.CELL - c.x, 0.0, 1.0) >= clampf(q.z / MapData.CELL - c.y, 0.0, 1.0):
+		dx = (k[1] - k[0]) / MapData.CELL
+		dz = (k[2] - k[1]) / MapData.CELL
+	else:
+		dx = (k[2] - k[3]) / MapData.CELL
+		dz = (k[3] - k[0]) / MapData.CELL
+	return Vector3(-dx, 1.0, -dz).normalized()
+
+
+## The up someone on the ground at q should have: the faces round there averaged (no jolt from one to the next),
+## straight up on gentle ground.
+func _up_at(q: Vector3) -> Vector3:
+	var n := Vector3.ZERO
+	for off: Vector3 in [Vector3.ZERO, Vector3(0.8, 0, 0), Vector3(-0.8, 0, 0), Vector3(0, 0, 0.8), Vector3(0, 0, -0.8)]:
+		var at := q + off
+		var c := _cell(at)
+		if _corners.has(c):
+			n += _facet(c, at) * (2.0 if off == Vector3.ZERO else 1.0)
+	if n == Vector3.ZERO:
+		return Vector3.UP
+	n = n.normalized()
+	var k := clampf((TILT_FROM - n.y) / (TILT_FROM - TILT_FULL), 0.0, 1.0)
+	return Vector3.UP if k <= 0.0 else Vector3.UP.lerp(n, k).normalized()
+
+
+static func _ease_up(u: Vector3, want: Vector3, k: float) -> Vector3:
+	return want if u.dot(want) > 0.9998 else u.lerp(want, k).normalized()
+
+
+## The up of someone in the air at feet q with up u, a tick on (a throw's arc goes by it too: MapThrowHints).
+func air_up(u: Vector3, q: Vector3) -> Vector3:
+	if u == Vector3.UP or not _clings:
+		return u
+	for i in 16:  # (the ground it's falling to: down along its own up, not under it - off a steep face that's far below)
+		var foot := q - u * (CLING_UP * i / 15.0)
+		var c := _cell(foot)
+		if _corners.has(c) and foot.y <= _surf(c, foot) + EPS:
+			return _ease_up(u, _up_at(foot), TILT_AIR)
+	return _ease_up(u, Vector3.UP, TILT_AIR)
+
+
+## The ground at x, z is a steep face that comes up `rise` over feet at y, and runs on from where they are: not the side
+## of a ledge.
+func _face_on(x: float, z: float, y: float, rise: float) -> bool:
+	var q := Vector3(x, y, z)
+	var c := _cell(q)
+	if not _corners.has(c) or absf(_surf(c, q) - y - rise) > 0.05 or _facet(c, q).y >= TILT_FULL:
+		return false
+	var k: PackedFloat32Array = _corners[c]
+	return minf(minf(k[0], k[1]), minf(k[2], k[3])) - y <= MapPlayer.STEP_UP
+
+
+## A prop (anything but the ground) where a body with up u would stand, its feet at q. What it can step on doesn't count.
+func _prop_at(near: Array, q: Vector3, u: Vector3, h: float) -> bool:
+	var head := q + u * h
+	var foot := q + u * MapPlayer.STEP_UP * 0.5
+	var lo := Vector3(minf(foot.x, head.x) - R * u.y, minf(foot.y, head.y), minf(foot.z, head.z) - R * u.y)
+	var hi := Vector3(maxf(foot.x, head.x) + R * u.y, maxf(foot.y, head.y), maxf(foot.z, head.z) + R * u.y)
+	for b: Array in near:
+		if b[6] == 0 and hi.x > float(b[0]) and lo.x < float(b[3]) and hi.y > float(b[1]) and lo.y < float(b[4]) \
+				and hi.z > float(b[2]) and lo.z < float(b[5]):
+			return true
+	return false
+
+
+## One tick of someone on (or by) a steep face. False: nothing steep about it, move() has them.
+func _cling(p: MapPlayer, dt: float) -> bool:
+	var u := p.ground_up
+	var at := p.feet_at()
+	var c := _cell(at)
+	var land := _corners.has(c)
+	var on := land and p.box_hits & 1 != 0 and p.velocity.y <= 0.5 and absf(at.y - _surf(c, at)) < CLING_GAP
+	if u == Vector3.UP:
+		if not on:
+			return false
+		var ahead := at + Vector3(p.velocity.x, 0.0, p.velocity.z) * dt
+		var ca := _cell(ahead)
+		if _facet(c, at).y >= TILT_FROM and _up_at(at) == Vector3.UP \
+				and not (_corners.has(ca) and _facet(ca, ahead).y < TILT_FROM and _surf(ca, ahead) > at.y):
+			return false
+	var h := _height(p)
+	var way := p.turned(Vector3(p.velocity.x, 0.0, p.velocity.z) if on else p.velocity)
+	var far := way.length() * dt
+	var pad := Vector3.ONE * (far + h + 1.0)
+	var near := _boxes_in(at.x - pad.x, at.y - pad.y, at.z - pad.z, at.x + pad.x, at.y + pad.y, at.z + pad.z, p.collision_mask)
+	near = near.filter(func(b: Array) -> bool: return b[6] == 0)
+	var stuck := _prop_at(near, at, u, h)  # (already in one, turning: free to walk out)
+	var hits := 0
+	var wall := Vector3.ZERO
+	var n := maxi(1, ceili(far / SUB))
+	var step := far / n
+	if on:
+		at.y = _surf(c, at)
+		hits = 1
+		if far > 0.0001:
+			var d := way.normalized()
+			for s in n:
+				var nrm := _facet(c, at)
+				var t := d - nrm * d.dot(nrm)
+				if t.length_squared() < 0.0001:
+					break
+				t = t.normalized() * step
+				var went := false
+				for go: Vector3 in [t, Vector3(t.x, 0, 0), Vector3(0, 0, t.z)]:  # (stopped by something: along it)
+					var q := at + go
+					var c2 := _cell(q)
+					if not _corners.has(c2):  # (off the island's edge)
+						at = q
+						hits = 0
+						went = true
+						break
+					if c2 != c:
+						var rise := _surf(c2, Vector3(clampf(q.x, c.x * MapData.CELL, (c.x + 1) * MapData.CELL), 0.0,
+							clampf(q.z, c.y * MapData.CELL, (c.y + 1) * MapData.CELL))) - _surf(c, q)
+						if rise > MapPlayer.STEP_UP:
+							continue  # (a ledge's side)
+						if rise < -SNAP_DOWN * 2.0:  # (off a ledge)
+							at = q
+							hits = 0
+							went = true
+							break
+					q.y = _surf(c2, q)
+					if not stuck and _prop_at(near, q, u, h):
+						continue
+					at = q
+					c = c2
+					went = true
+					break
+				if not went:
+					hits |= 2
+					wall = p.unturned(-t).normalized()
+					p.velocity.x = 0.0
+					p.velocity.z = 0.0
+					break
+				if hits == 0:
+					break
+		p.velocity.y = 0.0
+		if hits & 1 != 0:
+			p.set_up(_ease_up(u, _up_at(at), TILT_EASE), at)
+		else:
+			p.set_up(u, at)
+	else:
+		var rising := p.velocity.y > 0.5
+		for s in n:
+			var q := at + way * (dt / n)
+			if not stuck and _prop_at(near, q, u, h):  # (into a prop: gravity's its own again, down it falls)
+				p.velocity = Vector3(0.0, minf(p.turned(p.velocity).y, 0.0), 0.0)
+				p.set_up(Vector3.UP, at)
+				p.box_hits = 0
+				p.box_wall = Vector3.ZERO
+				return true
+			var c2 := _cell(q)
+			if _corners.has(c2):
+				var y := _surf(c2, q)
+				if q.y <= y + EPS:
+					if (y - q.y) * _facet(c2, q).y > MapPlayer.STEP_UP:  # (a ledge's side)
+						hits |= 2
+						wall = p.unturned(Vector3(-way.x, 0.0, -way.z)).normalized()
+						p.velocity.x = 0.0
+						p.velocity.z = 0.0
+						break
+					q.y = y
+					if not rising:  # (landed; jumping up along it: lifted, the jump goes on)
+						at = q
+						hits = 1
+						p.velocity.y = 0.0
+						break
+			at = q
+		if hits & 1 != 0:
+			p.set_up(_ease_up(u, _up_at(at), TILT_EASE), at)
+		else:
+			var u2 := air_up(u, at)
+			if u2 != u:  # (its speed in the world the same as its up turns)
+				var w := p.turned(p.velocity)
+				p.set_up(u2, at)
+				p.velocity = p.unturned(w)
+			else:
+				p.set_up(u, at)
+	p.box_hits = hits
+	p.box_wall = wall if hits & 2 != 0 else Vector3.ZERO
+	return true
+
+
+## Where a flight by a steep face, from feet `a` to `b`, comes down on the ground (null: it doesn't).
+func face_hit(a: Vector3, b: Vector3) -> Variant:
+	var c := _cell(b)
+	if not _corners.has(c) or b.y > _surf(c, b) + EPS:
+		return null
+	return {at = Vector3(b.x, _surf(c, b), b.z), floor = true}
 
 
 ## The ground at x, z is a rock face (its triangle too steep) and it's the ground itself the feet are at `y` on.

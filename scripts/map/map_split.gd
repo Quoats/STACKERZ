@@ -27,7 +27,6 @@ static var cameras: Array[Camera3D] = []
 
 var host: Node             # the WorldMap
 var camera: Camera3D       # its camera: the first group's view
-var main_off := Vector2.ZERO   # the first group's camera's shift (Camera3D h_offset / v_offset; the shake adds to it)
 var active := false        # split now (more than one view showing)
 var sites := PackedVector2Array()   # each part's spot on the screen (pixels)
 var groups: Array = []     # each view's players (Array[MapPlayer]), the first the map camera's
@@ -218,6 +217,7 @@ func update(gs: Array, on: bool, dt: float) -> void:
 	var t := camera.global_transform
 	camera.h_offset = 0.0
 	camera.v_offset = 0.0
+	_lens(camera, camera, Vector2.ZERO)
 	if not active:  # (one camera still: split once a group would go off the edge of it)
 		var r := size * CLIP
 		var off_edge := false
@@ -284,33 +284,45 @@ func update(gs: Array, on: bool, dt: float) -> void:
 		var d: float = lerpf(float(follow[1]), want_d, 1.0 - exp(-2.5 * dt))
 		keep[key] = [at, d]
 		var pitch := maxf(float(host.cam_pitch) if i == 0 else float(_pitch.get((g[0] as MapPlayer).slot, host.cam_pitch)), deg_to_rad(6.0))
-		var eye := at + Basis(Vector3.UP, yaw) * (Vector3(0, sin(pitch), cos(pitch)) * d)
-		eye.y = _clear_of_ground(at + Vector3(0, 0.5, 0), eye)
-		var xf := Transform3D(Basis.IDENTITY, eye).looking_at(at + Vector3(0, 0.5, 0), Vector3.UP)
-		var shift := (mid - sites[i]) * upp * eye.distance_to(at + Vector3(0, 0.5, 0))  # (its group in its part's middle)
+		var up: Vector3 = host.view_up(g, _ups.get(key, host._cam_up), dt)  # (on a steep face: turned with them)
+		_ups[key] = up
+		var eye := at + MapPlayer.frame_of(up) * (Basis(Vector3.UP, yaw) * (Vector3(0, sin(pitch), cos(pitch)) * d))
+		eye = _clear_of_ground(at + up * 0.5, eye, up)
+		var xf := Transform3D(Basis.IDENTITY, eye).looking_at(at + up * 0.5, up)
+		var shift := (mid - sites[i]) * upp * camera.near * Vector2(1, -1)  # (its group in its part's middle)
 		if i == 0:
 			camera.global_transform = xf
-			main_off = Vector2(shift.x, -shift.y)
-			camera.h_offset = main_off.x
-			camera.v_offset = main_off.y
+			camera.set_meta(&"up", up)
+			_lens(camera, camera, shift)
 			continue
 		var vp: SubViewport = _views[i - 1][0]
 		var vc: Camera3D = _views[i - 1][1]
 		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		vp.size = Vector2i(maxi(int(size.x * res), 64), maxi(int(size.y * res), 64))
 		vc.global_transform = xf
-		vc.fov = camera.fov
-		vc.near = camera.near
-		vc.far = camera.far
+		vc.set_meta(&"up", up)
+		_lens(vc, camera, shift)
 		vc.cull_mask = camera.cull_mask
-		vc.h_offset = shift.x
-		vc.v_offset = -shift.y
 		cameras.append(vc)
 	_cam = keep
 	for i in range(gs.size() - 1, _views.size()):
 		(_views[i][0] as SubViewport).render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_composite(size, gs.size())
 	_cards(size)
+
+
+## Camera `c` sees as `from` does, its picture moved so the way it looks is in its part's middle (`shift`: at the near
+## plane). The lens moves, not the camera: what's straight ahead stays in the part's middle however far off it is.
+static func _lens(c: Camera3D, from: Camera3D, shift: Vector2) -> void:
+	if c == null:
+		return
+	c.fov = from.fov
+	c.near = from.near
+	c.far = from.far
+	if shift == Vector2.ZERO:
+		c.projection = Camera3D.PROJECTION_PERSPECTIVE
+	else:
+		c.set_frustum(2.0 * from.near * tan(deg_to_rad(from.fov * 0.5)), shift, from.near, from.far)
 
 
 ## Back to one camera now? Every group in the map camera's frame again, and no split-off view turned far from it.
@@ -331,17 +343,20 @@ func _rejoined(gs: Array, t: Transform3D, size: Vector2) -> bool:
 
 
 ## Keeps a view's camera over the hills between it and its group (as the map camera's _clear_of_ground).
-func _clear_of_ground(look: Vector3, eye: Vector3) -> float:
+var _ups := {}  # a group's first slot -> its view's up
+
+
+func _clear_of_ground(look: Vector3, eye: Vector3, up: Vector3) -> Vector3:
 	var m: MapData = host.map
-	var need := eye.y
+	var need := 0.0
 	for i in range(3, 11):
 		var k := float(i) / 10.0
 		var pt := look.lerp(eye, k)
 		var c := m.cell_of(pt)
 		if not m.has_land(c.x, c.y):
 			continue
-		need = maxf(need, look.y + (m.surface_y(pt) + 1.1 - look.y) / k)
-	return need
+		need = maxf(need, (m.surface_y(pt) + 1.1 - pt.y) * up.y / k)
+	return eye + up * need
 
 
 func _end() -> void:
@@ -349,6 +364,7 @@ func _end() -> void:
 	_abs.clear()
 	_pitch.clear()
 	_cam.clear()
+	_ups.clear()
 	_off()
 
 
@@ -480,7 +496,7 @@ func _off() -> void:
 		active = false
 		if host.hud != null:
 			host.hud.float_cards([])
-	main_off = Vector2.ZERO
+	_lens(camera, camera, Vector2.ZERO)
 	groups = []
 	sites = PackedVector2Array()
 	cameras.clear()

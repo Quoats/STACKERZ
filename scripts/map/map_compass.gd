@@ -11,6 +11,8 @@ const SLIM := 150.0       # narrower than this between the plates (only a phone 
 const PAD := 14.0         # clear of the plates either side
 const HIGH := 67.0        # (taller than the plates either side: the bar's centrepiece)
 const LANE := 30.0        # the pins' lane under the strip
+const SMALL_LANE := 24.0  # a small one's, tall enough to read the players' markers
+const BESIDE := 5.0       # a player this near doesn't need pointing at
 const SPAN := 180.0
 const REACH := 170.0      # places further than this (world units) don't show
 const NAMES := {0: "N", 45: "NE", 90: "E", 135: "SE", 180: "S", 225: "SW", 270: "W", 315: "NW"}
@@ -31,6 +33,7 @@ const KINDS := {
 var host: Node           # the WorldMap
 var heading := 0.0       # where the camera looks (degrees, 0 = north, 90 = east)
 var _places: Array = []  # [world position, kind, label]
+var _friends: Array = []  # the other players, live (_find_friends)
 var _from := Vector3.ZERO
 var _show := 0.0         # fades in and out
 var accent := Color(1, 0.86, 0.3)
@@ -79,7 +82,11 @@ func follow(yaw: float, from: Vector3, on: bool, dt: float) -> void:
 	modulate.a = _show
 	if not mini:
 		_fit()
-	if CachedCanvas.due(self, PackedInt32Array([roundi(heading * 4.0), roundi(from.x * 2.0), roundi(from.z * 2.0), roundi(size.x),
+	_find_friends()
+	var where := PackedInt32Array()
+	for q: Array in _friends:
+		where.append_array([roundi(_x_of(q[0], true)), roundi(float(q[1]) * 0.5), (q[2] as Color).to_rgba32() & 0x7fffffff, int(q[3])])
+	if CachedCanvas.due(self, where + PackedInt32Array([roundi(heading * 4.0), roundi(from.x * 2.0), roundi(from.z * 2.0), roundi(size.x),
 			roundi(size.y), roundi(position.y), _rim().to_rgba32() & 0x7fffffff, int(flip)])):  # (a new picture every few frames, when it turns or moves: CachedCanvas)
 		queue_redraw()
 
@@ -129,13 +136,37 @@ func set_small(w: float, h: float) -> void:
 	mini = true
 	wide = w
 	high = h
-	lane = LANE * h / HIGH
+	lane = SMALL_LANE
 	span = SPAN * clampf(w / WIDE, 0.6, 1.0)
 	size = Vector2(wide, high + lane)
 
 
-func _x_of(bearing: float) -> float:  # (where a bearing lies on the strip; NAN off it)
+## The other players, live: [bearing, how far, colour, slot], the furthest first. Not whoever this compass is for, nor
+## anyone on their stack or right beside them.
+func _find_friends() -> void:
+	_friends.clear()
+	var me: MapPlayer = null
+	for p: MapPlayer in host.players:
+		if p.slot == slot or (slot < 0 and me == null and host._is_mine(p.slot)):
+			me = p
+	if me == null:
+		return
+	for p: MapPlayer in host.players:
+		if p == me or p.out or MapStacking.bottom_of(p) == MapStacking.bottom_of(me):
+			continue
+		var far := p.global_position.distance_to(me.global_position)
+		if far < BESIDE:
+			continue
+		var d := p.global_position - _from
+		_friends.append([fposmod(rad_to_deg(atan2(d.x, -d.z)), 360.0), far, Session.look_color(p.color), p.slot])
+	_friends.sort_custom(func(a: Array, b: Array) -> bool: return a[1] > b[1])
+
+
+func _x_of(bearing: float, keep := false) -> float:  # (where a bearing lies on the strip; NAN off it, or its end)
 	var rel := wrapf(bearing - heading, -180.0, 180.0)
+	if keep:
+		var end := span * 0.5 * (1.0 - 2.0 * _badge_r() / wide)
+		return wide * 0.5 + clampf(rel, -end, end) / span * wide
 	if absf(rel) > span * 0.5:
 		return NAN
 	return wide * 0.5 + rel / span * wide
@@ -213,6 +244,8 @@ func _draw() -> void:
 		var near := clampf(1.0 - float(s[0]) / REACH, 0.0, 1.0)
 		var edge2 := 1.0 - pow(absf(float(s[1]) - wide * 0.5) / (wide * 0.5), 3.0)
 		_pin(Vector2(float(s[1]), _y(high + 1.0)), str(s[2]), lerpf(0.62, 1.0, near) * k, edge2 * lerpf(0.55, 1.0, near))
+	for q: Array in _friends:
+		_badge(q, font, texts)
 	# the middle: the bearing along the top, a caret up from the bottom edge
 	var mid := wide * 0.5
 	Batch2D.tri(self, Vector2(mid - 9 * k, _y(high + 1)), Vector2(mid + 9 * k, _y(high + 1)), Vector2(mid, _y(high - 9 * k)), accent)
@@ -230,6 +263,35 @@ func _draw() -> void:
 			draw_string_outline(font, t[0], t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, t[2], t[3], t[4])
 		else:
 			draw_string(font, t[0], t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, t[2], t[4])
+
+
+func _badge_r() -> float:
+	return lane * 0.42
+
+
+## Another player: a big round marker in their colour with their number, under the strip where they are. Off the
+## strip's ends it waits at that end, an arrow on it showing which way to turn.
+func _badge(q: Array, font: Font, texts: Array) -> void:
+	var x := _x_of(q[0], true)
+	var off := is_nan(_x_of(q[0]))
+	var side := signf(wrapf(float(q[0]) - heading, -180.0, 180.0))
+	var r := _badge_r() * lerpf(1.0, 0.8, clampf(float(q[1]) / REACH, 0.0, 1.0))
+	var dn := -1.0 if flip else 1.0
+	var at := Vector2(x, _y(high + lane - _badge_r() - 1.0))
+	var col: Color = q[2]
+	var rim := Color.WHITE if col.get_luminance() < 0.75 else Color(0.05, 0.05, 0.1)
+	if off:
+		Batch2D.tri(self, at + Vector2(side * (r + 4.5), 0), at + Vector2(side * r * 0.4, -r), at + Vector2(side * r * 0.4, r), rim)
+	else:  # (its point up at the strip)
+		Batch2D.tri(self, at + Vector2(-r * 0.6, -dn * r * 0.6), at + Vector2(r * 0.6, -dn * r * 0.6), Vector2(x, _y(high - 2.0)), rim)
+	Batch2D.circle(self, at, r + 1.8, rim)
+	Batch2D.circle(self, at, r, col)
+	var n := str(int(q[3]) + 1)
+	var fs := maxi(roundi(r * 1.45), 9)
+	var w := font.get_string_size(n, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var base := at + Vector2(-w * 0.5, fs * 0.36)
+	texts.append([base, n, fs, 3, Color(0, 0, 0, 0.85)])
+	texts.append([base, n, fs, 0, Color.WHITE])
 
 
 ## A map pin hanging under the strip: its point up at `at` (the bearing), a coloured head below with the kind's mark

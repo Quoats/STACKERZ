@@ -122,7 +122,8 @@ static func attach(rider: MapPlayer, base: MapPlayer, climb_time := SNAP_TIME) -
 	rider.thrown = false
 	rider.bounce_t = 0.0
 	if climb_time <= 0.0:
-		rider.global_position = base.global_position + Vector3(0.0, HEAD_OFFSET, 0.0)
+		rider.set_up(base.ground_up, base.global_position)
+		rider.global_position = base.global_position + base.ground_up * HEAD_OFFSET
 	_sync_stack_presentation(base)
 
 
@@ -168,11 +169,13 @@ static func throw_velocity(p: MapPlayer, rider: MapPlayer, players: Array[MapPla
 		var from := rider.global_position
 		var distance := from.distance_to(catcher.global_position)
 		var flight := clampf(distance / PASS_SPEED, PASS_TIME_MIN, PASS_TIME_MAX)
-		var to := catcher.global_position + Vector3(catcher.velocity.x, 0.0, catcher.velocity.z) \
+		var to := catcher.global_position + catcher.turned(Vector3(catcher.velocity.x, 0.0, catcher.velocity.z)) \
 			* flight * PASS_LEAD
 		if not catcher.grounded():
-			to.y += maxf(catcher.velocity.y * flight - 0.5 * MapPlayer.GRAVITY * flight * flight,
+			to += catcher.ground_up * maxf(catcher.velocity.y * flight - 0.5 * MapPlayer.GRAVITY * flight * flight,
 				-PASS_DROP_MAX)
+		if p.ground_up != Vector3.UP:  # (by the thrower's own up)
+			to = from + p.unturned(to - from)
 		return Vector3((to.x - from.x) / flight,
 			(to.y - from.y) / flight + 0.5 * MapPlayer.GRAVITY * flight,
 			(to.z - from.z) / flight).limit_length(PASS_MAX_SPEED)
@@ -193,7 +196,7 @@ static func pass_target(p: MapPlayer, rider: MapPlayer, players: Array[MapPlayer
 		if catcher == p or catcher == rider or catcher.carrier != null or catcher.carried != null \
 				or not catcher.input.is_held(InputFrame.GRAB) or same_stack(p, catcher):
 			continue
-		var offset := catcher.global_position - p.global_position
+		var offset := p.unturned(catcher.global_position - p.global_position)
 		var flat_offset := Vector3(offset.x, 0.0, offset.z)
 		if flat_offset.dot(p.face_dir) <= 0.2 or absf(offset.y) > PASS_RANGE * 0.6:
 			continue
@@ -278,7 +281,8 @@ static func sync(players: Array[MapPlayer], dt := 1.0 / 60.0) -> void:
 		var rider := base.carried
 		while rider != null:
 			rider.climb_t = maxf(rider.climb_t - dt, 0.0)
-			var target := base.global_position + Vector3(0.0, HEAD_OFFSET, 0.0)
+			var target := base.global_position + base.ground_up * HEAD_OFFSET
+			rider.set_up(base.ground_up, base.global_position)  # (a stack stands the way its bottom does)
 			if rider.climb_t > 0.0 and rider.climb_dur > 0.0:
 				var k := 1.0 - rider.climb_t / rider.climb_dur
 				rider.global_position = rider.climb_from.lerp(target, 1.0 - DetMath.pow(1.0 - k, 3.0))

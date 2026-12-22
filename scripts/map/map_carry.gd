@@ -196,8 +196,8 @@ func throw_velocity(p: MapPlayer, it: Dictionary) -> Vector3:
 	var k := throw_k(float(it.weight))
 	var lift := sqrt(k)
 	if p.input != null and p.input.move_y < -0.5:
-		return p.face_dir * MapStacking.THROW_UP_SPEED * k + Vector3.UP * MapStacking.THROW_UP_LIFT * lift + MapStacking.momentum(p)
-	return p.face_dir * MapStacking.THROW_SPEED * k + Vector3.UP * MapStacking.THROW_LIFT * lift + MapStacking.momentum(p)
+		return p.turned(p.face_dir * MapStacking.THROW_UP_SPEED * k + Vector3.UP * MapStacking.THROW_UP_LIFT * lift + MapStacking.momentum(p))
+	return p.turned(p.face_dir * MapStacking.THROW_SPEED * k + Vector3.UP * MapStacking.THROW_LIFT * lift + MapStacking.momentum(p))
 
 
 ## What `p`'s held prop locks on to (MapWeapons.aim_target, players always: a prop bonks anyone), or {}.
@@ -253,7 +253,7 @@ func _aimed(p: MapPlayer, it: Dictionary, target: Dictionary) -> Vector3:
 
 ## Where a held prop is: on top of your head.
 static func head_spot(p: MapPlayer) -> Vector3:
-	return p.global_position + Vector3(0.0, MapStacking.HEAD_OFFSET - MapPlayer.FEET + HEAD_GAP, 0.0)
+	return p.global_position + p.ground_up * (MapStacking.HEAD_OFFSET - MapPlayer.FEET + HEAD_GAP)
 
 
 func throw(p: MapPlayer) -> void:

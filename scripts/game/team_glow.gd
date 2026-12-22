@@ -26,6 +26,7 @@ void fragment() {
 static var _shader: Shader
 
 var player: Player
+var flame: Sprite2D   # the fire round a stack in step (SyncFlame)
 
 
 func _init(p: Player) -> void:
@@ -44,6 +45,7 @@ func _init(p: Player) -> void:
 func _process(_delta: float) -> void:
 	var sp := player.sprite
 	var sync := StackSync.aura(player) if not player.dead else 0.0  # (in step on a stack: its colours, growing)
+	_burn(sp, sync)
 	visible = (sync > 0.02 or (Session.teams_on() and player.team > 0)) and not player.dead and sp != null
 	if not visible:
 		return
@@ -72,8 +74,29 @@ func _process(_delta: float) -> void:
 		var a := StackSync.aura_color(player)
 		var pulse := 0.85 + 0.15 * sin(Time.get_ticks_msec() / 140.0)
 		mat.set_shader_parameter(&"col", Color(a.r, a.g, a.b, minf(0.25 + 0.7 * sync, 0.95) * pulse))
-		mat.set_shader_parameter(&"radius", RING_PX * (0.8 + 1.4 * sync) / maxf(k, 0.01))
+		mat.set_shader_parameter(&"radius", RING_PX * (0.8 + 0.9 * sync) / maxf(k, 0.01))
 		return
 	var c := Session.team_color(player.team)
 	mat.set_shader_parameter(&"col", Color(c.r, c.g, c.b, 0.9))
 	mat.set_shader_parameter(&"radius", RING_PX / maxf(k, 0.01))
+
+
+## The flame behind the figure: stood on its feet, turning with its lean.
+func _burn(sp: AnimatedSprite2D, sync: float) -> void:
+	var on := sync > 0.02 and sp != null
+	if not on:
+		if flame != null:
+			flame.visible = false
+		return
+	if flame == null:
+		flame = SyncFlame.make_2d(player.slot)
+		sp.add_child(flame)
+	flame.visible = true
+	var c := StackSync.aura_color(player)
+	var m := flame.material as ShaderMaterial
+	m.set_shader_parameter(&"col", Color(c, 1.0))
+	m.set_shader_parameter(&"power", sync)
+	var size := SyncFlame.SIZE_2D * SyncFlame.grown(sync)
+	var k := Vector2(maxf(absf(sp.scale.x), 0.01), maxf(absf(sp.scale.y), 0.01))
+	flame.scale = size / 4.0 / k
+	flame.position = Vector2(0.0, (Tuning.FEET_Y - Tuning.SPRITE_OFFSET.y + 5.0 - size.y * 0.5) / k.y)

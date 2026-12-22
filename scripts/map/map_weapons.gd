@@ -67,7 +67,8 @@ func fire(p: MapPlayer) -> bool:
 		return true
 	var fwd := Vector3(p.face_dir.x, 0.0, p.face_dir.z)
 	fwd = fwd.normalized() if fwd.length_squared() > 0.0001 else Vector3.RIGHT
-	var from := p.global_position + Vector3.UP * 0.25 + fwd * 0.45
+	fwd = p.turned(fwd)  # (on a steep face: along it)
+	var from := p.global_position + p.ground_up * 0.25 + fwd * 0.45
 	var target := aim_target(p, fwd, from, pvp_on())
 	if target.has("foe"):  # (the next shot sticks to it: AIM_KEEP)
 		lock[p.slot] = {foe = target.foe}
@@ -137,7 +138,8 @@ func aim_point(p: MapPlayer) -> Dictionary:
 		return {}
 	var fwd := Vector3(p.face_dir.x, 0.0, p.face_dir.z)
 	fwd = fwd.normalized() if fwd.length_squared() > 0.0001 else Vector3.RIGHT
-	var from := p.global_position + Vector3.UP * 0.25 + fwd * 0.45
+	fwd = p.turned(fwd)  # (on a steep face: along it)
+	var from := p.global_position + p.ground_up * 0.25 + fwd * 0.45
 	var target := aim_target(p, fwd, from, pvp_on())
 	if not target.is_empty():
 		return {at = target.mid, locked = true}

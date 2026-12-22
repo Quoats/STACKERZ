@@ -434,12 +434,12 @@ func _stacking_tests(base: MapPlayer, rider: MapPlayer) -> void:
 		and rider.climb_t > 0.0 and rider.global_position.y - base.global_position.y < MapStacking.HEAD_OFFSET,
 		"grab starts a visible climb onto the stack")
 	check(base.tag.text == "P1 + P2" and not base.tag.visible and not rider.tag.visible
-		and base.stack_name_labels.size() == 3
-		and base.stack_name_labels[0].modulate == Session.look_color(base.color)
-		and base.stack_name_labels[1].modulate == Color.BLACK
-		and base.stack_name_labels[1].outline_modulate == Color.WHITE
-		and base.stack_name_labels[1].outline_size == 4
-		and base.stack_name_labels[2].modulate == Session.look_color(rider.color)
+		and base.stack_names.size() == 3
+		and base.stack_names[0].color == Session.look_color(base.color)
+		and base.stack_names[1].color == Color.BLACK
+		and base.stack_names[1].outline == Color.WHITE
+		and base.stack_names[1].outline_size == 4
+		and base.stack_names[2].color == Session.look_color(rider.color)
 		and base.tag.position.y > 1.8,
 		"a stack shows ordered, player-colored names with a neutral outlined plus")
 	check(MapStacking.power_factor(base) > 1.0 and is_equal_approx(MapStacking.power_factor(base), StackSync.jump_power(base))
@@ -547,7 +547,7 @@ func _stacking_tests(base: MapPlayer, rider: MapPlayer) -> void:
 	cur[base.slot] = Vector3.ZERO
 	await ticks(2)
 	check(base.carried == null and rider.carrier == null and not rider.shape.disabled
-		and base.tag.text == "P1" and base.tag.visible and base.stack_name_labels.is_empty()
+		and base.tag.text == "P1" and base.tag.visible and base.stack_names.is_empty()
 		and rider.tag.text == "P2" and rider.tag.visible
 		and rider.thrown and rider.velocity.x > 0.0 and rider.velocity.y > 0.0,
 		"grabbing again throws the rider forward and upward")
@@ -592,13 +592,13 @@ func _stacking_tests(base: MapPlayer, rider: MapPlayer) -> void:
 	check(base.sprite.position.z > rider.sprite.position.z
 		and rider.sprite.position.z > catcher.sprite.position.z
 		and base.tag.text == "P1 + P2 + P100"
-		and base.stack_name_labels.size() == 5
-		and base.stack_name_labels[0].modulate == Session.look_color(base.color)
-		and base.stack_name_labels[2].modulate == Session.look_color(rider.color)
-		and base.stack_name_labels[4].modulate == Session.look_color(catcher.color)
-		and base.stack_name_labels[1].modulate == Color.BLACK
-		and base.stack_name_labels[1].outline_modulate == Color.WHITE
-		and base.stack_name_labels[1].outline_size == 4
+		and base.stack_names.size() == 5
+		and base.stack_names[0].color == Session.look_color(base.color)
+		and base.stack_names[2].color == Session.look_color(rider.color)
+		and base.stack_names[4].color == Session.look_color(catcher.color)
+		and base.stack_names[1].color == Color.BLACK
+		and base.stack_names[1].outline == Color.WHITE
+		and base.stack_names[1].outline_size == 4
 		and not base.tag.visible and not rider.tag.visible and not catcher.tag.visible,
 		"tower names preserve player colors and outlined neutral separators")
 	MapStacking.throw(base, throwers)
@@ -608,7 +608,7 @@ func _stacking_tests(base: MapPlayer, rider: MapPlayer) -> void:
 		and is_equal_approx(absf(rider.velocity.x), MapStacking.TOWER_THROW_SPEED)
 		and MapStacking.TOWER_THROW_SPEED <= MapPlayer.RUN * 0.9
 		and base.tag.text == "P1" and rider.tag.text == "P2" and catcher.tag.text == "P100"
-		and base.stack_name_labels.is_empty()
+		and base.stack_names.is_empty()
 		and base.tag.visible and rider.tag.visible and catcher.tag.visible
 		and MapStacking.TOWER_THROW_LIFT < MapPlayer.RUN * 2.0 * MapStacking.LIFT_K,
 		"a grounded tower throw launches every rider with reduced lift per level")
@@ -815,6 +815,87 @@ func _economy_tests() -> void:
 	Session.owned = keep[2]
 	Session.next_powers = keep[3]
 	Session.storage = {0: []}
+
+
+## A steep mountainside is walked on as if it were flat: up it without a slip, a jump back onto it, a stack standing
+## straight out from it, and upright again once off it.
+func _steep_walk(q: MapPlayer, md: MapData) -> void:
+	print("== steep faces")
+	var c := Vector2i(-1, -1)
+	var way := Vector2i.ZERO
+	var best := 0.0
+	for z in range(4, md.depth - 4):  # (the longest steep climb along one axis)
+		for x in range(4, md.width - 4):
+			for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var rise := md.cell_top(Vector2i(x, z) + d * 3).y - md.cell_top(Vector2i(x, z)).y
+				if md.has_land(x, z) and md.has_land(x + d.x * 3, z + d.y * 3) and rise > best:
+					best = rise
+					c = Vector2i(x, z)
+					way = d
+	var keep_at := q.global_position
+	var keep_yaw: float = map_node.cam_yaw
+	map_node.cam_yaw = 0.0
+	Session.parade.erase(q.slot)
+	map_node.followers.rebuild(q)
+	q.stand_up()
+	q.velocity = Vector3.ZERO
+	q.global_position = md.cell_top(c - way) + Vector3(0, MapPlayer.FEET + 0.05, 0)
+	cur[q.slot] = Vector3.ZERO
+	await ticks(20)
+	var y0 := q.global_position.y
+	var tilt := 1.0
+	var air := 0
+	var moved := 0.0
+	cur[q.slot] = Vector3(way.x, way.y, 0)
+	var n := 0
+	while n < 240 and q.global_position.y - y0 < best * 0.6:
+		var was := q.global_position
+		await ticks(1)
+		n += 1
+		moved += was.distance_to(q.global_position)
+		tilt = minf(tilt, q.ground_up.y)
+		air += int(not q.grounded())
+	cur[q.slot] = Vector3.ZERO
+	check(q.global_position.y - y0 >= best * 0.6 and air == 0 and tilt < 0.75,
+		"walked up a steep face without a slip (%.1f up of %.1f in %d steps, %d in the air, up.y %.2f, %s)" % [q.global_position.y - y0, best, n, air, tilt, c])
+	check(moved / maxf(n, 1) * 60.0 > MapPlayer.WALK * 0.75, "...about as fast as on flat ground (%.2f of %.2f)" % [moved / maxf(n, 1) * 60.0, MapPlayer.WALK])
+	await ticks(30)
+	var at := q.global_position
+	await ticks(60)
+	check(q.grounded() and at.distance_to(q.global_position) < 0.02, "...and stood still on it (%.3f)" % at.distance_to(q.global_position))
+	check((-map_node.camera.global_basis.z).dot(q.ground_up) < -0.05 and map_node.camera.global_basis.y.dot(q.ground_up) > 0.4,
+		"the camera turned with them")
+	cur[q.slot] = Vector3(0, 0, InputFrame.JUMP)
+	await ticks(1)
+	cur[q.slot] = Vector3.ZERO
+	var out := 0.0
+	var landed := -1
+	for i in 120:
+		await ticks(1)
+		out = maxf(out, (q.global_position - at).dot(q.ground_up))
+		if i > 3 and q.grounded():
+			landed = i
+			break
+	check(out > 0.5 and landed > 0 and at.distance_to(q.global_position) < 2.0,
+		"a jump goes out from the face and comes back to it (%.2f out, landed %d, %.2f away)" % [out, landed, at.distance_to(q.global_position)])
+	if map_node.players.size() > 1:
+		var r: MapPlayer = map_node.players[1] if map_node.players[0] == q else map_node.players[0]
+		if r.carrier == null and r.carried == null and q.carried == null and q.carrier == null:
+			var r_at := r.global_position
+			MapStacking.attach(r, q, 0.0)
+			await ticks(5)
+			var over := r.global_position - q.global_position
+			check(r.carrier == q and over.normalized().dot(q.ground_up) > 0.999 and r.ground_up == q.ground_up and Vector2(over.x, over.z).length() > 0.5,
+				"a stack stands straight out from the face (%s)" % over)
+			MapStacking.detach(r, Vector3.ZERO)
+			r.stand_up()
+			r.velocity = Vector3.ZERO
+			r.global_position = r_at
+	q.velocity = Vector3.ZERO
+	q.stand_up()
+	q.global_position = keep_at
+	map_node.cam_yaw = keep_yaw
+	await ticks(10)
 
 
 ## The levels' wall slide and wall jump on the map, on a wall put up beside the start.
@@ -4120,6 +4201,7 @@ func _bridge_tests() -> void:
 				if sp_map.has_land(sp_c.x, sp_c.y) and absf(sp_at.y - sp_map.surface_y(sp_at)) > 0.25 and absf(sp_at.y - (q0.global_position.y - MapPlayer.FEET)) > 0.25:
 					sp_off.append(snappedf(sp_at.y - sp_map.surface_y(sp_at), 0.01))
 			check(sp_off.is_empty(), "pets on a slope stand on the ground round their leader (%s: %s)" % [sp_steep, sp_off])
+			await _steep_walk(q0, sp_map)
 		# A jump: the pets stay down (gravity brings any back, a jellyfish too), and no two pets overlap.
 		var pc_walk := 0
 		var pc_fly: int = PropModels.PETS.map(func(e: Array) -> String: return str(e[2])).find("jelly")
@@ -4869,6 +4951,13 @@ func _split_tests() -> void:
 	if not on:
 		return
 	check(sp.sites[0].x < sp.sites[1].x and (sp.groups[0][0] as MapPlayer) == a, "P1's part is on the left")
+	for i in 2:  # (straight ahead is the middle of the part, near and far)
+		var c: Camera3D = map_node.camera if i == 0 else sp._views[0][1]
+		var k: float = float(c.get_viewport().size.x) / map_node.get_viewport().get_visible_rect().size.x if i == 1 else 1.0
+		var near_x: float = c.unproject_position(c.global_position - c.global_basis.z * 5.0).x / k
+		var far_x: float = c.unproject_position(c.global_position - c.global_basis.z * 200.0).x / k
+		check(absf(near_x - sp.sites[i].x) < 3.0 and absf(far_x - sp.sites[i].x) < 3.0,
+			"...what P%d faces, near or far, is in the middle of their part (%.0f, %.0f of %.0f)" % [i + 1, near_x, far_x, sp.sites[i].x])
 	var yaw_b: float = map_node.yaw_of(b.slot)
 	var cam0: float = map_node.cam_yaw
 	map_node._turn(a.slot, 0.6)
@@ -4901,6 +4990,12 @@ func _split_tests() -> void:
 					and (c_at.position.y + (cc[a.slot] as MapCompass).high + (cc[a.slot] as MapCompass).lane <= r.position.y + 0.5
 					or c_at.position.y > r.end.y),
 					"...sat on its card, centred (%s, card %s)" % [c_at.position, r])
+		if cc.has(a.slot) and cc.has(b.slot):  # each one points at the other player, in their colour
+			for pair: Array in [[a, b], [b, a]]:
+				var c2: MapCompass = cc[pair[0].slot]
+				var fr: Array = c2._friends.filter(func(q: Array) -> bool: return int(q[3]) == pair[1].slot)
+				check(fr.size() == 1 and fr[0][2] == Session.look_color(pair[1].color) and not is_nan(c2._x_of(fr[0][0], true)),
+					"P%d's compass tracks P%d" % [pair[0].slot + 1, pair[1].slot + 1])
 	var p0: float = map_node.cam_pitch
 	var view_b: Transform3D = sp.camera_of(1).global_transform
 	map_node._tilt(a.slot, 0.2)

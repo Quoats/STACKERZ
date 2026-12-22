@@ -3,6 +3,10 @@ extends Node
 ## A stack of four in sync, out of step, and sprinting off, in a level and on an island, and the Collectables tab:
 ## to look at. Not one of run_tests' suites: it needs drawing - run it in the browser build
 ## (`python tools/web_bench.py --scene=res://tests/stack_look.tscn`). Keys: 1 a level, 2 an island, 3 Collectables,
+## `--only=split`: two players apart on the island, teams on (names through the hills, the compasses).
+## 8 the stack walks up the steepest mountainside, 9 the island again with just two, apart, teams on (then 7: they face
+## each other).
+## 0 the camera low, or back up.
 ## 4 all in sync, 5 the riders leaning the other way, 6 everyone lets go.
 
 var world
@@ -14,10 +18,14 @@ var view: Control
 
 func _ready() -> void:
 	Session.persist = false
+	get_viewport().transparent_bg = false  # (the browser build starts see-through for the title's video: no sky is drawn then)
 	Session.settings = Session.DEFAULT_SETTINGS.duplicate()
 	Session.skip_intros = true
 	Session.unlocked = 40
-	for i in 4:
+	var split := OS.get_cmdline_user_args().has("--only=split")
+	if split:
+		Session.settings["teams"] = true
+	for i in (2 if split else 4):
 		Session.roster.append({slot = i, device = 100 + i, color = i})
 	Session.faith["fruit"] = 5
 	Session.faith["scrolls"] = {"res://maps/world_1.json": 3}
@@ -25,7 +33,7 @@ func _ready() -> void:
 	get_parent().remove_child.call_deferred(self)
 	get_tree().root.add_child.call_deferred(self)
 	await get_tree().create_timer(0.5).timeout
-	_go(OS.get_cmdline_user_args().has("--only=map"))
+	_go(OS.get_cmdline_user_args().has("--only=map") or split)
 
 
 func _go(map: bool) -> void:
@@ -38,12 +46,16 @@ func _go(map: bool) -> void:
 	world.input_provider = _input_for
 	get_tree().root.add_child(world)
 	get_tree().current_scene = world
-	await get_tree().create_timer(2.0).timeout
+	await get_tree().create_timer(1.0).timeout
 	if not map:
 		for e in world.entities:  # (nothing to run into)
 			if e.position.distance_to(world.players[0].position) < 4000.0:
 				e.position.y -= 6000.0
 	t = 0
+	if world.players.size() == 2:
+		mode = 6
+		world.players[1].global_position += Vector3(22, 3, -14)
+		return
 	for i in range(1, 4):
 		var base = world.players[i - 1]
 		world.players[i].position = base.position + (Vector3(0, 1.2, 0) if map else Tuning.HEAD_OFFSET)
@@ -56,8 +68,10 @@ func _go(map: bool) -> void:
 func _input_for(slot: int, _t: int) -> Vector3:
 	if slot == 0:
 		t += 1
-	if mode == 6:
-		return Vector3.ZERO
+	if mode == 6 or mode == 8 and t > 200:
+		return Vector3(0, 0, InputFrame.JUMP) if mode == 8 and t % 200 < 4 else Vector3.ZERO
+	if mode == 8:
+		return Vector3(0, -1, 0)
 	var x := 1.0 if (t / 50) % 2 == 0 else -1.0   # (back and forth, a jump now and then)
 	var b := InputFrame.RUN | (InputFrame.JUMP if t % 100 > 60 and t % 100 < 78 else 0)
 	if slot > 0 and mode == 5:
@@ -82,6 +96,34 @@ func _unhandled_key_input(e: InputEvent) -> void:
 				add_child(l)
 				view = m.make_view()
 				l.add_child(view)
+		KEY_7:  # (P2 faces P1, and the other way about)
+			var a = world.players[0].global_position
+			var b = world.players[1].global_position
+			for pair in [[0, b - a], [1, a - b]]:
+				var want: float = atan2(-pair[1].x, -pair[1].z)
+				world._turn(pair[0], wrapf(want - world.yaw_of(pair[0]), -PI, PI))
+		KEY_8:
+			var md: MapData = world.map
+			var best := 0.0
+			var at := Vector2i.ZERO
+			var way := Vector2i.ZERO
+			for z in range(4, md.depth - 4):
+				for x in range(4, md.width - 4):
+					for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+						var rise := md.cell_top(Vector2i(x, z) + d * 3).y - md.cell_top(Vector2i(x, z)).y
+						if md.has_land(x, z) and md.has_land(x + d.x * 3, z + d.y * 3) and rise > best:
+							best = rise
+							at = Vector2i(x, z)
+							way = d
+			t = 0
+			mode = 8
+			world.players[0].global_position = md.cell_top(at - way) + Vector3(0, MapPlayer.FEET + 0.1, 0)
+			world._turn(0, wrapf(atan2(-way.x, -way.y) - world.yaw_of(0), -PI, PI))
+		KEY_9:
+			Session.roster.resize(2)
+			Session.settings["teams"] = true
+			_go(true)
+		KEY_0: world.cam_pitch = 0.12 if world.cam_pitch > 0.3 else 0.8  # (low: the sky)
 		KEY_4: mode = 4
 		KEY_5: mode = 5
 		KEY_6: mode = 6

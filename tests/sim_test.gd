@@ -194,6 +194,12 @@ func _run() -> void:
 	await ticks(150)
 	check(p(1).stack_sync > StackSync.FULL / 2 and StackSync.aura(p(1)) > 0.2 and Stacking.power_factor(p(0)) > lone
 		and p(0).speed_mult() > 1.1, "running the same way as the bottom builds the stack's sync: a glow, more speed and jump (%d)" % p(1).stack_sync)
+	for q in [p(0), p(1)]:
+		var own := Session.look_color(q.color)
+		check(own.s < 0.15 or absf(angle_difference(StackSync.aura_color(q).h * TAU, own.h * TAU)) < 0.05, "...each one's flame in their own colour")
+	check(StackSync.aura_color(p(0)) != StackSync.aura_color(p(1)), "...so two colours of fire in one stack")
+	var snd := world.get_node("SyncSound") as SyncSound
+	check(snd.stacks.has(0) and int(snd.stacks[0].step) > 0, "...and it catches fire and crackles, a note up as it grows")
 	var sync_was := p(1).stack_sync
 	press(0, RUN | J, 1.0)
 	await ticks(3)
@@ -212,6 +218,9 @@ func _run() -> void:
 	await ticks(StackSync.WINDOW + 2)
 	check(p(1).carrier == null and p(0).speed_mult() == 1.0 and Stacking.power_factor(p(0)) == 1.0,
 		"...then it leaps off as before (and the bottom, alone, has no stack power)")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(snd.stacks.is_empty(), "...and the fire goes out")
 	press(0, 0)
 	await until(func() -> bool: return p(1).grounded or p(1).carrier != null, 120)
 	Stacking.attach(p(1), p(0), 0.0)
