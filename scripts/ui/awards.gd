@@ -1,13 +1,14 @@
 class_name Awards extends MapMenu
 
-## The Achievements menu (both pause menus, and the lobby's Achievements screen): every achievement and every
+## The Achievements menu (both pause menus, and the lobby's Achievements screen): the goals first (today's challenges and the
+## team's: Goals), then every achievement and every
 ## one-of-a-kind thing to find in one list (Collectables), a tab for each kind (LB / RB) and one for all of them.
 ## Only to look at: nothing in it changes the game. AwardsView draws it.
 
 const COLS := 10
-const TABS := [["All", []], ["Achievements", ["Achievements"]], ["Crowns", ["Crowns"]], ["Seeds", ["Seeds"]],
+const TABS := [["Goals", ["Today's challenges", "Team goals"]], ["All", []], ["Achievements", ["Achievements"]], ["Crowns", ["Crowns"]], ["Seeds", ["Seeds"]],
 	["Green coins", ["Green coins"]], ["Green crowns", ["Green crowns"]], ["Scrolls", ["Verse scrolls"]],
-	["Fruit & armor", ["Fruit of the Spirit", "The Armor of God"]]]
+	["Fruit & armor", ["Fruit of the Spirit", "The Armor of God"]], ["Thank-yous", ["Thank-you stickers"]], ["Remix badges", ["Remix badges"]]]
 
 var tab := 0
 var _sels := {}  # tab -> where its cursor was
@@ -28,8 +29,13 @@ func items(t := -1) -> Array:
 	if not _at.has(on):
 		var l := Collectables.list(slot)
 		var kinds: Array = TABS[on][1]
-		_at[on] = range(l.size()).filter(func(i: int) -> bool: return kinds.is_empty() or kinds.has(l[i].group))
+		_at[on] = range(l.size()).filter(func(i: int) -> bool: return kinds.has(l[i].group) or (kinds.is_empty() and not l[i].has("pay")))
 	return _at[on]
+
+
+## How many to a line: the goals are a list, the rest a grid.
+func cols() -> int:
+	return 1 if tab == 0 else COLS
 
 
 func count() -> int:
@@ -71,6 +77,6 @@ func step(f: InputFrame) -> bool:
 	var dy := _vertical(f)
 	var n := count()
 	if n > 0 and (dx != 0 or dy != 0):
-		sel = wrapi(sel + dx, 0, n) if dx != 0 else clampi(sel + dy * COLS, 0, n - 1)
+		sel = wrapi(sel + dx, 0, n) if dx != 0 else clampi(sel + dy * cols(), 0, n - 1)
 		MapMenus.sfx(&"ui_move")
 	return false

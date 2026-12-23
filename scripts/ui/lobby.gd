@@ -606,6 +606,14 @@ func _open_pad_menu(device: int) -> void:
 			entry.call("Race level", func() -> void:
 				_end_pad_menu()
 				_open_level_picker(device))
+		if Session.remix:
+			entry.call("Remix level", func() -> void:
+				_end_pad_menu()
+				_open_level_picker(device))
+		if Session.party_night:
+			entry.call("Party Night", func() -> void:
+				_end_pad_menu()
+				_open_night_menu(device))
 	entry.call("Bots", func() -> void: _nav_panel(_toggle_bots, "BotsPanel"))  # (online: the host's players, anyone's to manage)
 	entry.call("Graphics", func() -> void: _open_settings_page("graphics"))  # (under Bots, over Settings)
 	entry.call("Settings", func() -> void: _open_settings_page("settings"))
@@ -651,7 +659,8 @@ func _open_pad_menu(device: int) -> void:
 ## The game modes, as P1 picks them (Net's MODE order: campaign, speedrun, then each of
 ## Session.party_levels()): [index, title, icon, section].
 func _mode_entries() -> Array:
-	var out: Array = [[0, "Campaign", "campaign", "Modes"], [1, "Speedrun", "speedrun", "Modes"], [2, "Race", "race", "Modes"]]
+	var out: Array = [[0, "Campaign", "campaign", "Modes"], [1, "Speedrun", "speedrun", "Modes"], [2, "Race", "race", "Modes"],
+		[3, "Remix", "remix", "Modes"], [4, "Party Night", "party_night", "Modes"]]
 	var party := Session.party_levels()
 	for k in party.size():
 		var path: String = party[k]
@@ -725,8 +734,10 @@ func _open_mode_picker(device: int) -> void:
 			_end_pad_menu()
 			Sfx.play(&"ui_confirm")
 			Net.lobby_input(device, Net.MODE, index - _mode_now())  # (MODE steps by a difference: any jump works online too)
-			if index == 2:
-				_open_level_picker.call_deferred(device))  # (Race: then which level)
+			if index == 2 or index == 3:
+				_open_level_picker.call_deferred(device)  # (Race, Remix: then which level)
+			elif index == 4:
+				_open_night_menu.call_deferred(device))
 		b.name = "Mode%d" % index
 		var path := "res://assets/gen/mode_icons/%s.png" % e[2]
 		if ResourceLoader.exists(path):
@@ -759,9 +770,97 @@ func _open_mode_picker(device: int) -> void:
 		_nav._pick.call_deferred(current)  # (the cursor starts on the mode that's on)
 
 
-## Race mode's level picker: every campaign level, a section per world, locked or not. Like the
+## Party Night's choices: which games it picks from, and how many. (Anyone may look; the host's to change.)
+func _open_night_menu(device: int) -> void:
+	if _nav_device != NO_NAV or _look_editor != null or _name_editor != null or _page != "":
+		return
+	var panel := PanelContainer.new()
+	panel.name = "NightMenu"
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+	box.add_child(UiKit.heading("Party Night"))
+	var about := UiKit.text(22, UiKit.SUB_COLOR, "A run of party games picked at random. Every game gives points:\n%d for first, %d for second, %d for third and 1 for everyone else.\nThe most points at the end takes the trophy."
+		% Session.NIGHT_POINTS)
+	about.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(about)
+	var first: Button = null
+	for set_: Array in [["Games", "night_kind", Session.NIGHT_KINDS], ["How many", "night_rounds", Session.NIGHT_ROUNDS]]:
+		box.add_child(UiKit.section(set_[0]))
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 8)
+		box.add_child(row)
+		for v: Variant in set_[2]:
+			var key: String = set_[1]
+			var b := _button(str(Session.NIGHT_KIND_NAMES[v]) if key == "night_kind" else "%d games" % v, Callable())
+			b.name = "%s_%s" % [key, v]
+			b.toggle_mode = false
+			b.custom_minimum_size = Vector2(230, 60)
+			b.add_theme_font_size_override("font_size", 26)
+			b.disabled = Net.mode == Net.Mode.JOINED
+			b.pressed.connect(func() -> void:
+				Sfx.play(&"ui_confirm")
+				Net.lobby_pick(key, v)
+				_tint_picks(row, b))
+			row.add_child(b)
+			if Session.get(key) == v:
+				b.add_theme_color_override("font_color", Color.GOLD)
+				first = b if first == null else first
+	var done := _button("Done", _end_pad_menu)
+	done.add_theme_font_size_override("font_size", 28)
+	box.add_child(done)
+	add_child(panel)
+	panel.z_index = 5
+	_fit_in_view(panel)
+	_nav_device = device
+	_nav.on_text = _nav_text
+	_nav_push(panel)
+	_nav._pick.call_deferred(done)
+
+
+## The picked one of a row of choices in gold.
+static func _tint_picks(row: Control, on: Button) -> void:
+	for c in row.get_children():
+		if c == on:
+			(c as Button).add_theme_color_override("font_color", Color.GOLD)
+		else:
+			(c as Button).remove_theme_color_override("font_color")
+
+
+## Remix mode's twists, a row over its level list: the picked one in gold, what it does under them.
+func _twist_row(box: VBoxContainer, device: int) -> void:
+	var grid := GridContainer.new()
+	grid.name = "Twists"
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 6)
+	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(grid)
+	for id: String in Remix.ids():
+		var b := _button("%s  (%d)" % [Remix.name_of(id), Session.remix_count(id)], func() -> void:
+			Sfx.play(&"ui_confirm")
+			Net.lobby_pick("remix_pick", id)
+			_end_pad_menu()
+			_open_level_picker.call_deferred(device, "Twist_" + id))  # (the levels' badges are this twist's now)
+		b.name = "Twist_" + id
+		b.icon = Collectables._icon("remix_" + id)
+		b.add_theme_constant_override("icon_max_width", 40)
+		b.custom_minimum_size = Vector2(330, 56)
+		b.add_theme_font_size_override("font_size", 24)
+		b.disabled = Net.mode == Net.Mode.JOINED
+		if id == Session.remix_pick:
+			b.add_theme_color_override("font_color", Color.GOLD)
+		grid.add_child(b)
+	var about := UiKit.text(22, Remix.colour_of(Session.remix_pick).lightened(0.45), Remix.words_of(Session.remix_pick))
+	about.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(about)
+
+
+## Race mode's level picker (and Remix's: the levels cleared, its twists over them): every campaign level, a section per
+## world, locked or not. Like the
 ## mode picker: stick / arrows, Jump or click picks, Back closes. Only P1 picks.
-func _open_level_picker(device: int) -> void:
+func _open_level_picker(device: int, start_on := "") -> void:
 	if _nav_device != NO_NAV or _look_editor != null or _name_editor != null or _page != "":
 		return
 	var panel := PanelContainer.new()
@@ -769,8 +868,15 @@ func _open_level_picker(device: int) -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
 	panel.add_child(box)
-	var head := UiKit.heading("Race: pick a level")
+	var head := UiKit.heading("Remix: pick a twist and a level" if Session.remix else "Race: pick a level")
 	box.add_child(head)
+	var can: Array[int] = Session.remix_levels() if Session.remix else ([] as Array[int])
+	if Session.remix:
+		_twist_row(box, device)
+		if can.is_empty():
+			var none := UiKit.text(26, Color.WHITE, "Clear a level first, then remix it here!")
+			none.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			box.add_child(none)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	box.add_child(scroll)
@@ -789,6 +895,8 @@ func _open_level_picker(device: int) -> void:
 			if not order.has(Session.index_of_path(path)):
 				order.append(Session.index_of_path(path))
 	for i in order:
+		if Session.remix and not can.has(i):
+			continue
 		if Session.world_of_level(i) != world:
 			world = Session.world_of_level(i)
 			var l := UiKit.section("World %d  %s" % [world + 1, Session.world_name(i)])
@@ -804,6 +912,9 @@ func _open_level_picker(device: int) -> void:
 			Sfx.play(&"ui_confirm")
 			Net.lobby_input(device, Net.LEVEL, index - Session.level_index))
 		b.name = "Level%d" % i
+		if Session.remix and Session.has_remix(Session.level_path(i), Session.remix_pick):  # (this twist's badge: got it)
+			b.icon = Collectables._icon("remix_" + Session.remix_pick)
+			b.add_theme_constant_override("icon_max_width", 36)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.custom_minimum_size = Vector2(430, 60)  # (room for the longest names: "Clucksworth's Henhouse")
 		b.add_theme_font_size_override("font_size", 24)
@@ -815,17 +926,19 @@ func _open_level_picker(device: int) -> void:
 	var close := _button("Close", _end_pad_menu)
 	close.add_theme_font_size_override("font_size", 26)
 	box.add_child(close)
-	var hint := UiKit.hint("Stick: pick   A / tap: race it   B: close" if Session.phone_web() else "Stick / arrows: pick   Jump / click: race it   Back: close")
+	var hint := UiKit.hint("Stick: pick   A / tap: play it   B: close" if Session.phone_web() else "Stick / arrows: pick   Jump / click: play it   Back: close")
 	box.add_child(hint)
 	add_child(panel)
 	panel.z_index = 5
 	var view := DisplayLayout.viewport_size(self)
 	scroll.custom_minimum_size = Vector2(list.get_combined_minimum_size().x + 16.0,
-		minf(list.get_combined_minimum_size().y, maxf(view.y * 0.62, 240.0)))
+		minf(list.get_combined_minimum_size().y, maxf(view.y * (0.42 if Session.remix else 0.62), 200.0 if Session.remix else 240.0)))
 	_fit_in_view(panel)
 	_nav_device = device
 	_nav.on_text = _nav_text
 	_nav_push(panel)
+	if start_on != "":
+		current = panel.find_child(start_on, true, false)
 	if current != null:
 		_nav._pick.call_deferred(current)
 
@@ -2260,6 +2373,14 @@ func _refresh() -> void:
 	elif Session.race:
 		_level_label.text = "RACE  -  World %s  %s  -  %s     First to the goal wins!\n(P1: LB/RB or the menu's Race level: pick the level;  X / Shift: pick a mode)" % [
 			Session.level_label(Session.level_index), Session.world_name(Session.level_index), _level_title(Session.level_index)]
+	elif Session.remix:
+		_level_label.text = ("REMIX  -  %s  -  World %s  %s     %s\n(P1: LB/RB: level;  the menu's Remix level: twist and level;  X / Shift: pick a mode)" % [
+			Remix.name_of(Session.remix_pick), Session.level_label(Session.level_index), _level_title(Session.level_index),
+			"Badge earned" if Session.has_remix(Session.level_path(Session.level_index), Session.remix_pick) else Remix.words_of(Session.remix_pick)]) \
+			if Net.mode == Net.Mode.JOINED or not Session.remix_levels().is_empty() else "REMIX  -  Clear a level first, then play it again here with a twist!\n(P1: X / Shift: pick a mode)"
+	elif Session.party_night:
+		_level_label.text = "PARTY NIGHT  -  %d games picked at random  (%s)\n(P1: the menu's Party Night: games and rounds;  X / Shift: pick a mode)" % [
+			Session.night_rounds, {"2d": "2D", "3d": "3D"}.get(Session.night_kind, "2D and 3D")]
 	elif Session.party >= 0:
 		var path: String = Session.party_levels()[Session.party]
 		var lv = JSON.parse_string(FileAccess.get_file_as_string(path))

@@ -559,6 +559,7 @@ func _tick_thing(th: Dictionary, dt: float) -> void:
 							if hud != null and (hud as Object).has_method(&"refresh_roster_card"):
 								hud.refresh_roster_card(p.slot, p.powers)
 						Sfx.play(&"powerup", th.at)
+						Achievements.add("powerups")
 						break
 		"checkpoint":
 			for p: MapPlayer in _near(th.at, TOUCH):

@@ -1663,7 +1663,10 @@ func _inventory_tests() -> void:
 	var col := Collectables.list(0)
 	var named := true
 	for e in col:
-		named = named and str(e.name) != "" and str(e.desc) != "" and e.icon is Texture2D
+		var fine: bool = str(e.name) != "" and (str(e.desc) != "" or e.has("pay")) and e.icon is Texture2D
+		named = named and fine
+		if not fine:
+			print("  (no picture or words: %s)" % e.name)
 	check(named, "...each with its name, description and picture, found or not")
 	var seeds_right := MapScreen.LAYOUT.size() == Session.WORLDS.size()
 	for w in Session.WORLDS.size():
@@ -1690,17 +1693,20 @@ func _inventory_tests() -> void:
 func _awards_tests() -> void:
 	var aw := Awards.new(map_node, 0)
 	var col := Collectables.list(0)
+	aw.tab = 1  # (All)
 	var pr := aw.progress()
-	check(aw.count() == col.size() and col.size() > Achievements.LIST.size() + 50 and pr.y > col.size() and pr.x <= pr.y,
-		"the Achievements menu lists every achievement and everything to find together (%d / %d)" % [pr.x, pr.y])
+	var goals := col.filter(func(e: Dictionary) -> bool: return e.has("pay")).size()
+	check(goals == 6 and aw.count() == col.size() - goals and col.size() > Achievements.LIST.size() + 50 and pr.y > col.size() and pr.x <= pr.y,
+		"the Achievements menu lists every achievement and everything to find together (%d / %d; %d, %d of %d, %d goals)" % [pr.x, pr.y, Achievements.LIST.size(), aw.count(), col.size(), goals])
 	check(map_node._pause_options().has("Achievements") and not MapMenus.Inventory.TAB_NAMES.has("Collectables"),
 		"...from the pause menu (and the inventory has no Collectables tab now)")
+	aw.tab = 0
 	var view: AwardsView = aw.make_view()
 	map_node.hud.add_child(view)
 	var seen := 0
 	var parts := Vector2i.ZERO
 	for t in Awards.TABS.size():
-		if t > 0:
+		if not str(Awards.TABS[t][0]) in ["Goals", "All"]:
 			seen += aw.count()
 			parts += aw.progress()
 		for r: Rect2 in [Rect2(0, 0, 1920, 1080), Rect2(960, 0, 960, 540), Rect2(0, 540, 640, 540)]:
@@ -1712,10 +1718,10 @@ func _awards_tests() -> void:
 			if t == 0 or not r.encloses(card):
 				check(r.encloses(card) and card.size.x > r.size.x * 0.4, "...all of it inside its player's part of the screen (%s in %s)" % [card, r])
 			var on: Array = view._cells.filter(func(c: Dictionary) -> bool: return c.box.visible)
-			if not view._cells[aw.items()[aw.sel]].box.visible or on.size() > view._rows * Awards.COLS:
+			if not view._cells[aw.items()[aw.sel]].box.visible or on.size() > view._rows * aw.cols():
 				check(false, "...the one under the cursor is always in view (tab %d)" % t)
 		aw.step(InputFrame.make(0, 0, 0, InputFrame.NEXT))
-	check(aw.tab == 0 and seen == col.size() and parts == pr, "...its tabs share all of them out between them")
+	check(aw.tab == 0 and seen == col.size() - goals and parts == pr, "...its tabs share all of them out between them")
 	check(aw.step(InputFrame.make(0, 0, 0, InputFrame.BACK)), "...and Back closes it")
 	view.free()
 	# what's only earned: costumes and trails too

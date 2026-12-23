@@ -108,6 +108,7 @@ var carry: MapCarry        # the loose props you can pick up and throw
 var _mini: MiniPause          # the small pause and inventory pop-ups (local play)
 var _wheels := {}             # slot -> PowerWheel: this machine's players' power-up wheels, open
 var things: MapThings
+var visitors: MapVisitors   # today's golden runaway or travelling shopkeeper
 var cave: MapCave = null  # the island's hidden flooded cave, or none (MapCave)
 var props: MapProps  # the guides, the helper, caged sprouts, signs and mounts as 3D models
 var arenas: MapArenas  # boss arenas: walls up round a boss fight, with its intro
@@ -364,9 +365,12 @@ func _tick_game(dt: float) -> bool:
 		var skip := _game_results_t < Tuning.RESULTS_TIME - 1.0 and players.any(func(p: MapPlayer) -> bool:
 			return p.input.just(InputFrame.JUMP) and not BotBrain.is_bot(int(_devices.get(p.slot, 0))))
 		if _game_results_t <= 0.0 or skip:
+			var lw: Node = section.get("world")
+			if bool(lw.call(&"open_podium", hud)):
+				_game_results_t = NightPodium.TIME
+				return true
 			_game_results_t = 0.0
 			_leaving = true
-			var lw: Node = section.get("world")
 			lw.call(&"_leave_results")
 		return true
 	return false
@@ -560,12 +564,13 @@ func _build_world() -> void:
 		return map.has_land(c.x, c.y)  # (molten lava and crumble are never where you come back)
 	MapPlayer.grip_hook = func(at: Vector3) -> float:
 		var c := map.cell_of(at)
-		return MapPlayer.ICE_GRIP if map.ground_at(c.x, c.y) == "i" else 1.0
+		return MapPlayer.ICE_GRIP if map.ground_at(c.x, c.y) == "i" or Session.twist == "icy" else 1.0
 	enemies.add_from(made.enemies)
 	HitchLog.mark("  world: enemies")
 	things = MapThings.new(map, self, self)
 	things.add_from(made.things)
 	HitchLog.mark("  world: things")
+	visitors = MapVisitors.new(self, map, Session.island_of_map(map.path, map.name) if game == null and not in_section() and not Session.map_test else -1)
 	arenas = MapArenas.new(self, map, made.get("arenas", []), enemies)
 	props = MapProps.new(self)
 	add_child(props)
@@ -656,6 +661,10 @@ func _spawn_players() -> void:
 			p.popping = true
 			p.pop_pets_t = -1.0
 			p.dive_centre = map.cell_top(map.node_cell(_pop_pending))
+	if Session.twist == "stack" and in_section():  # (Remix: they start as a stack)
+		for i in range(1, players.size()):
+			if i % Remix.TOWER != 0:
+				MapStacking.attach(players[i], players[i - 1], 0.0)
 
 
 ## Couch play (offline): a controller that isn't playing joins by pressing A /
@@ -1085,6 +1094,8 @@ const ISLES_WARM_USEC := 1500
 
 func _process(delta: float) -> void:
 	_portal_present(delta)
+	if visitors != null and _opening_t <= 0.0 and not _opening_wait and not Loading.busy():
+		visitors.present(delta)
 	if not _isles_warm and _opening_t <= 0.0 and not _leaving:
 		_isles_warm = MapScreen.warm(ISLES_WARM_USEC)
 	_area_title(delta)
@@ -1694,6 +1705,7 @@ func state_values() -> PackedFloat64Array:
 	if carry != null:
 		v.append_array(carry.state_values())
 	v.append_array(things.state_values())
+	v.append_array(visitors.state_values())
 	if grounds != null:
 		v.append_array(grounds.state_values())
 	return v
@@ -1804,6 +1816,7 @@ func _tick(dt: float) -> void:
 			_open_menu(MapMenus.Inventory.new(self, p.slot))
 			return
 
+	visitors.tick(dt)  # (first: Grab at the travelling shop's cart is its own)
 	var grab_used := {}
 	for p in players:
 		if not p.input.just(InputFrame.GRAB) or p.bubble or p.out:
@@ -1891,7 +1904,11 @@ func _tick(dt: float) -> void:
 	if World.laps_on:
 		World._lap("grounds")
 	MapStacking.sync(players, dt)
-	MapStacking.catches(players)
+	MapStacking.catches(players, tick)
+	for p in players:  # (a friend carried along: a kindness)
+		if p.carried != null and p.carrier == null and not p.out:
+			Goals.carrying(p.slot, p.carried.slot, Vector2(p.velocity.x, p.velocity.z).length_squared() > 1.0, tick)
+	Goals.say(hud)
 	if World.laps_on:
 		World._lap("stacking")
 	_player_contacts(dt)
@@ -2253,6 +2270,10 @@ func reach_goal(p: MapPlayer) -> void:
 	if game != null and game.mode == "race":  # (Race mode in a 3D level: the flag's the finish line)
 		game.race_goal(p)
 		return
+	if p.carried != null or p.carrier != null:
+		Achievements.add("stack_clears")
+		if in_section():
+			(section.get("world") as Node).set("stack_goal", true)
 	if in_section():  # a section's goal flag is the level's: back out, and everyone's cleared it
 		Sfx.play(&"goal", p.global_position)
 		_show_card_text("%s reached the goal!" % Session.tag_of(p.slot))
@@ -2454,6 +2475,7 @@ func _map_entity_contacts(dt: float) -> void:
 				var feet := p.global_position.y - MapPlayer.FEET
 				if flat.length() >= 0.72 or absf(feet - at.y) > 0.65 or p.velocity.y > 0.2:
 					continue
+				Achievements.add("bounces")
 				p.bounce(MAP_SPRING_BOUNCE)
 				Sfx.play(&"spring", at)
 				interactive.cooldown = MAP_INTERACTIVE_COOLDOWN
@@ -2654,11 +2676,13 @@ func _blocks_and_coins(dt: float) -> void:
 						Session.map_taken.erase(c.key)
 						continue
 					Sfx.play(&"powerup", sp.position)
+					Achievements.add("powerups")
 				elif game != null and game.on_coin(p, sp.position):
 					Sfx.play(&"coin", sp.position)  # (Coin Rush: a point; paid out at the end)
 				else:
 					var look := str(c.get("look", "coin"))
 					Session.add_coins(p.slot, CoinKinds.value(look))  # (a red coin: five)
+					Achievements.add("coins", CoinKinds.value(look))
 					Session.save_economy()
 					Sfx.play(&"coin", sp.position, CoinKinds.pitch(look))
 					if look == CoinKinds.RED:

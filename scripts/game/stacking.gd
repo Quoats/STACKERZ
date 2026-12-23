@@ -232,6 +232,8 @@ static func catches(players: Array[Player]) -> void:
 				Rumble.buzz(c.pad, Rumble.CATCH)
 				Rumble.buzz(r.pad, Rumble.CATCH)
 				Achievements.add("catches")
+				if c.world != null and c.twin_of == null and r.twin_of == null:
+					Goals.kind("catch", c.slot, r.slot, c.world.tick_count)
 				if c.is_a_bot() and not r.is_a_bot():
 					Achievements.add("bot_catches")
 				Sfx.play(&"grab", c.position, 1.2)

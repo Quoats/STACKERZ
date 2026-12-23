@@ -653,6 +653,7 @@ class Inventory extends MapMenu:
 			MapMenus._toast(map, "%s will start the next level with %s!" % [Session.tag_of(slot), what], slot)
 		else:
 			MapMenus._toast(map, "%s gave %s to %s!" % [Session.tag_of(slot), what, Session.tag_of(to)], slot)
+			Goals.kind("gift", slot, to, int(map.get("tick")) if map.get("tick") != null else int(map.get("tick_count")))
 		Session.save_economy()
 
 

@@ -130,6 +130,8 @@ var _checkpoint_pos := Vector2.ZERO
 var _finish_order: Array[int] = []
 var _countdown := 0.0
 var _results_t := 0.0
+var stack_goal := false  # the first one at the goal was in a stack (Remix mode's "All in a stack")
+var _podium := false     # Party Night's last screen is up
 var _pause_by := -1
 var _pause_sel := 0
 var _menu_axis: Dictionary = {}   # slot -> last vertical direction (menu edge detection)
@@ -284,6 +286,10 @@ func _ready() -> void:
 		else:
 			# Same as retry: never start inside a wall (Hot Potato's old spawn sat in the pillar).
 			players[i].place(_free_spot(level.spawn + Vector2(off, -Tuning.FEET_Y - 2.0)), false)
+	if Session.twist == "stack" and level.start_section == "":  # (Remix: they start as a stack)
+		for i in range(1, players.size()):
+			if i % Remix.TOWER != 0:
+				Stacking.attach(players[i], players[i - 1], 0.0)
 	if Session.hub_arrive != "" and not from_editor and not retrying:  # back from a hub's door: out of it
 		var door := find_door(Session.hub_arrive)
 		if door != null:
@@ -383,9 +389,12 @@ func _ready() -> void:
 		hud.flash("In the Dark: all of you carry a heavy heart.\n\"The light shines in the darkness, and the darkness can never extinguish it.\" - John 1:5", 3.5, null, Color(0.6, 0.45, 0.85))
 	elif Lighting.realm() == "light":
 		_title_base += "  (in the Light)"
+	if Session.twist != "":
+		_title_base += "  -  " + Remix.name_of(Session.twist)
+		get_tree().create_timer(3.4).timeout.connect(_say_twist)  # (the level's card has gone by then)
 	hud.set_title(_title_base)
 	var saved_medals := 0 if from_editor else int(Session.stats.get(level_key, {}).get("medals", 0))  # (which ones: bits)
-	hud.intro("Playtest" if from_editor else "World " + label, "" if from_editor else Session.world_name(),
+	hud.intro("Playtest" if from_editor else "World " + label, "" if from_editor else "Remix: " + Remix.name_of(Session.twist) if Session.twist != "" else Session.world_name(),
 		level.title, saved_medals, rescue_total)
 	_show_totals()
 	Sfx.play(&"start")
@@ -1149,7 +1158,10 @@ func _tick(dt: float) -> void:
 			var skip := _results_t < Tuning.RESULTS_TIME - 1.0 and players.any(
 				func(p: Player) -> bool: return p.input.just(InputFrame.JUMP))
 			if _results_t <= 0.0 or skip:
-				_leave_results()
+				if open_podium(hud):
+					_results_t = NightPodium.TIME
+				else:
+					_leave_results()
 				return
 			for p in players:
 				p.input = InputFrame.empty()
@@ -1218,6 +1230,10 @@ func _tick(dt: float) -> void:
 	if Session.rule("player_collision"):  # off: everyone passes through everyone
 		Stacking.resolve_contacts(free)
 	Stacking.catches(free)
+	for p in players:  # (a friend carried along: a kindness)
+		if p.carried != null and p.carrier == null and not p.dead and p.carried.twin_of == null:
+			Goals.carrying(p.slot, p.carried.slot, absf(p.velocity.x) > 60.0, tick_count)
+	Goals.say(hud)
 	Stacking.sync(free)
 	level.tick_crumble(dt, bodies())
 	_update_warp(dt)
@@ -1513,6 +1529,9 @@ func finish_player(p: Player) -> void:
 	p.finished = true
 	_finish_order.append(p.slot)
 	if _finish_order.size() == 1:
+		if p.carried != null or p.carrier != null:
+			stack_goal = true
+			Achievements.add("stack_clears")
 		_countdown = Tuning.GOAL_COUNTDOWN
 		hud.flash("%s reached the goal!" % Session.tag_of(p.slot), 2.0, Hud.portrait(p.color, p.slot), Session.look_color(p.color))
 		Sfx.play(&"goal")
@@ -1641,6 +1660,8 @@ func _bubble_target(p: Player) -> Player:
 func _pop_bubble(p: Player, by: Player = null) -> void:
 	if by != null and by != p:
 		faith_deed(by, true, "")  # (a friend rescued: a good deed)
+		if by.twin_of == null:
+			Goals.kind("pop", by.slot, p.slot, tick_count)
 	if by != null and by.is_a_bot() != p.is_a_bot():
 		Achievements.add("bot_rescues" if by.is_a_bot() else "bots_rescued")
 	var at := _free_spot(p.position)
@@ -3714,7 +3735,8 @@ func _show_results() -> void:
 	hud.set_countdown(0.0)
 	var best_before := float((Session.progress().get(level_key, {}) as Dictionary).get("best", 0.0))
 	var first_time := level_key != "" and not from_editor and not Session.progress().has(level_key)
-	Session.complete_level(level_key, medals, rescued, elapsed, seeds_found)
+	# (a twist's time isn't the level's best)
+	Session.complete_level(level_key, medals, rescued, best_before if Session.twist != "" and best_before > 0.0 else elapsed, seeds_found)
 	Session.fresh_clear = level_key if first_time else ""
 	if first_time and not Session.map_return.is_empty():
 		Session.map_return["first"] = true  # (the island shows what it opened: WorldMap._start_unlock)
@@ -3733,6 +3755,8 @@ func _show_results() -> void:
 		"Crowns  %d / 3" % medals.count(true)]
 	if seeds_total > 0:
 		lines.append("Seeds  %d / %d" % [_seed_bits_count(), seeds_total])
+	if Session.twist != "":
+		lines.append(_remix_result())
 	for v in hatched:
 		lines.append("Your seeds hatched: %s!" % Followers.NAMES[v])
 	for st in new_stickers:
@@ -3744,7 +3768,7 @@ func _show_results() -> void:
 	for i in _finish_order.size():
 		ranks.append("%d.  %s  %s" % [i + 1, Session.tag_of(_finish_order[i]), Session.look_name(_player(_finish_order[i]).color)])
 	lines.append_array(ranked_rows(ranks))
-	var next := "Back to the editor..." if from_editor else ("Back to the map..." if _to_map() else ("Next level..." if Session.has_next_level() else "All levels clear!"))
+	var next := "Back to the lobby..." if Session.twist != "" else "Back to the editor..." if from_editor else ("Back to the map..." if _to_map() else ("Next level..." if Session.has_next_level() else "All levels clear!"))
 	lines.append("")
 	lines.append(Scripture.praise())
 	lines.append(Scripture.verse_rows(Scripture.short()))
@@ -3752,6 +3776,26 @@ func _show_results() -> void:
 	lines.append(next)
 	hud.show_panel("Course Clear!", lines)
 	hud.doves()
+
+
+## What the twist does, on whichever HUD is up: the level's own or its 3D part's.
+func _say_twist() -> void:
+	var on: Hud = section.get("hud") if is_instance_valid(section) else hud
+	if on != null and Session.twist != "":
+		on.flash("%s:  %s" % [Remix.name_of(Session.twist), Remix.words_of(Session.twist)], 4.5, Collectables._icon("remix_" + Session.twist), Remix.colour_of(Session.twist))
+
+
+## Remix mode: the twist's badge for this level, and the coins for it.
+func _remix_result() -> String:
+	var what := Remix.name_of(Session.twist)
+	if Session.twist == "stack" and not stack_goal:
+		return "Reach the goal as a stack to earn the \"%s\" badge!" % what
+	var fresh := Session.earn_remix(level_key, Session.twist)
+	var pay := Remix.BADGE_COINS if fresh else Remix.AGAIN_COINS
+	for s: int in human_slots():
+		Session.add_coins(s, pay)
+	Session.save_economy()
+	return "%s: %s  (%d coins each)" % ["New Remix badge" if fresh else "Remixed again", what, pay]
 
 
 ## A results list of everyone in finishing order, one to a line up to 8 players, then two and
@@ -3838,12 +3882,16 @@ func minigame_result_lines() -> Array:
 	lines.append("")
 	if win.is_empty():
 		lines.append("Nobody scored - and God loves you all the same!")
+	elif not Session.night.is_empty():
+		pass  # (points, not a star)
 	else:
 		var names := ", ".join(win.map(func(s: int) -> String: return Session.tag_of(s)))
 		lines.append("%s %s a star for the next level!" % [names, "takes" if win.size() == 1 else "take"])
 	if not from_editor:
-		for s in win:
-			Session.queue_power(s, "star")
+		Achievements.add("party_games")
+		if Session.night.is_empty():
+			for s in win:
+				Session.queue_power(s, "star")
 		if minigame.mode == "battle" and not win.is_empty():
 			Achievements.add("battle_wins")
 			if players.any(func(pl: Player) -> bool: return pl.is_a_bot()):
@@ -3860,14 +3908,67 @@ func minigame_result_lines() -> Array:
 			elif win.has(pl.slot):
 				Session.add_coins(pl.slot, 10)
 		Session.save_economy()
+	if not Session.night.is_empty() and not from_editor:
+		return _night_lines(lines, order, win)
 	lines.append("")
 	lines.append(Scripture.verse_rows(Scripture.short()))
 	lines.append("Back to the editor..." if from_editor else ("Back to the hub..." if _in_hub() else ("Back to the map..." if _to_map() else "Back to the lobby...")))
 	return lines
 
 
+## Party Night: this game's points, how everyone stands, and what's next.
+func _night_lines(lines: Array, order: Array, win: Array) -> Array:
+	var got := Session.score_night(order, win)
+	var games: Array = Session.night.games
+	if not lines.is_empty() and str(lines.back()) != "":
+		lines.append("")
+	lines.append("PARTY NIGHT  -  game %d of %d" % [int(Session.night.at) + 1, games.size()])
+	var rows: Array[String] = []
+	var place := 0
+	for s in Session.night_order():
+		place += 1
+		rows.append("%d.  %s   %d points  (+%d)" % [place, Session.tag_of(s), int(Session.night.points.get(s, 0)), int(got.get(s, 0))])
+	lines.append_array(ranked_rows(rows))
+	lines.append("")
+	lines.append("Next game..." if int(Session.night.at) + 1 < games.size() else "And the winner is...")
+	return lines
+
+
+## The night's last results are read: its podium, on `on_hud` (true: it's up, wait for it). In a level or its 3D part alike.
+func open_podium(on_hud: Hud) -> bool:
+	if _podium or Session.night.is_empty() or from_editor or int(Session.night.at) + 1 < (Session.night.games as Array).size():
+		return false
+	_podium = true
+	var order := Session.night_order()
+	var top := int(Session.night.points.get(order[0], 0))
+	var champs := order.filter(func(s: int) -> bool: return int(Session.night.points.get(s, 0)) == top)
+	Achievements.add("party_nights")
+	if champs.any(func(s: int) -> bool: return human_slots().has(s)):
+		Achievements.add("night_wins")
+	for s: int in human_slots():
+		Session.add_coins(s, 60 if champs.has(s) else 25)
+	Session.save_economy()
+	on_hud.hide_panel()
+	on_hud.add_child(NightPodium.new(order, Session.night.points))
+	Sfx.play(&"clear")
+	Music.play("title", 0.6)
+	return true
+
+
 func _leave_results() -> void:
 	if _back_to_hub():
+		return
+	if not Session.night.is_empty() and not from_editor:
+		if int(Session.night.at) + 1 < (Session.night.games as Array).size():
+			Session.night.at = int(Session.night.at) + 1
+			Session.play_path = str(Session.night.games[Session.night.at])
+			_change_scene("res://scenes/world.tscn")
+		else:
+			Session.night = {}
+			_change_scene("res://scenes/lobby.tscn")
+		return
+	if Session.twist != "":
+		_change_scene("res://scenes/lobby.tscn")
 		return
 	if _game_over:
 		_change_scene("res://scenes/map.tscn" if _to_map() else "res://scenes/lobby.tscn")
@@ -3896,12 +3997,12 @@ func _leave_results() -> void:
 func _change_scene(path: String, revive := true) -> void:
 	if state == State.RESULTS and not from_editor:
 		if path in ["res://scenes/map.tscn", "res://scenes/world.tscn"]:
-			for p in players:
+			for p in players if Session.night.is_empty() else ([] as Array[Player]):
 				var carried_powers := p.powers.duplicate()
 				if p.star_t > 0.0:
 					carried_powers.append("star")
 				Session.map_powers[p.slot] = carried_powers
-		elif path == "res://scenes/lobby.tscn":
+		if path == "res://scenes/lobby.tscn" or not Session.night.is_empty():  # (Party Night: every game starts even)
 			Session.map_powers.clear()
 	_save_lives(revive)
 	if not from_editor:

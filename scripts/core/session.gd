@@ -157,6 +157,22 @@ var speedrun := false
 ## Race mode (the lobby's mode after Speedrun): any campaign level (picked in the lobby, locked or
 ## not) as a race to its goal. Places score 10 / 7 / 5 / 3; the winner takes a star.
 var race := false
+## Remix mode: a cleared level again with a twist (Remix.LIST). `remix` is the lobby's mode, `remix_pick` the twist it's set to,
+## `twist` the one in play this round ("" none), `remixes` the badges earned on this save: level -> bits.
+var remix := false
+var remix_pick := "moon"
+var twist := ""
+var remixes: Dictionary = {}
+## Party Night: a run of party games picked at random, points for each, and a trophy at the end. `party_night` is the lobby's mode;
+## `night` the run in play ({} none): {games: [paths], at, points: {slot: n}}.
+var party_night := false
+var night_kind := "mix"      # "2d", "3d" or "mix"
+var night_rounds := 5
+var night: Dictionary = {}
+const NIGHT_KINDS: Array[String] = ["mix", "2d", "3d"]
+const NIGHT_KIND_NAMES := {"mix": "2D and 3D games", "2d": "2D games", "3d": "3D games"}
+const NIGHT_ROUNDS: Array[int] = [3, 5, 8]
+const NIGHT_POINTS: Array[int] = [5, 3, 2]   # first, second, third; everybody else gets 1 for playing
 ## The run in progress: {"world": index, "splits": [[label, seconds], ...]}.
 var speedrun_run: Dictionary = {}
 ## Best whole-world times: world index -> seconds (saved).
@@ -425,12 +441,14 @@ func load_progress() -> void:
 	stickers = []
 	stickers_hidden = []
 	sticker_spots = {}
+	remixes = {}
 	var cfg := ConfigFile.new()
 	if load_cfg(cfg, save_path) == OK:
 		unlocked = clampi(int(cfg.get_value("progress", "unlocked", 1)), 1, LEVELS.size())
 		stats = cfg.get_value("progress", "stats", {})
 		greens = cfg.get_value("progress", "greens", {})
 		faith = cfg.get_value("progress", "faith", {})
+		remixes = cfg.get_value("progress", "remixes", {})
 		coin_bank = int(cfg.get_value("progress", "bank", 0))
 		wallets = cfg.get_value("economy", "wallets", {})
 		storage = cfg.get_value("economy", "storage", {})
@@ -524,6 +542,7 @@ func use_slot(n: int) -> void:
 		sc.save(SETTINGS_PATH)
 	load_progress()
 	Achievements.reload()
+	Goals.load_save()
 	level_index = continue_level()
 
 
@@ -535,6 +554,7 @@ func clear_slot(n: int) -> void:
 		DirAccess.remove_absolute(slot_path(n))
 	if n == save_slot:
 		Achievements.forget()
+		Goals.load_save()
 		load_progress()
 		level_index = continue_level()
 
@@ -917,7 +937,7 @@ func _web_lock_escape() -> bool:
 	if not OS.has_feature("web"):
 		return false
 	var ok = JavaScriptBridge.eval("(function(){try{if(window.top===window&&navigator.keyboard&&navigator.keyboard.lock){navigator.keyboard.lock(['Escape']).catch(function(){});return true;}}catch(e){}return false;})()", true)
-	return ok == true
+	return bool(ok)  # (a 0 or 1 from the browser: `== true` is an error, and lost the note about fullscreen)
 
 
 ## Graphics' Quality: every part's style (Styles) and the art style at once. High is 3D, Medium ink, Low
@@ -1023,7 +1043,7 @@ func _web_start() -> void:
 		_screen_note("Connect a Bluetooth controller, then press any button on it", true)
 	# iPhone / iPad in Safari (not yet opened from the home screen): how to make it an app
 	var ios_tab: Variant = JavaScriptBridge.eval("/iPad|iPhone|iPod/.test(navigator.userAgent) && !navigator.standalone && !(window.matchMedia && matchMedia('(display-mode: standalone)').matches) && window.self === window.top", true)
-	if ios_tab == true:
+	if ios_tab:  # (the browser gives a 0 or 1, never a true)
 		await get_tree().create_timer(5.0).timeout
 		_screen_note("Play it like an app: Share, then Add to Home Screen", true)
 
@@ -1671,8 +1691,8 @@ func index_of_path(path: String) -> int:
 	return LEVELS.size() + k if k >= 0 else -1
 
 
-## The lobby's modes in order: 0 campaign, 1 speedrun, 2 race, then PARTY_BASE + each party level.
-const PARTY_BASE := 3
+## The lobby's modes in order: 0 campaign, 1 speedrun, 2 race, 3 remix, 4 Party Night, then PARTY_BASE + each party level.
+const PARTY_BASE := 5
 
 
 func mode_index() -> int:
@@ -1680,6 +1700,10 @@ func mode_index() -> int:
 		return 1
 	if race:
 		return 2
+	if remix:
+		return 3
+	if party_night:
+		return 4
 	return PARTY_BASE + party if party >= 0 else 0
 
 
@@ -1836,6 +1860,107 @@ func award_sticker(id := "") -> String:
 	stickers.append(id)  # (straight onto the wall: StickerBoard finds it a spot)
 	save_stickers()
 	return id
+
+
+## How many levels have the badge of twist `id`.
+func remix_count(id: String) -> int:
+	var b := Remix.bit(id)
+	var n := 0
+	for k: Variant in remixes:
+		n += int(int(remixes[k]) & b != 0)
+	return n
+
+
+func has_remix(key: String, id: String) -> bool:
+	return int(remixes.get(key, 0)) & Remix.bit(id) != 0
+
+
+## A level finished with twist `id`: true if its badge is new. (A guest's round counts it on the host's save.)
+func earn_remix(key: String, id: String) -> bool:
+	if key == "" or has_remix(key, id):
+		return false
+	remixes[key] = int(remixes.get(key, 0)) | Remix.bit(id)
+	Achievements.add("remix_badges")
+	if persist and host_stats == null:
+		var cfg := ConfigFile.new()
+		var save_ok := open_save(cfg)
+		cfg.set_value("progress", "remixes", remixes)
+		if save_ok:
+			write_save(cfg)
+	return true
+
+
+var _own_remixes = null  # an online guest's own, kept aside while it plays the host's game
+
+## Joined online: the host's save's badges (null: our own back).
+func use_host_remixes(r: Variant) -> void:
+	if r == null:
+		if _own_remixes != null:
+			remixes = _own_remixes
+		_own_remixes = null
+		return
+	if _own_remixes == null:
+		_own_remixes = remixes
+	remixes = (r as Dictionary).duplicate()
+
+
+## The levels Remix mode may play (indices, race_count's list): the ones cleared on this save.
+func remix_levels() -> Array[int]:
+	var out: Array[int] = []
+	var st := progress()
+	for i in race_count():
+		if st.has(level_path(i)):
+			out.append(i)
+	return out
+
+
+## A Party Night's games, picked at random: no game twice while there are others, and a mix goes 2D, 3D, 2D...
+func pick_night(rng: RandomNumberGenerator) -> Dictionary:
+	var games: Array[String] = []
+	var bag: Array[String] = []
+	for i in night_rounds:
+		if bag.is_empty():
+			bag = party_levels().duplicate()
+		var g: String = bag.pop_at(rng.randi_range(0, bag.size() - 1))
+		var three := three_d_version(g)
+		if three != "" and (night_kind == "3d" or (night_kind == "mix" and (i + night_flip(rng, i)) % 2 == 1)):
+			g = three
+		games.append(g)
+	return {games = games, at = 0, points = {}}
+
+
+var _night_flip := 0
+
+func night_flip(rng: RandomNumberGenerator, i: int) -> int:
+	if i == 0:
+		_night_flip = rng.randi_range(0, 1)
+	return _night_flip
+
+
+## Points for a game's places ([slot] best first): added to the night's.
+func score_night(order: Array, winners: Array) -> Dictionary:
+	var got := {}
+	for i in order.size():
+		var n := NIGHT_POINTS[i] if i < NIGHT_POINTS.size() else 1
+		if winners.has(order[i]):
+			n = NIGHT_POINTS[0]  # (a team, or a tie: first place for each)
+		elif i == 0:
+			n = NIGHT_POINTS[1]  # (nobody won it)
+		got[int(order[i])] = n
+		night.points[int(order[i])] = int(night.points.get(int(order[i]), 0)) + n
+	return got
+
+
+## The night's players, most points first (ties: the lower slot).
+func night_order() -> Array[int]:
+	var out: Array[int] = []
+	for e in roster:
+		out.append(int(e.slot))
+	out.sort_custom(func(a: int, b: int) -> bool:
+		var pa := int(night.points.get(a, 0))
+		var pb := int(night.points.get(b, 0))
+		return pa > pb if pa != pb else a < b)
+	return out
 
 
 ## Which world (0-7, Session.WORLDS) a level is in (-1: none).
@@ -2305,7 +2430,10 @@ func complete_level(key: String, medals: Array, rescued: int, time: float, seeds
 		s.rescued = maxi(int(s.rescued), rescued)
 		s.best = time if float(s.best) <= 0.0 else minf(float(s.best), time)
 		stats[key] = s
-		unlocked = maxi(unlocked, mini(level_index + 2, level_count()))
+		if twist == "":
+			unlocked = maxi(unlocked, mini(level_index + 2, level_count()))
+		else:  # (Remix mode: a level already cleared, from the longer list)
+			Achievements.add("remix_clears")
 		Achievements.add("clears")
 		_count_bot_clear()
 		var medals_found := 0
@@ -2657,7 +2785,7 @@ func drop_from_roster(slot: int) -> Dictionary:
 		if e.has("bot_owners"):
 			e.bot_owners = remap_owners(int(e.bot_owners), remap)
 	roster = keep
-	for dict: Dictionary in [parade, next_powers, lives, map_powers]:
+	for dict: Dictionary in [parade, next_powers, lives, map_powers, night.get("points", {})]:
 		var moved := {}
 		for k in dict:
 			if remap.has(int(k)):

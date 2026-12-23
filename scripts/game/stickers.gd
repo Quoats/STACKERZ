@@ -56,10 +56,19 @@ const LIST := {
 	"flag": ["Made It!", [{sheet = "goal", scale = 0.9}, {player = 6, anim = "jump", at = Vector2(26, 4), scale = 0.8}]],
 	# special: given for something you did (not at random)
 	"gold_rush": ["Gold Rush", [{sheet = "sprout_v78", scale = 2.0}]],
+	"thanks_first": ["Thank You!", [{player = 6, anim = "dance_cheer", frame = 2}]],
+	"thanks_pop": ["Bubble Buddy", [{player = 2, anim = "jump", frame = 1, at = Vector2(-16, 8)}, {sheet = "sprout_v2", at = Vector2(26, -22), scale = 1.4}]],
+	"thanks_carry": ["I've Got You", [{player = 1, anim = "walk", at = Vector2(0, 26)}, {player = 4, anim = "idle", at = Vector2(0, -12)}]],
+	"thanks_catch": ["Nice Catch", [{player = 0, anim = "idle", at = Vector2(-22, 20)}, {player = 3, anim = "fall", at = Vector2(22, -22), rot = 20.0}]],
+	"thanks_gift": ["For You", [{player = 7, anim = "idle", at = Vector2(-20, 0)}, {sheet = "item_box", at = Vector2(24, 8), scale = 1.1}]],
+	"thanks_25": ["Kind Heart", [{player = 5, anim = "dance_cheer", frame = 1, at = Vector2(-20, 0)}, {player = 8, anim = "dance_cheer", frame = 3, at = Vector2(20, 0), flip = true}]],
+	"thanks_75": ["True Friend", [{sheet = "sprout_v0", at = Vector2(-34, 18), scale = 1.3}, {player = 9, anim = "idle", hat = "crown_silver"}, {sheet = "sprout_v3", at = Vector2(34, 18), scale = 1.3}]],
+	"thanks_200": ["Heart of Gold", [{player = 18, anim = "dance_cheer", frame = 2, hat = "crown_gold"}]],
 	"crown_collector": ["Crown Collector", [{sheet = "medal", at = Vector2(-26, 0), scale = 1.2}, {sheet = "medal_2", at = Vector2(0, -10), scale = 1.2},
 		{sheet = "medal_3", at = Vector2(26, 0), scale = 1.2}]],
 }
-const SPECIAL := ["gold_rush", "crown_collector"]
+const SPECIAL := ["gold_rush", "crown_collector", "thanks_first", "thanks_pop", "thanks_carry", "thanks_catch", "thanks_gift",
+	"thanks_25", "thanks_75", "thanks_200"]
 const CELL := 150.0  # a sticker's box at scale 1 (px)
 const BORDER := 5.0  # its white edge
 

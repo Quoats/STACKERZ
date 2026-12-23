@@ -72,7 +72,7 @@ func tick_death(dt: float) -> bool:
 ## Does it hunt players down? Always for a hunter; in Gladiator Waves; and in a level with the
 ## "enemies_follow" rule on.
 func hunting() -> bool:
-	if hunter:
+	if hunter or Session.twist == "hunted":
 		return true
 	if world.minigame != null:
 		return world.minigame.mode == "waves"
@@ -134,6 +134,9 @@ func touch(p: Player) -> void:
 			_:
 				roll_shove(p, Tuning.ROLL_HIT_BIG)
 				p.bonk(position.x)  # (a big one: you bounce off it, both dazed)
+		return
+	if Session.twist == "giant" and spin_kills and roll_tier() == 0:  # (Remix: a giant just walks through the small ones)
+		hit("throw", p.position.x)
 		return
 	if p.ramming():  # a yak at full tilt
 		hit("throw", p.position.x)

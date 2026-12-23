@@ -7,7 +7,11 @@ class_name Collectables extends RefCounted
 ## Read from the save (Session): nothing here changes the game.
 
 const GROUPS: Array[String] = ["Crowns", "Seeds", "Green coins", "Green crowns", "Verse scrolls", "Fruit of the Spirit",
-	"The Armor of God", "Achievements"]
+	"The Armor of God", "Achievements", "Today's challenges", "Team goals", "Thank-you stickers", "Remix badges"]
+const TODAY := 8
+const TEAM := 9
+const THANKS := 10
+const REMIX := 11
 const PX := 64
 const SEEDS_PER_PLACE := 5          # in each level, and out on each island...
 const ISLE_SEEDS := {"Wild West": 2}  # ...but these (map_test checks it against the maps)
@@ -37,7 +41,8 @@ static func _one(group: int, name: String, desc: String, have: int, need: int, i
 
 
 static func _list(slot: int) -> Array[Dictionary]:
-	var out: Array[Dictionary] = _awards()
+	var out: Array[Dictionary] = _goals()
+	out.append_array(_awards())
 	var st: Dictionary = Session.progress()
 	var paths: Array = MapScreen.LAYOUT.keys()  # (the islands, in Session.WORLDS' order)
 	# The levels' and islands' gold, silver and bronze crowns, then each world's own.
@@ -98,6 +103,33 @@ static func _list(slot: int) -> Array[Dictionary]:
 	for a in MapFaith.ARMOR.size():
 		out.append(_one(6, str(MapFaith.ARMOR[a][0]), "A piece of the Armor of God (Ephesians 6:11): %s. Hidden on %s island."
 			% [MapFaith.ARMOR[a][1], _of(Session.WORLDS[a + 1].name)], int(Session.faith_armor(a)), 1, _icon("armor%d" % a)))
+	for t: Array in Goals.THANKS:
+		var e := _one(THANKS, Stickers.name_of(str(t[0])), str(t[3]) + " A sticker for the lobby's wall.",
+			int(Achievements.stats.get(str(t[1]), 0)), int(t[2]), _icon("thanks"))
+		e.found = int(e.have) >= int(e.need)
+		out.append(e)
+	var levels := Session.LEVELS.size()
+	for k: String in Remix.ids():
+		out.append(_one(REMIX, Remix.name_of(k), "%s Finish a level this way in Remix mode (the lobby's Game mode) for its badge, one for each level."
+			% Remix.words_of(k), Session.remix_count(k), levels, _icon("remix_" + k)))
+	return out
+
+
+## Today's three and the team's three, always the first six in the list: {..., pay, tint}.
+static func _goals() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var three := Goals.today()
+	for i in 3:
+		var e := _one(TODAY, str(three[i][2]), "", int(Goals.daily[i]), int(three[i][1]), Art.icon(str(three[i][3])))
+		e.pay = Goals.DAILY_PAY[i]
+		e.found = true
+		out.append(e)
+	for g: Array in Goals.team:
+		var goal := Goals.team_goal(int(g[0]))
+		var e := _one(TEAM, str(goal[2]), "", int(g[1]), int(goal[1]), Art.icon(str(goal[3])))
+		e.pay = Goals.TEAM_PAY
+		e.found = true
+		out.append(e)
 	return out
 
 
@@ -112,7 +144,7 @@ static func _awards() -> Array[Dictionary]:
 			_gifts.append(["%s (%s)" % [Achievements.reward_name(a), r[0]], Achievements.reward_icon(a)])
 		var done := Achievements.is_done(a[0])
 		var p := Achievements.progress(a[0])
-		var e := _one(GROUPS.size() - 1, str(a[1]), str(a[2]), int(p.y) if done else mini(int(p.x), int(p.y) - 1), int(p.y), _gifts[i][1].get("texture"))
+		var e := _one(7, str(a[1]), str(a[2]), int(p.y) if done else mini(int(p.x), int(p.y) - 1), int(p.y), _gifts[i][1].get("texture"))
 		e.found = done
 		e.gift = _gifts[i][0]
 		e.material = _gifts[i][1].get("material")
@@ -121,12 +153,15 @@ static func _awards() -> Array[Dictionary]:
 	return out
 
 
-## How much of everything is done, or of just these `kinds` (GROUPS): [have, all]. An achievement counts as one.
+## How much of everything is done, or of just these `kinds` (GROUPS): [have, all]. An achievement counts as one, and so does
+## a goal (the day's and the team's come and go, so they're no part of everything).
 static func progress(slot: int, kinds: Array = []) -> Vector2i:
 	var n := Vector2i.ZERO
 	for e in list(slot):
-		if kinds.is_empty() or kinds.has(e.group):
-			n += Vector2i(int(e.found), 1) if e.has("gift") else Vector2i(int(e.have), int(e.need))
+		if e.has("pay"):
+			n += Vector2i(int(e.have >= e.need), 1) if kinds.has(e.group) else Vector2i.ZERO
+		elif kinds.is_empty() or kinds.has(e.group):
+			n += Vector2i(int(e.found), 1) if e.has("gift") or e.group == GROUPS[THANKS] else Vector2i(int(e.have), int(e.need))
 	return n
 
 
@@ -143,6 +178,10 @@ static func _icon(key: String) -> Texture2D:
 		_fruit(img, int(key.trim_prefix("fruit")))
 	elif key.begins_with("armor"):
 		_armor(img, int(key.trim_prefix("armor")))
+	elif key == "thanks":
+		_heart(img, Color(1.0, 0.42, 0.55))
+	elif key.begins_with("remix_"):
+		_remix(img, key.trim_prefix("remix_"))
 	else:
 		_crown(img, Color(0.3, 0.85, 0.35))
 	var t := ImageTexture.create_from_image(img)
@@ -174,6 +213,45 @@ static func _box(p: Vector2, c: Vector2, half: Vector2, r := 0.0) -> float:
 
 static func _circle(p: Vector2, c: Vector2, r: float) -> float:
 	return p.distance_to(c) - r
+
+
+static func _heart(img: Image, col: Color, c := Vector2(32, 34), k := 1.0) -> void:
+	var shape := func(p: Vector2) -> float:
+		var q := (p - c) / k
+		q.x = absf(q.x)
+		var lobe := _circle(q, Vector2(11, -9), 12.5)
+		var w := 22.5 - maxf(q.y + 5.0, 0.0) * 0.86
+		var low := maxf(q.x - w, maxf(-q.y - 6.0, q.y - 21.0)) * 0.8
+		return minf(lobe, low) * k
+	_paint(img, shape, col)
+	_paint(img, func(p): return _circle(p, c + Vector2(-12, -12) * k, 4.0 * k), Color(1, 1, 1, 0.75), false)
+
+
+## A round badge in the twist's colour with its sign on it.
+static func _remix(img: Image, twist: String) -> void:
+	_paint(img, func(p): return _circle(p, Vector2(32, 32), 29.0), Color(1.0, 0.82, 0.3))
+	_paint(img, func(p): return _circle(p, Vector2(32, 32), 23.0), Remix.colour_of(twist))
+	var ink := Color(1, 1, 1)
+	match twist:
+		"moon":
+			_paint(img, func(p): return maxf(_circle(p, Vector2(32, 32), 14.0), -_circle(p, Vector2(39, 27), 12.0)), ink, false)
+		"giant":
+			_paint(img, func(p): return minf(_circle(p, Vector2(32, 21), 7.0), _box(p, Vector2(32, 38), Vector2(8, 10), 4.0)), ink, false)
+			_paint(img, func(p): return minf(_circle(p, Vector2(48, 38), 2.6), _box(p, Vector2(48, 45), Vector2(2.6, 4), 1.5)), ink, false)
+		"stack":
+			for y in [20.0, 32.0, 44.0]:
+				_paint(img, func(p): return _box(p, Vector2(32, y), Vector2(9, 4.6), 3.0), ink, false)
+		"speedy":
+			for x in [22.0, 32.0, 42.0]:
+				_paint(img, func(p): return maxf(absf(p.x - x + absf(p.y - 32.0) * 0.7) - 3.0, absf(p.y - 32.0) - 11.0), ink, false)
+		"hunted":
+			for x in [23.0, 41.0]:
+				_paint(img, func(p): return _circle(p, Vector2(x, 32), 7.0), ink, false)
+				_paint(img, func(p): return _circle(p, Vector2(x + 2.0, 33), 3.0), Color(0.15, 0.05, 0.1), false)
+		_:  # icy: a snowflake
+			for a in 3:
+				var d := Vector2.from_angle(a * PI / 3.0 + PI / 6.0)
+				_paint(img, func(p): return maxf(absf((p - Vector2(32, 32)).cross(d)) - 2.0, absf((p - Vector2(32, 32)).dot(d)) - 15.0), ink, false)
 
 
 static func _scroll(img: Image) -> void:

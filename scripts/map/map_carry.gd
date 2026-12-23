@@ -462,6 +462,7 @@ func _mushroom_bounce(players: Array[MapPlayer]) -> void:
 			var p := players[i]
 			if p.out or p.bubble or p.carrier != null or p.velocity.y > 0.05:
 				continue
+			Achievements.add("bounces")
 			p.bounce(MapGrounds.BOUNCE_HELD if p.input != null and p.input.is_held(InputFrame.JUMP) else MapGrounds.BOUNCE)
 			it.squash = SPRING_SQUASH
 			_changes += 1

@@ -71,6 +71,8 @@ func _ready() -> void:
 			code = a.get_slice("=", 1)
 	Net.relay_url = relay
 	Session.persist = false
+	Goals.today_is = "2027-06-20" if guest else "2027-05-03"  # (each machine's own clock: the host's day is everyone's)
+	Goals.new_day()
 	Session.settings = Session.DEFAULT_SETTINGS.duplicate()  # (not whatever this machine's player last chose)
 	Session.skip_intros = true
 	Session.unlocked = 1
@@ -456,6 +458,7 @@ func _guest_main() -> void:
 	await _ready_up_and_start()
 
 	check(await at_tick(1, 150, 30.0), "guest runs level 1")
+	check(Goals.day == "2027-05-03" and Goals.borrowed and Goals.team.size() == 3, "guest: today's challenges and the team goals are the host's (%s)" % Goals.day)
 	check(world().players[2].sprite.material == SpriteLibrary.material_for(Session.COLORS.size()),
 		"guest: P3 in their own look on this machine too")
 	check(world().cams.size() == 2 and world().camera == world().cams.get(Net.my_peer()) and not (world().cams[1] as StageCamera).enabled,

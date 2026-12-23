@@ -776,27 +776,33 @@ func _boxes_in(lx: float, ly: float, lz: float, hx: float, hy: float, hz: float,
 				var list: Variant = _still_grid.get(Vector2i(cx, cz))
 				if list == null:
 					continue
-				for cs: CollisionShape3D in list:
+				for one: Variant in list:  # (untyped: one freed since can't even be put in a typed variable)
+					if not is_instance_valid(one):
+						continue
+					var cs: CollisionShape3D = one
 					if seen_still.has(cs):
 						continue
 					seen_still[cs] = true
 					var sa: AABB = _still[cs]
 					if not (sa.end.y >= ly and sa.position.y <= hy and sa.end.x >= lx and sa.position.x <= hx and sa.end.z >= lz and sa.position.z <= hz):
 						continue
-					if not is_instance_valid(cs) or cs.disabled or not cs.is_inside_tree():
+					if cs.disabled or not cs.is_inside_tree():
 						continue
 					var sbody := cs.get_parent() as CollisionObject3D
 					if sbody == null or sbody.process_mode == Node.PROCESS_MODE_DISABLED or sbody.collision_layer & mask == 0:
 						continue
 					out.append([sa.position.x, sa.position.y, sa.position.z, sa.end.x, sa.end.y, sa.end.z, 0])
 	var gridded: Array = []
-	for cs: CollisionShape3D in _extras:
+	for one: Variant in _extras:
+		if not is_instance_valid(one):
+			continue
+		var cs: CollisionShape3D = one
 		var sb: Variant = _still.get(cs)
 		if sb != null:  # (a still one well away: out without the rest of the checks, which come to the same)
 			var s: AABB = sb
 			if not (s.end.y >= ly and s.position.y <= hy and s.end.x >= lx and s.position.x <= hx and s.end.z >= lz and s.position.z <= hz):
 				continue
-		if not is_instance_valid(cs) or cs.disabled or not cs.is_inside_tree():
+		if cs.disabled or not cs.is_inside_tree():
 			continue
 		var body := cs.get_parent() as CollisionObject3D
 		if body == null or body.process_mode == Node.PROCESS_MODE_DISABLED or body.collision_layer & mask == 0:

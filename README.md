@@ -2952,3 +2952,15 @@ are saved in the progress file's "achievements" section.
 - A person's text box in 2D no longer flashes up big before it opens.
 - A fix for the ground flashing white while moving.
 - Faster: a level's clock no longer makes the whole HUD draw again ten times a second.
+
+## v135 notes
+
+- Daily challenges: three small goals a day, the same three for everyone. Each pays every player coins. A missed day costs nothing.
+- Team goals: bigger goals the whole group fills together. Each pays everyone and gives a sticker, then the next one starts.
+- Both are on the new Goals tab in the Achievements menu. Arriving on an island shows what's left for today.
+- Remix mode in the lobby: play a level you've cleared again with a twist, for a badge. The twists are low gravity, giants, all in a stack, double speed, hunted and slippery.
+- Party Night in the lobby: 3, 5 or 8 random party games in a row, in 2D, 3D or a mix. Every game gives points. The night ends on a podium with a trophy and a winner's dance.
+- Visitors: each day a golden runaway is loose on two of the islands, and a travelling shopkeeper sells a few things at half price on another.
+- Kindness: popping a friend's bubble, carrying them, catching them or giving them a power-up gets a thank-you and adds up to thank-you stickers.
+- 12 new achievements, each with a new costume.
+- A fix for the "Add to Home Screen" hint on iPhone, which never showed.

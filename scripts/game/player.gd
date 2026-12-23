@@ -668,6 +668,7 @@ func step(dt: float) -> void:
 	# A bounce block underfoot throws us up (higher holding jump, highest pounding it).
 	if is_on_floor() and level != null and level.floor_char(position + Vector2(0, Tuning.FEET_Y)) == "N":
 		var pounded := pound == Pound.DROP
+		Achievements.add("bounces")
 		launch(Tuning.BOUNCE_POUND if pounded else (Tuning.BOUNCE_HELD if input.is_held(InputFrame.JUMP) else Tuning.BOUNCE_LAUNCH))
 		Vfx.sound(&"spring", position, color, 1.0, facing)
 		level.squash_bounce(position + Vector2(0, Tuning.FEET_Y))
@@ -1565,6 +1566,8 @@ func speed_mult() -> float:
 		"": m *= Tuning.PADDLE_SPEED if swim else 1.0  # treading water
 	if in_water:
 		m *= Tuning.SWIM_SPEED
+	if Session.twist == "speedy":
+		m *= Remix.SPEEDY
 	return m * StackSync.speed_power(self)  # (the bottom of a stack: faster with every rider, more so in sync)
 
 
@@ -1595,7 +1598,7 @@ func sync_kick(action: int) -> void:
 
 ## Moon Boots: low gravity.
 func grav_mult() -> float:
-	return Tuning.MOON_GRAVITY if has_power("moon_boots") else 1.0
+	return (Tuning.MOON_GRAVITY if has_power("moon_boots") else 1.0) * (Remix.MOON_GRAV if Session.twist == "moon" else 1.0)
 
 
 func jump_mult() -> float:
@@ -1932,6 +1935,9 @@ func _process(delta: float) -> void:
 	sprite.flip_v = false
 	_juice(delta)
 	_place_hat()
+	if Session.twist == "giant":  # (in a stack they're their usual size: they'd stand in each other)
+		_giant = lerpf(_giant, Remix.GIANT if carrier == null and carried == null and mount == "" else 1.0, 1.0 - exp(-10.0 * delta))
+		fx.scale *= _giant
 	if star_t > 0.0:
 		sprite.modulate = Color.from_hsv(fmod(Time.get_ticks_msec() / 400.0, 1.0), 0.4, 1.0)
 	elif invuln > 0.0 and cheer_t <= 0.0:  # (holding up a crown: safe, but not blinking)
@@ -1975,6 +1981,9 @@ var _wall_fx_t := 0.0
 var _wall_fx_n := 0
 var _seen_water := false
 var _star_fx_t := 0.0
+
+
+var _giant := 1.0  # Remix mode's giants: how big they're drawn now
 
 
 func _juice(delta: float) -> void:
@@ -2103,6 +2112,8 @@ func start_dance(kind: String) -> bool:
 		return false
 	dance = kind
 	dance_t = DANCE_TIME
+	if twin_of == null and not is_a_bot():
+		Achievements.add("dances")
 	return true
 
 

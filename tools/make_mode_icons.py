@@ -292,7 +292,36 @@ def crumble(p):
         p.rect(x - r, y - r, x + r, y + r, hexc("#8d6e63"), r=1)
 
 
-ICONS = [campaign, speedrun, battle_meadow, battle_castle, battle_zorb, potato, waves, laser_tag, race,
+def remix(p):
+    # two arrows chasing round a star
+    for a0, col in ((200, "#42a5f5"), (20, "#ec407a")):
+        a1 = a0 + 130
+        box = [p.s(12), p.s(12), p.s(88), p.s(88)]
+        p.d.arc([p.s(9), p.s(9), p.s(91), p.s(91)], a0 - 3, a1 + 3, fill=INK, width=int(p.s(20)))
+        p.d.arc(box, a0, a1, fill=hexc(col), width=int(p.s(14)))
+        a = math.radians(a1)
+        cx, cy = 50 + 31 * math.cos(a), 50 + 31 * math.sin(a)
+        tx, ty = -math.sin(a), math.cos(a)
+        nx, ny = math.cos(a), math.sin(a)
+        p.poly([(cx + nx * 17, cy + ny * 17), (cx - nx * 17, cy - ny * 17), (cx + tx * 24, cy + ty * 24)], hexc(col))
+    p.poly(star(50, 50, 19, 8), hexc("#ffd54f"))
+
+
+def party_night(p):
+    # a crescent moon, a trophy cup and confetti
+    p.circle(50, 50, 44, hexc("#3949ab"))
+    for x, y, c in ((22, 34, "#ff80ab"), (80, 30, "#80d8ff"), (74, 68, "#b9f6ca"), (20, 64, "#ffd180"), (38, 16, "#ea80fc"), (64, 14, "#ffff8d")):
+        p.circle(x, y, 3.6, hexc(c), edge=0)
+    for x in (30, 70):
+        p.circle(x, 42, 11, hexc("#ffb300"))
+        p.circle(x, 42, 5, hexc("#3949ab"))
+    p.poly([(30, 26), (70, 26), (67, 48), (58, 60), (42, 60), (33, 48)], hexc("#ffd54f"))
+    p.poly([(46, 60), (54, 60), (56, 72), (44, 72)], hexc("#ffb300"))
+    p.rect(34, 72, 66, 81, hexc("#8d6e63"))
+    p.poly(star(50, 41, 11, 4.6), hexc("#fffde7"), edge=0)
+
+
+ICONS = [remix, party_night, campaign, speedrun, battle_meadow, battle_castle, battle_zorb, potato, waves, laser_tag, race,
          rugby, dodgeball, lava, coin_rush, king_of_the_hill, survival, paint, paint_walls, paint_blocks, paint_bounce, crumble]
 
 

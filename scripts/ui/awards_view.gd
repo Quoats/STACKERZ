@@ -27,6 +27,9 @@ var _more_up: Label
 var _more_down: Label
 var _hints: CenterContainer
 var _hint_key := ""
+var _grid: GridContainer
+var _goals: VBoxContainer   # the goals' rows (today's, then the team's), in the grid's place
+var _detail: PanelContainer
 var _rows := 6
 var _first := 0
 var _sig := 0
@@ -103,6 +106,7 @@ func _build() -> void:
 	bar_row.add_child(_count)
 
 	var detail := PanelContainer.new()
+	_detail = detail
 	detail.add_theme_stylebox_override("panel", UiKit.box(Color(0.09, 0.1, 0.17), Color(1, 1, 1, 0.12), 2, 14, 10))
 	col.add_child(detail)
 	var row := HBoxContainer.new()
@@ -132,8 +136,15 @@ func _build() -> void:
 	grid.add_theme_constant_override("h_separation", gap)
 	grid.add_theme_constant_override("v_separation", gap)
 	col.add_child(grid)
+	_grid = grid
+	_goals = VBoxContainer.new()
+	_goals.add_theme_constant_override("separation", gap)
+	col.add_child(_goals)
 	var list := Collectables.list(menu.slot)
 	for k in list.size():
+		if list[k].has("pay"):
+			_cells.append(_goal_row(k, wide))
+			continue
 		var box := PanelContainer.new()
 		box.custom_minimum_size = Vector2(cell, cell)
 		var st := UiKit.box(UiKit.TILE, UiKit.LINE, 2, 10, 4)
@@ -149,6 +160,52 @@ func _build() -> void:
 	col.add_child(_more_down)
 	_hints = CenterContainer.new()
 	col.add_child(_hints)
+
+
+## A goal's row: its picture, what to do, a bar of how far it is, and what it pays everyone.
+func _goal_row(k: int, wide: float) -> Dictionary:
+	var box := PanelContainer.new()
+	var st := UiKit.box(UiKit.TILE, UiKit.LINE, 2, 10, 6)
+	box.add_theme_stylebox_override("panel", st)
+	box.custom_minimum_size.x = wide
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	box.add_child(row)
+	var t := _picture()
+	t.custom_minimum_size = Vector2(38, 38) if _compact else Vector2(56, 56)
+	row.add_child(t)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 1)
+	col.size_flags_horizontal = SIZE_EXPAND_FILL
+	row.add_child(col)
+	var name_ := UiKit.text(20 if _compact else 24)
+	name_.clip_text = true
+	name_.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	col.add_child(name_)
+	var bar := UiKit.bar(0, 1, Color(0.4, 0.85, 0.5), 12 if _compact else 16)
+	bar.size_flags_horizontal = SIZE_EXPAND_FILL
+	bar.size_flags_vertical = SIZE_SHRINK_CENTER
+	var under := HBoxContainer.new()  # (under the words, which have the whole width)
+	under.add_theme_constant_override("separation", 12)
+	col.add_child(under)
+	under.add_child(bar)
+	var pay := UiKit.text(18 if _compact else 22, Color(0.75, 0.9, 1.0))
+	pay.custom_minimum_size.x = 150 if _compact else 260
+	pay.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	under.add_child(pay)
+	_on_tap(box, _tap_cell.bind(k))
+	_goals.add_child(box)
+	return {box = box, style = st, icon = t, name = name_, bar = bar, pay = pay}
+
+
+func _refresh_goal(c: Dictionary, e: Dictionary) -> void:
+	var got := int(e.have) >= int(e.need)
+	(c.icon as TextureRect).texture = e.icon
+	(c.name as Label).text = ("%s" if _compact else ("Today:  %s" if e.group == Collectables.GROUPS[Collectables.TODAY] else "Team:  %s")) % e.name
+	(c.name as Label).add_theme_color_override("font_color", Color.GOLD if got else Color.WHITE)
+	(c.bar as ProgressBar).max_value = int(e.need)
+	(c.bar as ProgressBar).value = int(e.have)
+	(c.pay as Label).text = "Done!" if got else (("%d / %d   +%d" if _compact else "%d / %d   %d coins") % [e.have, e.need, e.pay])
 
 
 static func _picture() -> TextureRect:
@@ -198,7 +255,7 @@ func fit(r: Rect2) -> void:
 func refresh() -> void:
 	var rows := (3 if size.y < size.x * 1.3 else 5) if _compact else 6 if size.y >= 800.0 else (4 if size.y >= 560.0 else 3)  # (part of a screen: bigger, not longer)
 	var pr := menu.progress()
-	var sig := [menu.tab, menu.sel, pr, rows, Achievements.done.size(), int(menu.entry().get("have", 0))].hash()
+	var sig := [menu.tab, menu.sel, pr, rows, Achievements.done.size(), int(menu.entry().get("have", 0)), Goals.day, Goals.daily, Goals.team].hash()
 	if sig == _sig:
 		return
 	_sig = sig
@@ -215,27 +272,43 @@ func refresh() -> void:
 	_bar.max_value = maxi(pr.y, 1)
 	_bar.value = pr.x
 	_count.text = "%d / %d  (%d%%)" % [pr.x, pr.y, floori(100.0 * pr.x / maxf(pr.y, 1.0))]
+	var cols := menu.cols()
+	_goals.visible = cols == 1
+	_grid.visible = cols > 1
+	_detail.visible = cols > 1
+	if cols == 1:
+		rows = 3 if _compact and size.y < size.x * 1.3 else 6
+		_rows = rows
+		var three := Vector2i.ZERO
+		for e in Collectables.list(menu.slot):
+			if e.group == Collectables.GROUPS[Collectables.TODAY]:
+				three += Vector2i(int(e.have >= e.need), 1)
+		_bar.max_value = three.y
+		_bar.value = three.x
+		_count.text = "Today: %d / %d" % [three.x, three.y]
 	var list := Collectables.list(menu.slot)
 	var items := menu.items()
-	var at := clampi(menu.sel, 0, maxi(items.size() - 1, 0)) / Awards.COLS
-	_first = clampi(clampi(_first, at - _rows + 1, at), 0, maxi(ceili(float(items.size()) / Awards.COLS) - _rows, 0))
+	var at := clampi(menu.sel, 0, maxi(items.size() - 1, 0)) / cols
+	_first = clampi(clampi(_first, at - _rows + 1, at), 0, maxi(ceili(float(items.size()) / cols) - _rows, 0))
 	for c in _cells:
 		(c.box as Control).visible = false
 	for n in items.size():
 		var k: int = items[n]
-		var row := n / Awards.COLS
+		var row := n / cols
 		if row < _first or row >= _first + _rows:
 			continue
 		var c := _cells[k]
 		var on := n == menu.sel
 		(c.box as Control).visible = true
+		if c.has("pay"):
+			_refresh_goal(c, list[k])
 		(c.icon as CanvasItem).modulate = list[k].get("tint", Color.WHITE) if bool(list[k].found) else GREY
 		var st: StyleBoxFlat = c.style
 		st.border_color = _color.lightened(0.3) if on else (Color(1.0, 0.82, 0.3, 0.6) if int(list[k].have) >= int(list[k].need) else UiKit.LINE)
 		st.set_border_width_all(5 if on else 2)
 		st.bg_color = Color(_color.darkened(0.6), 0.95) if on else UiKit.TILE
 	_more_up.modulate.a = float(_first > 0)
-	_more_down.modulate.a = float((_first + _rows) * Awards.COLS < items.size())
+	_more_down.modulate.a = float((_first + _rows) * cols < items.size())
 	var e := menu.entry()
 	if not e.is_empty():
 		var got := bool(e.found)
@@ -298,10 +371,11 @@ func _tap_cell(k: int) -> void:
 		return
 	var steps: Array[Vector3] = []
 	var at := menu.sel
-	var dy := to / Awards.COLS - at / Awards.COLS
+	var cols := menu.cols()
+	var dy := to / cols - at / cols
 	for r in absi(dy):
 		steps.append(Vector3(0, signi(dy), 0))
-		at = clampi(at + signi(dy) * Awards.COLS, 0, menu.count() - 1)
+		at = clampi(at + signi(dy) * cols, 0, menu.count() - 1)
 	for c in absi(to - at):
 		steps.append(Vector3(signi(to - at), 0, 0))
 	_tap(steps)

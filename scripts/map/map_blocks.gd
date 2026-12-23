@@ -273,6 +273,7 @@ func tick(dt: float) -> void:
 			"bounce":
 				for p: MapPlayer in map.players:
 					if under(p) == i and p.velocity.y <= 0.05:
+						Achievements.add("bounces")
 						p.bounce(MapGrounds.BOUNCE_HELD if p.input.is_held(InputFrame.JUMP) else MapGrounds.BOUNCE)
 						Sfx.play(&"spring", p.global_position)
 

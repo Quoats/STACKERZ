@@ -320,6 +320,7 @@ func touch(p: Player) -> void:
 				var pounded := p.pound == Player.Pound.DROP
 				p.launch(-1900.0 if pounded else (-1600.0 if p.input.is_held(InputFrame.JUMP) else -1300.0))
 				boing = 0.25
+				Achievements.add("bounces")
 				Sfx.play(&"spring", position)
 		"coin", "red_coin":
 			alive = false

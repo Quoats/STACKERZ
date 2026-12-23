@@ -108,13 +108,26 @@ const LIST := [
 	["golden_4", "All That Glitters", "Find 4 golden sprouts.", "golden_sprouts", 4, "trail:glitter"],
 	["party_8", "Block Party", "Play a level with 8 players.", "party", 8, "trail:confetti"],
 	["crew_3", "Robot Crew", "Play a level with 3 bots.", "bots_party", 3, "trail:binary"],
+	# (the day's challenges, the team's goals, kindness, Remix mode, Party Night and the islands' visitors)
+	["daily_3", "Good Start", "Finish 3 of the day's challenges.", "daily", 3, "costume:confetti"],
+	["daily_30", "Day by Day", "Finish 30 of the day's challenges.", "daily", 30, "costume:sunrise"],
+	["team_2", "Team Effort", "Finish 2 team goals.", "team_goals", 2, "costume:crew"],
+	["team_10", "All Together Now", "Finish 10 team goals.", "team_goals", 10, "costume:patchwork"],
+	["kind_10", "Good Neighbour", "Do 10 kind things for a friend: free them from a bubble, carry them, catch them, share a power-up.", "kindness", 10, "costume:heartsuit"],
+	["kind_100", "Love One Another", "Do 100 kind things for a friend.", "kindness", 100, "costume:shepherd"],
+	["remix_3", "Remixer", "Earn 3 Remix badges.", "remix_badges", 3, "costume:moonwalker"],
+	["remix_25", "Mix Master", "Earn 25 Remix badges.", "remix_badges", 25, "costume:prism"],
+	["night_1", "Life of the Party", "Win a Party Night.", "night_wins", 1, "costume:disco"],
+	["night_10", "Party Legend", "Win 10 Party Nights.", "night_wins", 10, "costume:champion"],
+	["runaway_3", "Golden Chase", "Catch 3 golden runaways on the islands.", "runaways", 3, "costume:gilded"],
+	["wares_3", "Well Travelled", "Buy 3 things from the travelling shopkeeper.", "wares", 3, "costume:traveller"],
 	["buddies_10", "Buddy System", "Clear 10 levels with a bot along.", "bot_clears", 10, "costume:robot"],
 ]
 const POPUP_TIME := 4.0
 
 var stats: Dictionary = {}    # stat -> number
 var done: Dictionary = {}     # achievement id -> true
-var _queue: Array[String] = []
+var _queue: Array = []  # achievement ids, and announce()'s [heading, name, line under it, picture]
 var _layer: CanvasLayer
 var _card: Control
 var _card_t := 0.0
@@ -130,6 +143,7 @@ func _ready() -> void:
 	_layer = CanvasLayer.new()
 	_layer.layer = 120
 	add_child(_layer)
+	Goals.load_save()
 
 
 ## The current save slot's achievements (Session.use_slot calls it after a switch).
@@ -183,10 +197,22 @@ func flush() -> void:
 	_flush()
 
 
+## Written now, changed counts or not (Goals keeps its own in the same file).
+func touch() -> void:
+	_dirty = true
+	_flush()
+
+
+## A card of its own, in the achievements' place and in turn with them (a challenge done, a team goal, a thank-you).
+func announce(head: String, name_: String, sub: String, icon: String) -> void:
+	_queue.append([head, name_, sub, icon])
+
+
 ## Something happened `n` more times.
 func add(stat: String, n := 1) -> void:
 	stats[stat] = float(stats.get(stat, 0.0)) + n
 	_check(stat)
+	Goals.count(stat, n)
 
 
 ## A stat that's a best ("most players in one level"): keep the highest.
@@ -227,6 +253,7 @@ func _flush() -> void:
 		return
 	cfg.set_value("achievements", "stats", stats)
 	cfg.set_value("achievements", "done", done)
+	Goals.write(cfg)
 	Session.write_save(cfg)
 
 
@@ -324,6 +351,7 @@ func _process(delta: float) -> void:
 	_flush_t += delta
 	if _flush_t > 2.0:
 		_flush_t = 0.0
+		_dirty = _dirty or Goals.dirty()
 		_flush()
 	if _card != null:
 		_card_t += delta
@@ -341,9 +369,9 @@ func _process(delta: float) -> void:
 		_show(_queue.pop_front())
 
 
-func _show(id: String) -> void:
-	var a := entry(id)
-	if a.is_empty():
+func _show(what: Variant) -> void:
+	var a: Array = entry(what) if what is String else []
+	if a.is_empty() and what is String:
 		return
 	var panel := PanelContainer.new()
 	var st := StyleBoxFlat.new()
@@ -358,12 +386,13 @@ func _show(id: String) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	panel.add_child(row)
-	row.add_child(badge(a, 72, true))
+	row.add_child(badge(a, 72, true) if what is String else medallion({texture = Art.icon(str(what[3]))}, 72, true))
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 2)
 	row.add_child(col)
-	for line in [["ACHIEVEMENT UNLOCKED", 24, Color(1.0, 0.82, 0.25)], [a[1], 36, Color.WHITE],
-			["New %s: %s" % [reward(a)[0], reward_name(a)], 24, Color(0.75, 0.85, 1.0)]]:
+	var says: Array = ["ACHIEVEMENT UNLOCKED", a[1], "New %s: %s" % [reward(a)[0], reward_name(a)]] if what is String else what
+	for line in [[says[0], 24, Color(1.0, 0.82, 0.25)], [says[1], 36 if str(says[1]).length() < 26 else 26, Color.WHITE],
+			[says[2], 24, Color(0.75, 0.85, 1.0)]]:
 		var l := Hud.pixel_label(line[1], line[2])
 		l.text = line[0]
 		col.add_child(l)
@@ -378,6 +407,11 @@ func _show(id: String) -> void:
 
 ## A round gold medallion with what achievement `a` unlocks on it (greyed and locked when not earned).
 static func badge(a: Array, px: float, earned: bool) -> Control:
+	return medallion(reward_icon(a), px, earned)
+
+
+## ...with any picture on it ({texture, material}).
+static func medallion(pic: Dictionary, px: float, earned: bool) -> Control:
 	var holder := Control.new()
 	holder.custom_minimum_size = Vector2(px, px)
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -392,7 +426,6 @@ static func badge(a: Array, px: float, earned: bool) -> Control:
 	disc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.add_child(disc)
 	var icon := TextureRect.new()
-	var pic := reward_icon(a)
 	icon.texture = pic.get("texture")
 	icon.material = pic.get("material")
 	icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST

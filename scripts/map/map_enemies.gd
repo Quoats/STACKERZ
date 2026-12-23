@@ -884,6 +884,11 @@ func _camera_right() -> Vector3:
 	return r.normalized() if r.length_squared() > 0.0001 else Vector3.RIGHT
 
 
+## How far off they notice you (Remix mode's Hunted: much further).
+static func _sight() -> float:
+	return SEE * (Remix.HUNT_SIGHT if Session.twist == "hunted" else 1.0)
+
+
 ## Which way the billboard looks, as this machine's camera sees it (presentation only: each machine by its
 ## own camera). A charge looks where it's going; anything going for a player looks at them; anything
 ## else, the way it's moving. The sheets face left, so heading right on screen flips them.
@@ -961,6 +966,9 @@ func _think(f: Foe, dt: float) -> void:
 	match f.ai:
 		AI.WALK:
 			_fall(f, dt)
+			var prey := _nearest_player(f, _sight()) if Session.twist == "hunted" else null
+			if prey != null:
+				f.dir = _toward(f.at, prey.global_position)
 			if not _walk(f, f.dir, f.speed, dt):
 				f.dir = -f.dir
 		AI.CHASE, AI.MIMIC:
@@ -972,7 +980,7 @@ func _think(f: Foe, dt: float) -> void:
 				if _nearest_player(f, 2.5) != null:
 					f.state = State.NORMAL
 				return
-			var p := _nearest_player(f, SEE)
+			var p := _nearest_player(f, _sight())
 			if p != null:
 				f.dir = _toward(f.at, p.global_position)
 				_walk(f, f.dir, f.speed, dt)
@@ -992,7 +1000,7 @@ func _think(f: Foe, dt: float) -> void:
 		AI.DIVE, AI.CRUSH:
 			_drop(f, dt)
 		AI.GHOST:
-			var p := _nearest_player(f, SEE * 1.5)
+			var p := _nearest_player(f, _sight() * 1.5)
 			_anim(f, "shy")
 			if p != null and p.face_dir.dot(f.at - p.global_position) < 0.0:  # your back is turned
 				_rest(f)
@@ -1018,7 +1026,7 @@ func _think(f: Foe, dt: float) -> void:
 			f.node.visible = f.state == State.NORMAL
 		AI.BLINK:
 			_fall(f, dt)
-			var p := _nearest_player(f, SEE)
+			var p := _nearest_player(f, _sight())
 			if p != null and f.state_t <= 0.0:
 				f.state_t = BLINK_EVERY
 				var spot := p.global_position - p.face_dir.normalized() * 2.0
@@ -1030,7 +1038,7 @@ func _think(f: Foe, dt: float) -> void:
 				f.dir = -f.dir
 		AI.MOLE:
 			_fall(f, dt)
-			var p := _nearest_player(f, SEE)
+			var p := _nearest_player(f, _sight())
 			if f.state == State.HIDDEN:
 				if p != null:
 					f.dir = _toward(f.at, p.global_position)
@@ -1143,7 +1151,7 @@ func _hop(f: Foe, dt: float) -> void:
 			if not _walk(f, f.dir, f.speed, dt):
 				f.dir = -f.dir
 			if f.on_floor and f.state_t <= 0.0:
-				var p := _nearest_player(f, SEE)
+				var p := _nearest_player(f, _sight())
 				if p != null:
 					f.dir = _toward(f.at, p.global_position)
 				f.vy = (460.0 if f.small else 380.0) * PX
@@ -1547,6 +1555,10 @@ func _contact(f: Foe, p: MapPlayer) -> void:
 		return
 	if p.has_star() or p.thrown or (pounding and from_above and (f.stompable or f.spin_kills or f.ai == AI.BOSS)):
 		_credit(p)
+		_down(f, Vector3.ZERO)
+		return
+	if Session.twist == "giant" and f.spin_kills and int(Enemy.ROLL_TIERS.get(f.type, 0)) == 0 and f.state == State.NORMAL and not from_above:
+		_credit(p)  # (Remix: a giant just walks through the small ones)
 		_down(f, Vector3.ZERO)
 		return
 	match f.state:

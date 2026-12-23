@@ -376,7 +376,7 @@ func in_water(pos: Vector2) -> bool:
 func friction_at(pos: Vector2) -> float:
 	var c := cell_of(pos + Vector2(0, 4))
 	var f := ch_str(c.x, c.y)
-	if f == "I" or (f == "%" and theme == "snow"):
+	if f == "I" or (f == "%" and theme == "snow") or Session.twist == "icy":
 		return 0.12
 	return 1.0
 

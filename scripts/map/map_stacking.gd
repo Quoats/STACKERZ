@@ -162,6 +162,7 @@ static func throw(p: MapPlayer, players: Array[MapPlayer]) -> void:
 	p.throw_t = 0.28
 	p.grab_cd = THROW_COOLDOWN
 	Sfx.play(&"throw", p.global_position)
+	Achievements.add("throws")
 
 
 static func throw_velocity(p: MapPlayer, rider: MapPlayer, players: Array[MapPlayer]) -> Vector3:
@@ -315,7 +316,7 @@ static func _sync_stack_presentation(p: MapPlayer) -> void:
 		member = member.carried
 
 
-static func catches(players: Array[MapPlayer]) -> void:
+static func catches(players: Array[MapPlayer], tick := 0) -> void:
 	for catcher in players:
 		if catcher.carrier != null or catcher.carried != null or catcher.grab_cd > 0.0 \
 				or catcher.pound != MapPlayer.Pound.NONE or not catcher.input.is_held(InputFrame.GRAB):
@@ -329,6 +330,8 @@ static func catches(players: Array[MapPlayer]) -> void:
 				rider.pickup_cd = PICKUP_COOLDOWN
 				catcher.grab_cd = CATCH_COOLDOWN
 				Sfx.play(&"grab", catcher.global_position, 1.2)
+				Achievements.add("catches")
+				Goals.kind("catch", catcher.slot, rider.slot, tick)
 				break
 
 

@@ -29,7 +29,7 @@ enum Mode { OFFLINE, HOSTING, CONNECTING, JOINED }
 enum { JOIN, READY, BACK, COLOR, LEVEL, START, HAT, MODE, TEAM, LEAVE }   # lobby actions (HAT: arg = Hats index, -1 none;
                                                              # MODE: P1 steps campaign -> each Battle arena)
 
-const PROTOCOL := 11
+const PROTOCOL := 12
 const DEFAULT_PORT := 7777
 const MAX_GUESTS := 23
 const WORLD_SCENE := "res://scenes/world.tscn"
@@ -331,12 +331,15 @@ func leave(reason := "") -> void:
 	_my_ping = 0
 	_close_router_port()
 	Session.host_stats = null  # our own progress and files again
+	if Goals.borrowed:
+		Goals.load_save()
 	if Achievements.borrowed:
 		Achievements.reload()  # (and our own achievements)
 	Session.host_rules = null
 	Session.round_rules = null
 	Session.restore_own_economy()
 	Session.restore_own_greens()
+	Session.use_host_remixes(null)
 	Session.restore_own_faith()
 	Content.reset()
 	Session.round_level = ""
@@ -783,7 +786,10 @@ func _apply(peer: int, device: int, action: int, arg: int) -> void:
 			LEVEL:
 				if i != 0:
 					return  # P1 picks the level
-				Session.level_index = wrapi(Session.level_index + arg, 0, Session.race_count() if Session.race else Session.unlocked)  # (a race: any level, the islands' 3D ones too)
+				if Session.remix:
+					_step_remix(arg)
+				else:
+					Session.level_index = wrapi(Session.level_index + arg, 0, Session.race_count() if Session.race else Session.unlocked)  # (a race: any level, the islands' 3D ones too)
 			MODE:
 				if i != 0:
 					return  # P1 picks the mode too
@@ -792,8 +798,12 @@ func _apply(peer: int, device: int, action: int, arg: int) -> void:
 				m = wrapi(m + arg, 0, Session.party_levels().size() + Session.PARTY_BASE)
 				Session.speedrun = m == 1
 				Session.race = m == 2
+				Session.remix = m == 3
+				Session.party_night = m == 4
 				Session.party = m - Session.PARTY_BASE if m >= Session.PARTY_BASE else -1
-				if not Session.race and Session.level_index >= Session.unlocked:
+				if Session.remix:
+					_step_remix(0)
+				elif not Session.race and Session.level_index >= Session.unlocked:
 					Session.level_index = maxi(Session.unlocked - 1, 0)  # (a race's pick may be a locked one)
 			START:
 				if all_ready():
@@ -809,6 +819,28 @@ func _apply(peer: int, device: int, action: int, arg: int) -> void:
 					Session.new_game(roster)
 					_start_round(roster, _first_round())
 				return
+	_sync_lobby()
+
+
+## Remix mode's level: `arg` on in the list of every level (as the picker asks), or one on or back among the cleared ones.
+func _step_remix(arg: int) -> void:
+	var can := Session.remix_levels()
+	if can.is_empty():
+		Session.level_index = 0
+		return
+	var to := wrapi(Session.level_index + arg, 0, Session.race_count())
+	if not can.has(to):
+		var dir := -1 if arg < 0 else 1
+		while not can.has(to):
+			to = wrapi(to + dir, 0, Session.race_count())
+	Session.level_index = to
+
+
+## The lobby's other picks (Remix's twist, Party Night's games and rounds): the host's to change. Everyone sees them.
+func lobby_pick(key: String, value: Variant) -> void:
+	if mode == Mode.JOINED:
+		return
+	Session.set(key, value)
 	_sync_lobby()
 
 
@@ -1457,7 +1489,8 @@ func _sync_lobby() -> void:
 			e.plat = my_platform() if int(e.peer) == 1 else str(_plats.get(int(e.peer), "pc"))
 	if mode == Mode.HOSTING and _reachable():
 		_lobby_state.rpc(lobby, Session.level_index, Session.unlocked, Session.party, Session.speedrun, Session.teams_on(), Session.race,
-			Session.rules())
+			Session.rules(), {remix = Session.remix, remix_pick = Session.remix_pick, party_night = Session.party_night,
+			night_kind = Session.night_kind, night_rounds = Session.night_rounds})
 		_economy_state.rpc({wallets = Session.wallets, storage = Session.storage, owned = Session.owned,
 			next_powers = Session.next_powers, map_powers = Session.map_powers})
 	changed.emit()
@@ -1531,7 +1564,7 @@ func _economy_request(i: int, owned_one: Dictionary, storage: Dictionary, next_p
 
 @rpc("authority", "call_remote", "reliable")
 func _lobby_state(roster: Array, level: int, unlocked: int, party := -1, speedrun := false, teams := false, race := false,
-		rules := {}) -> void:
+		rules := {}, picks := {}) -> void:
 	lobby.assign(roster)
 	Session.host_rules = rules.duplicate()  # (the room's rules: what the lobby's Game rules show, and change)
 	Session.host_rules.teams = teams
@@ -1540,12 +1573,20 @@ func _lobby_state(roster: Array, level: int, unlocked: int, party := -1, speedru
 	Session.party = party
 	Session.speedrun = speedrun
 	Session.race = race
+	Session.remix = bool(picks.get("remix", false))
+	Session.remix_pick = str(picks.get("remix_pick", "moon"))
+	Session.party_night = bool(picks.get("party_night", false))
+	Session.night_kind = str(picks.get("night_kind", "mix"))
+	Session.night_rounds = int(picks.get("night_rounds", 5))
 	_host_unlocked = unlocked
 	changed.emit()
 
 
 ## Called by the lobby screen when it opens (first launch or back from a stage).
 func enter_lobby() -> void:
+	Session.twist = ""
+	Session.night = {}
+	Goals.new_day()
 	in_round = false
 	lockstep = null
 	if mode == Mode.OFFLINE and not Session.roster.is_empty():
@@ -1613,6 +1654,13 @@ func _first_round() -> Dictionary:
 		return {"scene": "level", "level_index": Session.level_index, "play_path": "", "from_map": false}
 	if Session.race:
 		return {"scene": "level", "level_index": Session.level_index, "play_path": "", "from_map": false, "race": true}
+	if Session.remix and not Session.remix_levels().is_empty():
+		return {"scene": "level", "level_index": Session.level_index, "play_path": "", "from_map": false, "twist": Session.remix_pick}
+	if Session.party_night:
+		var rng := RandomNumberGenerator.new()
+		rng.randomize()
+		var night := Session.pick_night(rng)
+		return {"scene": "level", "level_index": Session.level_index, "play_path": night.games[0], "from_map": false, "night": night}
 	if skip_map:
 		return {"scene": "level", "level_index": Session.level_index, "play_path": "", "from_map": false}
 	var map := Session.map_for_level(Session.level_index)
@@ -1625,6 +1673,7 @@ func _first_round() -> Dictionary:
 ## "from_map", "map_return"}. Online the host adds its progress and the files.
 func _start_round(roster: Array[Dictionary], info: Dictionary) -> void:
 	_round += 1
+	Goals.new_day()
 	if mode == Mode.HOSTING:
 		Session.round_rules = null
 		Session.round_rules = Session.rules()  # (what this round plays by, here as on every guest)
@@ -1633,8 +1682,8 @@ func _start_round(roster: Array[Dictionary], info: Dictionary) -> void:
 			"lives": Session.lives,
 			"wallets": Session.wallets, "storage": Session.storage, "owned": Session.owned, "seen_maps": Session.seen_maps,
 			"coin_meter": Session.coin_meter, "retry": Session.retry, "rules": Session.rules(),
-			"parade": Session.parade, "seeds_spent": Session.seeds_spent, "greens": Session.greens, "faith": Session.faith,
-			"achievements": {"stats": Achievements.stats, "done": Achievements.done}}  # (the save's own: guests earn them on it)
+			"parade": Session.parade, "seeds_spent": Session.seeds_spent, "greens": Session.greens, "faith": Session.faith, "remixes": Session.remixes,
+			"achievements": {"stats": Achievements.stats, "done": Achievements.done}, "goals": Goals.state()}  # (the save's own: guests earn them on it)
 		if info.scene == "level" and str(info.get("play_path", "")) == "" and int(info.level_index) >= Session.LEVELS.size():
 			var k := int(info.level_index) - Session.LEVELS.size()  # (an island level past the campaign's: by name)
 			if k < Session.island_levels().size():
@@ -1685,6 +1734,8 @@ func _round_start(id: int, info: Dictionary, roster: Array) -> void:
 	Session.use_host_faith(pr.get("faith", {}))  # (the host's: the armor and the burdens change the game)
 	var ach: Dictionary = pr.get("achievements", {})
 	Achievements.use_host(ach.get("stats", {}), ach.get("done", {}))  # (the host's save's achievements: earned on it)
+	Goals.use_host(pr.get("goals", {}))
+	Session.use_host_remixes(pr.get("remixes", {}))
 	Session.use_host_economy(pr.get("wallets", {}), pr.get("storage", {}), pr.get("owned", {}))
 	Session.seen_maps = pr.get("seen_maps", {})  # (so every machine plays the same arrival cutscene)
 	Content.remote.merge(info.get("files", {}), true)
@@ -1700,10 +1751,13 @@ func _begin_round(id: int, info: Dictionary, roster: Array) -> void:
 	_events.clear()
 	_pending_joins = 0
 	_pending_bots.clear()
+	Goals.round_starts()
 	Session.roster.assign(roster)
 	Session.sync_looks(roster)
 	Session.level_index = int(info.get("level_index", 0))
 	Session.round_level = str(info.get("level_path", ""))
+	Session.twist = str(info.get("twist", ""))
+	Session.night = (info.get("night", {}) as Dictionary).duplicate(true)
 	if info.has("race"):  # (Race mode: every machine plays the level as a race, or doesn't)
 		Session.race = bool(info.race)
 	in_round = true
@@ -1767,7 +1821,8 @@ func world_finished(path: String) -> void:
 		WORLD_SCENE:
 			info = {"scene": "level", "level_index": Session.level_index, "play_path": Session.play_path,
 				"from_map": Session.from_map, "map_return": Session.map_return,
-				"hubs": Session.hubs, "hub_arrive": Session.hub_arrive, "race": Session.race}
+				"hubs": Session.hubs, "hub_arrive": Session.hub_arrive, "race": Session.race,
+				"twist": Session.twist, "night": Session.night}
 		MAP_SCENE:
 			info = {"scene": "map", "level_index": Session.level_index, "map": Session.map_path,
 				"map_return": Session.map_return, "map_arrive": Session.map_arrive}

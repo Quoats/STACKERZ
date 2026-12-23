@@ -669,6 +669,8 @@ func speed_mult() -> float:
 	match mount:
 		"yak": m *= Tuning.YAK_SPEED
 		"horse": m *= Tuning.HORSE_SPEED
+	if Session.twist == "speedy":
+		m *= Remix.SPEEDY
 	return m * StackSync.speed_power(self)  # (the bottom of a stack: faster with every rider, more so in sync)
 
 
@@ -700,7 +702,7 @@ func sync_kick(action: int) -> void:
 
 
 func grav_mult() -> float:
-	return Tuning.MOON_GRAVITY if has_power("moon_boots") else 1.0
+	return (Tuning.MOON_GRAVITY if has_power("moon_boots") else 1.0) * (Remix.MOON_GRAV if Session.twist == "moon" else 1.0)
 
 
 func jump_mult() -> float:
@@ -1129,6 +1131,7 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 		pound = Pound.NONE
 		pound_t = 0.0
 		pound_impact_t = POUND_IMPACT_TIME
+		Achievements.add("pounds")
 		land_t = 0.3
 		hard_land = true
 		buffer_t = 0.0
@@ -1884,6 +1887,10 @@ func _process(_delta: float) -> void:
 	_show_dance()
 	_idle_dance(_delta, state)
 	_portal_fx()
+	if Session.twist == "giant":  # (from the feet up; in a stack they're their usual size: they'd stand in each other)
+		_giant = lerpf(_giant, Remix.GIANT if carrier == null and carried == null and mount == "" and not bubble else 1.0, 1.0 - exp(-10.0 * _delta))
+		sprite.position.y += (FEET_ROW - 42.0) * PX * sprite.scale.y * (_giant - 1.0)
+		sprite.scale *= _giant
 	# The figure is posed every frame, so it isn't smoothed between physics ticks itself (each shoe, hat and costume
 	# piece trailed the body's bones that way, off the feet at a run): the whole of it is moved, once, to where the
 	# player is drawn between ticks.
@@ -2244,6 +2251,9 @@ func _show_mount(delta: float, hs: float) -> void:
 
 ## Squash on landing, stretch on take-off and when curling up, settling back
 ## (Player._juice's numbers, in map units). Presentation only.
+var _giant := 1.0  # Remix mode's giants: how big they're drawn now
+
+
 func _juice(delta: float) -> void:
 	_dust_t -= delta
 	var hs := Vector2(velocity.x, velocity.z).length()
@@ -2427,6 +2437,8 @@ func start_dance(kind: String) -> bool:
 		return false
 	dance = kind
 	dance_t = Player.DANCE_TIME
+	if not _is_bot():
+		Achievements.add("dances")
 	return true
 
 

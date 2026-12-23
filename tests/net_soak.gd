@@ -89,6 +89,9 @@ func _ready() -> void:
 		for i in players_wanted:
 			slot_of[100 + i] = i
 	Session.persist = false
+	# (the day's challenges and the islands' visitors: the host's day everywhere, whatever a guest's own clock says)
+	Goals.today_is = "2027-06-20" if guest else "2027-05-03"
+	Goals.new_day()
 	Session.skip_intros = true  # (no opening cinematic on the fresh save)
 	Session.settings = Session.DEFAULT_SETTINGS.duplicate()  # (not whatever this machine's player last chose)
 	Session.levels_override.clear()
@@ -269,6 +272,18 @@ func _stages() -> Array[Dictionary]:
 				if spot.x >= 0:
 					stage.retry = {"key": Session.LEVELS[w11], "x": (spot.x + 0.5) * Level.TILE, "y": spot.y * Level.TILE}
 		out.append(stage)
+	# Remix mode's twists, in a level and in 3D, and Party Night's last game: its results, the podium, back to the lobby
+	for id: String in Remix.ids():
+		out.append({"name": "remix %s" % id,
+			"info": {"scene": "level", "level_index": 1, "play_path": "", "from_map": false, "twist": id}})
+	if race3d >= 0:
+		for id: String in ["hunted", "giant", "stack"]:
+			out.append({"name": "remix3d %s" % id,
+				"info": {"scene": "level", "level_index": race3d, "play_path": "", "from_map": false, "twist": id}})
+	for f: String in ["coin_rush", "coin_rush_3d"]:
+		var game := "res://levels/minigames/%s.json" % f
+		out.append({"name": "night " + f, "ticks": 5400, "info": {"scene": "level", "level_index": 0, "play_path": game, "from_map": false,
+			"night": {"games": [game, game], "at": 1, "points": {0: 5, 1: 3}}}})
 	for st: Dictionary in out:  # (a race only where a stage says so: the flag carries over between rounds)
 		if not (st.info as Dictionary).has("race"):
 			st.info["race"] = false

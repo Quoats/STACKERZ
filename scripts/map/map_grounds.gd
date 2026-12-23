@@ -53,6 +53,7 @@ func tick(dt: float) -> void:
 		if g == MapData.MOLTEN:
 			map._splash(p)
 		elif g == MapData.BOUNCE and p.velocity.y <= 0.05:
+			Achievements.add("bounces")
 			p.bounce(BOUNCE_HELD if p.input.is_held(InputFrame.JUMP) else BOUNCE)
 			Sfx.play(&"spring", p.global_position)
 		elif MapData.CONVEYORS.has(g):

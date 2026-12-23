@@ -42,7 +42,7 @@ _lane = threading.local()  # (this thread's lane: its APPDATA)
 WATCH = ("scripts", "scenes", "tests", "levels", "maps", "tools", "project.godot", "assets/gen/atlas.json")
 
 # Every suite, in the order they run (fastest first).
-SUITES = ["check_levels", "moveset_test", "sim_test", "editor_flow", "map_test", "style_switch_test", "world_editor_flow", "ui_nav_test", "phone_fit", "mode3d_test", "levels3d_test",
+SUITES = ["check_levels", "moveset_test", "sim_test", "editor_flow", "map_test", "style_switch_test", "world_editor_flow", "ui_nav_test", "phone_fit", "mode3d_test", "levels3d_test", "goals_test",
           "net_test", "net_relay", "level_smoke", "net_soak", "net_soak24", "net_slow", "net_crossplay"]
 # net_relay: net_test again over the online relay (room codes), with a relay of its own on RELAY_PORT
 RELAY_JS = os.path.normpath(os.path.join(ROOT, "..", "..", "QuoatsSite", "relay.js"))
@@ -62,6 +62,8 @@ SOAK24 = ["--", "--players=24", "--ticks=600", "--only=w1_1,minigame coin_rush,m
 
 # Which suites cover which files (first match wins; anything else under scripts/ runs sim_test).
 RULES = [
+    (["scripts/core/goals.gd", "scripts/game/remix.gd", "scripts/map/map_visitors.gd", "scripts/ui/night_podium.gd", "tests/goals_test.gd"],
+     ["goals_test", "map_test", "sim_test"]),
     (["scripts/game/art.gd", "scripts/game/styles.gd", "scripts/game/vfx.gd", "tests/style_switch_test.gd", "tests/style_audit.gd",
       "assets/vfx/vfx.json"], ["style_switch_test", "sim_test", "map_test"]),
     (["scripts/ui/hud*.gd", "scripts/ui/icon_studio.gd", "scripts/ui/ui_cache.gd"],  # (the HUD: the islands' and the 3D levels' too)
@@ -71,8 +73,8 @@ RULES = [
     (["tests/levels/moveset.json", "tests/moveset_test.gd", "scripts/game/player.gd", "scripts/game/stacking.gd",
       "scripts/core/tuning.gd", "scripts/core/input_*.gd", "scripts/core/*_bridge.gd", "scripts/core/bindings.gd"], ["moveset_test", "sim_test"]),
     (["scripts/net/*", "scripts/core/session.gd", "scripts/core/content.gd", "scripts/ui/lobby.gd",
-      "tests/net_test.gd", "tests/maps/*"], ["net_test", "net_relay"]),
-    (["scripts/game/world.gd"], ["sim_test", "net_test", "moveset_test"]),
+      "tests/net_test.gd", "tests/maps/*"], ["net_test", "net_relay", "goals_test"]),
+    (["scripts/game/world.gd"], ["sim_test", "net_test", "moveset_test", "goals_test"]),
     (["tests/levels3d_test.gd", "levels/*_3d.json"], ["levels3d_test", "check_levels"]),
     (["scripts/map/map_game.gd", "tests/mode3d_test.gd", "tools/make_3d_modes.py", "levels/minigames/*_3d.json"], ["mode3d_test", "map_test", "levels3d_test"]),
     (["scripts/map/world_map.gd"], ["map_test", "net_test", "mode3d_test", "levels3d_test"]),

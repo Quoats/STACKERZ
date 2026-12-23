@@ -2214,7 +2214,7 @@ func _costume_and_name_tests(sandbox: int) -> void:
 		for e: Array in c[3]:
 			if not Costumes.GROUPS.has(str(e[0])) or (e.size() > 2 and not Costumes.PATTERNS.has(str(e[2]))):
 				bad.append("%s: %s" % [c[0], str(e)])
-	check(Costumes.count() == 50 and bad.is_empty() and Costumes.ids().size() == 50,
+	check(Costumes.count() == 62 and bad.is_empty() and Costumes.ids().size() == 62,
 		"50 costumes, every part group and pattern known (%s)" % str(bad))
 	check(str(Art.atlas().get("chars2d", {}).get("parts", "")) != "" and str(Art.atlas().get("mapchars", {}).get("parts", "")) != "",
 		"the figures have parts sheets for costumes")
