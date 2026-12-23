@@ -28,15 +28,18 @@ func _ready() -> void:
 	Session.settings["mini_pause"] = false
 	var counts: Array = COUNTS
 	var levels: Array = LEVELS
+	var isle := true
 	for a in OS.get_cmdline_user_args():  # (`-- --map-only --counts=1,24`: just the island, those sizes)
 		if a == "--map-only":
 			levels = []
+		elif a == "--levels-only":
+			isle = false
 		elif a.begins_with("--counts="):
 			counts = Array(a.get_slice("=", 1).split(",")).map(func(c: String) -> int: return int(c))
 	for lv in levels:
 		for n in counts:
 			await _level(lv, n)
-	for n in counts:
+	for n in (counts if isle else []):
 		await _map(n)
 	print("PERF ------------------------------------------------------------------")
 	print("PERF %-10s %3s  %9s %9s %9s  %10s %10s" % ["case", "n", "tick avg", "tick p95", "tick max", "phys avg", "load ms"])
@@ -92,6 +95,84 @@ func _bisect(map_node: Node) -> void:
 		print("PERF   bisect %6.2f ms  %s x%d" % r)
 
 
+## `--marks`: how often the HUD's kept picture (UiCache) is made again, over 300 frames of play, and what asks for it.
+func _marks(under: Node) -> void:
+	for cache: UiCache in under.find_children("*", "", true, false).filter(func(n: Node) -> bool: return n is UiCache):
+		var by := {}
+		var frames := {}
+		var note := func(it: CanvasItem, why: String) -> void:
+			var k := "%s %s" % [why, str(cache.holder.get_path_to(it))]
+			if frames.get(k, -1) != Engine.get_process_frames():
+				frames[k] = Engine.get_process_frames()
+				by[k] = int(by.get(k, 0)) + 1
+		for it: CanvasItem in cache._items:
+			it.draw.connect(note.bind(it, "draws"))
+			it.visibility_changed.connect(note.bind(it, "shows"))
+			if it is Control:
+				(it as Control).item_rect_changed.connect(note.bind(it, "moves"))
+		var before := cache.renders
+		var mods := {}
+		for i in 300:
+			await get_tree().process_frame
+			for it in cache._items:
+				if is_instance_valid(it):
+					if mods.has(it) and mods[it] != [it.modulate, it.self_modulate]:
+						note.call(it, "fades")
+					mods[it] = [it.modulate, it.self_modulate]
+		var ks := by.keys()
+		ks.sort_custom(func(a: String, b: String) -> bool: return by[a] > by[b])
+		print("PERF   HUD picture: made %d times in 300 frames" % (cache.renders - before))
+		for k: String in ks.slice(0, 16):
+			print("PERF     %3d frames  %s" % [by[k], k.right(150)])
+
+
+## `--direct`: each script's own _process, called straight 30 times on every node that runs one, by script (quick, and
+## exact for scripts; the engine's own per-frame work isn't in it).
+func _direct(under: Node) -> void:
+	var cost := {}
+	var nodes := {}
+	for nd: Node in [under] + under.find_children("*", "", true, false) + get_tree().root.get_children():
+		if nd == self or not is_instance_valid(nd) or nd.get_script() == null or not nd.is_processing() or not nd.can_process():
+			continue
+		var key: String = (nd.get_script() as Script).resource_path.get_file()
+		if key == "":
+			key = "(in %s)" % (nd.get_parent().get_script() as Script).resource_path.get_file() if nd.get_parent().get_script() != null else str(nd.name)
+		var t0 := Time.get_ticks_usec()
+		for i in 30:
+			if is_instance_valid(nd):
+				nd._process(1.0 / 60.0)
+		cost[key] = int(cost.get(key, 0)) + Time.get_ticks_usec() - t0
+		nodes[key] = int(nodes.get(key, 0)) + 1
+	var ks := cost.keys()
+	ks.sort_custom(func(a: String, b: String) -> bool: return cost[a] > cost[b])
+	var sum := 0
+	for k: String in ks:
+		sum += int(cost[k])
+	print("PERF   direct: all scripts' _process %.2f ms a frame" % (sum / 30000.0))
+	if under.get("map") != null:  # (the island's own, piece by piece)
+		var m: Node = under
+		print("PERF   isles warm: %s" % m._isles_warm)
+		var parts := {"hints": func() -> void: m._place_hints(), "tally": func() -> void: m._tally_finds(), "coins": func() -> void: m._spin_coins(),
+			"minimap": func() -> void: m.minimap.follow(m.level_look(m.camera), m.players, m._minimap_spot(), true, 0.016),
+			"compass": func() -> void: m.compass.follow(0.1 * randf(), m.camera.global_position, true, 0.016),
+			"lenses": func() -> void: m.lenses.step(0.016), "underwater": func() -> void: m.underwater.step(0.016),
+			"water fx": func() -> void: m.water_fx.step(0.016), "enemies": func() -> void: m.enemies.present(0.016),
+			"props": func() -> void: m.props.present(0.016), "carry": func() -> void: m.carry.present(0.016), "area": func() -> void: m._area_title(1.0),
+			"net": func() -> void: m._net_controls_step()}
+		for k: String in parts:
+			var t1 := Time.get_ticks_usec()
+			for i in 60:
+				(parts[k] as Callable).call()
+			print("PERF   island %-10s %.3f ms" % [k, (Time.get_ticks_usec() - t1) / 60000.0])
+	var kinds := {}  # (what the engine itself runs each frame)
+	for nd: Node in under.find_children("*", "", true, false):
+		if nd.is_processing_internal() or nd.is_physics_processing_internal():
+			kinds[nd.get_class()] = int(kinds.get(nd.get_class(), 0)) + 1
+	print("PERF   engine-run: %s" % str(kinds))
+	for k: String in ks.slice(0, 22):
+		print("PERF   direct %6.3f ms  %s x%d" % [cost[k] / 30000.0, k, nodes[k]])
+
+
 func _proc_avg(n: int) -> float:
 	var t := 0.0
 	for i in n:
@@ -142,6 +223,10 @@ func _level(lv: String, n: int) -> void:
 		phys.append(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0)
 	rows.append([lv] + [n] + _stats(ticks, phys) + [load_ms])
 	World.laps_on = false
+	if OS.get_cmdline_user_args().has("--direct"):
+		print("PERF  %s x%d" % [lv, n])
+		await _marks(world)
+		_direct(world)
 	var parts := World.laps.keys()
 	parts.sort_custom(func(a: String, b: String) -> bool: return World.laps[a] > World.laps[b])
 	var line := "PERF   %s x%d:" % [lv, n]
@@ -219,6 +304,9 @@ func _map(n: int) -> void:
 	print("PERF   map x%d physics: active %d, pairs %d, islands %d; _step alone %.2f ms; in play: _step %.2f ms a tick" % [n,
 		Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS), Performance.get_monitor(Performance.PHYSICS_3D_COLLISION_PAIRS),
 		Performance.get_monitor(Performance.PHYSICS_3D_ISLAND_COUNT), _step_ms(map_node), int(map_node.get(&"step_usec")) / 1000.0 / TICKS])
+	if OS.get_cmdline_user_args().has("--direct"):
+		await _marks(map_node)
+		_direct(map_node)
 	if OS.get_cmdline_user_args().has("--bisect"):
 		await _bisect(map_node)
 	var census := {}

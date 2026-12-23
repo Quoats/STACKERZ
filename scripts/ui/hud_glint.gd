@@ -256,6 +256,7 @@ static func over(hud: Hud, icon: TextureRect, phase := 0.0, tiers := false) -> H
 			o.texture_filter = t.texture_filter
 			o.name = "Coin%d" % n
 		g.set_meta(&"tiers", true)
+		g.get_parent().move_child(g, 0)  # (every card's coin next to the others', their counts after: drawn in one go each)
 	return g
 
 
@@ -266,8 +267,6 @@ static func text_over(hud: Hud, label: Label) -> HudGlint:
 	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_glint(g)
 	var l := label.duplicate() as Label
-	l.material = ShaderMaterial.new()
-	(l.material as ShaderMaterial).shader = _text_shader()
 	l.set_anchors_preset(Control.PRESET_TOP_LEFT)  # (sized and scaled as the label is drawn: _process)
 	l.position = Vector2.ZERO
 	l.z_index = 0
@@ -278,6 +277,7 @@ static func text_over(hud: Hud, label: Label) -> HudGlint:
 
 
 static var _text: Shader
+static var _text_mats := {}  # how tall a count is (px) -> its shimmer, shared
 
 
 static func _text_shader() -> Shader:
@@ -468,6 +468,37 @@ static func person() -> Texture2D:
 	return _person
 
 
+## Words that change many times a second (the level's clock), drawn live over their place in a plate: `label` keeps
+## the room (see-through, its own text left alone), so the HUD's kept picture isn't made again for them. Say them with say().
+static func words(hud: Hud, label: Label) -> HudGlint:
+	var g := HudGlint.new()
+	g.slot = label
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_glint(g)
+	var l := Label.new()
+	l.name = "Words"
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.vertical_alignment = label.vertical_alignment
+	l.add_theme_font_override("font", label.get_theme_font("font"))
+	l.add_theme_color_override("font_color", label.get_theme_color("font_color"))
+	g.add_child(l)
+	label.self_modulate.a = 0.0
+	g.set_meta(&"words", l)
+	return g
+
+
+func say(text: String) -> void:
+	var l := get_meta(&"words") as Label
+	if l.text == text:
+		return
+	l.text = text
+	if (slot as Label).text.length() != text.length():  # (as much room as the widest it can be)
+		var room := ""
+		for ch in text:
+			room += "0" if ch >= "0" and ch <= "9" else ch
+		(slot as Label).text = room
+
+
 func _process(_dt: float) -> void:
 	if slot == null or not is_instance_valid(slot):
 		queue_free()
@@ -515,9 +546,28 @@ func _process(_dt: float) -> void:
 			l.add_theme_constant_override("outline_size", roundi(src.get_theme_constant("outline_size") * k))
 		l.scale = Vector2.ONE
 		l.size = src.size * k
-		var m := l.material as ShaderMaterial
-		if m.get_shader_parameter("box") != l.size:
-			m.set_shader_parameter("box", l.size)
+		var high := roundi(l.size.y)
+		if int(get_meta(&"high", -1)) != high:  # (one material for every count this tall: they're all drawn in one go)
+			set_meta(&"high", high)
+			if not _text_mats.has(high):
+				var m := ShaderMaterial.new()
+				m.shader = _text_shader()
+				m.set_shader_parameter("box", Vector2(high * 2.4, high))
+				_text_mats[high] = m
+			l.material = _text_mats[high]
+	if has_meta(&"words"):
+		var w := get_meta(&"words") as Label
+		var from := slot as Label
+		var wk := from.get_global_transform().get_scale().x
+		if not is_equal_approx(float(get_meta(&"k", 0.0)), wk):  # (as big as the plate draws it, by its font: sharp)
+			set_meta(&"k", wk)
+			w.add_theme_font_size_override("font_size", maxi(roundi(from.get_theme_font_size("font_size") * wk), 1))
+			for it: String in ["outline_size", "shadow_offset_x", "shadow_offset_y", "shadow_outline_size"]:
+				w.add_theme_constant_override(it, roundi(from.get_theme_constant(it) * wk))
+			for col: String in ["font_outline_color", "font_shadow_color"]:
+				w.add_theme_color_override(col, from.get_theme_color(col))
+		if w.size != r.size:
+			w.size = r.size
 	if has_meta(&"crowns"):  # gold, silver, bronze: each held a while, then fading into the next
 		_fade("Crown%d", 1, 3, 2.5)
 	if has_meta(&"cycle"):  # the sprouts, the same way

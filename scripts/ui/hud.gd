@@ -21,6 +21,7 @@ const TOAST_WRAP := 880.0    # longer messages wrap onto a second line
 
 var _title: Label
 var _timer: Label
+var _clock: HudGlint  # its time, drawn live (HudGlint.words)
 var _countdown: Label
 var _toasts: VBoxContainer
 var _blur: ColorRect
@@ -568,7 +569,9 @@ func add_glint(g: HudGlint) -> void:
 
 
 func set_time(seconds: float) -> void:
-	_timer.text = format_time(seconds)
+	if _clock == null:  # (drawn live over its place: it changes ten times a second, the rest of the HUD hardly ever)
+		_clock = HudGlint.words(self, _timer)
+	_clock.say(format_time(seconds))
 	_time_plate.visible = true
 
 
