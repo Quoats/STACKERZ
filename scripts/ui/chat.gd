@@ -147,7 +147,7 @@ func _open_keys(device: int, typed: String) -> void:
 		_pad_layer.layer = 12
 		add_child(_pad_layer)
 	var i := Net.slot_of(Net.my_peer(), device)
-	var keys := NameEditor.new(maxi(i, 0), device, {title = "%s  -  chat" % (_name_of(i) if i >= 0 else "Chat"), text = typed, max = MAX_LEN, chat = true,
+	var keys := NameEditor.new(maxi(i, 0), device, {title = "%s  -  chat" % _name_of(i) if i >= 0 else "Chat", text = typed, max = MAX_LEN, chat = true,
 		done = func(text: String) -> void: _submit(text, device)})
 	keys.theme = UiSkin.lobby_theme()
 	keys.closed.connect(_close_keys.bind(device))
@@ -201,12 +201,12 @@ func _step_keys(dt: float) -> void:
 		if own is OwnMenus and slots.has(d):
 			area = (own as OwnMenus).area_of(slots[d], slots.values())
 		elif order.size() > 1:
-			area = Rect2(_root.size.x * order.find(d) / order.size(), 0, _root.size.x / order.size(), _root.size.y)
+			area = OwnMenus.tile(area, order.size(), order.find(d))
 		if hud != null and area.end.y > _root.size.y - 2.0:  # (over the player cards)
 			area.size.y -= hud.bottom_inset()
 		var need := keys.get_combined_minimum_size()
 		keys.size = need
-		var k := minf(minf((area.size.x - 16.0) / need.x, maxf(area.size.y * 0.62, minf(area.size.y - 16.0, 300.0)) / need.y), 1.0)
+		var k := minf(minf((area.size.x - 16.0) / need.x, maxf(area.size.y * (0.62 if area.size.y > 640.0 else 0.84), minf(area.size.y - 16.0, 300.0)) / need.y), 1.0)
 		keys.scale = Vector2(k, k)
 		keys.position = Vector2(area.get_center().x - need.x * k * 0.5, area.end.y - need.y * k - 10.0).round()
 		keys.modulate.a = 1.0

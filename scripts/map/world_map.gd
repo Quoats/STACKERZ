@@ -1751,6 +1751,7 @@ func _tick(dt: float) -> void:
 	elif not _mini.menus.is_empty():
 		_mini.close_all()
 	if _mini.everyone_in_one():
+		_place_card(dt)
 		return  # (offline, everyone's in a little menu: the island waits for them)
 	if _menu == null and not _paused and _opening_t <= 0.0:
 		BotBrain.map_signals(self, dt)
@@ -3671,6 +3672,8 @@ func _update_card() -> void:
 					n = m
 			if who != null:
 				break
+	if _opening_t > 0.0:  # (a scene: no card over it)
+		who = null
 	_card_slot = who.slot if who != null else -1
 	if who != null:
 		shown = "%s#%d" % [str(n.id), who.slot]
@@ -3690,7 +3693,7 @@ func _update_card() -> void:
 			var data = Content.json(path)
 			var title := str(data.get("name", "?")) if data is Dictionary else "?"
 			if not unlocked:
-				text = "%s   ???\nLocked" % n.id
+				text = "%s   %s\nLocked" % [n.id, title]
 			else:
 				var s: Dictionary = Session.stats.get(path, {})
 				text = "%s   %s" % [n.id, title]
@@ -3706,10 +3709,10 @@ func _update_card() -> void:
 				for i in 3:
 					_card_medals[i].modulate = Color.WHITE if Session.has_medal(path, i + 1) else Color(0.25, 0.25, 0.3, 0.8)
 		"house":
-			text = str(MapBuilder.HOUSE_NAMES.get(str(n.get("kind", "items")), "House")) if unlocked else "???"
+			text = str(MapBuilder.HOUSE_NAMES.get(str(n.get("kind", "items")), "House")) + ("" if unlocked else "\nLocked")
 			action_text = "Open" if unlocked else ""
 		"minigame":
-			text = "Minigame: %s" % GameHuts.title_of(str(n.get("game", ""))) if unlocked else "???"
+			text = "Minigame: %s" % GameHuts.title_of(str(n.get("game", ""))) + ("" if unlocked else "\nLocked")
 			action_text = "Play" if unlocked else ""
 		"pipe":
 			text = _pipe_label(n) if unlocked else "This pipe is sealed..."
@@ -3899,6 +3902,8 @@ func _place_card(dt := 0.0) -> void:
 				y = panel.position.y - size.y - 8.0
 			else:
 				covered = true
+	if _card_slot >= 0 and _mini.menus.has(_card_slot) and not UiDodge.clear(Rect2(_card_spot.x, _card_spot.y, size.x, size.y), rects):
+		covered = true  # (a small part, its player's own menu filling it: away till that's closed)
 	_card.modulate.a = move_toward(_card.modulate.a, 0.0 if covered else 1.0, maxf(dt, 0.02) * 8.0)
 	if dt > 0.0 and _card.position.distance_to(Vector2(x, y)) > 0.5 and area.grow(4.0).encloses(Rect2(_card.position, size)):
 		var to := _card.position.lerp(Vector2(x, y), 1.0 - exp(-14.0 * dt))  # (slides within its part; into another, at once)

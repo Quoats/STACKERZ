@@ -2,11 +2,12 @@ class_name AwardsView extends Control
 
 ## Draws Awards: the tabs, how much of the tab is done (a bar), the one under the cursor big with what it's for and what
 ## it unlocks, and all of them in a grid (greyed till they're earned or found). It keeps to its player's part of
-## the screen (fit), smaller there, with fewer rows when there's little height.
+## the screen (fit), smaller there, with fewer rows when there's little height; in a small part (three or more players)
+## it's laid out again with small pictures and one tab's name, so the words stay big enough to read.
 
 const CELL := 72
 const GAP := 8
-const WIDTH := (CELL + GAP) * Awards.COLS
+const SMALL := Vector2i(46, 6)  # (the pictures and gaps when it's compact)
 const GREY := Color(0.3, 0.3, 0.36, 0.75)
 
 var menu: Awards
@@ -29,6 +30,8 @@ var _hint_key := ""
 var _rows := 6
 var _first := 0
 var _sig := 0
+var _compact := false
+var _tab_name: Label  # (compact: the tab it's on, all it has room for)
 
 
 func _init(p_menu: Awards) -> void:
@@ -40,6 +43,9 @@ func _init(p_menu: Awards) -> void:
 
 
 func _build() -> void:
+	var cell := SMALL.x if _compact else CELL
+	var gap := SMALL.y if _compact else GAP
+	var wide := (cell + gap) * Awards.COLS
 	_dim = ColorRect.new()
 	_dim.color = Color(0, 0, 0, 0.55)
 	_dim.set_anchors_preset(PRESET_FULL_RECT)
@@ -54,7 +60,7 @@ func _build() -> void:
 
 	var head := HBoxContainer.new()
 	col.add_child(head)
-	var title := UiKit.text(44, _color.lightened(0.3), menu.title())
+	var title := UiKit.text(30 if _compact else 44, _color.lightened(0.3), menu.title())
 	title.size_flags_horizontal = SIZE_EXPAND_FILL
 	head.add_child(title)
 	var close := _chip("Close")
@@ -66,9 +72,20 @@ func _build() -> void:
 	tabs.alignment = FlowContainer.ALIGNMENT_CENTER
 	tabs.add_theme_constant_override("h_separation", 8)
 	tabs.add_theme_constant_override("v_separation", 6)
-	tabs.custom_minimum_size.x = WIDTH
+	tabs.custom_minimum_size.x = wide
 	col.add_child(tabs)
-	for t in Awards.TABS.size():
+	if _compact:
+		var prev := _chip("<")
+		_on_tap(prev, func() -> void: _tap([Vector3(0, 0, InputFrame.PREV)] as Array[Vector3]))
+		tabs.add_child(prev)
+		var here := _chip("")
+		here.custom_minimum_size.x = 240
+		_tab_name = here.get_child(0)
+		tabs.add_child(here)
+		var next := _chip(">")
+		_on_tap(next, func() -> void: _tap([Vector3(0, 0, InputFrame.NEXT)] as Array[Vector3]))
+		tabs.add_child(next)
+	for t in (0 if _compact else Awards.TABS.size()):
 		var box := _chip(Awards.TABS[t][0])
 		_on_tap(box, _tap_tab.bind(t))
 		tabs.add_child(box)
@@ -82,7 +99,7 @@ func _build() -> void:
 	_bar.size_flags_vertical = SIZE_SHRINK_CENTER
 	bar_row.add_child(_bar)
 	_count = UiKit.text(26, Color.GOLD)
-	_count.custom_minimum_size.x = 250
+	_count.custom_minimum_size.x = 220 if _compact else 250
 	bar_row.add_child(_count)
 
 	var detail := PanelContainer.new()
@@ -92,18 +109,18 @@ func _build() -> void:
 	row.add_theme_constant_override("separation", 16)
 	detail.add_child(row)
 	_icon = _picture()
-	_icon.custom_minimum_size = Vector2(112, 112)
+	_icon.custom_minimum_size = Vector2(72, 72) if _compact else Vector2(112, 112)
 	row.add_child(_icon)
 	var words := VBoxContainer.new()
 	words.add_theme_constant_override("separation", 2)
 	row.add_child(words)
 	_group = UiKit.text(20, UiKit.SUB_COLOR)
 	words.add_child(_group)
-	_name = UiKit.text(30, Color.GOLD)
+	_name = UiKit.text(24 if _compact else 30, Color.GOLD)
 	words.add_child(_name)
 	_desc = UiKit.text(22)
 	_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_desc.custom_minimum_size = Vector2(WIDTH - 170, 92)
+	_desc.custom_minimum_size = Vector2(wide - (124 if _compact else 170), 84 if _compact else 92)
 	words.add_child(_desc)
 	_gift = UiKit.text(22, Color(0.75, 0.9, 1.0))
 	words.add_child(_gift)
@@ -112,13 +129,13 @@ func _build() -> void:
 	col.add_child(_more_up)
 	var grid := GridContainer.new()
 	grid.columns = Awards.COLS
-	grid.add_theme_constant_override("h_separation", GAP)
-	grid.add_theme_constant_override("v_separation", GAP)
+	grid.add_theme_constant_override("h_separation", gap)
+	grid.add_theme_constant_override("v_separation", gap)
 	col.add_child(grid)
 	var list := Collectables.list(menu.slot)
 	for k in list.size():
 		var box := PanelContainer.new()
-		box.custom_minimum_size = Vector2(CELL, CELL)
+		box.custom_minimum_size = Vector2(cell, cell)
 		var st := UiKit.box(UiKit.TILE, UiKit.LINE, 2, 10, 4)
 		box.add_theme_stylebox_override("panel", st)
 		var t := _picture()
@@ -165,16 +182,30 @@ func fit(r: Rect2) -> void:
 	set_anchors_preset(PRESET_TOP_LEFT)
 	position = r.position
 	size = r.size
+	var small := minf(size.x / 860.0, size.y / 900.0) < 0.6
+	if small != _compact:
+		_compact = small
+		for c in get_children():
+			remove_child(c)
+			c.queue_free()
+		_tabs.clear()
+		_cells.clear()
+		_hint_key = ""
+		_sig = 0
+		_build()
 
 
 func refresh() -> void:
-	var rows := 6 if size.y >= 800.0 else (4 if size.y >= 560.0 else 3)  # (part of a screen: bigger, not longer)
+	var rows := (3 if size.y < size.x * 1.3 else 5) if _compact else 6 if size.y >= 800.0 else (4 if size.y >= 560.0 else 3)  # (part of a screen: bigger, not longer)
 	var pr := menu.progress()
 	var sig := [menu.tab, menu.sel, pr, rows, Achievements.done.size(), int(menu.entry().get("have", 0))].hash()
 	if sig == _sig:
 		return
 	_sig = sig
 	_rows = rows
+	if _compact:
+		_tab_name.text = str(Awards.TABS[menu.tab][0])
+		_tab_name.add_theme_color_override("font_color", Color.GOLD)
 	for t in _tabs.size():
 		var on := t == menu.tab
 		var st := _tabs[t].get_theme_stylebox("panel") as StyleBoxFlat

@@ -1820,6 +1820,16 @@ func _unlock_tests() -> void:
 		return n
 	check(grey.call(str(next.id)) > 0 and grey.call(str(first.id)) == 0 and (map_node._places[str(next.id)].label as Label3D).text == "?",
 		"a level not open yet is all grey, its name a ? (%d parts); an open one's in colour" % grey.call(str(next.id)))
+	var lp: MapPlayer = map_node.players[0]
+	var lp_at := lp.global_position
+	lp.global_position = md.cell_top(md.node_cell(next)) + Vector3(0, MapPlayer.FEET, 0)
+	lp.velocity = Vector3.ZERO
+	await ticks(8)
+	var its_name := str((Content.json(str(next.level)) as Dictionary).get("name", ""))
+	check(its_name != "" and str(map_node._card_label.text).contains(its_name) and str(map_node._card_label.text).contains("Locked"),
+		"a locked level's card still says its title (%s)" % str(map_node._card_label.text).replace("\n", " / "))
+	lp.global_position = lp_at
+	await ticks(3)
 	check(MapBuilder.path_colour(next, false).s < 0.12 and MapBuilder.path_colour(next, true).s > 0.2, "...and so is the way to it")
 	Session.stats[str(first.level)] = {"clears": 1}
 	Session.map_return = {"map": "res://maps/world_1.json", "node": str(first.id), "first": true}
@@ -3618,6 +3628,16 @@ func _pet_grab_tests(q: MapPlayer) -> void:
 			rb_same = rb_same and (rb_new[rb_i] as Node3D).global_position.distance_to(rb_at[rb_i]) < 0.001
 		check(rb_same, "changing a hat or costume leaves the pets where they are")
 	var spot_area := Rect2(960, 0, 960, 1080)
+	for n in range(2, 9):  # (the menus' tiles, and each split view's: apart, on the screen, none a sliver)
+		var full := Rect2(0, 0, 1600, 900)
+		var tiles: Array = range(n).map(func(i: int) -> Rect2: return OwnMenus.tile(full, n, i))
+		var parts: Array = range(n).map(func(i: int) -> Rect2: return MapSplit.cell(n, i, full.size))
+		for set_: Array in [tiles, parts]:
+			var ok := set_.all(func(r: Rect2) -> bool: return full.grow(0.5).encloses(r) and minf(r.size.x / 1240.0, r.size.y / 880.0) > 0.3)
+			for i in n:
+				for j in i:
+					ok = ok and not (set_[i] as Rect2).grow(-0.5).intersects(set_[j])
+			check(ok, "%d players: a fair part of the screen each (%s)" % [n, set_[n - 1]])
 	var spot_menu: Array[Rect2] = [Rect2(1150, 560, 600, 430)]
 	var clear_spot: Vector3 = WORLD_MAP.card_spot(Vector2(420, 150), spot_area, [] as Array[Rect2], 90.0)
 	var spot: Vector3 = WORLD_MAP.card_spot(Vector2(420, 150), spot_area, spot_menu, 90.0)

@@ -50,6 +50,7 @@ var crowd := 1.0            # how much smaller everyone's menus are when too man
 var target_center := NAN    # where MiniPause wants its middle, so open menus don't cover each other
 var _center := NAN
 var _crowd_now := 1.0
+var part := Rect2()         # splitscreen: its player's part of the screen, which it keeps to (none: the whole screen)
 var _down := false          # P7 to P12 have their cards along the top, so theirs hangs down
 
 
@@ -79,7 +80,7 @@ func _init(p_hud, p_slot: int, p_color: Color, p_hold: int, p_full_ok: bool) -> 
 	_style.bg_color = Color(0.04, 0.05, 0.1, 0.72)  # (see-through: the world shows behind it; the text is outlined)
 	_style.shadow_size = 12
 	_style.set_content_margin_all(12)
-	_set_direction(p_hud.mini_from_top(p_slot))
+	_set_direction(_from_top())
 	add_theme_stylebox_override("panel", _style)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 4)
@@ -228,7 +229,7 @@ func _process(dt: float) -> void:
 	if team != _team_shown:
 		_team_shown = team
 		queue_redraw()
-	if _hud.mini_from_top(slot) != _down:  # (the rows were rebalanced under it)
+	if _from_top() != _down:  # (the rows were rebalanced under it)
 		_set_direction(not _down)
 	var k := card_scale()
 	custom_minimum_size.x = maxf(card.size.x / k, MIN_WIDTH)
@@ -266,7 +267,20 @@ func _draw() -> void:
 
 ## How big the card is drawn (never below MIN_SCALE).
 func card_scale() -> float:
-	return clampf(_hud.mini_scale(slot), MIN_SCALE, MAX_SCALE)
+	var k := clampf(_hud.mini_scale(slot), MIN_SCALE, MAX_SCALE)
+	if part.has_area() and size.x > 1.0 and size.y > 1.0:  # (no wider than its part, no taller than the room there)
+		var card: Rect2 = _hud.mini_anchor(slot)
+		var room := part.end.y - card.end.y if _down else card.position.y - part.position.y
+		k = minf(k, minf((part.size.x - 12.0) / size.x, maxf(room - 4.0, 80.0) / size.y))
+	return k
+
+
+## Does it hang down from its card? In a part of its own: whichever way there's more room.
+func _from_top() -> bool:
+	if not part.has_area():
+		return _hud.mini_from_top(slot)
+	var card: Rect2 = _hud.mini_anchor(slot)
+	return part.end.y - card.end.y > card.position.y - part.position.y
 
 
 ## Full size on screen at crowd scale `f` (what MiniPause lays out with).
@@ -277,8 +291,9 @@ func footprint(f: float) -> Vector2:
 ## Straight over its card, kept on screen.
 func desired_center(f := -1.0) -> float:
 	var half := footprint(crowd if f < 0.0 else f).x * 0.5
-	var screen: Vector2 = _hud.mini_screen()
-	return clampf(_hud.mini_anchor(slot).get_center().x, half + 4.0, maxf(screen.x - half - 4.0, half + 4.0))
+	var area := part if part.has_area() else Rect2(Vector2.ZERO, _hud.mini_screen())
+	var least := area.position.x + half + 4.0
+	return clampf(_hud.mini_anchor(slot).get_center().x, least, maxf(area.end.x - half - 4.0, least))
 
 
 ## Where the top of it is, and its bottom (on the card), at crowd scale `f`.

@@ -148,6 +148,7 @@ var enabled := false           # a normal level (not a minigame / editor playtes
 var _trails: Dictionary = {}   # slot -> PackedVector2Array (feet positions, newest last)
 var _lines: Dictionary = {}    # slot -> Array[Sprout]
 var _cheered := false
+var _still: Dictionary = {}   # slot -> seconds since the leader last went anywhere
 
 
 func _init(p_world: World) -> void:
@@ -287,9 +288,12 @@ func _process(delta: float) -> void:
 		# (In the water it grows with swimming up and down too.)
 		if trail.is_empty() or absf(trail[trail.size() - 1].x - feet.x) > STEP or p.in_water and trail[trail.size() - 1].distance_to(feet) > STEP * 2.0:
 			trail.append(feet)
+			_still[p.slot] = 0.0
 			if trail.size() > TRAIL:
 				trail = trail.slice(trail.size() - TRAIL)
 		_trails[p.slot] = trail
+		_still[p.slot] = float(_still.get(p.slot, 0.0)) + delta
+		var rest: bool = p.grounded and float(_still[p.slot]) > 0.25
 		var small := 0.9 if line.size() <= CROWD else 0.75
 		var in_lane := [0, 0, 0]  # (each lane a single file of its own, up behind the leader)
 		for s: Sprout in line:
@@ -304,7 +308,25 @@ func _process(delta: float) -> void:
 				goal.x = feet.x - p.facing * CLEAR * (i + 1)
 			var big := GOLDEN_SCALE if golden(s.variant) else 1.0
 			s.sprite.scale = Vector2(small, small) * big
+			if rest and not p.in_water:  # (their leader's stood still: nobody hangs in the air where a jump went over)
+				goal.y = _ground_under(goal, feet)
 			s.follow(_in_its_lane(s, goal), delta, cheering)
+
+
+## The ground under a spot on the trail that's in the air: the first floor below it, or (none near, or the leader's on
+## something moving) no higher than the leader's feet.
+func _ground_under(goal: Vector2, feet: Vector2) -> float:
+	var level: Level = world.level
+	if level == null:
+		return goal.y
+	if level.can_stand_at(feet + Vector2(0, 4.0)):
+		var c := Level.cell_of(goal + Vector2(0, -2.0))
+		for k in 9:
+			if level.in_water(Vector2(goal.x, (c.y + k + 0.5) * Level.TILE)):
+				return (c.y + k + 0.5) * Level.TILE
+			if level.can_stand_at(Vector2(goal.x, (c.y + k + 0.5) * Level.TILE)):
+				return maxf(goal.y, float(c.y + k) * Level.TILE)
+	return maxf(goal.y, feet.y)
 
 
 ## A pet's spot on the trail, moved into its lane: up in the air, afloat, or under the water.

@@ -26,7 +26,10 @@ func _ready() -> void:
 	var split := OS.get_cmdline_user_args().has("--only=split")
 	if split:
 		Session.settings["teams"] = true
-	for i in (2 if split else 4):
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--players="):
+			many = int(a.get_slice("=", 1))
+	for i in (many if many > 0 else (2 if split else 4)):
 		Session.roster.append({slot = i, device = 100 + i, color = i})
 	Session.faith["fruit"] = 5
 	Session.faith["scrolls"] = {"res://maps/world_1.json": 3}
@@ -48,6 +51,7 @@ func _ready() -> void:
 			get_tree().quit()
 
 
+var many := 0  # (`--players=N`: that many, each at a level of their own on the island)
 var lake_i := -1
 
 
@@ -68,6 +72,13 @@ func _go(map: bool) -> void:
 			if e.position.distance_to(world.players[0].position) < 4000.0:
 				e.position.y -= 6000.0
 	t = 0
+	if many > 0:
+		mode = 6
+		if map:
+			var spots: Array = world.map.nodes.filter(func(n: Dictionary) -> bool: return str(n.type) in ["level", "house", "minigame"])
+			for i in many:
+				world.players[i].global_position = world.map.cell_top(world.map.node_cell(spots[i])) + Vector3(0.0, 1.0, 1.2)
+		return
 	if world.players.size() == 2:
 		mode = 6
 		world.players[1].global_position += Vector3(22, 3, -14)
@@ -302,19 +313,35 @@ func _unhandled_key_input(e: InputEvent) -> void:
 					break
 			_go(true)
 		KEY_W:  # (a house's game and the Achievements menu at once, each in their part)
+			var again: bool = not world._own.menus.is_empty()
 			world._own.close_all()
-			world._own.open(MapMenus.house_game("slots", world, 0))
-			world._own.open(Awards.new(world, 1))
+			if again:  # (pressed again: everyone's little pause menu or inventory, with their level cards up)
+				for i in world.players.size():
+					world._mini.open(i, "pause" if i % 2 == 0 else "inv")
+				return
+			for i in world.players.size():
+				if i % 2 == 1:
+					world._own.open(Awards.new(world, i))
+				elif on_map:
+					world._own.open(MapMenus.house_game(["slots", "items", "lives", "slots"][i / 2 % 4], world, i))
+				else:
+					world._own.open(Awards.new(world, i))
 		KEY_A:  # (two pads typing in the chat)
-			InputHub.test_pads.assign([40, 41])
-			for i in 2:
-				world._devices[i] = 40 + i
 			world._own.close_all()
-			Chat.open(40)
-			Chat.open(41)
-		KEY_E:  # (the lobby)
+			world._mini.close_all()
+			InputHub.test_pads.assign(range(40, 40 + world.players.size()))
+			for i in world.players.size():
+				world._devices[i] = 40 + i
+				Session.roster[i].device = 40 + i
+				Chat.open(40 + i)
+		KEY_E:  # (on the island: the maps screen; in a level: the lobby, then P1's inventory there)
+			if on_map:
+				world.add_child(MapScreen.new(world))
+				return
+			if get_tree().current_scene.has_method("_open_lobby_inventory"):
+				get_tree().current_scene._open_lobby_inventory(0)
+				return
 			world.queue_free()
-			Net.lobby.clear()
 			get_tree().change_scene_to_file("res://scenes/lobby.tscn")
 		KEY_Z:  # (the trails from high up, over the next place on each press)
 			var tm: MapData = world.map

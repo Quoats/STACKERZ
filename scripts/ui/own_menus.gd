@@ -90,7 +90,7 @@ func _draw(slot: int) -> void:
 
 
 ## Where `slot`'s menu goes: their part of the screen in splitscreen; on a screen they share with someone else here, half
-## of it (P1's on the left), a column each once more are open; clear of the splitscreen's minimap.
+## of it (P1's on the left), a tile each of a grid once more are open (tile); clear of the splitscreen's minimap.
 ## (`busy`: who has something open to place side by side, the menus unless told: Chat's on-screen keys.)
 func area_of(slot: int, busy: Array = menus.keys()) -> Rect2:
 	var rect := Rect2(Vector2.ZERO, host.hud.mini_screen())
@@ -107,7 +107,7 @@ func area_of(slot: int, busy: Array = menus.keys()) -> Rect2:
 		var open_: Array[int] = here.filter(func(s: int) -> bool: return busy.has(s))
 		var n := maxi(open_.size(), 2)
 		var col := maxi(open_.find(slot), 0) if open_.size() > 1 else (0 if slot == here[0] else 1)
-		rect = Rect2(rect.position.x + rect.size.x * col / n, rect.position.y, rect.size.x / n, rect.size.y)
+		rect = tile(rect, n, col)
 	if host.has_method(&"minimap_rect"):
 		var mm: Rect2 = host.minimap_rect()
 		if mm.size.x > 1.0 and rect.intersects(mm):
@@ -121,6 +121,22 @@ func area_of(slot: int, busy: Array = menus.keys()) -> Rect2:
 			if best.size.x > 1.0:
 				rect = best
 	return rect
+
+
+## Tile `i` of `n` in `rect`: the grid whose tiles show a menu (about square, laid out small) biggest, a short last row's spread wide.
+static func tile(rect: Rect2, n: int, i: int) -> Rect2:
+	var cols := n
+	var best := 0.0
+	for c in range(n, 0, -1):
+		var k := minf(rect.size.x / c / 900.0, rect.size.y / ceili(float(n) / c) / 880.0)
+		if k > best * 1.01 and (n > 2 or c == 2):
+			best = k
+			cols = c
+	var rows := ceili(float(n) / cols)
+	var row := i / cols
+	var in_row := cols if row < rows - 1 else n - cols * (rows - 1)
+	var size := Vector2(rect.size.x / in_row, rect.size.y / rows)
+	return Rect2(rect.position + Vector2(size.x * (i % cols), size.y * row), size)
 
 
 func close(slot: int) -> void:

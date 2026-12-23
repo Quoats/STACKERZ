@@ -108,6 +108,10 @@ func _build() -> void:
 		_keys.append(row)
 	var help := UiKit.text(20, UiKit.HINT_COLOR)
 	help.text = "Jump: type   Back: delete (nothing typed: close)   Spin: space   Pause: send" if chat else "Stick: pick a key   Jump: type   Back: delete   Pause: done        Keyboard: just type, Enter"
+	if chat:  # (two lines: no wider than the keys, so they're as big as they can be in a small part of the screen)
+		help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		help.custom_minimum_size = Vector2(560, 56)
 	col.add_child(help)
 
 

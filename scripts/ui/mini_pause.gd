@@ -24,7 +24,7 @@ var menus: Dictionary = {}   # slot -> {menu, kind: "pause" / "inv", page: "main
 
 const INV_ROWS := ["Colour", "Hat", "Costume", "Trail"]
 const NOTE := "Star or put on things in the full inventory to switch between them here"
-const NOTE_ALL := "Everything you have. Star things in the full inventory to see just those here"
+const NOTE_ALL := "Everything you have. Star things in the\nfull inventory to see just those here"
 const KIND_OF_ROW: Array[String] = ["look", "hat", "costume", "trail"]
 ## A costume's little picture: shoulders to thighs, so the outfit fills it (a whole figure is too small to see in a
 ## row), drawn taller than a row's other pictures (`scale`).
@@ -110,6 +110,9 @@ func arrange() -> void:
 			live.append(d.menu)
 	if live.is_empty():
 		return
+	var split: Variant = host.get("split")
+	for m in live:
+		m.part = host.view_rect(m.slot) if split is MapSplit and split.active and split.sites.size() > 1 else Rect2()
 	var screen: Vector2 = host.hud.mini_screen()
 	var f := 1.0
 	var lefts: Array[float] = []

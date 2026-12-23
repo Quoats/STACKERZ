@@ -2421,6 +2421,13 @@ func _swim_tests(sandbox: int) -> void:
 	check(absf(pets[0].position.y - (g_y - Followers.SKY_H)) < 8.0 and absf(pets[1].position.y - g_y) < 6.0 and absf(pets[2].position.y - g_y) < 6.0,
 		"2D pets: the winged one flies a lane above, the others are on the ground (%s)" % [pets.map(func(q: Node2D) -> int: return roundi(q.position.y - g_y))])
 	check(absf(pets[0].position.x - pets[1].position.x) < 4.0 and absf(pets[2].position.x - pets[1].position.x) > 20.0, "...each lane its own file")
+	cur[0] = Vector3(1, 0, InputFrame.JUMP)  # (a jump along, then stood still: they land too)
+	await ticks(45)
+	cur[0] = Vector3.ZERO
+	await ticks(90)
+	g_y = p(0).position.y + Tuning.FEET_Y
+	check(p(0).grounded and absf(pets[1].position.y - g_y) < 6.0 and absf(pets[2].position.y - g_y) < 6.0 and pets[0].position.y < g_y - 60.0,
+		"...after a jump the ones on the ground come down with you (%s)" % [pets.map(func(q: Node2D) -> int: return roundi(q.position.y - g_y))])
 	p(0).place(Vector2(9.0 * Level.TILE, 7.0 * Level.TILE), false)
 	cur[0] = Vector3(1, 0, 0)
 	await ticks(100)
