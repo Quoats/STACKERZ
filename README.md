@@ -2920,3 +2920,13 @@ are saved in the progress file's "achievements" section.
 - Safer updates: from this version on, the Windows game checks that a downloaded update is exactly the one released before installing it.
 - Less work each frame on the islands: menu counters, worn power-ups and mounts are only updated when they need to be.
 - The islands' chapel sign only mentions praying when the experimental update is on.
+
+## v133 notes
+
+- **Lucky Slots** are casinos now: a giant slot machine, a neon tower, a gold palace or a saloon, by the world's theme. Inside is a real slot machine: pull the lever, stop three reels of symbols, and see what each match pays.
+- **Item Houses** are eight themed stands, each with its own keeper. Look inside nine mystery chests, watch them shuffle, then pick three.
+- **1-UP Houses** are heart cottages and card pavilions. Turn over heart cards: the first three alike win that many lives.
+- The house doors in 2D levels have matching new fronts and the same new screens.
+- The islands' paths are a glowing, drifting haze that follows the ground, and their colours blend where they cross.
+- Names and signs in the 3D world use a sharper, bolder font.
+- Shopkeepers, guides and stand keepers turn a little toward the nearest player.
