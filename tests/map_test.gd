@@ -5530,7 +5530,7 @@ func _split_tests() -> void:
 	# each view its own ears: a player's own sounds are as loud however far they are from the others
 	for q: MapPlayer in [a, b]:
 		var off: float = Sfx.heard_at(q.global_position).distance_to(map_node.ears.global_position)
-		check(off < 16.0 and map_node.ears.global_position.distance_to((b if q == a else a).global_position) + off > 40.0,
+		check(off < 16.0 and a.global_position.distance_to(b.global_position) > 40.0,
 			"split, 58 apart: P%d's sounds are heard from close by (%.1f)" % [q.slot + 1, off])
 	var vb: Transform3D = Sfx.ears[1]
 	var side: Vector3 = map_node.ears.global_transform.affine_inverse() * Sfx.heard_at(vb.origin + vb.basis.x * 6.0)

@@ -1,7 +1,7 @@
 class_name WheelInput extends RefCounted
 
 ## The radial wheels, as a device reads (InputHub.read). In play, holding a wheel's button opens it on this
-## machine (PowerWheel draws it); the stick (or the mouse, or a finger dragged off the touch button) aims at
+## machine (PowerWheel draws it); either stick (or the mouse, or a finger dragged off the touch button) aims at
 ## a slice, and letting go sends the pick once, as input, so every machine acts on it on the same tick:
 ##   "power" (Storage): your stored power-ups - the pick swaps with the one you hold (Session.swap_stored).
 ##       A quick tap still presses Storage, on the let-go, for one tick: the inventory opens as it always did.
@@ -80,9 +80,7 @@ static func filter(device: int, v: Vector3) -> Vector3:
 			s.phase = "open"
 		if str(s.phase) != "open":
 			return Vector3(v.x, v.y, b)
-		var stick := Vector2(v.x, v.y)
-		if stick.length() >= AIM_MIN:
-			s.aim = stick
+		_aim(s, Vector2(v.x, v.y), _right_stick(device))
 		_pick(s)
 		return Vector3(0.0, 0.0, b & ~STILL)
 	_st.erase(device)
@@ -97,6 +95,30 @@ static func filter(device: int, v: Vector3) -> Vector3:
 			"dance": b |= (DANCE_BASE + sel) << InputFrame.SWAP_SHIFT
 			"bots": b |= BOT_BITS[sel]
 	return Vector3(0.0, 0.0, b & ~STILL)  # (the stick was aiming, not walking)
+
+
+## Aims `s` with either stick: both pushed, the one pushed last (so you can run with one and pick with the other).
+static func _aim(s: Dictionary, left: Vector2, right: Vector2) -> void:
+	var l := left.length() >= AIM_MIN
+	var r := right.length() >= AIM_MIN
+	if l and r:
+		if not bool(s.get("r", false)):
+			s.right = true
+		elif not bool(s.get("l", false)):
+			s.right = false
+	elif l or r:
+		s.right = r
+	s.l = l
+	s.r = r
+	if l or r:
+		s.aim = right if bool(s.right) else left
+
+
+## A pad's right stick. (Not a touch screen's, which is a finger turning the camera, nor a Wii Remote's, which is its tilt.)
+static func _right_stick(device: int) -> Vector2:
+	if Bindings.is_keyboard(device) or device == TouchPad.DEVICE or WiimoteBridge.is_virtual(device):
+		return Vector2.ZERO
+	return InputHub.shaped(InputHub.raw_stick(device, true), InputHub.deadzone(true, false))
 
 
 static func _pick(s: Dictionary) -> void:

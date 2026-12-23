@@ -3631,6 +3631,31 @@ func _wheel_tests() -> void:
 	got = await _hold_wheel(bp, JOY_BUTTON_DPAD_UP, Vector2(0, -1))
 	check(got[0] == "dance" and InputFrame.make(0, 0, 0, int(got[1])).swap == WheelInput.DANCE_BASE,
 		"the dance wheel's pick goes out as the frame's wheel value (%s)" % got[0])
+	# either stick picks: the right one alone, and while the left's held running (the one pushed last)
+	_pad_stick(bp, Vector2(0, 1))
+	await ticks(1)
+	got = await _hold_wheel(bp, JOY_BUTTON_DPAD_DOWN, Vector2.ZERO)
+	var by_right := InputFrame.make(0, 0, 0, int(got[1])).just(InputFrame.SIG_STACK) or InputFrame.make(0, 0, 0, int(got[1])).just(InputFrame.SIG_THROW)
+	_pad_stick(bp, Vector2.ZERO)
+	_pad_button(bp, JOY_BUTTON_DPAD_UP, true)
+	await ticks(1)
+	WheelInput.filter(bp, Vector3(1, 0, 0))
+	OS.delay_msec(WheelInput.OTHER_MS + 20)
+	WheelInput.filter(bp, Vector3(1, 0, 0))
+	var by_left := WheelInput.selected(bp)
+	_pad_stick(bp, Vector2(0, -1))
+	await ticks(1)
+	var held := WheelInput.filter(bp, Vector3(1, 0, 0))
+	var then_right := WheelInput.selected(bp)
+	_pad_stick(bp, Vector2.ZERO)
+	await ticks(1)
+	WheelInput.filter(bp, Vector3.ZERO)
+	var kept := WheelInput.selected(bp)
+	_pad_button(bp, JOY_BUTTON_DPAD_UP, false)
+	await ticks(1)
+	WheelInput.filter(bp, Vector3.ZERO)
+	check(by_right and by_left == WheelInput.slice_at(Vector2(1, 0), WheelInput.DANCES.size()) and then_right == 0 and kept == 0 and held.x == 0.0,
+		"either stick picks on a wheel, the one pushed last (right alone %s; left %d, then right %d, let go %d)" % [by_right, by_left, then_right, kept])
 	# a dance by hand: on from the input, off again as soon as you move
 	await ticks(30)
 	press(0, (WheelInput.DANCE_BASE + 1) << InputFrame.SWAP_SHIFT)
@@ -3675,6 +3700,15 @@ func _hold_wheel(device: int, button: int, aim: Vector2) -> Array:
 	_pad_button(device, button, false)
 	await ticks(1)
 	return [opened, int(WheelInput.filter(device, Vector3(aim.x, aim.y, 0)).z)]
+
+
+func _pad_stick(device: int, v: Vector2) -> void:  # (the right one)
+	for a: Array in [[JOY_AXIS_RIGHT_X, v.x], [JOY_AXIS_RIGHT_Y, v.y]]:
+		var m := InputEventJoypadMotion.new()
+		m.device = device
+		m.axis = a[0]
+		m.axis_value = a[1]
+		Input.parse_input_event(m)
 
 
 func _pad_button(device: int, b: int, down: bool) -> void:
