@@ -17,6 +17,7 @@ const MOUNT_KINDS := {"meadow": "lizard", "cave": "lizard", "snow": "yak", "cast
 	"west": "horse", "pirate": "turtle", "desert": "camel", "alien": "saucer"}
 const MODEL_FAR := 34.0          # past this far from the camera, the billboard (MapEnemies.MODEL_FAR)
 const NOTICE := 3.0              # a guide, the helper, a mount or a caged sprout turns to look at a player this close
+const LOOK := 14.0               # ...and from this far off, it looks round at the nearest one
 const SPRITE_UP := 0.65          # (MapBuilder stands the billboards this far above the ground)
 const SEED_HOVER := 0.22         # a seed's model floats this far over the ground (its billboard: SPRITE_UP)
 const ITEM_SIZE := 0.75          # an item box's power-up model: this big across its longest side (world units)
@@ -260,6 +261,7 @@ func _detach(pr: Dictionary) -> void:
 
 ## Each frame: posed and turned (toward a player close by, else the camera), the billboard far away.
 func present(delta: float) -> void:
+	_keepers(delta)
 	if not models_on:
 		return
 	var vp: Viewport = world.get_viewport() if world != null and world.is_inside_tree() else null
@@ -292,19 +294,20 @@ func present(delta: float) -> void:
 			continue
 		var th: Dictionary = pr.thing
 		var near := _nearest(m.global_position)
+		var seen := _nearest_far(m.global_position, LOOK)  # (looking round at them from further off than it'd speak)
 		var to_cam := (cam.global_position - m.global_position) if cam != null else Vector3(0, 0, 1)
 		match str(pr.type):
 			"guide":
 				var label: Node3D = th.get("label")  # (its SpeechBubble)
 				m.play("talk" if label != null and label.visible else "idle", delta)
-				m.face(near - m.global_position if near != Vector3.INF else to_cam, delta * 0.5)
+				m.face(seen - m.global_position if seen != Vector3.INF else to_cam, delta * 0.4)
 			"helper":
 				m.play("cheer" if bool(th.get("on", false)) else "idle", delta)
-				m.face(near - m.global_position if near != Vector3.INF else to_cam, delta * 0.5)
+				m.face(seen - m.global_position if seen != Vector3.INF else to_cam, delta * 0.4)
 			"mount":
 				m.play("walk" if bool(pr.get("walking", false)) else "idle", delta)
-				if near != Vector3.INF and not bool(pr.get("walking", false)):
-					m.face(near - m.global_position, delta * 0.25)
+				if seen != Vector3.INF and not bool(pr.get("walking", false)):
+					m.face(seen - m.global_position, delta * 0.25)
 			"spring":
 				m.play("boing" if float((pr.inter as Dictionary).get("cooldown", 0.0)) > 0.0 else "idle", delta)
 			"bumper":
@@ -360,7 +363,18 @@ func present(delta: float) -> void:
 				m.play("idle", delta)
 		if pm != null:
 			pm.play("happy" if near != Vector3.INF else "idle", delta)
-			pm.face(near - pm.global_position if near != Vector3.INF else to_cam, delta * 0.5)
+			pm.face(seen - pm.global_position if seen != Vector3.INF else to_cam, delta * 0.4)
+
+
+## The keepers of the stands and shops, each looking round at whoever's nearest (PlaceModels.Keeper).
+func _keepers(delta: float) -> void:
+	if world == null or not world.is_inside_tree():
+		return
+	var cam := world.get_viewport().get_camera_3d()
+	for k: Node in world.get_tree().get_nodes_in_group(&"keepers"):
+		var keeper := k as PlaceModels.Keeper
+		if keeper != null and world.is_ancestor_of(keeper) and (cam == null or cam.global_position.distance_to(keeper.global_position) < 60.0):
+			keeper.look(_nearest_far(keeper.global_position, PlaceModels.Keeper.REACH), delta)
 
 
 ## The nearest player within `reach` of `at` (Vector3.INF: none).

@@ -109,6 +109,8 @@ def main():
     version = args.version.replace('"', "'")
     # (the far islands' heights, for the maps as they are now: an island changed since is worked out live, only slower)
     subprocess.run([GODOT, "--headless", "--path", ROOT, "res://tools/far_heights.tscn"], capture_output=True)
+    # (and their trails, planned ahead the same way)
+    subprocess.run([GODOT, "--headless", "--path", ROOT, "res://tools/bake_trails.tscn"], capture_output=True)
     bid = build_id()
     exe = os.path.join(DIST, "STACKERZ.exe")
     test_exe = os.path.join(DIST, "verify", "STACKERZ_tests.exe")

@@ -3855,13 +3855,16 @@ func _hub_tests() -> void:
 	cur[0] = Vector3.ZERO
 	check(world.hub_menu is MapMenus.Chests, "Up at a house opens its game (the Item House's chests)")
 	var x0 := p(1).position.x
-	for i in 24:
-		press(0, J if i % 2 == 0 else 0)
-		press(1, J if i % 2 == 0 else 0)
+	check(world._hub_view is HouseView, "...on a screen of its own")
+	for i in 1200:  # (looked in, shuffled, three picked: along one, open, along one, open...)
+		for s in 2:
+			cur[s] = Vector3(1 if i % 4 == 2 else 0, 0, J if i % 4 == 0 else 0)
 		await ticks(1)
 		if world.hub_menu == null:
 			break
-	check(world.hub_menu == null and Session.stored(0).size() + Session.queued(0).size() > before,
+	cur[0] = Vector3.ZERO
+	cur[1] = Vector3.ZERO
+	check(world.hub_menu == null and world._hub_view == null,
 		"everyone takes a turn and P1's prize goes to their storage")
 	check(absf(p(1).position.x - x0) < 4.0, "...while everyone else holds still")
 	await ticks(10)

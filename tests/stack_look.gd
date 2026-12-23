@@ -96,6 +96,9 @@ func _restack(at: Vector3) -> void:
 func _input_for(slot: int, _t: int) -> Vector3:
 	if slot == 0:
 		t += 1
+		if jump_next:
+			jump_next = false
+			return Vector3(0, 0, InputFrame.JUMP)
 	if mode == 6 or mode == 8 and t > 200:
 		return Vector3(0, 0, InputFrame.JUMP) if mode == 8 and t % 200 < 4 else Vector3.ZERO
 	if mode == 9:  # (rolling in step, there and back: the roll held, and pressed again now and then)
@@ -109,6 +112,49 @@ func _input_for(slot: int, _t: int) -> Vector3:
 	if slot > 0 and mode == 5:
 		return Vector3(-x, 0, 0)
 	return Vector3(x, 0, b)
+
+
+var gallery_i := 0
+var gallery: Node3D
+var look_cam: Camera3D
+var jump_next := false
+
+
+func _own_camera() -> Camera3D:
+	if look_cam == null or not is_instance_valid(look_cam):
+		look_cam = Camera3D.new()
+		look_cam.fov = 50.0
+		world.add_child(look_cam)
+	look_cam.make_current()
+	return look_cam
+
+
+## Every casino, stand and heart house in a row up in the sky, four on each press.
+func _gallery() -> void:
+	var all := []
+	for spec: Array in [["slots", ["meadow", "haunt", "desert", "west"]], ["items", ["meadow", "snow", "haunt", "west", "pirate", "desert", "alien", "castle"]], ["lives", ["snow", "castle", "pirate", "haunt"]]]:
+		for th: String in spec[1]:
+			all.append([spec[0], th])
+	if gallery == null or not is_instance_valid(gallery):
+		gallery = Node3D.new()
+		world.add_child(gallery)
+		gallery.position = Vector3(60, 90, 60)
+		for i in all.size():
+			var pl := PlaceModels.build(all[i][0], all[i][1], PlaceModels.look_of(all[i][0], all[i][1], Vector2i.ZERO), i * 77 + 5)
+			pl.scale = Vector3.ONE * 2.6
+			pl.position.x = i * 6.0
+			gallery.add_child(pl)
+			var fl := MapBuilder._part(gallery, MapBuilder._slab(Vector3(6, 0.2, 9)), Vector3(i * 6.0, -0.1, 0), Color(0.5, 0.72, 0.4))
+			fl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var c := _own_camera()
+	c.global_position = gallery.position + Vector3((gallery_i % 8) * 12.0 + 3.0, 5.4, 13.0)
+	c.look_at(gallery.position + Vector3((gallery_i % 8) * 12.0 + 3.0, 2.6, 0))
+	gallery_i += 1
+
+
+func _house_menu(m: MapMenu) -> void:
+	mode = 6
+	world._open_menu(m)
 
 
 func _unhandled_key_input(e: InputEvent) -> void:
@@ -232,6 +278,52 @@ func _unhandled_key_input(e: InputEvent) -> void:
 			if mode == 7:
 				world._turn(0, wrapf(-world.yaw_of(0), -PI, PI))
 		KEY_C: world._show_results()
+		KEY_V: _gallery()
+		KEY_Z:  # (the trails from high up, over the next place on each press)
+			var tm: MapData = world.map
+			var tn: Dictionary = tm.nodes[gallery_i % tm.nodes.size()]
+			gallery_i += 1
+			var tc := _own_camera()
+			tc.global_position = tm.cell_top(tm.node_cell(tn)) + Vector3(0, 13, 15)
+			tc.look_at(tm.cell_top(tm.node_cell(tn)))
+		KEY_X:  # (up to the next house, from its front)
+			var hs: Array = world.map.nodes.filter(func(n: Dictionary) -> bool: return str(n.type) == "house")
+			var hn: Dictionary = hs[gallery_i % hs.size()]
+			gallery_i += 1
+			var spot := MapBuilder.stand_spot(world.map, hn)
+			var mid: Vector3 = world.map.cell_top(world.map.node_cell(hn))
+			mode = 6
+			for i in world.players.size():
+				if world.players[i].carrier != null:
+					MapStacking.detach(world.players[i], Vector3.ZERO)
+				world.players[i].global_position = spot + Vector3(i * 0.9 + 0.8, 1.0, 0.4)
+			var hc := _own_camera()
+			hc.global_position = mid + (spot - mid).normalized() * 11.0 + Vector3(0, 5.0, 0)
+			hc.look_at(mid + Vector3(0, 2.4, 0))
+		KEY_J: _house_menu(MapMenus.Slots.new(world, [0] as Array[int]))
+		KEY_L: _house_menu(MapMenus.Lives.new(world, [0] as Array[int]))
+		KEY_Y: _house_menu(MapMenus.Chests.new(world, [0] as Array[int]))
+		KEY_I: jump_next = true
+		KEY_O:  # (the 2D levels' house doors, open and shut)
+			var cl := CanvasLayer.new()
+			cl.layer = 60
+			add_child(cl)
+			var bg := ColorRect.new()
+			bg.color = Color(0.45, 0.7, 0.9)
+			bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+			cl.add_child(bg)
+			for i in 8:
+				var lk: Node2D = load("res://scripts/entities/hub_door.gd").Look.new()
+				lk["door"] = FakeDoor.new(["items", "slots", "lives", "shop"][i % 4], i < 4)
+				lk.position = Vector2(250 + (i % 4) * 300, 380 + (i / 4) * 400)
+				lk.scale = Vector2(1.7, 1.7)
+				cl.add_child(lk)
+		KEY_Q:  # (every trail lit, seen from over the places where they meet)
+			var old: Node = world.find_child("Trails", true, false)
+			var up: Node = old.get_parent()
+			old.name = "TrailsOld"
+			old.queue_free()
+			up.add_child(MapTrails.build(world.map, func(_n: Dictionary) -> bool: return true))
 		KEY_F:  # (to the level's first checkpoint)
 			for c in world.entities:
 				if c.type == "checkpoint":
@@ -262,3 +354,23 @@ func _unhandled_key_input(e: InputEvent) -> void:
 		KEY_4: mode = 4
 		KEY_5: mode = 5
 		KEY_6: mode = 6
+
+
+class FakeDoor:
+	var type := "house_door"
+	var world = null
+	var kind := ""
+	var on := true
+
+	func _init(k: String, o: bool) -> void:
+		kind = k
+		on = o
+
+	func prop(_n: String, _d: Variant = null) -> Variant:
+		return kind
+
+	func is_open() -> bool:
+		return on
+
+	func title() -> String:
+		return str(MapBuilder.HOUSE_NAMES.get(kind))

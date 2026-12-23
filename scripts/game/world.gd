@@ -41,6 +41,7 @@ var tick: int:
 		return tick_count
 ## A 2D hub's house (hub_door.gd) open: everyone holds still while its owner plays it (MapMenus).
 var hub_menu: MapMenu = null
+var _hub_view: Control  # ...drawn by a screen of its own (null: the HUD's panel)
 ## Wall-clock cost of the last simulated tick (diagnostics only, never read by gameplay).
 var tick_usec := 0
 ## tests/perf_probe.gd: the tick's parts timed (usec summed per part name) while this is on.
@@ -1145,6 +1146,7 @@ func _tick(dt: float) -> void:
 			_hub_menu_step()
 			return
 		hub_menu = null
+		_close_hub_view()
 
 	match state:
 		State.PAUSED:
@@ -3392,16 +3394,31 @@ func _hub_menu_step() -> void:
 		if p.slot == who:
 			if hub_menu.step(p.input):
 				hub_menu = null
-				hud.hide_panel()
+				_close_hub_view()
 			else:
 				_draw_hub_menu()
 			return
 	hub_menu = null  # (its player dropped out)
+	_close_hub_view()
+
+
+## The house's own screen (HouseView), or the panel: away.
+func _close_hub_view() -> void:
+	if _hub_view != null and is_instance_valid(_hub_view):
+		_hub_view.queue_free()
+	_hub_view = null
 	hud.hide_panel()
 
 
 func _draw_hub_menu() -> void:
 	if hub_menu == null:
+		return
+	if _hub_view == null:
+		_hub_view = hub_menu.make_view()
+		if _hub_view != null:
+			hud.add_child(_hub_view)
+	if _hub_view != null:
+		_hub_view.call("refresh")
 		return
 	hud.panel_device = int(_devices.get(hub_menu.owner_slot(), -100000))
 	hud.show_panel(hub_menu.title(), hub_menu.lines(), hub_menu.selected(), 0, hub_menu.icons(), hub_menu.kept_rows() if hub_menu.has_method(&"kept_rows") else Vector2i.ZERO)

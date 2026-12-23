@@ -56,6 +56,8 @@ static func clear_cache() -> void:
 	_vcolor_mat = null
 	_terrain_shader = null
 	TreeModels.clear_cache()
+	MapTrails.clear_cache()
+	PlaceModels.clear_cache()
 	EntranceModels.clear_cache()
 	WorldTrees.clear_cache()
 	InkLines.clear_cache()
@@ -398,64 +400,10 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 		solids.set_meta(&"fixed", true)  # (its shapes never move: MapCollide files them by cell once)
 		parent.add_child(solids)
 
-	# path rails between nodes (L-shaped, like the carved roads - or along their road, on an open island)
-	var ink := SurfaceTool.new()
-	ink.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for pr: Variant in m.paths:
-		if not pr is Array or (pr as Array).size() < 2:
-			continue
-		var a := m.node(str(pr[0]))
-		var b := m.node(str(pr[1]))
-		if a.is_empty() or b.is_empty():
-			continue
-		var tint := path_colour(a if str(b.get("type", "")) == "start" else b, unlocked.call(b))  # (the Start: by the place it leaves for)
-		var ca := m.node_cell(a)
-		var cb := m.node_cell(b)
-		if (pr as Array).size() >= 3 and pr[2] is Array:  # (its way along the road: [a, b, [[x, z], ...] corners])
-			var way: Array[Vector2i] = [ca]
-			for v: Variant in pr[2]:
-				if v is Array and (v as Array).size() == 2:
-					way.append(Vector2i(int(v[0]), int(v[1])))
-			way.append(cb)
-			# its corners rounded off (two passes of corner cutting), then short pieces that each sit on the ground
-			var pts: Array[Vector2] = []
-			for c in way:
-				pts.append((Vector2(c) + Vector2(0.5, 0.5)) * CELL)
-			for pass_i in 2:
-				var cut: Array[Vector2] = [pts[0]]
-				for i in pts.size() - 1:
-					cut.append(pts[i].lerp(pts[i + 1], 0.25))
-					cut.append(pts[i].lerp(pts[i + 1], 0.75))
-				cut.append(pts[pts.size() - 1])
-				pts = cut
-			var line: Array[Vector3] = [m.cell_top(ca) + Vector3(0, 0.03, 0)]
-			for i in range(1, pts.size()):
-				var span := pts[i] - pts[i - 1]
-				var n := maxi(1, ceili(span.length() / 0.8))
-				for k in range(1, n + 1):
-					var q := pts[i - 1] + span * (float(k) / n)
-					var at := Vector3(q.x, 0.0, q.y)
-					at.y = (m.cell_top(cb).y if i == pts.size() - 1 and k == n else m.surface_y(at)) + 0.03
-					line.append(at)
-			ribbon(ink, line, tint)
-			continue
-		var corner := Vector2i(cb.x, ca.y)
-		var pa := m.cell_top(ca) + Vector3(0, 0.03, 0)
-		var pc := m.cell_top(corner) + Vector3(0, 0.03, 0)
-		var pb := m.cell_top(cb) + Vector3(0, 0.03, 0)
-		pc.y = maxf(pa.y, pb.y) if m.height_at(corner.x, corner.y) == 0 else pc.y
-		var bend: Array[Vector3] = [pa, Vector3(pc.x, pa.y, pc.z), Vector3(pc.x, pb.y, pc.z), pb]
-		ribbon(ink, bend, tint)
-
-
-	var ink_mesh := ink.commit()
-	if ink_mesh != null and ink_mesh.get_surface_count() > 0:
-		var rims := MeshInstance3D.new()
-		rims.mesh = ink_mesh
-		rims.material_override = vcolor_material()
-		var rim_regions: Node3D = split_regions(rims) if SPLIT_LAND else rims
-		rim_regions.name = "RailRims"
-		parent.add_child(rim_regions)
+	# the trails between the places: a haze of light along the roads (MapTrails)
+	var trails := MapTrails.build(m, unlocked)
+	if trails != null:
+		parent.add_child(trails)
 
 	HitchLog.mark("  build: water, pools")
 	for n: Dictionary in m.nodes:
@@ -520,10 +468,21 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 					stall.set_meta(&"turns", turns)
 					parent.add_child(stall)
 					shop_stall(stall, m.theme, c.x * 7919 + c.y * 104729 + 17)  # (its own keeper and wares: from its spot)
-					MapFaith.merge_parts(stall, stall.find_children("*", "", true, false).filter(func(x: Node) -> bool: return x is BossModel), true)
+					MapFaith.merge_parts(stall, stall.find_children("*", "", true, false).filter(func(x: Node) -> bool: return x is PlaceModels.Keeper), true)
 					for b: Array in STALL_SOLIDS:  # (square boxes, turned with it: MapCollide's boxes never turn)
 						stall_collider(solids, top, sk, turns, b[0], b[1])
 					label(parent, top + Vector3(0, 2.75 * sk, 0), str(HOUSE_NAMES.get(kind)) if open else "?", int(34 * sqrt(ns)))
+					continue
+				if kind != "minigame":  # (a casino, someone's stand, a heart house: PlaceModels, each island's own)
+					var look := PlaceModels.look_of(kind, m.theme, c)
+					var way := stall_facing(m, c, ns)
+					var place := PlaceModels.build(kind, m.theme, look, c.x * 7919 + c.y * 104729 + 17)
+					place.position = top
+					place.scale = Vector3.ONE * ns
+					place.rotation.y = way * PI * 0.5
+					parent.add_child(place)
+					PlaceModels.add_solids(solids, top, ns, way, kind, look)
+					label(parent, top + Vector3(0, PlaceModels.height(kind, look) * ns, 0), str(HOUSE_NAMES.get(kind, "Item House")) if open else "?", int(34 * sqrt(ns)))
 					continue
 				if ns == 1.0:
 					house(st, top, HOUSE_ROOF.get(kind, "roof_green"))
@@ -1492,6 +1451,12 @@ static func stand_spot(m: MapData, n: Dictionary) -> Vector3:
 		var sk := ns * STALL_SCALE
 		var out: float = float(STALL_SOLIDS[0][1].z) * sk + 0.55
 		return top + _quarter(Vector3(0, 0, out), stall_facing(m, m.node_cell(n), sk))
+	if type == "house":
+		var kind := str(n.get("kind", "items"))
+		var front := 0.0
+		for s: Array in PlaceModels.solids(kind, PlaceModels.look_of(kind, m.theme, m.node_cell(n))):
+			front = maxf(front, float(s[2].z) if str(s[0]) == "box" else (float(s[1].y) if str(s[0]) == "gable" else float(s[1])))
+		return top + _quarter(Vector3(0, 0, front * ns + 0.65), stall_facing(m, m.node_cell(n), ns))
 	return top + Vector3(0, 0, 0.55 * ns + 0.5)
 
 
@@ -1596,15 +1561,16 @@ static func cylinder_collider(body: StaticBody3D, center: Vector3, radius: float
 	body.add_child(cs)
 
 
+const SIGN_TALL := 0.0105  # a sign's letters: world units a point of its size
+
+
 static func label(parent: Node3D, at: Vector3, text: String, size: int) -> Label3D:
 	var l := Label3D.new()
-	var font := load("res://assets/gen/hud_font.fnt") as Font
-	if font:
-		l.font = font
+	l.font = LuckyArt.font()  # (smooth and bold: drawn large and shown small, so it's sharp up close too)
 	l.text = text
-	l.font_size = size
-	l.outline_size = 12
-	l.pixel_size = 0.012
+	l.font_size = 72
+	l.outline_size = 22
+	l.pixel_size = SIGN_TALL * size / 72.0
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.modulate = Color(1, 0.95, 0.75)
 	l.outline_modulate = Color(0.1, 0.08, 0.05)
@@ -3764,33 +3730,9 @@ const KEEPER_TALL := 0.72  # the stall's sprout, as tall as its picture
 
 
 static func _stall_keeper(parent: Node3D, at: Vector3, v := 0) -> void:
-	if Styles.models("pets") and BossModel.has_model("pet_%d" % v):
-		var keeper := BossModel.new("pet_%d" % v)
-		keeper.position = at
-		keeper.face_now(Vector3(0, 0, 1))
-		parent.add_child(keeper)
-		# (sized from its own scale - a model's scale is its size in the world, never set outright - to its
-		# picture's height)
-		var tall := MapProps._bounds(keeper).size.y * keeper.scale.y
-		if tall > 0.001:
-			keeper.scale *= KEEPER_TALL / tall
-	else:
-		var tex := Hud.sprite_icon("sprout_v%d" % v)
-		if tex != null:
-			var sp := Sprite3D.new()
-			sp.texture = tex
-			sp.pixel_size = 0.72 / maxf(tex.get_height(), 1.0)
-			sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-			sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-			sp.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-			sp.position = at + Vector3(0, 0.36, 0)
-			parent.add_child(sp)
-	var band := TorusMesh.new()
-	band.inner_radius = 0.2
-	band.outer_radius = 0.25
-	_part(parent, band, at + Vector3(0, 0.62, 0), Color(0.85, 0.2, 0.2), Vector3(deg_to_rad(-8.0), 0, 0))
-	for kx: float in [0.06, 0.13]:
-		_part(parent, _slab(Vector3(0.08, 0.05, 0.05)), at + Vector3(0.2 + kx * 0.5, 0.6 - kx * 0.6, -0.12), Color(0.85, 0.2, 0.2), Vector3(0, 0.6, -0.6 - kx * 3.0))
+	var keeper := PlaceModels.Keeper.new("pet_%d" % v, KEEPER_TALL, "band")
+	keeper.position = at
+	parent.add_child(keeper)
 
 
 static func house(st: SurfaceTool, at: Vector3, roof_tile: String) -> void:
@@ -3814,87 +3756,16 @@ static func house(st: SurfaceTool, at: Vector3, roof_tile: String) -> void:
 	box(st, at + Vector3(-0.2, 0, 0.55), at + Vector3(0.2, 0.6, 0.58), "planks", "planks")
 
 
-## A path between two places: one unbroken ribbon along the ground (mitred at the bends, so no joints or seams),
-## in the colour of the place it leads to (the compass pin's colour: MapCompass.KINDS), a lighter stripe down its
-## middle, a deeper shade of the same colour at its edges and down its skirt. Grey while the place is locked.
-const RAIL_W := 0.17       # half the ribbon's width
-const RAIL_EDGE := 0.05    # its edge band
-const RAIL_H := 0.09       # how far it stands off the ground
-
-
 ## The colour a path to `n` is painted (its compass pin's), grey while it's locked.
 static func path_colour(n: Dictionary, open: bool) -> Color:
 	if not open:
-		return Color(0.6, 0.6, 0.66)
+		return Color(0.72, 0.72, 0.84)
 	var kind := str(n.get("type", ""))
 	if kind == "pipe" and str(n.get("kind", "")) == "bridge":
 		kind = "bridge"
 	var look: Array = MapCompass.KINDS.get(kind, MapCompass.KINDS.level)
 	return look[0]
 
-
-static func ribbon(ink: SurfaceTool, pts: Array[Vector3], col: Color) -> void:
-	# (drop repeats, so every piece has a length)
-	var p: Array[Vector3] = []
-	for q in pts:
-		if p.is_empty() or p[p.size() - 1].distance_to(q) > 0.01:
-			p.append(q)
-	if p.size() < 2:
-		return
-	var n := p.size()
-	# each point's sideways: the mitre of the pieces either side of it (flat; a straight up step borrows its neighbour's)
-	var flats: Array[Vector3] = []
-	for i in n - 1:
-		var d := p[i + 1] - p[i]
-		var f := Vector3(-d.z, 0, d.x)
-		flats.append(f.normalized() if f.length() > 0.001 else Vector3.ZERO)
-	for i in flats.size():  # (fill a step's from the nearest piece that has one)
-		if flats[i] == Vector3.ZERO:
-			for k in range(1, flats.size()):
-				if i - k >= 0 and flats[i - k] != Vector3.ZERO:
-					flats[i] = flats[i - k]
-					break
-				if i + k < flats.size() and flats[i + k] != Vector3.ZERO:
-					flats[i] = flats[i + k]
-					break
-	if flats[0] == Vector3.ZERO:
-		flats.fill(Vector3.RIGHT)
-	var sides: Array[Vector3] = []
-	for i in n:
-		var s0 := flats[maxi(i - 1, 0)]
-		var s1 := flats[mini(i, n - 2)]
-		var m := s0 + s1
-		m = m.normalized() if m.length() > 0.001 else s1
-		sides.append(m / clampf(m.dot(s1), 0.5, 1.0))  # (a mitre keeps its width round the bend, up to a limit)
-	var up := Vector3(0, RAIL_H, 0)
-	var edge := col.lerp(InkLines.INK, 0.62)  # (its edges inked toward the ink sheets' plum, as a 2D road's)
-	var skirt := col.lerp(InkLines.INK, 0.8)
-	var mid := col.lightened(0.28)
-	# across the ribbon: (offset, colour) at each lane edge, left to right
-	var lanes := [[-RAIL_W, edge], [-RAIL_W + RAIL_EDGE, col], [-RAIL_W * 0.28, mid], [RAIL_W * 0.28, col], [RAIL_W - RAIL_EDGE, edge], [RAIL_W, edge]]
-	var cols: Array[Color] = [edge, col, mid, col, edge]
-	for i in n - 1:
-		var a := p[i] + up
-		var b := p[i + 1] + up
-		var sa := sides[i]
-		var sb := sides[i + 1]
-		for l in lanes.size() - 1:
-			var o0: float = lanes[l][0]
-			var o1: float = lanes[l + 1][0]
-			var q: Array[Vector3] = [a + sa * o0, b + sb * o0, b + sb * o1, a + sa * o1]
-			for k in [0, 1, 2, 0, 2, 3]:
-				ink.set_color(cols[l])
-				ink.set_normal(Vector3.UP)
-				ink.add_vertex(q[k])
-		for sgn in [-1.0, 1.0]:  # (its skirt, down into the ground either side)
-			var lo := Vector3(0, -0.04, 0)
-			var qa: Vector3 = a + sa * RAIL_W * sgn
-			var qb: Vector3 = b + sb * RAIL_W * sgn
-			var q2: Array[Vector3] = [qa, qb, qb - up + lo, qa - up + lo]
-			for k in [0, 1, 2, 0, 2, 3]:
-				ink.set_color(skirt)
-				ink.set_normal((sa * sgn).normalized())
-				ink.add_vertex(q2[k])
 
 # ============================================================================
 # Grass tufts and wildflowers (the open islands)

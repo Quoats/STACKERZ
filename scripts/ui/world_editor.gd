@@ -76,7 +76,7 @@ const NODE_ICONS := {"start": "checkpoint", "level": "goal", "house": "roof_gree
 const NODE_HELP := {
 	"start": "Where everyone begins. A map has exactly one, always named \"start\".",
 	"level": "A level to play. Clearing it opens every path drawn from it.",
-	"house": "A house: Item House (pick a chest), Lucky Slots, 1-UP House (prizes go to storage, once per cleared level) or Shop.",
+	"house": "A house: Item House (mystery chests: pick three), Lucky Slots, 1-UP House (prizes go to storage, once per cleared level) or Shop.",
 	"minigame": "A versus minigame (levels/minigames). The winner takes a star into the next level.",
 	"pipe": "Warps the group to another map. They arrive at that map's pipe back to here.",
 }

@@ -71,31 +71,8 @@ static func places_of(m: MapData) -> Array:
 ## Every path between places on island `m`: [PackedVector2Array of cells, the node whose colour it takes].
 static func rails_of(m: MapData) -> Array:
 	var out: Array = []
-	for pr: Variant in m.paths:
-		if not pr is Array or (pr as Array).size() < 2:
-			continue
-		var a := m.node(str(pr[0]))
-		var b := m.node(str(pr[1]))
-		if a.is_empty() or b.is_empty():
-			continue
-		var way: Array[Vector2i] = [m.node_cell(a)]
-		if (pr as Array).size() >= 3 and pr[2] is Array:
-			for v: Variant in pr[2]:
-				if v is Array and (v as Array).size() == 2:
-					way.append(Vector2i(int(v[0]), int(v[1])))
-			way.append(m.node_cell(b))
-		else:
-			way = MapData.route(m.node_cell(a), m.node_cell(b))
-		var pts := PackedVector2Array()
-		for i in way.size():  # (cut into short pieces, so the rim can trim it cleanly)
-			var c := Vector2(way[i]) + Vector2(0.5, 0.5)
-			if i > 0:
-				var from := pts[pts.size() - 1]
-				var steps := maxi(1, ceili(from.distance_to(c) / 1.0))
-				for k in range(1, steps):
-					pts.append(from.lerp(c, float(k) / steps))
-			pts.append(c)
-		out.append([pts, a if str(b.get("type", "")) == "start" else b])
+	for ln: Array in MapTrails.routes(m):  # (just where the trails run on the ground)
+		out.append([ln[0], ln[1] if str((ln[2] as Dictionary).get("type", "")) == "start" else ln[2]])
 	return out
 
 

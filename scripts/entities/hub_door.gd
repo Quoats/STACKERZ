@@ -199,16 +199,81 @@ class Look extends Node2D:
 				draw_circle(at, 3.0 * (1.0 - k) + 1.0, Color(1.0, 0.9, 0.5, (1.0 - k) * 0.8))
 
 	func _house(open: bool) -> void:
-		var kind := str(door.prop("kind", "items"))
-		var roof: Color = {"items": Color(0.86, 0.26, 0.22), "slots": Color(0.95, 0.7, 0.2), "lives": Color(0.3, 0.75, 0.35),
-			"shop": Color(0.3, 0.5, 0.95)}.get(kind, Color(0.75, 0.4, 0.9))
 		var r := W * 0.5
-		draw_rect(Rect2(-r + 6.0, -H + 44.0, W - 12.0, H - 44.0), Color(0.96, 0.88, 0.7))
-		draw_colored_polygon(PackedVector2Array([Vector2(-r - 8.0, -H + 48.0), Vector2(0, -H - 4.0), Vector2(r + 8.0, -H + 48.0)]), roof)
-		draw_rect(Rect2(-18.0, -62.0, 36.0, 62.0), Color(0.5, 0.3, 0.18) if open else Color(0.32, 0.22, 0.16))
-		draw_circle(Vector2(10, -30), 3.5, Color(1.0, 0.85, 0.3))
-		for x in [-r + 16.0, r - 40.0]:
-			draw_rect(Rect2(x, -H + 58.0, 24.0, 22.0), Color(0.45, 0.75, 1.0))
+		var ink := Color(0.12, 0.07, 0.13)
+		var gold := Color(1.0, 0.8, 0.3)
+		var cream := Color(1.0, 0.94, 0.82)
+		match str(door.prop("kind", "items")):
+			"slots":  # (a slot machine you walk into, its reels turning, lights running round it)
+				_block(Rect2(-r + 4.0, -H + 26.0, W - 8.0, H - 26.0), Color(0.86, 0.16, 0.24), ink, 12)
+				_block(Rect2(-r + 18.0, -H + 2.0, W - 36.0, 30.0), Color(0.46, 0.1, 0.5), ink, 10)
+				_block(Rect2(-r + 14.0, -H + 38.0, W - 28.0, 40.0), gold, ink, 6)
+				var w := (W - 40.0) / 3.0
+				for i in 3:
+					var box := Rect2(-r + 20.0 + i * w, -H + 42.0, w - 3.0, 32.0)
+					draw_rect(box, cream)
+					LuckyArt.draw(self, ["seven", "bell", "clover", "cherry", "star", "diamond"][(i * 2 + (int(_t * 2.0) if open else 0)) % 6], Rect2(box.get_center() - Vector2(15, 15), Vector2(30, 30)))
+				for i in 7:
+					draw_circle(Vector2(-r + 24.0 + i * (W - 48.0) / 6.0, -H + 17.0), 3.6, Color(1.0, 0.95, 0.6) if posmod(i - int(_t * 6.0), 3) == 0 else Color(0.8, 0.45, 0.25))
+				draw_line(Vector2(r - 2.0, -H + 70.0), Vector2(r + 9.0, -H + 40.0), Color(0.8, 0.8, 0.88), 5.0)
+				draw_circle(Vector2(r + 9.0, -H + 38.0), 8.0, ink)
+				draw_circle(Vector2(r + 9.0, -H + 38.0), 6.0, Color(0.95, 0.2, 0.25))
+				_way_in(open, Color(0.42, 0.12, 0.16), gold)
+			"lives":  # (a round cottage, a heart over its door)
+				_block(Rect2(-r + 12.0, -H + 44.0, W - 24.0, H - 44.0), Color(1.0, 0.93, 0.86), ink, 10)
+				for i in 4:  # (its roof, shingle row by shingle row)
+					var y0 := -H + 52.0 - i * 15.0
+					var half := (r + 8.0) * (1.0 - i * 0.24)
+					var top := (r + 8.0) * (1.0 - (i + 1) * 0.24)
+					var pts := PackedVector2Array([Vector2(-half, y0), Vector2(half, y0), Vector2(top, y0 - 17.0), Vector2(-top, y0 - 17.0)])
+					draw_colored_polygon(pts, [Color(0.92, 0.3, 0.42), Color(1.0, 0.58, 0.64)][i % 2])
+					pts.append(pts[0])
+					draw_polyline(pts, ink, 2.5)
+				var beat := 1.0 + 0.07 * sin(_t * 4.0)
+				LuckyArt.draw(self, "heart", Rect2(Vector2(0, -H + 24.0) - Vector2(17, 17) * beat, Vector2(34, 34) * beat))
+				for x: float in [-r + 26.0, r - 26.0]:
+					draw_circle(Vector2(x, -H + 72.0), 12.0, ink)
+					draw_circle(Vector2(x, -H + 72.0), 9.5, Color(1.0, 0.8, 0.5))
+					LuckyArt.draw(self, "heart", Rect2(x - 8.0, -H + 64.0, 16, 16))
+				_way_in(open, Color(0.86, 0.28, 0.4), cream)
+			"shop":
+				_awning_front(Color(0.3, 0.5, 0.95), cream, Color(0.74, 0.56, 0.34))
+				_way_in(open, Color(0.5, 0.3, 0.18), gold)
+			_:  # (a stand of mystery chests)
+				_awning_front(Color(0.95, 0.4, 0.46), cream, Color(0.52, 0.72, 0.34))
+				_way_in(open, Color(0.36, 0.2, 0.5), gold)
+				for x: float in [-r + 24.0, r - 24.0]:
+					LuckyArt.draw(self, "chest", Rect2(x - 19.0, -38.0, 38, 38))
+				LuckyArt.draw(self, "question", Rect2(-15.0, -H + 40.0 + sin(_t * 3.0) * 2.0, 30, 30))
+
+	func _block(box: Rect2, fill: Color, edge: Color, round_: int) -> void:
+		draw_style_box(UiKit.box(fill, edge, 3, round_), box)
+
+	## A stand's front: boards, posts, a striped awning with a scalloped edge.
+	func _awning_front(a: Color, b: Color, board: Color) -> void:
+		var r := W * 0.5
+		var ink := Color(0.12, 0.07, 0.13)
+		_block(Rect2(-r + 8.0, -H + 40.0, W - 16.0, H - 40.0), board, ink, 6)
+		for i in 4:
+			draw_line(Vector2(-r + 14.0, -H + 54.0 + i * 20.0), Vector2(r - 14.0, -H + 54.0 + i * 20.0), board.darkened(0.2), 2.0)
+		var n := 8
+		var w := (W + 16.0) / n
+		for i in n:
+			var x := -r - 8.0 + i * w
+			var pts := PackedVector2Array([Vector2(x * 0.9, -H + 2.0), Vector2((x + w) * 0.9, -H + 2.0), Vector2(x + w, -H + 34.0)])
+			for k in 7:
+				pts.append(Vector2(x + w * 0.5 + w * 0.5 * cos(PI * k / 6.0), -H + 34.0 + w * 0.45 * sin(PI * k / 6.0)))
+			draw_colored_polygon(pts, a if i % 2 == 0 else b)
+			pts.append(pts[0])
+			draw_polyline(pts, ink, 2.0)
+
+	## The door: arched, lit from inside while it's open.
+	func _way_in(open: bool, col: Color, trim: Color) -> void:
+		var ink := Color(0.12, 0.07, 0.13)
+		_block(Rect2(-23.0, -66.0, 46.0, 66.0), trim if open else trim.darkened(0.5), ink, 14)
+		_block(Rect2(-17.0, -59.0, 34.0, 59.0), col if open else col.darkened(0.45), ink, 10)
+		draw_line(Vector2(0, -57), Vector2(0, -2), ink, 2.0)
+		draw_circle(Vector2(5, -28), 3.0, trim)
 
 	func _tent(open: bool) -> void:
 		var r := W * 0.5

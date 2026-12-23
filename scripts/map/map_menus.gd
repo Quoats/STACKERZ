@@ -59,11 +59,17 @@ const TRAILS := {"sparkle": ["Sparkle Trail", 100], "hearts": ["Heart Trail", 12
 ## Toad house prizes.
 const CHEST_PRIZES: Array[String] = ["speed", "jump", "triple_jump", "wings", "parrot", "moon_boots", "jetpack",
 	"magnet", "twin", "star"]
-const SLOT_FACES: Array[String] = ["speed", "jump", "star", "wings", "coin", "1up"]
 
 
 static func power_name(kind: String) -> String:
 	return str(World.POWER_NAMES.get(kind, kind.capitalize()))
+
+
+## A prize's short name ("30 coins", "a 1-UP", "Wings").
+static func prize_name(kind: String) -> String:
+	if kind.begins_with("coins:"):
+		return kind.get_slice(":", 1) + " coins"
+	return str({"coin": "10 coins", "1up": "a 1-UP", "2up": "a 2-UP", "3up": "a 3-UP"}.get(kind, power_name(kind)))
 
 
 static func _toast(map, text: String, slot: int, good := true) -> void:
@@ -72,6 +78,9 @@ static func _toast(map, text: String, slot: int, good := true) -> void:
 
 ## A prize from a Toad house into `slot`'s storage (or straight away: coins, lives).
 static func give_prize(map, slot: int, kind: String) -> String:
+	if kind.begins_with("coins:"):
+		Session.add_coins(slot, int(kind.get_slice(":", 1)))
+		return prize_name(kind)
 	match kind:
 		"coin":
 			Session.add_coins(slot, 10)
@@ -886,198 +895,262 @@ class House extends MapMenu:
 	var turns: Array[int] = []
 	var turn := 0
 	var message := ""      # what the last go won ("" while choosing)
+	var won: Array[String] = []  # ...and the prizes themselves, for the screen (HouseView)
+	var t := 0             # ticks into this player's go
 
 	func _init(p_map, slots: Array[int]) -> void:
 		super(p_map, slots[0] if not slots.is_empty() else 0)
 		turns = slots
+		_reset()
 
 	func who() -> int:
 		return turns[turn] if turn < turns.size() else -1
+
+	func make_view() -> Control:
+		return HouseView.new(self)
+
+	func step(f: InputFrame) -> bool:
+		t += 1
+		if message != "":
+			return _next(f)
+		_go(f)
+		return false
+
+	## One tick of this game while there's still something to choose.
+	func _go(_f: InputFrame) -> void:
+		pass
 
 	## After a go: confirm moves on to the next player (or closes after the last).
 	func _next(f: InputFrame) -> bool:
 		if not _confirm(f) and not _back(f):
 			return false
 		turn += 1
-		message = ""
-		sel = 0
-		_reset()
 		if turn >= turns.size():
 			MapMenus.sfx(&"ui_back")
 			return true
 		slot = who()
+		message = ""
+		won.clear()
+		sel = 0
+		t = 0
+		_reset()
 		MapMenus.sfx(&"ui_move")
 		return false
 
 	func _reset() -> void:
 		pass
 
+	## Prize `kind` is theirs: its name, for the message.
+	func _win(kind: String) -> String:
+		won.append(kind)
+		var got := MapMenus.give_prize(map, who(), kind)
+		map.hud.refresh_roster_card(who())
+		Session.save_economy()
+		return got
+
+	## The cursor round a grid of `n`, `cols` across (left / right run on along the rows).
+	func _walk(f: InputFrame, n: int, cols: int) -> void:
+		var d := _horizontal(f)
+		var v := _vertical(f)
+		if d != 0 or v != 0:
+			sel = wrapi(sel + d + v * cols, 0, n)
+			MapMenus.sfx(&"ui_move")
+
+	## The words alone (HouseView draws the game; tests and anything without a screen read these).
+	func lines() -> Array:
+		var out: Array = ["%s's turn" % Session.tag_of(who())]
+		if message != "":
+			out.append(message)
+			out.append("Jump: %s" % ("next player" if turn + 1 < turns.size() else "done"))
+		return out
+
 	## The owner changes with the turn: the map feeds this player's input.
 	func owner_slot() -> int:
 		return who()
 
 
-## Pick-a-chest: three chests, one prize each; you get what's in yours.
+## The item stand: nine mystery chests. You see what's in them, they shut and shuffle about, and you pick three.
 class Chests extends House:
-	var prizes: Array[String] = []
-
-	func _init(p_map, slots: Array[int]) -> void:
-		super(p_map, slots)
-		_reset()
+	const COLS := 3
+	const PICKS := 3
+	const SHOW := 100       # ticks they stand open first (Jump: shut them sooner)
+	const SHUT := 24        # ...shutting
+	const SWAP := 13        # each swap's ticks
+	const SWAPS := 9
+	var prizes: Array[String] = []        # by where each chest stands now
+	var opened: Array[int] = []           # the ones picked, in order
+	var swaps: Array[Vector2i] = []       # the two that change places, swap by swap
+	var show_for := SHOW
+	var swapped := 0
 
 	func _reset() -> void:
 		prizes.clear()
+		opened.clear()
+		swaps.clear()
+		show_for = SHOW
+		swapped = 0
 		var pool := MapMenus.CHEST_PRIZES.duplicate()
-		for i in 3:
-			prizes.append(pool.pop_at(_roll(pool.size(), i * 31 + turn)))
+		var inside: Array[String] = []
+		for i in 4:
+			inside.append(pool.pop_at(_roll(pool.size(), i * 31 + turn)))
+		inside.append_array(["1up" if Session.lives_enabled() else "coins:15", "coins:5", "coins:10", "coins:10", "coins:25"] as Array[String])
+		for i in 9:
+			prizes.append(inside.pop_at(_roll(inside.size(), 200 + i * 17 + turn)))
+		for i in SWAPS:
+			var a := _roll(9, 400 + i * 23 + turn)
+			swaps.append(Vector2i(a, (a + 1 + _roll(8, 600 + i * 29 + turn)) % 9))
+		sel = 4
 
 	func title() -> String:
-		return "Item House"
+		return "Mystery Chests"
 
-	func lines() -> Array:
-		var chests := ""
-		for i in 3:
-			var shown := "[ %d ]" % (i + 1)
-			if message != "":
-				shown = "[%s]" % MapMenus.power_name(prizes[i])
-			chests += ("  >%s<  " if i == sel and message == "" else "   %s   ") % shown
-		var out: Array = ["%s, pick a chest!  (left / right, then Jump)" % Session.tag_of(who()), chests]
-		if message != "":
-			out.append(message)
-			out.append("Jump: %s" % ("next player" if turn + 1 < turns.size() else "done"))
-		return out
+	## Ticks into the shuffle (under 0: not yet).
+	func shuffle_t() -> int:
+		return t - show_for - SHUT
 
-	func step(f: InputFrame) -> bool:
-		if message != "":
-			return _next(f)
-		var d := _horizontal(f)
-		if d != 0:
-			sel = wrapi(sel + d, 0, 3)
-			MapMenus.sfx(&"ui_move")
-		elif _confirm(f):
-			message = "%s got %s!" % [Session.tag_of(who()), MapMenus.give_prize(map, who(), prizes[sel])]
-			MapMenus.sfx(&"powerup")
-			map.hud.refresh_roster_card(who())
-			Session.save_economy()
-		return false
+	func picking() -> bool:
+		return swapped >= SWAPS
+
+	func _go(f: InputFrame) -> void:
+		if not picking():
+			if t < show_for and t > 12 and _confirm(f):
+				show_for = t
+			if swapped < SWAPS and shuffle_t() >= (swapped + 1) * SWAP:
+				var s := swaps[swapped]
+				var was := prizes[s.x]
+				prizes[s.x] = prizes[s.y]
+				prizes[s.y] = was
+				swapped += 1
+				MapMenus.sfx(&"ui_move", null, 1.0 + swapped * 0.05)
+			return
+		_walk(f, 9, COLS)
+		if _confirm(f) and not opened.has(sel):
+			opened.append(sel)
+			_win(prizes[sel])
+			MapMenus.sfx(&"powerup" if not prizes[sel].begins_with("coins") else &"coin")
+			if opened.size() == PICKS:
+				message = "%s got %s!" % [Session.tag_of(who()), ", ".join(won.map(func(k: String) -> String: return MapMenus.prize_name(k)))]
 
 
-## Lucky slots: three reels spin; Jump stops them one at a time. Three alike is
-## the jackpot, two alike a prize, none a few coins.
+## Lucky Slots: pull the lever, then Jump stops the reels one at a time. Three alike pays big (PAYS), two alike a
+## little, none a few coins. Nothing's ever staked: a go is free.
 class Slots extends House:
-	var stopped: Array[int] = []   # the face each stopped reel shows
-	var t := 0
-
-	func _init(p_map, slots: Array[int]) -> void:
-		super(p_map, slots)
+	## What a symbol pays: [three alike, two alike].
+	const PAYS := {
+		"seven": [["star", "1up", "coins:100"], ["lucky"]],
+		"diamond": [["lucky", "coins:100"], ["coins:25"]],
+		"star": [["star", "coins:25"], ["star"]],
+		"heart": [["3up"], ["1up"]],
+		"clover": [["lucky", "lucky", "coins:15"], ["lucky"]],
+		"bell": [["coins:60"], ["coins:15"]],
+		"lemon": [["coins:40"], ["coins:10"]],
+		"cherry": [["coins:30"], ["coins:8"]],
+	}
+	## Each reel's own strip, going round.
+	const STRIPS := [
+		["seven", "cherry", "bell", "star", "lemon", "clover", "diamond", "heart"],
+		["cherry", "diamond", "clover", "seven", "bell", "heart", "lemon", "star"],
+		["bell", "star", "seven", "lemon", "heart", "cherry", "clover", "diamond"],
+	]
+	const PACE := [6, 5, 4]        # ticks a symbol takes to go by, on each reel
+	const PULL := 14               # the lever coming down, before the reels run
+	var stopped: Array[int] = []   # which symbol of its strip each stopped reel shows
+	var pulled := -1               # when the lever was pulled (-1: not yet)
+	var same := 0                  # how many came up alike, once they've all stopped
+	var line := ""                 # ...and which
+	var starts: Array[int] = [0, 0, 0]
 
 	func _reset() -> void:
 		stopped.clear()
+		pulled = -1
+		same = 0
+		line = ""
+		for r in 3:
+			starts[r] = _roll(8, 70 + r * 11 + turn)
 
 	func title() -> String:
 		return "Lucky Slots"
 
-	func _face(reel: int) -> int:
-		if reel < stopped.size():
-			return stopped[reel]
-		return (t / (4 + reel) + reel * 2) % MapMenus.SLOT_FACES.size()
+	func spinning() -> bool:
+		return pulled >= 0 and t - pulled >= PULL and stopped.size() < 3
 
-	func _face_name(i: int) -> String:
-		var k := MapMenus.SLOT_FACES[i]
-		return "Coin" if k == "coin" else ("1-UP" if k == "1up" else MapMenus.power_name(k))
+	## Where reel `r` stands: a whole symbol, and how far on to the next (0..1).
+	func reel_at(r: int) -> float:
+		if r < stopped.size():
+			return stopped[r]
+		var ran := maxi(t - pulled - PULL, 0) if pulled >= 0 else 0
+		return fposmod(float(ran) / PACE[r] + starts[r], 8.0)
 
-	func lines() -> Array:
-		var reels := "   ".join(range(3).map(func(r: int) -> String: return "[%s]" % _face_name(_face(r))))
-		var out: Array = ["%s's turn: Jump stops the reels!" % Session.tag_of(who()), reels]
-		if message != "":
-			out.append(message)
-			out.append("Jump: %s" % ("next player" if turn + 1 < turns.size() else "done"))
-		return out
-
-	func step(f: InputFrame) -> bool:
-		t += 1
-		if message != "":
-			return _next(f)
-		if _confirm(f) and stopped.size() < 3:
-			stopped.append(_face(stopped.size()))
+	func _go(f: InputFrame) -> void:
+		if not _confirm(f):
+			return
+		if pulled < 0:
+			pulled = t
 			MapMenus.sfx(&"switch")
+		elif spinning() and stopped.size() < 3:
+			stopped.append(int(reel_at(stopped.size())))
+			MapMenus.sfx(&"switch", null, 1.0 + stopped.size() * 0.1)
 			if stopped.size() == 3:
 				_pay()
-		return false
+
+	func shown(r: int) -> String:
+		return STRIPS[r][posmod(stopped[r], 8)] if r < stopped.size() else ""
 
 	func _pay() -> void:
-		var a := stopped[0]
-		var same := 1
-		if stopped[1] == a and stopped[2] == a:
+		var a := [shown(0), shown(1), shown(2)]
+		line = a[0]
+		same = 1
+		if a[0] == a[1] and a[1] == a[2]:
 			same = 3
-		elif stopped[0] == stopped[1] or stopped[1] == stopped[2] or stopped[0] == stopped[2]:
+		elif a[0] == a[1] or a[0] == a[2]:
 			same = 2
-			a = stopped[1] if stopped[1] == stopped[0] or stopped[1] == stopped[2] else stopped[0]
-		var k := MapMenus.SLOT_FACES[a]
-		var won: Array[String] = []
-		match same:
-			3:
-				for i in 3:
-					won.append(MapMenus.give_prize(map, who(), k))
-				Session.add_coins(who(), 20)
-				won.append("20 coins")
-				MapMenus.sfx(&"one_up")
-				message = "JACKPOT! %s got %s" % [Session.tag_of(who()), ", ".join(won)]
-			2:
-				message = "Two alike! %s got %s" % [Session.tag_of(who()), MapMenus.give_prize(map, who(), k)]
-				MapMenus.sfx(&"powerup")
-			_:
-				Session.add_coins(who(), 3)
-				message = "No match... %s got 3 coins" % Session.tag_of(who())
-				MapMenus.sfx(&"coin")
-		map.hud.refresh_roster_card(who())
-		Session.save_economy()
+		elif a[1] == a[2]:
+			same = 2
+			line = a[1]
+		var pays: Array = ["coins:3"] if same == 1 else PAYS[line][0 if same == 3 else 1]
+		var names: Array[String] = []
+		for i in pays.size():
+			var k := str(pays[i])
+			if k == "lucky":  # (a power-up out of the hat)
+				k = MapMenus.CHEST_PRIZES[_roll(MapMenus.CHEST_PRIZES.size(), 900 + i * 37)]
+			elif k.ends_with("up") and not Session.lives_enabled():
+				k = "coins:%d" % (15 * int(k))
+			_win(k)
+			names.append(MapMenus.prize_name(k))
+		message = "%s %s got %s" % [{3: "JACKPOT!", 2: "Two alike!", 1: "No match this time."}[same], Session.tag_of(who()), ", ".join(names)]
+		MapMenus.sfx({3: &"one_up", 2: &"powerup", 1: &"coin"}[same])
 
 
-## The 1-UP house: six face-down cards; flip one.
+## The 1-UP house: twelve cards face down. Turn them over till three match, and that's what you've won.
 class Lives extends House:
-	const CARDS: Array[String] = ["1up", "1up", "1up", "2up", "3up", "coin"]
+	const CARDS: Array[String] = ["1up", "1up", "1up", "1up", "1up", "2up", "2up", "2up", "2up", "3up", "3up", "3up"]
+	const COLS := 6
+	const NEED := 3
 	var deck: Array[String] = []
-
-	func _init(p_map, slots: Array[int]) -> void:
-		super(p_map, slots)
-		_reset()
+	var opened: Array[int] = []
 
 	func _reset() -> void:
 		deck.clear()
+		opened.clear()
 		var pool := CARDS.duplicate()
-		for i in 6:
+		for i in CARDS.size():
 			deck.append(pool.pop_at(_roll(pool.size(), i * 13 + turn)))
 
 	func title() -> String:
 		return "1-UP House"
 
-	func lines() -> Array:
-		var row := ""
-		for i in 6:
-			var shown := "?"
-			if message != "":
-				shown = {"1up": "1-UP", "2up": "2-UP", "3up": "3-UP", "coin": "10c"}[deck[i]]
-			row += ("  >%s<  " if i == sel and message == "" else "   %s   ") % shown
-		var out: Array = ["%s, flip a card!  (left / right, then Jump)" % Session.tag_of(who()), row]
-		if message != "":
-			out.append(message)
-			out.append("Jump: %s" % ("next player" if turn + 1 < turns.size() else "done"))
-		return out
+	## How many of `kind` are face up.
+	func found(kind: String) -> int:
+		return opened.reduce(func(n: int, i: int) -> int: return n + int(deck[i] == kind), 0)
 
-	func step(f: InputFrame) -> bool:
-		if message != "":
-			return _next(f)
-		var d := _horizontal(f)
-		if d != 0:
-			sel = wrapi(sel + d, 0, 6)
-			MapMenus.sfx(&"ui_move")
-		elif _confirm(f):
+	func _go(f: InputFrame) -> void:
+		_walk(f, deck.size(), COLS)
+		if _confirm(f) and not opened.has(sel):
+			opened.append(sel)
 			var card := deck[sel]
-			if card != "coin" and not Session.lives_enabled():
-				card = "coin"  # (lives are off: coins instead)
-			message = "%s got %s!" % [Session.tag_of(who()), MapMenus.give_prize(map, who(), card)]
-			MapMenus.sfx(&"one_up" if card != "coin" else &"coin")
-			map.hud.refresh_roster_card(who())
-			Session.save_economy()
-		return false
+			if found(card) < NEED:
+				MapMenus.sfx(&"switch", null, 1.0 + 0.12 * found(card))
+				return
+			var prize := card if Session.lives_enabled() else "coins:%d" % (15 * int(card))  # (lives are off: coins instead)
+			message = "Three alike! %s got %s!" % [Session.tag_of(who()), _win(prize)]
+			MapMenus.sfx(&"one_up")

@@ -199,7 +199,7 @@ const TYPES := {
 		"help": "A level's entrance (a little display: its number, name and crowns). Up in front of it plays `level` (a level file), then everyone comes back out of this door. Opens once `needs` (a level file) is cleared and `crowns` crowns are found. label: what the display calls it (\"\" = its campaign number).",
 		"props": {"id": "d1", "level": "", "label": "", "needs": "", "crowns": 0}},
 	"house_door": {"script": "hub_door.gd", "group": "Hubs", "drawn_icon": "house", "node": "house",
-		"help": "A house, as on the islands: kind items (pick a chest), slots (Lucky Slots), lives (1-UP House) - once per cleared level - shop, or powers (everyone gets a power-up). needs / crowns: what opens it.",
+		"help": "A house, as on the islands: kind items (mystery chests: pick three), slots (Lucky Slots), lives (1-UP House) - once per cleared level - shop, or powers (everyone gets a power-up). needs / crowns: what opens it.",
 		"props": {"id": "h1", "kind": "items", "needs": "", "crowns": 0}},
 	"minigame_door": {"script": "hub_door.gd", "group": "Hubs", "drawn_icon": "minigame", "node": "minigame",
 		"help": "A versus minigame (game = a file in levels/minigames, e.g. coin_rush), then back out of this door. The winner takes a star into the next level.",

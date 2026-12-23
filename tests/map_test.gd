@@ -846,18 +846,7 @@ func _economy_tests() -> void:
 	check(Session.stored(0).size() == had and Session.coins_of(0) == 0, "no coins, no sale")
 	await _press(0, InputFrame.BACK)
 	map_node._open_menu(MapMenus.Chests.new(map_node, [0] as Array[int]))
-	var before := Session.stored(0).size() + Session.queued(0).size()
-	await _press(0, J)
-	check(Session.stored(0).size() + Session.queued(0).size() == before + 1, "an Item House chest holds a power-up for you")
-	await _press(0, J)
-	check(map_node._menu == null, "...and the house closes after everyone's turn")
-	map_node._open_menu(MapMenus.Slots.new(map_node, [0] as Array[int]))
-	for i in 3:
-		await ticks(7)
-		await _press(0, J)
-	check(map_node._menu != null and map_node._menu.message != "", "Lucky Slots: three presses stop the reels and pay out")
-	await _press(0, J)
-	check(map_node._menu == null, "...then it closes")
+	await _house_games()
 	Session.wallets = keep[0]
 	Session.storage = keep[1]
 	Session.owned = keep[2]
@@ -1000,6 +989,147 @@ func _steep_walk(q: MapPlayer, md: MapData) -> void:
 	await ticks(10)
 
 
+## A tap on a house's screen, as the presses it stands for (InputHub.touch_menu plays them in on a real machine).
+func _tap_house(at: Vector2) -> void:
+	for st: Vector3 in (map_node._menu_view as HouseView).steps_at(at):
+		cur[0] = st
+		await ticks(2)
+		cur[0] = Vector3.ZERO
+		await ticks(2)
+
+
+## The three houses' games: the chests shuffled and picked, the reels pulled and stopped, the cards matched - and each
+## one's screen, drawn and tapped.
+func _house_games() -> void:
+	print("== the houses' games")
+	map_node._open_menu(MapMenus.Chests.new(map_node, [0] as Array[int]))
+	var ch: MapMenus.Chests = map_node._menu
+	check(map_node._menu_view is HouseView, "a house's game has a screen of its own")
+	var inside: Array = ch.prizes.duplicate()
+	var follow := 0   # (one chest, watched all the way round)
+	var kind := str(ch.prizes[0])
+	for s: Vector2i in ch.swaps:
+		follow = s.y if follow == s.x else (s.x if follow == s.y else follow)
+	await ticks(14)
+	await _press(0, J)
+	check(ch.opened.is_empty() and not ch.picking(), "the chests are looked into, then they shuffle: no picking yet")
+	await ticks(ch.SHUT + ch.SWAP * ch.SWAPS + 4)
+	inside.sort()
+	var after: Array = ch.prizes.duplicate()
+	after.sort()
+	check(ch.picking() and inside == after and ch.prizes[follow] == kind, "nine chests change places, and what's in each goes with it")
+	var had := Session.stored(0).size() + Session.queued(0).size()
+	var coins := Session.coins_of(0)
+	var lives := Session.lives_of(0)
+	await _tap_house((map_node._menu_view as HouseView)._spot(0))
+	check(ch.opened == ([0] as Array[int]), "tapping a chest walks there and opens it (%s)" % [ch.opened])
+	await _press(0, J)
+	check(ch.opened.size() == 1, "...and an open one can't be picked again")
+	for k in 2:
+		cur[0] = Vector3(1, 0, 0)
+		await ticks(2)
+		cur[0] = Vector3.ZERO
+		await ticks(2)
+		await _press(0, J)
+	check(ch.opened == ([0, 1, 2] as Array[int]) and ch.won.size() == 3 and ch.message != "", "three picks, three prizes (%s)" % [ch.won])
+	var powers := ch.won.filter(func(w: String) -> bool: return not w.begins_with("coins") and w != "1up").size()
+	var gold := 0
+	for w: String in ch.won:
+		gold += int(w.get_slice(":", 1)) if w.begins_with("coins") else 0
+	check(Session.stored(0).size() + Session.queued(0).size() == had + powers and Session.coins_of(0) == coins + gold
+		and Session.lives_of(0) == lives + ch.won.count("1up"), "...all of them really theirs")
+	await _press(0, J)
+	check(map_node._menu == null and map_node._menu_view == null, "...and the house closes after everyone's turn")
+	map_node._open_menu(MapMenus.Slots.new(map_node, [0] as Array[int]))
+	var sl: MapMenus.Slots = map_node._menu
+	await ticks(7)
+	check(not sl.spinning(), "the slot machine waits for its lever")
+	await _press(0, J)
+	await ticks(sl.PULL + 3)
+	check(sl.spinning() and sl.stopped.is_empty(), "...pulled, its reels run")
+	for i in 3:
+		await ticks(7)
+		await _press(0, J)
+	check(sl.message != "" and sl.won.size() > 0, "Lucky Slots: three presses stop the reels and pay out (%s)" % sl.message)
+	await _press(0, J)
+	check(map_node._menu == null, "...then it closes")
+	for want: Array in [[["seven", "seven", "seven"], 3, 3], [["bell", "star", "bell"], 2, 1], [["cherry", "star", "bell"], 1, 1]]:
+		var m := MapMenus.Slots.new(map_node, [0] as Array[int])
+		for r in 3:
+			m.stopped.append((m.STRIPS[r] as Array).find(want[0][r]))
+		m._pay()
+		check(m.same == int(want[1]) and m.won.size() == int(want[2]), "%s pays as %d alike (%s)" % [want[0], want[1], m.won])
+	map_node._open_menu(MapMenus.Lives.new(map_node, [0] as Array[int]))
+	var li: MapMenus.Lives = map_node._menu
+	for i in 12:
+		if li.message != "":
+			break
+		await _tap_house((map_node._menu_view as HouseView)._card_at(i))
+	check(li.message != "" and li.opened.size() >= 3 and li.found(li.deck[li.opened[-1]]) == 3 and li.won.size() == 1,
+		"the 1-UP house: cards turned over till three match, and that's the prize (%d cards, %s)" % [li.opened.size(), li.won])
+	await _press(0, J)
+	check(map_node._menu == null, "...then it closes")
+
+
+## The islands' places and trails: every casino, stand and heart house builds, looks its own way and has a keeper who looks
+## round at you; the trails keep to the roads and off the water, and blend where they meet.
+func _places_and_trails(q: MapPlayer) -> void:
+	print("== places and trails")
+	var shapes := {}
+	for spec: Array in [["slots", 4], ["items", 8], ["lives", 2]]:
+		for look in int(spec[1]):
+			var pl := PlaceModels.build(spec[0], "meadow", look, 5)
+			var merged := pl.find_child("Merged", false, false) as MeshInstance3D
+			var box := merged.get_aabb() if merged != null else AABB()
+			var n: int = (merged.mesh as ArrayMesh).surface_get_array_len(0) if merged != null else 0
+			shapes["%s %d" % [spec[0], look]] = n
+			var top := 0.0
+			for so: Array in PlaceModels.solids(spec[0], look):
+				top = maxf(top, float(so[2].y) if str(so[0]) == "box" else float(so[3]))
+			check(n > 1500 and box.size.x < 2.4 and box.size.z < 2.2 and absf(box.end.y - top) < 1.1 and pl.get_child_count() < 9,
+				"%s look %d: built, a house's size, in a few pieces (%d points, %s, %d nodes)" % [spec[0], look, n, box.size, pl.get_child_count()])
+			pl.free()
+	check(shapes.values().all(func(v: int) -> bool: return shapes.values().count(v) == 1), "...and no two alike")
+	var keeper := PlaceModels.Keeper.new("guide_green", 0.8)
+	map_node.add_child(keeper)
+	keeper.global_position = q.global_position + Vector3(-3, 0, -3)
+	for i in 60:
+		map_node.props._keepers(1.0 / 60.0)
+	check(absf(keeper.turn - PI * 0.25) < 0.1, "a keeper looks round at the nearest player (%.2f)" % keeper.turn)
+	keeper.global_position = q.global_position + Vector3(0, 0, 4)
+	for i in 90:
+		map_node.props._keepers(1.0 / 60.0)
+	check(absf(absf(keeper.turn) - PlaceModels.Keeper.TURN) < 0.1, "...only so far: they're minding the counter (%.2f)" % keeper.turn)
+	keeper.free()
+	for file: String in DirAccess.get_files_at("res://maps"):
+		if not file.ends_with(".json"):
+			continue
+		var m := MapData.load_file("res://maps/" + file)
+		if m == null or not m.has_relief():
+			continue
+		var lines := MapTrails.routes(m)
+		check(not MapTrails._baked(m, MapTrails.key_of(m)).is_empty(), "%s: its trails are planned ahead (else run tools/bake_trails.tscn)" % file)
+		var wet := 0
+		var on_road := 0
+		var total := 0
+		var through := []
+		for ln: Array in lines:
+			var pts: PackedVector2Array = ln[0]
+			for p: Vector2 in pts:
+				var c := Vector2i(p)
+				total += 1
+				wet += int(not m.has_land(c.x, c.y) or m.is_pool(c.x, c.y))
+				on_road += int(MapTrails.ROAD.contains(m.ground_at(c.x, c.y)))
+				for n: Dictionary in m.nodes:
+					if n != ln[1] and n != ln[2] and (Vector2(m.node_cell(n)) + Vector2(0.5, 0.5)).distance_to(p) < 1.0:
+						through.append([(ln[1] as Dictionary).id, (ln[2] as Dictionary).id, n.id])
+			check(pts.size() > 2 and Vector2i(pts[0]) == m.node_cell(ln[1]) and Vector2i(pts[-1]) == m.node_cell(ln[2]), "%s: a trail runs from %s to %s" % [file, ln[1].id, ln[2].id])
+		check(lines.size() == m.paths.size() and wet <= total / 50 and on_road > total * 0.6 and through.is_empty(),
+			"%s: the trails keep to its roads (%d of %d), out of the water (%d) and round its other places (%s)" % [file, on_road, total, wet, through])
+	var haze: Node = map_node.find_child("Trails", true, false)
+	check(haze != null and haze.get_child_count() > 0 and map_node.find_child("RailRims", true, false) == null, "they're one haze over the ground")
+
+
 ## Sloped things are as solid as they look: a house's roof is stood on, its walls stop you, and a lake's banks are
 ## swum up to and climbed out on, never through.
 func _solid_slopes(q: MapPlayer, md: MapData) -> void:
@@ -1010,10 +1140,26 @@ func _solid_slopes(q: MapPlayer, md: MapData) -> void:
 	map_node.cam_yaw = 0.0
 	var house := {}
 	for h: Dictionary in md.nodes:
-		if str(h.get("type", "")) == "minigame" or str(h.get("type", "")) == "house" and str(h.get("kind", "items")) != "shop":
+		if str(h.get("type", "")) == "minigame":
 			house = h
 			break
-	check(not house.is_empty(), "there's a house on this island")
+	check(not house.is_empty(), "there's a minigame's house on this island")
+	for h: Dictionary in md.nodes:  # (the casino, the stand: stood on wherever they're flat on top)
+		var hk := str(h.get("kind", "items"))
+		if str(h.get("type", "")) != "house" or hk == "shop":
+			continue
+		var hc := md.node_cell(h)
+		var htop := md.cell_top(hc)
+		var hns := MapBuilder.node_scale(md, "house")
+		var parts := PlaceModels.solids(hk, PlaceModels.look_of(hk, md.theme, hc))
+		var peak := 0.0
+		for so: Array in parts:
+			peak = maxf(peak, float(so[2].y) if str(so[0]) == "box" else float(so[3]))
+		q.velocity = Vector3.ZERO
+		q.global_position = htop + Vector3(0.03, peak + 0.5, 0.03) * hns
+		await ticks(80)
+		var on := (q.global_position.y - MapPlayer.FEET - htop.y) / hns
+		check(q.grounded() and absf(on - peak) < 0.12, "the %s at %s is solid right up to its top (stood at %.2f of %.2f)" % [hk, hc, on, peak])
 	if not house.is_empty():
 		var top := md.cell_top(md.node_cell(house))
 		var ns := MapBuilder.node_scale(md, "house")
@@ -1065,16 +1211,19 @@ func _solid_slopes(q: MapPlayer, md: MapData) -> void:
 				bad_spots.append([str(hn.id), s - ht])
 		if shop:
 			continue
+		var wide := Vector2(0.7, 0.55)
+		if str(hn.type) == "house":
+			wide = Vector2(0.95, 0.95)
 		for way: Vector2 in [Vector2(0, -1), Vector2(0, 1), Vector2(1, 0), Vector2(-1, 0)]:  # (at each wall, sprinting, jumping, rolling)
 			for b: int in [InputFrame.RUN, InputFrame.RUN | InputFrame.CROUCH, InputFrame.SPIN]:
 				q.velocity = Vector3.ZERO
 				q.bonk_t = 0.0
-				q.global_position = ht + Vector3(-way.x * (0.7 * hs + 0.6), MapPlayer.FEET + 0.1, -way.y * (0.55 * hs + 0.6))
+				q.global_position = ht + Vector3(-way.x * (wide.x * hs + 0.6), MapPlayer.FEET + 0.1, -way.y * (wide.y * hs + 0.6))
 				cur[q.slot] = Vector3(way.x, way.y, b)
 				for i in 30:
 					await ticks(1)
 					var in_it := q.global_position - ht
-					if absf(in_it.x) < 0.7 * hs + 0.2 and absf(in_it.z) < 0.55 * hs + 0.2 and in_it.y - MapPlayer.FEET < hs * 0.9:
+					if absf(in_it.x) < (0.7 if str(hn.type) == "minigame" else 0.45) * hs + 0.2 and absf(in_it.z) < (0.55 if str(hn.type) == "minigame" else 0.45) * hs + 0.2 and in_it.y - MapPlayer.FEET < hs * 0.9:
 						through.append([str(hn.id), way, b, in_it])
 						break
 				cur[q.slot] = Vector3.ZERO
@@ -4621,6 +4770,7 @@ func _bridge_tests() -> void:
 			check(sp_off.is_empty(), "pets on a slope stand on the ground round their leader (%s: %s)" % [sp_steep, sp_off])
 			await _steep_walk(q0, sp_map)
 			await _solid_slopes(q0, sp_map)
+			_places_and_trails(q0)
 		# A jump: the pets stay down (gravity brings any back, a jellyfish too), and no two pets overlap.
 		var pc_walk := 0
 		var pc_fly: int = PropModels.PETS.map(func(e: Array) -> String: return str(e[2])).find("jelly")

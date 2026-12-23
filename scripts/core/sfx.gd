@@ -118,6 +118,7 @@ func _exit_tree() -> void:
 	_streams.clear()
 	# Static caches would otherwise outlive the engine and print leak warnings.
 	Art.clear_cache()
+	LuckyArt.clear_cache()
 	Catalog.clear_cache()
 	SpriteLibrary.clear_cache()
 	MapBuilder.clear_cache()

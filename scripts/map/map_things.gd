@@ -131,8 +131,11 @@ func add(type: String, top: Vector3, node: Node3D, entity: Dictionary, key := ""
 			var label := Label3D.new()
 			label.text = str(entity.get("text", ""))
 			label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			label.pixel_size = 0.012
-			label.outline_size = 10
+			label.font = LuckyArt.font()
+			label.font_size = 64
+			label.pixel_size = 0.0066
+			label.outline_size = 20
+			label.outline_modulate = Color(0.1, 0.08, 0.05)
 			label.position = top + Vector3(0, 1.9, 0)
 			label.visible = false
 			_parent.add_child(label)
