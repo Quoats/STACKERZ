@@ -10,6 +10,7 @@ const RING := 6.0
 const ARROW := 15.0
 const TOP := 118.0         # clear of the title, the compass and the tally plates
 const GAP := 10.0
+const LINGER := 0.4        # back in sight this long before their lens shuts (bobbing at the screen's edge: it stays open)
 const LOOK := 7.5          # how far its camera stands off them
 
 ## A browser draws each lens every other frame (each one draws the island again), and fewer of them.
@@ -18,6 +19,7 @@ static var MOST := 2 if OS.has_feature("web") else 4
 
 var host: Node             # the WorldMap
 var _lenses := {}          # slot -> Lens
+var _spare: Array[Lens] = []  # shut ones, kept for the next (a new one makes its picture and camera anew: a hitch)
 var _frame := 0
 
 
@@ -48,17 +50,23 @@ func step(dt: float) -> void:
 	for slot in _lenses.keys():
 		var l: Lens = _lenses[slot]
 		if not want.any(func(p: MapPlayer) -> bool: return p.slot == slot):
-			l.leaving = true
+			l.seen_t += dt
+			l.leaving = l.seen_t > LINGER or not on or not l.player.visible or want.size() >= MOST
 			if l.gone():
-				l.queue_free()
+				l.shut()
+				_spare.append(l)
 				_lenses.erase(slot)
 	for p in want:
 		if not _lenses.has(p.slot):
-			var l := Lens.new(p, host)
-			add_child(l)
+			var l: Lens = _spare.pop_back() if not _spare.is_empty() else null
+			if l == null:
+				l = Lens.new(host)
+				add_child(l)
+			l.open(p)
 			_lenses[p.slot] = l
 		else:
 			(_lenses[p.slot] as Lens).leaving = false
+			(_lenses[p.slot] as Lens).seen_t = 0.0
 	_place(view, k)
 	for l: Lens in _lenses.values():
 		l.step(dt, k, not HALF_RATE or (_frame + l.player.slot) % 2 == 0)
@@ -136,6 +144,7 @@ class Lens extends Control:
 	var target := Vector2.ZERO
 	var pointing := Vector2.DOWN
 	var leaving := false
+	var seen_t := 0.0       # how long they've been back in sight
 	var _k := 0.0           # popping in and out
 	var _vp: SubViewport
 	var _cam: Camera3D
@@ -143,8 +152,7 @@ class Lens extends Control:
 	var _placed := false
 	var _r := RADIUS
 
-	func _init(p: MapPlayer, h: Node) -> void:
-		player = p
+	func _init(h: Node) -> void:
 		host = h
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_vp = SubViewport.new()
@@ -154,7 +162,7 @@ class Lens extends Control:
 		_vp.gui_disable_input = true
 		_vp.audio_listener_enable_3d = false
 		_vp.use_hdr_2d = (Engine.get_main_loop() as SceneTree).root.use_hdr_2d  # (the screen's colour space: not washed out)
-		_vp.msaa_3d = Viewport.MSAA_2X if not OS.has_feature("web") else Viewport.MSAA_DISABLED
+		_vp.msaa_3d = h.get_viewport().msaa_3d  # (as the screen's: another setting has the graphics card make every material anew)
 		add_child(_vp)
 		_cam = Camera3D.new()
 		_cam.fov = 38.0
@@ -170,6 +178,18 @@ class Lens extends Control:
 		m.shader = _mask()
 		_pic.material = m
 		add_child(_pic)
+
+	func open(p: MapPlayer) -> void:
+		player = p
+		leaving = false
+		seen_t = 0.0
+		_k = 0.0
+		_placed = false
+		visible = true
+
+	func shut() -> void:
+		visible = false
+		_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 	func gone() -> bool:
 		return leaving and _k <= 0.0

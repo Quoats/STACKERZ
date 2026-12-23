@@ -13,6 +13,10 @@ class_name MapSplit extends Node
 const MAX_VIEWS := 8
 const JOIN := 9.0        # two players this close (world units) are in one group...
 const PART := 13.0       # ...and stay in it until they're this far apart
+const PART_BUBBLE := MapBubbles.LEASH + 3.5  # (someone in a bubble floats at most LEASH from the friend it follows: past that,
+                         # so drifting out to the end of it and back never opens and shuts a view of its own)
+const RES_HOLD := 1.0    # the views change size (more or fewer of them) only once their number's held this long: each
+                         # change makes every view's picture anew, a hitch
 const CLIP := 0.36       # a group past this much of the screen's width / height from its middle splits off (well out to the side first)
 const LINE_PX := 5.0     # the line between two parts (half its width, at 1080p)
 const ZOOM_PART := 1.6   # two players whose zooms are this many times apart don't share a view...
@@ -45,6 +49,8 @@ var _layer: CanvasLayer
 var _rect: ColorRect
 var _mat: ShaderMaterial
 var _glide := 0.0
+var _res := 0.0            # the views' size (of the screen's), and how long another's been wanted (RES_HOLD)
+var _res_t := 0.0
 
 
 func _init(world_map: Node, cam: Camera3D) -> void:
@@ -73,7 +79,7 @@ func regroup(framed: Array[MapPlayer]) -> Array:
 			var a := framed[i]
 			var b := framed[j]
 			var together: bool = _group_of.get(a.slot, -1) == _group_of.get(b.slot, -2)
-			if a.global_position.distance_to(b.global_position) < (PART if together else JOIN) \
+			if a.global_position.distance_to(b.global_position) < ((PART_BUBBLE if a.bubble or b.bubble else PART) if together else JOIN) \
 					and _zooms_apart(a.slot, b.slot) < (ZOOM_PART if together else ZOOM_JOIN):  # (side by side, one zoomed
 				# right out and one not: a view each, both players drawn in both)
 				var ra: int = find.call(i)
@@ -237,6 +243,7 @@ func update(gs: Array, on: bool, dt: float) -> void:
 	elif _rejoined(gs, t, size):
 		_end()
 		return
+	var fresh := not active
 	active = true
 	groups = gs
 	# who turns what: the first group is the map camera's; the others keep (or take up) their own yaw
@@ -269,6 +276,10 @@ func update(gs: Array, on: bool, dt: float) -> void:
 	var res := 1.0 if gs.size() <= 2 else (0.8 if gs.size() <= 4 else 0.62)
 	if OS.has_feature("web"):
 		res *= 0.85
+	_res_t = _res_t + dt if res != _res else 0.0
+	if fresh or _res_t > RES_HOLD:
+		_res = res
+	res = _res
 	while _views.size() < gs.size() - 1:
 		_views.append(_new_view())
 	cameras.clear()

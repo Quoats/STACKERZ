@@ -5606,6 +5606,43 @@ func _split_tests() -> void:
 	for i in 90:
 		await get_tree().process_frame
 	check(not sp.active, "together again, zoomed alike: one camera")
+	# Someone in a bubble floats up to its LEASH from a friend: never a view of its own for drifting out there and back.
+	var home := a.global_position
+	var two: Array[MapPlayer] = [a, b]
+	b.global_position = home + Vector3(2.0, 0, 0)
+	sp.regroup(two)
+	b.bubble = true
+	var most := 0
+	for i in 60:
+		b.global_position = home + Vector3(7.0 - cos(i * 0.4) * (MapBubbles.LEASH - 7.0), MapBubbles.FLOAT, 0)
+		most = maxi(most, sp.regroup(two).size())
+	b.global_position = home + Vector3(MapBubbles.LEASH, MapBubbles.FLOAT, 0)
+	most = maxi(most, sp.regroup(two).size())
+	b.bubble = false
+	check(most == 1 and sp.regroup(two).size() == 2, "a bubble at the end of its leash stays in its friend's view (on foot that far off: a view each)")
+	# ...and off the screen and back, over and over: the one lens, kept, not a new one each time.
+	b.global_position = home + Vector3(2.0, 0, 0)
+	sp.regroup(two)
+	for i in 30:
+		await get_tree().process_frame
+	map_node.bubbles.enter(b)
+	var ml: MapLens = map_node.lenses
+	var made := {}
+	var opened := 0
+	for go in 3:
+		for off: bool in [true, false]:
+			for i in 60:
+				a.global_position = home
+				b.global_position = home + (Basis(Vector3.UP, map_node.cam_yaw) * Vector3(0, 1.0, 12.8) if off else Vector3(4.0, 1.3, 0))
+				b.bubble_vel = Vector3.ZERO
+				await get_tree().process_frame
+			if off and ml != null and ml._lenses.has(b.slot):
+				opened += 1
+				made[(ml._lenses[b.slot] as Object).get_instance_id()] = true
+	check(opened == 3 and made.size() == 1 and not ml._lenses.has(b.slot),
+		"a bubble in and out of sight: its lens opens each time (%d), always the same one (%d), and shuts" % [opened, made.size()])
+	map_node.bubbles.pop(b, a)
+	b.invuln = 0.0
 	Session.settings["cam_zoom"] = zooms[0]
 	Session.settings["cam_zoom_by"] = zooms[1]
 
