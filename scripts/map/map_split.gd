@@ -61,6 +61,7 @@ func _init(world_map: Node, cam: Camera3D) -> void:
 
 func _exit_tree() -> void:
 	cameras.clear()
+	Sfx.ears.clear()
 
 
 ## Who's with whom: players within JOIN of each other (PART once together) share a group, linked through each other.
@@ -283,6 +284,7 @@ func update(gs: Array, on: bool, dt: float) -> void:
 	while _views.size() < gs.size() - 1:
 		_views.append(_new_view())
 	cameras.clear()
+	var heard: Array[Transform3D] = []
 	var keep := {}
 	for i in gs.size():
 		var g: Array = gs[i]
@@ -300,6 +302,7 @@ func update(gs: Array, on: bool, dt: float) -> void:
 		var eye := at + MapPlayer.frame_of(up) * (Basis(Vector3.UP, yaw) * (Vector3(0, sin(pitch), cos(pitch)) * d))
 		eye = _clear_of_ground(at + up * 0.5, eye, up)
 		var xf := Transform3D(Basis.IDENTITY, eye).looking_at(at + up * 0.5, up)
+		heard.append(Transform3D(xf.basis, host.ear_spot(at + up * 0.5, eye)))
 		var shift := (mid - sites[i]) * upp * camera.near * Vector2(1, -1)  # (its group in its part's middle)
 		if i == 0:
 			camera.global_transform = xf
@@ -315,6 +318,7 @@ func update(gs: Array, on: bool, dt: float) -> void:
 		_lens(vc, camera, shift)
 		vc.cull_mask = camera.cull_mask
 		cameras.append(vc)
+	host.hear_from(heard)
 	_cam = keep
 	for i in range(gs.size() - 1, _views.size()):
 		(_views[i][0] as SubViewport).render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -511,6 +515,7 @@ func _off() -> void:
 	groups = []
 	sites = PackedVector2Array()
 	cameras.clear()
+	Sfx.ears.clear()
 	for v in _views:
 		(v[0] as SubViewport).render_target_update_mode = SubViewport.UPDATE_DISABLED
 	if _layer != null:

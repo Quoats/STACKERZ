@@ -5527,6 +5527,14 @@ func _split_tests() -> void:
 		var far_x: float = c.unproject_position(c.global_position - c.global_basis.z * 200.0).x / k
 		check(absf(near_x - sp.sites[i].x) < 3.0 and absf(far_x - sp.sites[i].x) < 3.0,
 			"...what P%d faces, near or far, is in the middle of their part (%.0f, %.0f of %.0f)" % [i + 1, near_x, far_x, sp.sites[i].x])
+	# each view its own ears: a player's own sounds are as loud however far they are from the others
+	for q: MapPlayer in [a, b]:
+		var off: float = Sfx.heard_at(q.global_position).distance_to(map_node.ears.global_position)
+		check(off < 16.0 and map_node.ears.global_position.distance_to((b if q == a else a).global_position) + off > 40.0,
+			"split, 58 apart: P%d's sounds are heard from close by (%.1f)" % [q.slot + 1, off])
+	var vb: Transform3D = Sfx.ears[1]
+	var side: Vector3 = map_node.ears.global_transform.affine_inverse() * Sfx.heard_at(vb.origin + vb.basis.x * 6.0)
+	check(side.distance_to(Vector3(6.0, 0, 0)) < 0.01, "...and on the side they are in their own view")
 	var yaw_b: float = map_node.yaw_of(b.slot)
 	var cam0: float = map_node.cam_yaw
 	map_node._turn(a.slot, 0.6)
@@ -5606,6 +5614,7 @@ func _split_tests() -> void:
 	for i in 90:
 		await get_tree().process_frame
 	check(not sp.active, "together again, zoomed alike: one camera")
+	check(Sfx.ears.is_empty() and Sfx.heard_at(b.global_position) == b.global_position, "...and one pair of ears")
 	# Someone in a bubble floats up to its LEASH from a friend: never a view of its own for drifting out there and back.
 	var home := a.global_position
 	var two: Array[MapPlayer] = [a, b]

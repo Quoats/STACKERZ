@@ -19,6 +19,10 @@ const UI_VOICES := 6
 ## A level (2D): full volume near the middle of the screen, fading to nothing this far from it (px).
 const FAR_2D := 3200.0
 const FADE_2D := 0.9
+## ...but what's this near one of this machine's own players is never heard from further than NEAR_2D off the middle:
+## someone left behind, off the screen, still hears their own steps.
+const OWN_2D := 420.0
+const NEAR_2D := 1400.0
 ## The 3D map: full volume within UNIT_3D of the camera (it sits ~14 units from the players), quieter past
 ## it (inverse distance), silent past FAR_3D.
 const UNIT_3D := 11.0
@@ -63,6 +67,11 @@ var volume_db := 0.0:
 	set(v):
 		volume_db = v
 		AudioServer.set_bus_volume_db(AudioServer.get_bus_index(BUS), v)
+
+## Splitscreen in 3D: where each view hears from, the first the listener's own (WorldMap.hear_from; empty: one view).
+var ears: Array[Transform3D] = []
+## In a level: where this machine's own players are (World, each frame).
+var own_2d: Array[Vector2] = []
 
 var _streams: Dictionary = {}   # name -> AudioStream
 var _last_ms: Dictionary = {}   # name -> ticks_msec of last play
@@ -147,16 +156,35 @@ func play(sound: StringName, at: Variant = null, pitch := 1.0, effect := true, d
 		var p := _voice(_world, stream) as AudioStreamPlayer2D
 		if p == null:
 			return
-		p.global_position = at
+		p.global_position = heard_at_2d(at, get_viewport().get_canvas_transform().affine_inverse() * (get_viewport().get_visible_rect().size * 0.5))
 		_start(p, stream, mix[0] + db, final_pitch)
 	elif at is Vector3 and get_viewport().get_camera_3d() != null:
 		var p := _voice(_world3d, stream) as AudioStreamPlayer3D
 		if p == null:
 			return
-		p.global_position = at
+		p.global_position = heard_at(at)
 		_start(p, stream, mix[0] + db + 2.0, final_pitch)  # (+2: about where it was, heard from the usual distance)
 	else:
 		_start(_voice(_ui, stream), stream, mix[0] + db, final_pitch)
+
+
+## Where to play a 3D sound made at `at`. Godot has one listener; split, a sound is heard by the nearest view's ears:
+## put round the listener just as it is round those, so no one goes quiet for being far from the first player.
+func heard_at(at: Vector3) -> Vector3:
+	var best := 0
+	for i in range(1, ears.size()):
+		if ears[i].origin.distance_squared_to(at) < ears[best].origin.distance_squared_to(at):
+			best = i
+	return at if best == 0 else ears[0] * (ears[best].affine_inverse() * at)
+
+
+## Where to play a level's sound made at `at`, the screen's middle at `middle` (OWN_2D).
+func heard_at_2d(at: Vector2, middle: Vector2) -> Vector2:
+	if at.distance_squared_to(middle) > NEAR_2D * NEAR_2D:
+		for q in own_2d:
+			if q.distance_squared_to(at) < OWN_2D * OWN_2D:
+				return middle + (at - middle).limit_length(NEAR_2D)
+	return at
 
 
 func _start(p: Node, stream: AudioStream, db: float, pitch: float) -> void:

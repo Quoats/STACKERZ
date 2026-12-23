@@ -340,6 +340,7 @@ func _ready() -> void:
 				c.view_cam.enabled = false
 				cams[peer] = c
 	camera.mine = _my_player_spots()
+	Sfx.own_2d = camera.mine  # (they always hear their own steps)
 	camera.show_view()
 	for peer: int in _cam_order():
 		var who := _players_of(peer)
@@ -1261,6 +1262,7 @@ func _tick(dt: float) -> void:
 		_lap("goal, deaths, minigame")
 	var focus := _boss_focus()
 	camera.mine = _my_player_spots()
+	Sfx.own_2d = camera.mine  # (they always hear their own steps)
 	_refresh_peers()
 	for peer: int in _cam_order():
 		var c: StageCamera = cams[peer]

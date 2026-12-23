@@ -2695,6 +2695,10 @@ func _offscreen_lens() -> void:
 	await ticks(60)
 	check(p(2).offscreen_t == 0.0 and not p(2).dead and world.get_node_or_null("OffscreenLens") != null,
 		"the Offscreen Kill Tick rule off (as it starts): the far one just shows in a lens, no countdown")
+	var middle: Vector2 = world.camera.position
+	check(p(2).position.distance_to(middle) > Sfx.FAR_2D and Sfx.heard_at_2d(p(2).position, middle).distance_to(middle) < Sfx.NEAR_2D + 1.0
+		and Sfx.heard_at_2d(p(2).position + Vector2(900, 0), middle) == p(2).position + Vector2(900, 0),
+		"...and they still hear their own steps (%.0f px off, heard from %.0f)" % [p(2).position.distance_to(middle), Sfx.heard_at_2d(p(2).position, middle).distance_to(middle)])
 	Session.settings["offscreen_ko"] = true
 	await ticks(60)
 	check(p(2).offscreen_t > 0.5 and not p(2).dead, "the rule on: the far one's countdown runs (%.2f s)" % p(2).offscreen_t)

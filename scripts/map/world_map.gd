@@ -2759,6 +2759,20 @@ static func view_up(who: Array, was: Vector3, dt: float) -> Vector3:
 	return want if u.dot(want) > 0.99999 else u
 
 
+## Where a view from `eye` on `aim` is heard from (EARS_NEAR).
+static func ear_spot(aim: Vector3, eye: Vector3) -> Vector3:
+	var d := eye.distance_to(aim)
+	return aim + (eye - aim) / maxf(d, 0.001) * minf(d, EARS_NEAR + maxf(d - EARS_USUAL, 0.0))
+
+
+## Splitscreen: each view's own ears (MapSplit; none: one view again). The one listener goes to the first view's; Sfx
+## plays a sound by another view as far off, and on the same side, as it is from that view's.
+func hear_from(views: Array[Transform3D]) -> void:
+	Sfx.ears = views
+	if ears != null and not views.is_empty():
+		ears.global_transform = views[0]
+
+
 var _cam_up := Vector3.UP
 
 
@@ -2878,7 +2892,7 @@ func _update_camera(dt: float, snap: bool) -> void:
 	var ear_aim := at + _cam_up * 0.5
 	var ear_d := cam_at.distance_to(ear_aim)
 	if ears != null and ear_d > 0.001:
-		ears.global_position = ear_aim + (cam_at - ear_aim) / ear_d * minf(ear_d, EARS_NEAR + maxf(ear_d - EARS_USUAL, 0.0))
+		ears.global_position = ear_spot(ear_aim, cam_at)
 		ears.global_basis = camera.global_basis  # (left and right as the camera's)
 	if gaze > 0.0 and _opening_t <= 0.0:  # (looking up past them: the sky)
 		camera.rotate_object_local(Vector3.RIGHT, gaze)
