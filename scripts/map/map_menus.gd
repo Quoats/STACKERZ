@@ -105,6 +105,19 @@ static func give_prize(map, slot: int, kind: String) -> String:
 # ============================================================================
 
 
+## The game house `kind` plays with player `slot` (null: it has none, just a gift).
+static func house_game(kind: String, map, slot: int) -> House:
+	var who: Array[int] = [slot]
+	match kind:
+		"items":
+			return Chests.new(map, who)
+		"slots":
+			return Slots.new(map, who)
+		"lives":
+			return Lives.new(map, who)
+	return null
+
+
 ## An island's seed, by name ("Acorn", "Coconut"...).
 static func seed_name(w: int) -> String:
 	return str(Session.SEED_NAMES[clampi(w, 0, Session.SEED_NAMES.size() - 1)])
@@ -155,8 +168,8 @@ class Bots extends MapMenu:
 ## changes lands the same on every machine (which is why saved looks, kept per
 ## machine, are only offered offline).
 class Inventory extends MapMenu:
-	enum Tab { POWERS, LOOKS, HATS, COSTUMES, TRAILS, PETS, FAVS, COLLECT }
-	const TAB_NAMES: Array[String] = ["Power-ups", "Looks", "Hats", "Costumes", "Trails", "Pets", "Favourites", "Collectables"]
+	enum Tab { POWERS, LOOKS, HATS, COSTUMES, TRAILS, PETS, FAVS }
+	const TAB_NAMES: Array[String] = ["Power-ups", "Looks", "Hats", "Costumes", "Trails", "Pets", "Favourites"]
 	const GRID_COLS := 10  # looks, hats, trails and pets
 	enum Stage { PICK, GIVE }
 	var tab := Tab.POWERS
@@ -269,6 +282,9 @@ class Inventory extends MapMenu:
 		return "No costume" if c == "" else Costumes.name_of(c)
 
 	func how_to_get_costume(c: String) -> String:
+		var a := Achievements.gives("costume", c)
+		if not a.is_empty():
+			return "Achievement - %s: %s" % [a[1], a[2]]
 		return "Get it from the shop (%d coins), or a crystal chest" % Costumes.price_of(c)
 
 	## "" (no trail), then every trail.
@@ -279,13 +295,16 @@ class Inventory extends MapMenu:
 		return out
 
 	func owns_trail(t: String) -> bool:
-		return t == "" or (Session.owned_of(slot).trails as Array).has(t)
+		return t == "" or Session.owns_trail(slot, t)
 
 	func trail_name(t: String) -> String:
 		return "No trail" if t == "" else str(MapMenus.TRAILS[t][0])
 
 	## How to get a trail you don't have yet.
 	func how_to_get_trail(t: String) -> String:
+		var a := Achievements.gives("trail", t)
+		if not a.is_empty():
+			return "Achievement - %s: %s" % [a[1], a[2]]
 		return "Get it from the shop (%d coins), or a crystal chest" % int(MapMenus.TRAILS[t][1])
 
 	## Every sprout kind (Followers.NAMES), found or not.
@@ -391,8 +410,6 @@ class Inventory extends MapMenu:
 				return trails().size()
 			Tab.FAVS:
 				return favs().size()
-			Tab.COLLECT:
-				return Collectables.list(slot).size()
 		return Session.stored(slot).size()
 
 	## Where a tab's cursor starts: on what you have on.
@@ -446,12 +463,6 @@ class Inventory extends MapMenu:
 				for i in f.size():
 					var row := "%s: %s" % [Favourites.KIND_NAMES[Favourites.kind_of(f[i])], Favourites.name_of(f[i])]
 					out.append(("> %s <" if i == sel else "%s") % row)
-			Tab.COLLECT:
-				var l := Collectables.list(slot)
-				var pr := Collectables.progress(slot)
-				out.append("Found %d / %d" % [pr.x, pr.y])
-				if sel >= 0 and sel < l.size():
-					out.append("%s (%d / %d): %s" % [l[sel].name, l[sel].have, l[sel].need, l[sel].desc])
 		if tab != Tab.POWERS and Favourites.has(slot, fav_key(tab, sel)):
 			out.append("(a favourite)")
 		return out
@@ -521,8 +532,6 @@ class Inventory extends MapMenu:
 				_toggle_pet(sel)
 			Tab.FAVS:
 				_wear_fav(favs()[sel])
-			Tab.COLLECT:
-				MapMenus.sfx(&"ui_move")  # (only to look at)
 
 	func _wear_hat(h: int) -> void:
 		if not can_wear(h):
@@ -675,11 +684,13 @@ class Shop extends MapMenu:
 
 		var trails: Array = []
 		for t in MapMenus.TRAILS:
+			if not Achievements.gives("trail", t).is_empty():
+				continue  # (earned, not sold)
 			trails.append(["trail", t, MapMenus.TRAILS[t][0], MapMenus.TRAILS[t][1]])
 		trails.sort_custom(func(a, b): return a[3] < b[3])
 		_add_category("Trails", "trails", trails)
 
-		var wearable := Session.hats_for(slot)
+		var wearable := Session.hats_for(slot, true)
 		var hats: Array = []
 		for i in Hats.count():
 			if not wearable.has(i) and not Hats.found_only(i):  # (the crowns are found, not sold)
@@ -690,6 +701,8 @@ class Shop extends MapMenu:
 
 		var costumes: Array = []
 		for c in Costumes.ids():
+			if not Achievements.gives("costume", c).is_empty():
+				continue
 			costumes.append(["costume", c, Costumes.name_of(c), Costumes.price_of(c)])
 		costumes.sort_custom(func(a, b): return a[3] < b[3])
 		_add_category("Costumes", "costumes", costumes)
@@ -887,7 +900,7 @@ class Shop extends MapMenu:
 
 
 # ============================================================================
-# Toad houses: everyone in the group gets a turn, P1 first
+# The houses' games: for whoever went in (a list of several takes turns)
 # ============================================================================
 
 ## The shared bones: whose turn it is, and the message after each go.

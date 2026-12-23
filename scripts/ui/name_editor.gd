@@ -17,13 +17,24 @@ const KEYS := [
 	["4", "5", "6", "7", "8", "9", "-", "!", "?", "."],
 	["abc", "Space", "Del", "Clear", "Done"],
 ]
-const WIDE := {"abc": 2, "Space": 2, "Del": 2, "Clear": 2, "Done": 2}
+## For the chat (Chat): the same keys, with what a sentence needs.
+const CHAT_KEYS := [
+	["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"],
+	["K", "L", "M", "N", "O", "P", "Q", "R", "S", "T"],
+	["U", "V", "W", "X", "Y", "Z", ",", ".", "!", "?"],
+	["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+	["'", "\"", "-", ":", ";", "(", ")", "/", "&", "+"],
+	["abc", "Space", "Del", "Clear", "Send"],
+]
+const WIDE := {"abc": 2, "Space": 2, "Del": 2, "Clear": 2, "Done": 2, "Send": 2}
 const REPEAT_WAIT := 0.3
 const REPEAT_EVERY := 0.08
 
 var device := 0
 var lobby_index := 0
 var field: Dictionary = {}   # typing into something else: {title, text, max, done: Callable(text)}
+var chat := false            # ...the chat: its keys, Back with nothing typed closes it, and it never takes the keyboard
+var _layout: Array = KEYS
 var _box: LineEdit
 var _keys: Array = []        # rows of Buttons, as KEYS
 var _row := 0
@@ -37,6 +48,9 @@ func _init(p_lobby_index: int, p_device: int, p_field := {}) -> void:
 	lobby_index = p_lobby_index
 	device = p_device
 	field = p_field
+	chat = bool(field.get("chat", false))
+	_layout = CHAT_KEYS if chat else KEYS
+	_lower = chat
 	name = "NameEditor"
 	_build()
 	if field.is_empty():
@@ -69,16 +83,20 @@ func _build() -> void:
 	_box.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_box.add_theme_font_size_override("font_size", 40)
 	_box.custom_minimum_size = Vector2(560, 64)
+	if chat:
+		_box.focus_mode = Control.FOCUS_NONE  # (a player on the keyboard plays on)
+		_box.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_box.add_theme_font_size_override("font_size", 28)
 	_box.text_submitted.connect(func(_t: String) -> void: _done())
 	col.add_child(_box)
-	for r in KEYS.size():
+	for r in _layout.size():
 		var line := HBoxContainer.new()
 		line.alignment = BoxContainer.ALIGNMENT_CENTER
 		line.add_theme_constant_override("separation", 6)
 		col.add_child(line)
 		var row: Array = []
-		for c in KEYS[r].size():
-			var key: String = KEYS[r][c]
+		for c in _layout[r].size():
+			var key: String = _layout[r][c]
 			var b := UiKit.button(key, Callable(), 26)
 			b.custom_minimum_size = Vector2(52 * int(WIDE.get(key, 1)) + 6 * (int(WIDE.get(key, 1)) - 1), 52)
 			b.pressed.connect(func() -> void:
@@ -89,7 +107,7 @@ func _build() -> void:
 			row.append(b)
 		_keys.append(row)
 	var help := UiKit.text(20, UiKit.HINT_COLOR)
-	help.text = "Stick: pick a key   Jump: type   Back: delete   Pause: done        Keyboard: just type, Enter"
+	help.text = "Jump: type   Back: delete (nothing typed: close)   Spin: space   Pause: send" if chat else "Stick: pick a key   Jump: type   Back: delete   Pause: done        Keyboard: just type, Enter"
 	col.add_child(help)
 
 
@@ -97,7 +115,7 @@ func _mark() -> void:
 	for r in _keys.size():
 		for c in (_keys[r] as Array).size():
 			var b: Button = _keys[r][c]
-			var key: String = KEYS[r][c]
+			var key: String = _layout[r][c]
 			if key.length() == 1 and key.to_upper() != key.to_lower():
 				b.text = key.to_lower() if _lower else key
 			elif key == "abc":
@@ -115,7 +133,7 @@ func _type(key: String) -> bool:
 			_box.text = _box.text.left(-1)
 		"Clear":
 			_box.text = ""
-		"Done":
+		"Done", "Send":
 			return _done()
 		_:
 			_add(key.to_lower() if _lower else key)
@@ -149,21 +167,28 @@ func nav(fr: InputFrame, delta: float) -> bool:
 	if fr.just(InputFrame.PAUSE):
 		return _done()
 	if fr.just(InputFrame.BACK):
+		if chat and _box.text == "":
+			Sfx.play(&"ui_back")
+			closed.emit()
+			return true
 		_box.text = _box.text.left(-1)
+		_box.caret_column = _box.text.length()
 		Sfx.play(&"ui_back")
+	if chat and fr.just(InputFrame.SPIN):
+		return _type("Space")
 	if fr.just(InputFrame.JUMP):
-		return _type(KEYS[_row][_col])
+		return _type(_layout[_row][_col])
 	return false
 
 
 func _move(d: Vector2i) -> void:
 	if d.y != 0:
 		# Keep roughly the same spot across rows of different widths.
-		var frac := (float(_col) + 0.5) / float((KEYS[_row] as Array).size())
-		_row = wrapi(_row + d.y, 0, KEYS.size())
-		_col = clampi(int(frac * (KEYS[_row] as Array).size()), 0, (KEYS[_row] as Array).size() - 1)
+		var frac := (float(_col) + 0.5) / float((_layout[_row] as Array).size())
+		_row = wrapi(_row + d.y, 0, _layout.size())
+		_col = clampi(int(frac * (_layout[_row] as Array).size()), 0, (_layout[_row] as Array).size() - 1)
 	if d.x != 0:
-		_col = wrapi(_col + d.x, 0, (KEYS[_row] as Array).size())
+		_col = wrapi(_col + d.x, 0, (_layout[_row] as Array).size())
 	Sfx.play(&"ui_move")
 	_mark()
 

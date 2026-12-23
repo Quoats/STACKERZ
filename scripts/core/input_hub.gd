@@ -253,7 +253,7 @@ static func device_name(device: int) -> String:
 ## Returns (move_x, move_y, button mask) packed in a Vector3. What each key or
 ## button does comes from Bindings (rebindable in the pause menu's Controls page).
 static func read(device: int, up_jumps := true) -> Vector3:
-	if map_open or (chat_devices.has(device) and _chat_holds(device, up_jumps)):
+	if map_open or (chat_devices.has(device) and device != typing and _chat_holds(device, up_jumps)):
 		return Vector3.ZERO
 	var tapped: Variant = _touch_read(device)
 	if tapped != null:
@@ -500,6 +500,8 @@ static var map_open := false
 ## Text chat (Chat) is open here: these devices read as nothing pressed (sent online as such) while its line is
 ## open (0), and after it closes until they're let go or that msec passes (Enter / Esc don't also jump or pause).
 static var chat_devices: Dictionary = {}
+## The pad whose on-screen keys Chat is reading right now: it alone gets through, as in a menu.
+static var typing := -100000
 
 
 static func _chat_holds(device: int, up_jumps: bool) -> bool:
@@ -514,7 +516,7 @@ static func _chat_holds(device: int, up_jumps: bool) -> bool:
 
 
 static func in_menu(d: int) -> bool:
-	return not in_play or menu_devices.has(d)
+	return not in_play or menu_devices.has(d) or d == typing
 
 
 static func _dpad_moves(d: int, button: int) -> bool:

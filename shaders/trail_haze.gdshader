@@ -7,6 +7,10 @@ uniform sampler2D paint : source_color, filter_linear, repeat_disable;
 uniform sampler2D flow : filter_linear, repeat_disable;
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform vec2 land = vec2(100.0);
+// (a trail just opened: as it was, when each bit of it lights, and how far that has got; 2: nothing to show)
+uniform sampler2D paint_was : source_color, filter_linear, repeat_disable;
+uniform sampler2D when : filter_linear, repeat_disable;
+uniform float show = 2.0;
 
 varying vec2 at;
 varying float up;
@@ -23,6 +27,15 @@ void vertex() {
 
 void fragment() {
 	vec4 p = texture(paint, at / land);
+	float front = 0.0;
+	if (show < 1.5) {
+		float w = texture(when, at / land).r;
+		if (w > 0.002) {
+			float lit = smoothstep(w - 0.01, w + 0.03, show * 1.05);
+			p = mix(texture(paint_was, at / land), p, lit);
+			front = lit * (1.0 - lit) * 4.0;
+		}
+	}
 	if (p.a < 0.01) {
 		discard;
 	}
@@ -44,7 +57,11 @@ void fragment() {
 	float glow = pow(p.a, 3.0) * (1.0 - up) * (0.75 + 0.25 * sin(TIME * 1.6 - dot(at, way) * 1.1));
 	// (motes of light carried along in it)
 	float mote = smoothstep(0.7, 0.8, texture(noise, at * 0.55 - way * TIME * 0.12 + up).r) * smoothstep(0.25, 0.7, p.a);
-	float light = clamp(haze * 0.06 + glow * 0.24 + mote * 0.6, 0.0, 0.85);
+	// (a locked one is plain grey smoke: no glow, no motes)
+	float alive = smoothstep(0.02, 0.14, max(p.r, max(p.g, p.b)) - min(p.r, min(p.g, p.b)));
+	glow *= alive;
+	mote *= alive;
+	float light = clamp(haze * 0.06 + glow * 0.24 + mote * 0.6 + front, 0.0, 0.9);
 	ALBEDO = mix(p.rgb * p.rgb * 0.14 + p.rgb * 0.86, vec3(1.0), light);  // (a little deeper than the pin: it shows on sand and snow)
-	ALPHA = clamp(haze * mix(0.6, 0.36, up) + glow * 0.16 + mote * 0.3, 0.0, 0.82);
+	ALPHA = clamp(haze * mix(0.6, 0.36, up) + glow * 0.16 + mote * 0.3 + front * p.a * 0.5, 0.0, 0.9);
 }

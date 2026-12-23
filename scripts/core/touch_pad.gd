@@ -161,7 +161,7 @@ func _process(_dt: float) -> void:
 			_let_go_all(JOY_BUTTON_START)  # (Pause is in the same corner in play and in menus)
 		mode = want
 		_lay_out(view)
-	visible = mode != Mode.HIDDEN
+	visible = mode != Mode.HIDDEN and not InputHub.map_open  # (the full map has its own buttons, and takes the drags)
 	_canvas.queue_redraw()
 	var fade := 0.0 if mode != Mode.HIDDEN else 1.0  # (a pad's button hints: not what a phone player has)
 	for n in get_tree().get_nodes_in_group(&"pad_hints"):
@@ -330,6 +330,10 @@ func _block(rect: Rect2) -> void:
 # --- touches ------------------------------------------------------------------------------------------------
 
 func _input(event: InputEvent) -> void:
+	if InputHub.map_open:
+		if not visible:
+			_let_go_all()
+		return
 	if event is InputEventScreenTouch:
 		_seen_touch = true
 		_pad_used = false

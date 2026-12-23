@@ -509,8 +509,8 @@ func roll_look() -> void:
 		for v in Followers.VARIANTS:  # (every sprout kind)
 			pets.append(v)
 	else:
-		costumes.append_array(Session.owned_of(lobby_index).get("costumes", []))
-		trails.append_array(Session.owned_of(lobby_index).get("trails", []))
+		costumes.append_array(Session.costumes_of(lobby_index))
+		trails.append_array(Session.trails_of(lobby_index))
 		pets.append_array(Session.pets_of(lobby_index))
 	var on: Array = []
 	if not pets.is_empty():

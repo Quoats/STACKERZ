@@ -132,15 +132,16 @@ func _own_camera() -> Camera3D:
 ## Every casino, stand and heart house in a row up in the sky, four on each press.
 func _gallery() -> void:
 	var all := []
-	for spec: Array in [["slots", ["meadow", "haunt", "desert", "west"]], ["items", ["meadow", "snow", "haunt", "west", "pirate", "desert", "alien", "castle"]], ["lives", ["snow", "castle", "pirate", "haunt"]]]:
-		for th: String in spec[1]:
+	for spec: Array in [["slots", ["meadow", "haunt", "desert", "west"]], ["items", ["meadow", "snow", "haunt", "west", "pirate", "desert", "alien", "castle"]], ["lives", ["snow", "castle", "pirate", "haunt"]], ["games", range(13)]]:
+		for th: Variant in spec[1]:
 			all.append([spec[0], th])
 	if gallery == null or not is_instance_valid(gallery):
 		gallery = Node3D.new()
 		world.add_child(gallery)
 		gallery.position = Vector3(60, 90, 60)
 		for i in all.size():
-			var pl := PlaceModels.build(all[i][0], all[i][1], PlaceModels.look_of(all[i][0], all[i][1], Vector2i.ZERO), i * 77 + 5)
+			var pl := (PlaceModels.build("games", "meadow", int(all[i][1]), i * 77 + 5) if all[i][0] == "games"
+				else PlaceModels.build(all[i][0], all[i][1], PlaceModels.look_of(all[i][0], all[i][1], Vector2i.ZERO), i * 77 + 5))
 			pl.scale = Vector3.ONE * 2.6
 			pl.position.x = i * 6.0
 			gallery.add_child(pl)
@@ -181,8 +182,7 @@ func _unhandled_key_input(e: InputEvent) -> void:
 		KEY_3:
 			if on_map:
 				mode = 6
-				var m := MapMenus.Inventory.new(world, 0)
-				m.tab = MapMenus.Inventory.Tab.COLLECT
+				var m := Awards.new(world, 0)
 				m.sel = 35
 				var l := CanvasLayer.new()
 				l.layer = 50
@@ -279,6 +279,43 @@ func _unhandled_key_input(e: InputEvent) -> void:
 				world._turn(0, wrapf(-world.yaw_of(0), -PI, PI))
 		KEY_C: world._show_results()
 		KEY_V: _gallery()
+		KEY_R:  # (nine pets behind P1 in a 2D level: the three lanes)
+			for v in [20, 21, 27, 0, 30, 26, 55, 33, 76]:
+				world.followers.add(world.players[0].position, v, world.players[0])
+			mode = 6
+		KEY_D:  # (...and in a pool)
+			var c := Level.cell_of(world.players[0].position)
+			for cy in range(c.y - 5, c.y + 1):
+				for cx in range(c.x - 12, c.x + 13):
+					if not world.level.is_solid_cell(Vector2i(cx, cy)):
+						world.level.set_ch(cx, cy, "w")
+			world.players[0].position.y -= 130.0
+			mode = 4
+		KEY_T:  # (a level cleared for the first time: what it opens)
+			Session.skip_intros = false
+			Session.stats["res://levels/w1_1.json"] = {"clears": 1}
+			for n: Dictionary in world.map.nodes:
+				if str(n.get("id", "")) == "1-2":
+					Session.stats[str(n.level)] = {"clears": 1}
+					Session.seen_maps = {"opening": true, str(world.map.path): true}
+					Session.map_return = {"map": str(world.map.path), "node": str(n.id), "first": true}
+					break
+			_go(true)
+		KEY_W:  # (a house's game and the Achievements menu at once, each in their part)
+			world._own.close_all()
+			world._own.open(MapMenus.house_game("slots", world, 0))
+			world._own.open(Awards.new(world, 1))
+		KEY_A:  # (two pads typing in the chat)
+			InputHub.test_pads.assign([40, 41])
+			for i in 2:
+				world._devices[i] = 40 + i
+			world._own.close_all()
+			Chat.open(40)
+			Chat.open(41)
+		KEY_E:  # (the lobby)
+			world.queue_free()
+			Net.lobby.clear()
+			get_tree().change_scene_to_file("res://scenes/lobby.tscn")
 		KEY_Z:  # (the trails from high up, over the next place on each press)
 			var tm: MapData = world.map
 			var tn: Dictionary = tm.nodes[gallery_i % tm.nodes.size()]

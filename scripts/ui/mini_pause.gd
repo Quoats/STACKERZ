@@ -47,10 +47,12 @@ func enabled() -> bool:
 ## Offline, every person playing (bots aside) has one open: nobody's left playing, so the level waits (no
 ## enemy walking into you while you're in a menu on your own).
 func everyone_in_one() -> bool:
-	if host.lockstep != null or menus.is_empty():
+	var own: OwnMenus = host.get("_own")  # (a house or the shop counts too)
+	if host.lockstep != null or (menus.is_empty() and (own == null or own.menus.is_empty())):
 		return false
 	for p in host.players:
-		if not BotBrain.is_bot(int(host._devices.get(p.slot, 0))) and not menus.has(p.slot):
+		if not BotBrain.is_bot(int(host._devices.get(p.slot, 0))) and not menus.has(p.slot) \
+				and not (own != null and own.is_open(p.slot)):
 			return false
 	return true
 
@@ -231,7 +233,6 @@ func _options(slot: int) -> Array[String]:
 	var out: Array[String] = []
 	out.append_array(host.mini_options())
 	out.insert(1, "Inventory")
-	out.insert(2, "Chat")
 	return out
 
 

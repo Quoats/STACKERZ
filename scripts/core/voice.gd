@@ -14,39 +14,124 @@ static var _voice := ""
 static var _index: Dictionary = {}
 static var _loaded := false
 static var _player: AudioStreamPlayer
-static var _queue: Array[String] = []
+static var _lines: Array[Dictionary] = []   # being read (the first) and waiting: {id, text, topic, card, clips, until, tts}
+static var _count := 0
+const WAITING := 8        # this many at most: past it a new one is only shown
 
 
 static func on() -> bool:
 	return bool(Session.settings.get("read_aloud", true))
 
 
-## Says `text` now (cutting off whatever it was saying): the recorded lines if most of it is recorded, else the
-## computer's voice.
-static func say(text: String) -> void:
+## Says `text`: after whatever is being said, so two finds in a row are read one after the other, never over each other.
+## A line on a `topic` takes the place of an earlier one on it (a page turned: not the last page first). Returns the
+## line's number for done() (0: it isn't read), so its words can stay up till it has been read.
+static func say(text: String, topic := "") -> int:
 	if not on() or text.strip_edges() == "":
-		return
-	stop()
-	var files := clips(text)
-	if not files.is_empty():
-		_queue = files
-		_next()
-		return
-	if not DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
-		return
-	var v := _pick()
-	if v == "":
-		return  # (a browser's voices come a moment after it starts: the next line finds them)
-	var vol := clampi(int(float(Session.settings.get("volume", 1.0)) * 100.0), 0, 100)
-	DisplayServer.tts_speak(spoken(text), v, vol, 1.0, 0.95, 0, true)
+		return 0
+	if topic != "":
+		stop(topic)
+	for l: Dictionary in _lines:
+		if l.text == text:
+			return l.id  # (being read, or about to be: once is enough)
+	if _lines.size() >= WAITING:
+		return 0
+	_count += 1
+	_lines.append({"id": _count, "text": text, "topic": topic, "card": null, "clips": [], "until": 0, "started": false, "tts": false})
+	if _lines.size() == 1:
+		_begin()
+	return _count if not _lines.is_empty() and _lines[-1].id == _count else 0
 
 
-static func stop() -> void:
-	_queue.clear()
+## Has line `id` been read (or dropped)?
+static func done(id: int) -> bool:
+	return id <= 0 or not _lines.any(func(l: Dictionary) -> bool: return int(l.id) == id)
+
+
+## The words of line `id` are on this card: the line isn't started any more once the card is gone (the level left).
+static func shown_on(id: int, card: Node) -> void:
+	for l: Dictionary in _lines:
+		if int(l.id) == id:
+			l.card = weakref(card)
+
+
+## About how long `text` takes to read, in seconds: from its words alone, so it's the same on every machine (the sim's
+## own scenes wait on this, never on the voice itself).
+static func seconds(text: String) -> float:
+	return 1.2 + spoken(text).split(" ", false).size() * 0.42
+
+
+## Quiet: everything, or only the lines on `topic`.
+static func stop(topic := "") -> void:
+	var cut := false
+	for i in range(_lines.size() - 1, -1, -1):
+		if topic == "" or _lines[i].topic == topic:
+			cut = cut or i == 0
+			_lines.remove_at(i)
+	if cut or topic == "":
+		_hush()
+		if not _lines.is_empty():
+			_begin()
+
+
+static func _hush() -> void:
 	if _player != null and is_instance_valid(_player):
 		_player.stop()
 	if DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
 		DisplayServer.tts_stop()
+
+
+## Starts the first line there is that can be read.
+static func _begin() -> void:
+	while not _lines.is_empty():
+		var l: Dictionary = _lines[0]
+		if l.card != null and (l.card as WeakRef).get_ref() == null:
+			_lines.pop_front()
+			continue
+		var tree := Engine.get_main_loop() as SceneTree
+		if tree == null or tree.root == null:
+			_lines.clear()
+			return
+		_reader(tree)
+		l.started = true
+		l.clips = clips(l.text)
+		if not (l.clips as Array).is_empty():
+			_next_clip()
+			return
+		if DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
+			var v := _pick()  # (a browser's voices come a moment after it starts: the next line finds them)
+			if v != "":
+				var vol := clampi(int(float(Session.settings.get("volume", 1.0)) * 100.0), 0, 100)
+				DisplayServer.tts_speak(spoken(l.text), v, vol, 1.0, 0.95, 0, true)
+				l.tts = true
+				l.from = Time.get_ticks_msec()
+				l.until = Time.get_ticks_msec() + int(seconds(l.text) * 1800.0) + 4000
+				return
+		_lines.pop_front()
+
+
+## The line being read is finished: a breath, then the next.
+static func _finish() -> void:
+	if not _lines.is_empty():
+		_lines.pop_front()
+	_begin()
+
+
+## Each frame while there's something to read (Reader): the computer's voice says when it's done only when asked, and
+## nothing stuck (a browser that won't start its sound) may hold the rest up.
+static func _tick() -> void:
+	if _lines.is_empty() or not _lines[0].started:
+		return
+	if not on():
+		stop()
+		return
+	var l: Dictionary = _lines[0]
+	var now := Time.get_ticks_msec()
+	if l.tts and now - int(l.from) > 700 and not DisplayServer.tts_is_speaking():
+		_finish()
+	elif now > int(l.until):
+		_hush()
+		_finish()
 
 
 ## The recorded clips for `text`, in order: empty when under half its words are recorded (then the computer reads
@@ -125,24 +210,35 @@ static func _load() -> void:
 			_index = d
 
 
-static func _next() -> void:
-	if _queue.is_empty():
+class Reader extends AudioStreamPlayer:
+	func _process(_delta: float) -> void:
+		Voice._tick()
+
+
+static func _reader(tree: SceneTree) -> void:
+	if _player != null and is_instance_valid(_player):
 		return
-	var tree := Engine.get_main_loop() as SceneTree
-	if tree == null or tree.root == null:
-		_queue.clear()
+	_player = Reader.new()
+	_player.name = "Voice"
+	_player.bus = &"Master"
+	_player.process_mode = Node.PROCESS_MODE_ALWAYS
+	tree.root.add_child.call_deferred(_player)
+	_player.finished.connect(_next_clip)
+
+
+## The next recorded clip of the line being read, or on to the next line after its last.
+static func _next_clip() -> void:
+	if _lines.is_empty() or _lines[0].tts:
 		return
-	if _player == null or not is_instance_valid(_player):
-		_player = AudioStreamPlayer.new()
-		_player.name = "Voice"
-		_player.bus = &"Master"
-		tree.root.add_child.call_deferred(_player)
-		_player.finished.connect(_next)
-	var f: String = _queue.pop_front()
-	var s = load(DIR + f) if ResourceLoader.exists(DIR + f) else null
+	var l: Dictionary = _lines[0]
+	var s: AudioStream = null
+	while s == null and not (l.clips as Array).is_empty():
+		var f: String = (l.clips as Array).pop_front()
+		s = load(DIR + f) if ResourceLoader.exists(DIR + f) else null
 	if s == null:
-		_next()
+		_finish()
 		return
+	l.until = Time.get_ticks_msec() + int(s.get_length() * 1000.0) + 3000
 	_player.stream = s
 	if _player.is_inside_tree():
 		_player.play()

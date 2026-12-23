@@ -4,7 +4,9 @@ extends CanvasLayer
 ## whole screen (Enter too while online; "/" opens it with the slash typed, for a command); Enter sends,
 ## Esc cancels. Lines show as "<Name> words" in the sender's colour, stay SHOW_SEC and fade; while the line
 ## is open the last HISTORY lines show and scroll (wheel, PageUp / PageDown). Up / Down bring back what you sent.
-## A pad opens it from the small pause menu (its Chat row) or the "chat" binding, a phone from the CHAT button.
+## A phone opens it from the CHAT button. A pad opens it from the pause menus' Chat row, the lobby menu's or the "chat"
+## binding, and types on the lobby's on-screen keys (NameEditor), in its player's part of the screen: each pad has its
+## own, so several can type at once while everyone else plays on.
 ##
 ## Chat isn't part of the game: online it's its own reliable message through the host (Net.chat_send), never
 ## in the lockstep frames. While the line is open this machine's keyboards (and the device that opened it)
@@ -19,6 +21,7 @@ const SHOW_SEC := 10.0
 const FADE_SEC := 1.5
 const FONT := 24             # (the pixel font is 12 px a line: multiples of 12 stay crisp)
 const MARGIN := 16.0
+const NOBODY := -100000      # (no device given: whoever opened the line)
 const HOLD_MSEC := 800       # after closing, the keys stay ignored this long or until let go (Enter isn't also Pause)
 const SYSTEM := Color(1.0, 0.9, 0.45)
 const NOTE := Color(0.7, 0.76, 0.9)
@@ -42,6 +45,9 @@ var _seen: Dictionary = {}           # "peer:device" -> name: the online roster,
 var _seen_mode := -1
 var _dirty_scroll := false
 var _opened_frame := 0
+var _pads: Dictionary = {}           # a pad typing on its on-screen keys -> its NameEditor
+var _pad_layer: CanvasLayer          # ...drawn over the HUD
+var _hub := InputHub.new()
 
 
 func _ready() -> void:
@@ -88,11 +94,14 @@ func _ready() -> void:
 # --- opening and closing ------------------------------------------------------------------------------------
 
 func is_open() -> bool:
-	return _open
+	return _open or not _pads.is_empty()
 
 
 ## Opens the line for `device` (a keyboard, a pad, the touch pad), with `typed` already in it.
 func open(device: int, typed := "") -> void:
+	if not Bindings.is_keyboard(device) and not TouchPad.is_virtual(device):
+		_open_keys(device, typed)
+		return
 	if _open:
 		return
 	_open = true
@@ -130,13 +139,86 @@ func close() -> void:
 	_dirty_scroll = true
 
 
+func _open_keys(device: int, typed: String) -> void:
+	if _pads.has(device):
+		return
+	if _pad_layer == null:
+		_pad_layer = CanvasLayer.new()
+		_pad_layer.layer = 12
+		add_child(_pad_layer)
+	var i := Net.slot_of(Net.my_peer(), device)
+	var keys := NameEditor.new(maxi(i, 0), device, {title = "%s  -  chat" % (_name_of(i) if i >= 0 else "Chat"), text = typed, max = MAX_LEN, chat = true,
+		done = func(text: String) -> void: _submit(text, device)})
+	keys.theme = UiSkin.lobby_theme()
+	keys.closed.connect(_close_keys.bind(device))
+	keys.modulate.a = 0.0  # (till it's in its place)
+	_pad_layer.add_child(keys)
+	_pads[device] = keys
+	InputHub.chat_devices[device] = 0
+	InputHub.typing = device
+	_hub.prime(device)  # (the press that opened it types nothing)
+	InputHub.typing = -100000
+	Sfx.play(&"ui_confirm")
+	_dirty_scroll = true
+
+
+func _close_keys(device: int) -> void:
+	if not _pads.has(device):
+		return
+	(_pads[device] as Node).queue_free()
+	_pads.erase(device)
+	InputHub.chat_devices[device] = Time.get_ticks_msec() + HOLD_MSEC
+	_dirty_scroll = true
+
+
+## Each pad's keys: read, and kept at the bottom of its player's part of the screen, side by side with others there.
+func _step_keys(dt: float) -> void:
+	var scene := get_tree().current_scene
+	var there := scene != null and SCENES.has(scene.scene_file_path)
+	for d: int in _pads.keys():
+		if not there or not InputHub.pads().has(d):
+			_close_keys(d)
+			continue
+		InputHub.typing = d
+		var f := _hub.poll(d)
+		InputHub.typing = -100000
+		(_pads[d] as NameEditor).nav(f, dt)
+	if _pads.is_empty():
+		return
+	var slots := {}  # pad -> its player
+	var devices: Variant = scene.get(&"_devices")
+	if devices is Dictionary:
+		for s: int in devices:
+			if _pads.has(int(devices[s])) and (Net.mode == Net.Mode.OFFLINE or Net.slot_is_mine(s)):
+				slots[int(devices[s])] = s
+	var own: Variant = scene.get(&"_own")
+	var hud: Hud = scene.get(&"hud") if scene.get(&"hud") is Hud else null
+	var order: Array = _pads.keys()
+	order.sort()
+	for d: int in order:
+		var keys: NameEditor = _pads[d]
+		var area := Rect2(Vector2.ZERO, _root.size)
+		if own is OwnMenus and slots.has(d):
+			area = (own as OwnMenus).area_of(slots[d], slots.values())
+		elif order.size() > 1:
+			area = Rect2(_root.size.x * order.find(d) / order.size(), 0, _root.size.x / order.size(), _root.size.y)
+		if hud != null and area.end.y > _root.size.y - 2.0:  # (over the player cards)
+			area.size.y -= hud.bottom_inset()
+		var need := keys.get_combined_minimum_size()
+		keys.size = need
+		var k := minf(minf((area.size.x - 16.0) / need.x, maxf(area.size.y * 0.62, minf(area.size.y - 16.0, 300.0)) / need.y), 1.0)
+		keys.scale = Vector2(k, k)
+		keys.position = Vector2(area.get_center().x - need.x * k * 0.5, area.end.y - need.y * k - 10.0).round()
+		keys.modulate.a = 1.0
+
+
 ## Can a key / button open it now: in a level, on the islands or in the lobby, nothing else typing, not in a menu.
 func can_open(device: int) -> bool:
 	var scene := get_tree().current_scene
-	if _open or scene == null or not SCENES.has(scene.scene_file_path) or InputHub.map_open:
+	if (_open and (Bindings.is_keyboard(device) or TouchPad.is_virtual(device))) or _pads.has(device) or scene == null or not SCENES.has(scene.scene_file_path) or InputHub.map_open:
 		return false
 	var f := get_viewport().gui_get_focus_owner()
-	if f is LineEdit or f is TextEdit:
+	if (f is LineEdit or f is TextEdit) and f != _edit:
 		return false
 	if scene.scene_file_path == SCENES[2]:
 		return true
@@ -156,10 +238,8 @@ func _input(event: InputEvent) -> void:
 				KEY_PAGEUP, KEY_PAGEDOWN:
 					_scroll.scroll_vertical += int(_scroll.size.y * 0.8) * (-1 if event.keycode == KEY_PAGEUP else 1)
 					get_viewport().set_input_as_handled()
-		elif event is InputEventJoypadButton and event.pressed and int(event.device) == _device \
-				and Bindings.from_event(_device, event) in Bindings.get_binds(_device, "back"):
-			close()  # (a pad's B: there's no Esc on it)
-		return
+		if not event is InputEventJoypadButton:
+			return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var k := (event as InputEventKey).physical_keycode
 		var who := -100000
@@ -200,37 +280,39 @@ func _recall_sent(dir: int) -> void:
 
 # --- sending ------------------------------------------------------------------------------------------------
 
-func _submit(text: String) -> void:
+func _submit(text: String, device := NOBODY) -> void:
 	text = Net.chat_clean(text)
-	close()
+	if device == NOBODY:
+		device = _device
+		close()
 	if text == "":
 		return
 	if _sent.is_empty() or _sent[-1] != text:
 		_sent.append(text)
 		if _sent.size() > 20:
 			_sent.remove_at(0)
-	say(text)
+	say(text, device)
 
 
 ## Sends a line (or runs a command) as whoever opened the chat.
-func say(text: String) -> void:
+func say(text: String, device := NOBODY) -> void:
 	text = Net.chat_clean(text)
 	if text == "":
 		return
 	if text.begins_with("/"):
-		_command(text)
+		_command(text, device)
 		return
-	_send(text, "say")
+	_send(text, "say", device)
 
 
-func _send(text: String, kind: String) -> void:
+func _send(text: String, kind: String, device := NOBODY) -> void:
 	if not Net.chat_room(-1):
 		system("You're sending messages too quickly.", NOTE)
 		return
-	Net.chat_send(_sender(), text, kind)
+	Net.chat_send(_sender(_device if device == NOBODY else device), text, kind)
 
 
-func _command(text: String) -> void:
+func _command(text: String, device := NOBODY) -> void:
 	var word := text.get_slice(" ", 0).to_lower()
 	var rest := text.substr(word.length()).strip_edges()
 	match word:
@@ -240,7 +322,7 @@ func _command(text: String) -> void:
 				system("  %s  -  %s" % c, NOTE)
 		"/me":
 			if rest != "":
-				_send(rest, "me")
+				_send(rest, "me", device)
 		"/list", "/who", "/players":
 			var names: Array[String] = []
 			for i in Net.lobby.size():
@@ -257,15 +339,15 @@ func _command(text: String) -> void:
 
 ## The player this machine's line is from: whoever opened it, or (a keyboard nobody plays with) the first
 ## keyboard player here, or anyone here.
-func _sender() -> int:
+func _sender(from: int) -> int:
 	var mine: Array[int] = []
 	for e in Net.lobby:
 		if int(e.peer) == Net.my_peer() and not BotBrain.is_bot(int(e.device)):
 			mine.append(int(e.device))
-	if mine.has(_device) or mine.is_empty():
-		return _device
+	if mine.has(from) or mine.is_empty():
+		return from
 	for d in mine:
-		if Bindings.is_keyboard(d) == Bindings.is_keyboard(_device):
+		if Bindings.is_keyboard(d) == Bindings.is_keyboard(from):
 			return d
 	return mine[0]
 
@@ -382,7 +464,9 @@ func _ui_rects(hud: Hud, view: Vector2) -> Array[Rect2]:
 
 # --- every frame --------------------------------------------------------------------------------------------
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
+	if not _pads.is_empty():
+		_step_keys(dt)
 	if _lines.is_empty() and not _open:
 		return
 	var view := _root.size
@@ -398,7 +482,7 @@ func _process(_dt: float) -> void:
 	for l in _lines:
 		var label: RichTextLabel = l.label
 		var age := (now - int(l.at)) / 1000.0
-		var a := 1.0 if _open else clampf((SHOW_SEC + FADE_SEC - age) / FADE_SEC, 0.0, 1.0)
+		var a := 1.0 if is_open() else clampf((SHOW_SEC + FADE_SEC - age) / FADE_SEC, 0.0, 1.0)
 		label.visible = a > 0.0
 		label.modulate.a = a
 	var content := _log.get_combined_minimum_size().y
@@ -406,6 +490,8 @@ func _process(_dt: float) -> void:
 	# Out of the way of the rest of the UI down there (key hints, a place's name, tooltips): narrower to stay left of
 	# what's further right, higher to sit over what's in the corner.
 	var avoid := _ui_rects(hud, view)
+	for k: Control in _pads.values():
+		avoid.append(k.get_global_rect())
 	var h := 0.0
 	for pass_i in 3:
 		h = minf(content, maxf(bottom * (0.45 if _open else 0.35), FONT * 3.0)) + edit_h

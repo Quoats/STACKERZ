@@ -160,7 +160,7 @@ func step(dt: float) -> void:
 		_choose_tick(dt)
 	else:
 		t += dt
-		if i < beats.size() and t >= float(beats[i][0]):
+		if i < beats.size() and t >= maxf(float(beats[i][0]), Voice.seconds(str(beats[i][1]))):  # (its words up till they're read)
 			i += 1
 			t = 0.0
 			if i < beats.size():
@@ -170,7 +170,7 @@ func step(dt: float) -> void:
 				stage = "choose"
 				since = 0.0
 				_prompt_t = 0.0
-				Voice.say(PROMPT.get_slice("\n", 0))
+				Voice.say(PROMPT.get_slice("\n", 0), "throne")
 			else:
 				_finish()
 	for p: MapPlayer in world.players:
@@ -193,7 +193,7 @@ func _begin_beat() -> void:
 			Sfx.play(&"bump", at, 0.5)
 		"cross":
 			Sfx.play(&"secret", at, 0.8)
-	Voice.say(str(b[1]))
+	Voice.say(str(b[1]), "throne")
 
 
 func _choose_tick(dt: float) -> void:
@@ -208,8 +208,8 @@ func _choose_tick(dt: float) -> void:
 		elif p.input.just(InputFrame.GRAB) and not chose.has(slot):
 			chose[slot] = 0
 			since = 0.0
-			faith._say("%s: not yet.\n%s" % [Session.tag_of(slot), Scripture.line(KNOCK)], 6.0)
-			Voice.say("%s: not yet. %s. %s" % [Session.tag_of(slot), KNOCK[1], KNOCK[0]])
+			faith._say("%s: not yet.\n%s" % [Session.tag_of(slot), Scripture.line(KNOCK)], 6.0, false,
+				"%s: not yet. %s. %s" % [Session.tag_of(slot), KNOCK[1], KNOCK[0]])
 	if _prompt_t <= 0.0:
 		_prompt_t = 7.0
 		faith._say(PROMPT, 7.0)
@@ -236,8 +236,8 @@ func _believe(slot: int) -> void:
 		Sfx.play(&"powerup", p.global_position, 1.1)
 		Vfx.spawn("sparkle", p.global_position + Vector3.UP, -1, {scale = 2.0})
 	SoulLight.lift(slot, SoulLight.LIFT_MAX)
-	faith._say("%s believes! The chains fall away.\nForgiven - by grace, through faith in Jesus." % Session.tag_of(slot), 4.0)
-	Voice.say("%s believes. The chains fall away." % Session.tag_of(slot))
+	faith._say("%s believes! The chains fall away.\nForgiven - by grace, through faith in Jesus." % Session.tag_of(slot), 4.0,
+		false, "%s believes. The chains fall away." % Session.tag_of(slot))
 
 
 func _ending() -> void:

@@ -452,8 +452,7 @@ func _take(u: Dictionary, p: MapPlayer) -> void:
 		"scroll":
 			Session.faith_add_scroll(map.path, int(u.k))
 			var v: Array = scroll_verse(int(u.n))
-			_say("A verse scroll! (%d / %d, in the Book)\n%s" % [Session.faith_scrolls(), MapScreen.LAYOUT.size() * 3, Scripture.line(v)], 5.0)
-			_read(v)
+			_say("A verse scroll! (%d / %d, in the Book)\n%s" % [Session.faith_scrolls(), MapScreen.LAYOUT.size() * 3, Scripture.line(v)], 5.0, false, _aloud(v))
 			_light(p.slot)
 		"fruit":
 			var f := int(u.n)
@@ -466,8 +465,8 @@ func _take(u: Dictionary, p: MapPlayer) -> void:
 			Session.add_coins(p.slot, 25)
 			Session.save_economy()
 			_say("Fruit of the Spirit: %s! (%d / 9)%s\n%s" % [FRUITS[f][0], Session.faith_count("fruit", 9),
-				"  Shared with a friend: 25 coins each!" if shared > 0 else "", Scripture.line(FRUIT_VERSE)], 5.0)
-			_read(FRUIT_VERSE, "The fruit of the Spirit: %s." % FRUITS[f][0])
+				"  Shared with a friend: 25 coins each!" if shared > 0 else "", Scripture.line(FRUIT_VERSE)], 5.0,
+				false, _aloud(FRUIT_VERSE, "The fruit of the Spirit: %s." % FRUITS[f][0]))
 			_light(p.slot)
 		"armor":
 			var a := int(u.n)
@@ -475,8 +474,7 @@ func _take(u: Dictionary, p: MapPlayer) -> void:
 			shield_on = Session.faith_armor(3)
 			MapPlayer.faith_speed = Tuning.FAITH_SHOES if Session.faith_armor(2) else 1.0
 			_say("The Armor of God: the %s! (%d / 6) - %s.\n%s" % [ARMOR[a][0], Session.faith_count("armor", 6), ARMOR[a][1],
-				Scripture.line(ARMOR_VERSE)], 5.0)
-			_read(ARMOR_VERSE, "The Armor of God: the %s." % ARMOR[a][0])
+				Scripture.line(ARMOR_VERSE)], 5.0, false, _aloud(ARMOR_VERSE, "The Armor of God: the %s." % ARMOR[a][0]))
 
 
 static func scroll_verse(n: int) -> Array:
@@ -718,10 +716,9 @@ static func sin_event(on: Node, slot: int, why: String, light := false) -> void:
 		return
 	Session.faith_deed(slot, false)
 	SoulLight.sin(slot)
-	Voice.say(why)
 	var hud = on.get("hud") if on != null else null
 	if hud != null:
-		hud.flash("%s\n%s" % [why, Session.faith_after_sin()], 4.0, null, Color(0.55, 0.35, 0.75))
+		hud.flash_read("%s\n%s" % [why, Session.faith_after_sin()], why, 4.0, null, Color(0.55, 0.35, 0.75))
 
 
 # --- Deeds ---------------------------------------------------------------------
@@ -741,15 +738,14 @@ func _dark(slot: int, text: String) -> void:
 	Session.faith_deed(slot, false)
 	SoulLight.sin(slot)  # (deep in the Dark a while: it fades, but the burden stays till they repent)
 	if text != "":
-		_say("%s\n%s" % [text, Session.faith_after_sin()], 4.5, true)
+		_say("%s\n%s" % [text, Session.faith_after_sin()], 4.5, true, text)
 		hold = maxf(hold, HOLD_TIME)
-		Voice.say(text)
 
 
-## A verse found: the island holds still a moment while it's read aloud.
-func _read(v: Array, before := "") -> void:
+## A verse found: the island holds still a moment, its words up till they've been read aloud (_say's `words`: _aloud).
+func _aloud(v: Array, before := "") -> String:
 	hold = maxf(hold, HOLD_TIME)
-	Voice.say(("%s " % before if before != "" else "") + "%s. %s" % [v[1], v[0]])
+	return ("%s " % before if before != "" else "") + "%s. %s" % [v[1], v[0]]
 
 
 func _bot(slot: int) -> bool:
@@ -791,8 +787,8 @@ func party_dark() -> bool:
 
 func _flash_burden(slot: int) -> void:
 	if not Session.faith_burdened(slot):
-		_say("%s repented and is forgiven!\n%s" % [Session.tag_of(slot), Scripture.line(FORGIVEN)], 5.0)
-		Voice.say("%s is forgiven. %s. %s" % [Session.tag_of(slot), FORGIVEN[1], FORGIVEN[0]])
+		_say("%s repented and is forgiven!\n%s" % [Session.tag_of(slot), Scripture.line(FORGIVEN)], 5.0, false,
+			"%s is forgiven. %s. %s" % [Session.tag_of(slot), FORGIVEN[1], FORGIVEN[0]])
 	elif Session.faith_repented(slot):
 		_say("%s repented. Now do something good: rescue a friend, find a scroll, drive away a shadow." % Session.tag_of(slot), 4.0)
 	else:
@@ -862,10 +858,10 @@ func keep_out(foes: Array) -> void:
 			f.at = Vector3(chapel.x, f.at.y, chapel.z) + out * (CHAPEL_R + 0.5)
 
 
-func _say(text: String, seconds: float, dark := false) -> void:
+func _say(text: String, seconds: float, dark := false, words := "") -> void:
 	var hud = world.get("hud")
 	if hud != null:
-		hud.flash(text, seconds, null, Color(0.55, 0.35, 0.75) if dark else Color(1.0, 0.85, 0.4))
+		hud.flash_read(text, words, seconds, null, Color(0.55, 0.35, 0.75) if dark else Color(1.0, 0.85, 0.4))
 
 
 static func _flat(a: Vector3, b: Vector3) -> float:

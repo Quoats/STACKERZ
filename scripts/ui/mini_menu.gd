@@ -33,7 +33,7 @@ var icons: Dictionary = {}  # row -> its little picture (see set_page)
 var hold_button := InputFrame.PAUSE
 var device := -100000       # whose it is (taps on its rows press for this device: Hud.tap_steps)
 var full_ok := true
-var _hud  # the Hud, or what stands in for it (the lobby's: LobbyMini)
+var _hud  # the Hud
 var _title: Label
 var _rows: MiniRows
 var _ring: Ring

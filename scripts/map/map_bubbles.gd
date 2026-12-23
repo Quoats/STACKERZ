@@ -160,8 +160,8 @@ func _grace(only_long: bool) -> void:
 			SoulLight.lift(p.slot, 1.0)
 			any = true
 	if any:
-		map.hud.flash("Lifted by grace: \"The faithful love of the LORD never ends!\" - Lamentations 3:22", 4.5, null, Hud.GOOD)
-		Voice.say("The faithful love of the LORD never ends! Lamentations chapter 3, verse 22.")
+		map.hud.flash_read("Lifted by grace: \"The faithful love of the LORD never ends!\" - Lamentations 3:22",
+			"The faithful love of the LORD never ends! Lamentations chapter 3, verse 22.", 4.5, null, Hud.GOOD)
 
 
 ## `o` touched `p`'s dark bubble: lifted, if they're in the Light with a life to spare (else told what it needs).

@@ -638,6 +638,32 @@ func is_cleared(n: Dictionary) -> bool:
 	return false
 
 
+## The places clearing `id` opened: open now, not cleared, with no other way they could have been.
+func opened_by(id: String) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if open_all or Session.map_unlock_all:
+		return out
+	for n: Dictionary in nodes:
+		if str(n.get("type", "")) == "start" or bool(n.get("secret", false)) or is_cleared(n) or not is_unlocked(n):
+			continue
+		var by_it := false
+		var other := false
+		for pr in paths:
+			var from: String = str(pr[0]) if pr[1] == n.id else (str(pr[1]) if pr[0] == n.id else "")
+			if from == "":
+				continue
+			var o := node(from)
+			if o.is_empty() or not is_cleared(o) or not (pr[1] == n.id or o.get("type", "") != "level"):
+				continue
+			if from == id:
+				by_it = true
+			else:
+				other = true
+		if by_it and not other:
+			out.append(n)
+	return out
+
+
 ## Unlocked: the start, or connected by a path to a cleared node. A path [a, b]
 ## opens b once a is cleared; it opens a from b only when b isn't a level (the
 ## Start opens both ways). Houses, minigames and pipes never open anything.

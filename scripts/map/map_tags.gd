@@ -59,6 +59,7 @@ func _init(p_map: Node) -> void:
 	_shadows.name = "Shadows"
 	_shadows.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_shadows.custom_aabb = custom_aabb
+	_shadows.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF  # (placed each frame, where they're drawn)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	var q := QuadMesh.new()
@@ -84,7 +85,7 @@ func _place_shadows() -> void:
 		sh.layers = 0  # (drawn here)
 		if not sh.is_visible_in_tree():
 			continue
-		mm.set_instance_transform(n, sh.global_transform)
+		mm.set_instance_transform(n, sh.get_global_transform_interpolated())
 		n += 1
 	mm.visible_instance_count = n
 

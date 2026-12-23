@@ -11,7 +11,8 @@ extends Node
 
 signal unlocked(id: String)
 
-# id, name, how to get it, the stat it counts, the goal, the hat it unlocks
+# id, name, how to get it, the stat it counts, the goal, what it unlocks: a hat's id, "costume:id" or "trail:id"
+# (those costumes and trails are only earned: the shop doesn't sell them, nor do chests hold them)
 const LIST := [
 	["first_clear", "First Steps", "Clear any level.", "clears", 1, "cap"],
 	["clear_25", "Seasoned", "Clear 25 levels.", "clears", 25, "mortarboard"],
@@ -79,6 +80,35 @@ const LIST := [
 	["seeds_25", "Green Thumb", "Find 25 seeds.", "seeds", 25, "flower_pot"],
 	["golden_1", "Gold Rush", "Find a golden sprout.", "golden_sprouts", 1, "trophy"],
 	["golden_8", "Midas Touch", "Find every world's golden sprout.", "golden_sprouts", 8, "laurel"],
+	# (costumes and trails to earn)
+	["clear_10", "Getting Around", "Clear 10 levels.", "clears", 10, "costume:explorer"],
+	["clear_50", "Trailblazer", "Clear 50 levels.", "clears", 50, "trail:comet"],
+	["clear_100", "World Traveller", "Clear 100 levels.", "clears", 100, "costume:royal"],
+	["stomp_150", "Heavy Boots", "Stomp 150 enemies.", "stomps", 150, "trail:footprints"],
+	["stomp_1000", "Stampede", "Stomp 1,000 enemies.", "stomps", 1000, "costume:dino"],
+	["coins_1500", "Piggy Bank", "Collect 1,500 coins.", "coins", 1500, "trail:coins"],
+	["coins_10000", "Golden Touch", "Collect 10,000 coins.", "coins", 10000, "costume:golden"],
+	["throws_200", "Air Mail", "Throw your friends 200 times.", "throws", 200, "trail:feathers"],
+	["catches_100", "Safe Hands", "Catch 100 passes from a friend.", "catches", 100, "costume:jersey"],
+	["sync_100", "Perfect Rhythm", "Land 100 synced ground pounds.", "syncs", 100, "trail:rings"],
+	["sprouts_25", "Shepherd", "Rescue 25 sprouts.", "sprouts", 25, "trail:paws"],
+	["sprouts_75", "Good Shepherd", "Rescue 75 sprouts.", "sprouts", 75, "costume:bunny"],
+	["medals_25", "Crown Collector", "Find 25 crowns.", "medals", 25, "trail:crowns"],
+	["medals_60", "Royal Flush", "Find 60 crowns.", "medals", 60, "costume:tuxedo"],
+	["bosses_10", "Boss Rush", "Beat 10 bosses.", "bosses", 10, "costume:superhero"],
+	["travel_50", "Jet Set", "Fast travel 50 times.", "travels", 50, "costume:astronaut"],
+	["pounds_500", "Shock Wave", "Ground pound 500 times.", "pounds", 500, "trail:shards"],
+	["pounds_1500", "Meteor", "Ground pound 1,500 times.", "pounds", 1500, "costume:magma"],
+	["powers_150", "Supercharged", "Collect 150 power-ups.", "powerups", 150, "trail:zap"],
+	["chests_30", "Deep Pockets", "Open 30 treasure chests.", "chests", 30, "trail:diamonds"],
+	["battle_5", "Contender", "Win 5 Battles.", "battle_wins", 5, "costume:luchador"],
+	["walljumps_300", "Shadow Step", "Wall jump 300 times.", "wall_jumps", 300, "costume:shadow"],
+	["fireballs_75", "Firestarter", "Knock out 75 enemies with fireballs.", "fireball_kos", 75, "trail:embers"],
+	["seeds_75", "Gardener", "Find 75 seeds.", "seeds", 75, "trail:flowers"],
+	["golden_4", "All That Glitters", "Find 4 golden sprouts.", "golden_sprouts", 4, "trail:glitter"],
+	["party_8", "Block Party", "Play a level with 8 players.", "party", 8, "trail:confetti"],
+	["crew_3", "Robot Crew", "Play a level with 3 bots.", "bots_party", 3, "trail:binary"],
+	["buddies_10", "Buddy System", "Clear 10 levels with a bot along.", "bot_clears", 10, "costume:robot"],
 ]
 const POPUP_TIME := 4.0
 
@@ -117,6 +147,10 @@ func reload() -> void:
 		for a in LIST:
 			done[a[0]] = true
 			stats[a[3]] = maxf(float(stats.get(a[3], 0.0)), float(a[4]))
+	for a in LIST:  # (counted already, before the achievement was there: earned, with no card for each)
+		if not done.has(a[0]) and float(stats.get(a[3], 0.0)) >= float(a[4]):
+			done[a[0]] = true
+			_dirty = true
 	for w: Dictionary in Session.WORLDS:  # a world cleared before it had an achievement of its own
 		var stat := "world_" + str(w.get("key", ""))
 		if w.has("key") and Session.stats.has((w.levels as Array).back()) and float(stats.get(stat, 0.0)) < 1.0:
@@ -219,11 +253,56 @@ func progress(id: String) -> Vector2:
 	return Vector2(minf(float(stats.get(a[3], 0.0)), float(a[4])), float(a[4]))
 
 
-## Hat indices anyone on this machine may wear (Hats), in the generated order.
-func unlocked_hats() -> Array[int]:
+## What achievement `a` unlocks: ["hat" | "costume" | "trail", its id].
+static func reward(a: Array) -> Array:
+	var r := str(a[5])
+	return [r.get_slice(":", 0), r.get_slice(":", 1)] if r.contains(":") else ["hat", r]
+
+
+static func reward_name(a: Array) -> String:
+	var r := reward(a)
+	match str(r[0]):
+		"costume":
+			return Costumes.name_of(r[1])
+		"trail":
+			return str(MapMenus.TRAILS[r[1]][0])
+	return Hats.name_of(Hats.index_of(r[1]))
+
+
+## Its picture: {texture, material, modulate}.
+static func reward_icon(a: Array) -> Dictionary:
+	var r := reward(a)
+	match str(r[0]):
+		"costume":
+			return {texture = Costumes.icon(r[1])}
+		"trail":
+			return MiniPause.trail_icon(r[1], 0)
+	return {texture = Hats.texture(Hats.index_of(r[1]))}
+
+
+static var _by := {}  # "costume:id" / "trail:id" -> its achievement
+
+## The achievement that unlocks this costume or trail ([]: none, it's bought or found).
+static func gives(kind: String, id: String) -> Array:
+	if _by.is_empty():
+		for a: Array in LIST:
+			if str(a[5]).contains(":"):
+				_by[str(a[5])] = a
+	return _by.get("%s:%s" % [kind, id], [])
+
+
+## Is this costume or trail earned (in the save being played: the same on every machine online)?
+func earned(kind: String, id: String) -> bool:
+	var a := gives(kind, id)
+	return not a.is_empty() and done.has(a[0])
+
+
+## Hat indices anyone on this machine may wear (Hats), in the generated order. `shared`: only by the save being played,
+## which every machine online has alike (what the shop goes by).
+func unlocked_hats(shared := false) -> Array[int]:
 	var out: Array[int] = []
 	for a in LIST:
-		if done.has(a[0]) or _own_done.has(a[0]):  # (on a friend's save: your own hats still yours)
+		if done.has(a[0]) or (not shared and _own_done.has(a[0])):  # (on a friend's save: your own hats still yours)
 			var i := Hats.index_of(a[5])
 			if i >= 0 and not out.has(i):
 				out.append(i)
@@ -279,12 +358,12 @@ func _show(id: String) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	panel.add_child(row)
-	row.add_child(badge(Hats.index_of(a[5]), 72, true))
+	row.add_child(badge(a, 72, true))
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 2)
 	row.add_child(col)
 	for line in [["ACHIEVEMENT UNLOCKED", 24, Color(1.0, 0.82, 0.25)], [a[1], 36, Color.WHITE],
-			["New hat: %s" % Hats.name_of(Hats.index_of(a[5])), 24, Color(0.75, 0.85, 1.0)]]:
+			["New %s: %s" % [reward(a)[0], reward_name(a)], 24, Color(0.75, 0.85, 1.0)]]:
 		var l := Hud.pixel_label(line[1], line[2])
 		l.text = line[0]
 		col.add_child(l)
@@ -297,8 +376,8 @@ func _show(id: String) -> void:
 	Sfx.play(&"secret")
 
 
-## A round gold medallion with the reward hat on it (greyed and locked when not earned).
-static func badge(hat: int, px: float, earned: bool) -> Control:
+## A round gold medallion with what achievement `a` unlocks on it (greyed and locked when not earned).
+static func badge(a: Array, px: float, earned: bool) -> Control:
 	var holder := Control.new()
 	holder.custom_minimum_size = Vector2(px, px)
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -313,7 +392,9 @@ static func badge(hat: int, px: float, earned: bool) -> Control:
 	disc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.add_child(disc)
 	var icon := TextureRect.new()
-	icon.texture = Hats.texture(hat)
+	var pic := reward_icon(a)
+	icon.texture = pic.get("texture")
+	icon.material = pic.get("material")
 	icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE

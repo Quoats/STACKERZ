@@ -67,10 +67,10 @@ static func give_wearable(slot: int, roll: int) -> Dictionary:
 		if not have.has(i) and not Hats.found_only(i):  # (crowns are found, not won)
 			choices.append({hat = i})
 	for t: String in MapMenus.TRAILS:
-		if not (o.trails as Array).has(t):
+		if not Session.owns_trail(slot, t) and Achievements.gives("trail", t).is_empty():  # (not the ones to earn)
 			choices.append({trail = t})
 	for c: String in Costumes.ids():
-		if not Session.owns_costume(slot, c):
+		if not Session.owns_costume(slot, c) and Achievements.gives("costume", c).is_empty():
 			choices.append({costume = c})
 	if choices.is_empty():
 		return {}

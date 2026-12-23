@@ -36,10 +36,27 @@ static func look_of(kind: String, theme: String, c: Vector2i) -> int:
 	return int(table.get(theme, posmod(c.x * 7 + c.y * 13, many)))
 
 
+## What kind of place node `n` is (a party game's hut: "games"), which look it has, and what it's called.
+static func kind_of(n: Dictionary) -> String:
+	return "games" if str(n.get("type", "")) == "minigame" else str(n.get("kind", "items"))
+
+
+static func look_at(m: MapData, n: Dictionary) -> int:
+	var kind := kind_of(n)
+	return GameHuts.look_of(str(n.get("game", "coin_rush"))) if kind == "games" else look_of(kind, m.theme, m.node_cell(n))
+
+
+static func name_of(n: Dictionary) -> String:
+	var kind := kind_of(n)
+	return GameHuts.title_of(str(n.get("game", "coin_rush"))) if kind == "games" else str(MapBuilder.HOUSE_NAMES.get(kind, "Item House"))
+
+
 ## What's solid about it, before it's grown and turned: ["box", low, high], ["gable", half (x, z), eaves, ridge] or
 ## ["spire", half, edge, top, its middle].
 static func solids(kind: String, look: int) -> Array:
 	match kind:
+		"games":
+			return (GameHuts.SOLIDS[look] as Array).map(func(b: Array) -> Array: return ["box", b[0], b[1]])
 		"slots":
 			match look:
 				0:
@@ -62,7 +79,7 @@ static func solids(kind: String, look: int) -> Array:
 
 ## How high its sign floats, before it's grown.
 static func height(kind: String, look: int) -> float:
-	return {"slots": [2.75, 2.85, 2.55, 2.3], "lives": [2.55, 2.5]}.get(kind, [2.15, 2.3, 2.5, 2.2, 2.45, 2.3, 2.4, 2.5])[look]
+	return {"games": GameHuts.HEIGHTS, "slots": [2.75, 2.85, 2.55, 2.3], "lives": [2.55, 2.5]}.get(kind, [2.15, 2.3, 2.5, 2.2, 2.45, 2.3, 2.4, 2.5])[look]
 
 
 ## Its solid parts onto `body`, at `top`, grown by `ns` and turned `turns` quarter turns.
@@ -85,6 +102,8 @@ static func build(kind: String, theme: String, look: int, seed_: int) -> Node3D:
 	match kind:
 		"slots":
 			[_giant_slot, _neon_tower, _gold_palace, _saloon][look].call(b)
+		"games":
+			GameHuts.build(b, look)
 		"lives":
 			[_heart_cottage, _card_pavilion][look].call(b, theme)
 		_:

@@ -244,6 +244,8 @@ func _ready() -> void:
 		await _economy_tests()
 		await _bot_signal_tests()
 		await _opening_tests()
+		await _unlock_tests()
+		await _voice_tests()
 		await _bridge_tests()
 		await _dais_tests()
 		await _island_seed_tests()
@@ -1077,7 +1079,7 @@ func _house_games() -> void:
 func _places_and_trails(q: MapPlayer) -> void:
 	print("== places and trails")
 	var shapes := {}
-	for spec: Array in [["slots", 4], ["items", 8], ["lives", 2]]:
+	for spec: Array in [["slots", 4], ["items", 8], ["lives", 2], ["games", 13]]:
 		for look in int(spec[1]):
 			var pl := PlaceModels.build(spec[0], "meadow", look, 5)
 			var merged := pl.find_child("Merged", false, false) as MeshInstance3D
@@ -1139,20 +1141,15 @@ func _solid_slopes(q: MapPlayer, md: MapData) -> void:
 	var keep_at := q.global_position
 	var keep_yaw: float = map_node.cam_yaw
 	map_node.cam_yaw = 0.0
-	var house := {}
-	for h: Dictionary in md.nodes:
-		if str(h.get("type", "")) == "minigame":
-			house = h
-			break
-	check(not house.is_empty(), "there's a minigame's house on this island")
+	check(md.nodes.any(func(h: Dictionary) -> bool: return str(h.get("type", "")) == "minigame"), "there's a minigame's hut on this island")
 	for h: Dictionary in md.nodes:  # (the casino, the stand: stood on wherever they're flat on top)
-		var hk := str(h.get("kind", "items"))
-		if str(h.get("type", "")) != "house" or hk == "shop":
+		if not str(h.get("type", "")) in ["house", "minigame"] or str(h.get("kind", "")) == "shop":
 			continue
+		var hk := PlaceModels.kind_of(h)
 		var hc := md.node_cell(h)
 		var htop := md.cell_top(hc)
 		var hns := MapBuilder.node_scale(md, "house")
-		var parts := PlaceModels.solids(hk, PlaceModels.look_of(hk, md.theme, hc))
+		var parts := PlaceModels.solids(hk, PlaceModels.look_at(md, h))
 		var peak := 0.0
 		for so: Array in parts:
 			peak = maxf(peak, float(so[2].y) if str(so[0]) == "box" else float(so[3]))
@@ -1161,25 +1158,6 @@ func _solid_slopes(q: MapPlayer, md: MapData) -> void:
 		await ticks(80)
 		var on := (q.global_position.y - MapPlayer.FEET - htop.y) / hns
 		check(q.grounded() and absf(on - peak) < 0.12, "the %s at %s is solid right up to its top (stood at %.2f of %.2f)" % [hk, hc, on, peak])
-	if not house.is_empty():
-		var top := md.cell_top(md.node_cell(house))
-		var ns := MapBuilder.node_scale(md, "house")
-		var off := []
-		for at: Vector2 in [Vector2(0, 0.6), Vector2(0.5, 0.3), Vector2(-0.7, -0.35), Vector2(0.2, -0.65), Vector2(0, 0)]:
-			q.velocity = Vector3.ZERO
-			q.global_position = top + Vector3(at.x, 2.4, at.y) * ns
-			await ticks(70)
-			var want := lerpf(1.75, 1.0, absf(at.y) / 0.75) * ns
-			var got := q.global_position.y - MapPlayer.FEET - top.y
-			if not q.grounded() or absf(got - want) > 0.05:
-				off.append([at, got, want])
-		check(off.is_empty(), "a house's roof is solid all over, at its slope (%s)" % [off])
-		q.velocity = Vector3.ZERO
-		q.global_position = top + Vector3(-1.4 * ns, MapPlayer.FEET + 0.1, 0)
-		cur[q.slot] = Vector3(1, 0, 0)
-		await ticks(90)
-		cur[q.slot] = Vector3.ZERO
-		check(q.global_position.x < top.x - 0.7 * ns or q.global_position.y - MapPlayer.FEET > top.y + ns, "...and so are its walls (%s)" % [q.global_position - top])
 	# nobody's ever left inside a house, a minigame's or the shop: put down in one, they're straight out and can walk off
 	var held_in := []
 	var bad_spots := []
@@ -1212,9 +1190,7 @@ func _solid_slopes(q: MapPlayer, md: MapData) -> void:
 				bad_spots.append([str(hn.id), s - ht])
 		if shop:
 			continue
-		var wide := Vector2(0.7, 0.55)
-		if str(hn.type) == "house":
-			wide = Vector2(0.95, 0.95)
+		var wide := Vector2(0.95, 0.95)
 		for way: Vector2 in [Vector2(0, -1), Vector2(0, 1), Vector2(1, 0), Vector2(-1, 0)]:  # (at each wall, sprinting, jumping, rolling)
 			for b: int in [InputFrame.RUN, InputFrame.RUN | InputFrame.CROUCH, InputFrame.SPIN]:
 				q.velocity = Vector3.ZERO
@@ -1224,7 +1200,7 @@ func _solid_slopes(q: MapPlayer, md: MapData) -> void:
 				for i in 30:
 					await ticks(1)
 					var in_it := q.global_position - ht
-					if absf(in_it.x) < (0.7 if str(hn.type) == "minigame" else 0.45) * hs + 0.2 and absf(in_it.z) < (0.55 if str(hn.type) == "minigame" else 0.45) * hs + 0.2 and in_it.y - MapPlayer.FEET < hs * 0.9:
+					if absf(in_it.x) < 0.45 * hs + 0.2 and absf(in_it.z) < 0.45 * hs + 0.2 and in_it.y - MapPlayer.FEET < hs * 0.9:
 						through.append([str(hn.id), way, b, in_it])
 						break
 				cur[q.slot] = Vector3.ZERO
@@ -1683,12 +1659,8 @@ func _inventory_tests() -> void:
 	Session.parade = keep_parade
 	await _press(0, InputFrame.NEXT)
 	check(inv.tab == MapMenus.Inventory.Tab.FAVS, "after Pets: Favourites")
-	await _press(0, InputFrame.NEXT)
+	_awards_tests()
 	var col := Collectables.list(0)
-	var pr := Collectables.progress(0)
-	check(inv.tab == MapMenus.Inventory.Tab.COLLECT and inv.count() == col.size() and col.size() >= 50
-		and pr.y > col.size() and pr.x <= pr.y and str(inv.lines()[1]).begins_with("Found "),
-		"after Favourites: Collectables, every one listed with how many are found (%d / %d)" % [pr.x, pr.y])
 	var named := true
 	for e in col:
 		named = named and str(e.name) != "" and str(e.desc) != "" and e.icon is Texture2D
@@ -1712,6 +1684,177 @@ func _inventory_tests() -> void:
 	Session.roster[0] = keep[0]
 	Session.owned = keep[1]
 	map_node.on_cosmetics_changed(0)
+
+
+## The Achievements menu: the achievements and everything to find, one list with a tab for each kind.
+func _awards_tests() -> void:
+	var aw := Awards.new(map_node, 0)
+	var col := Collectables.list(0)
+	var pr := aw.progress()
+	check(aw.count() == col.size() and col.size() > Achievements.LIST.size() + 50 and pr.y > col.size() and pr.x <= pr.y,
+		"the Achievements menu lists every achievement and everything to find together (%d / %d)" % [pr.x, pr.y])
+	check(map_node._pause_options().has("Achievements") and not MapMenus.Inventory.TAB_NAMES.has("Collectables"),
+		"...from the pause menu (and the inventory has no Collectables tab now)")
+	var view: AwardsView = aw.make_view()
+	map_node.hud.add_child(view)
+	var seen := 0
+	var parts := Vector2i.ZERO
+	for t in Awards.TABS.size():
+		if t > 0:
+			seen += aw.count()
+			parts += aw.progress()
+		for r: Rect2 in [Rect2(0, 0, 1920, 1080), Rect2(960, 0, 960, 540), Rect2(0, 540, 640, 540)]:
+			view.fit(r)
+			aw.sel = aw.count() - 1
+			view.refresh()
+			view._process(0.0)
+			var card := Rect2(view.position + view._card.position, view._card.size * view._card.scale)
+			if t == 0 or not r.encloses(card):
+				check(r.encloses(card) and card.size.x > r.size.x * 0.4, "...all of it inside its player's part of the screen (%s in %s)" % [card, r])
+			var on: Array = view._cells.filter(func(c: Dictionary) -> bool: return c.box.visible)
+			if not view._cells[aw.items()[aw.sel]].box.visible or on.size() > view._rows * Awards.COLS:
+				check(false, "...the one under the cursor is always in view (tab %d)" % t)
+		aw.step(InputFrame.make(0, 0, 0, InputFrame.NEXT))
+	check(aw.tab == 0 and seen == col.size() and parts == pr, "...its tabs share all of them out between them")
+	check(aw.step(InputFrame.make(0, 0, 0, InputFrame.BACK)), "...and Back closes it")
+	view.free()
+	# what's only earned: costumes and trails too
+	var kinds := {}
+	var real := true
+	for a: Array in Achievements.LIST:
+		var w := Achievements.reward(a)
+		kinds[w[0]] = int(kinds.get(w[0], 0)) + 1
+		real = real and Achievements.reward_icon(a).get("texture") is Texture2D and (w[0] == "hat" or Achievements.gives(w[0], w[1]) == a) \
+			and (w[0] != "costume" or Costumes.ids().has(w[1])) and (w[0] != "trail" or MapMenus.TRAILS.has(w[1]))
+	check(real and int(kinds.get("costume", 0)) >= 12 and int(kinds.get("trail", 0)) >= 12, "achievements unlock costumes and trails too, each just one's (%s)" % kinds)
+	var shop := MapMenus.Shop.new(map_node, 0)
+	var sold := false
+	for k: String in shop._category_items:
+		for it: Array in shop._category_items[k].items:
+			sold = sold or not Achievements.gives(str(it[0]), str(it[1])).is_empty()
+	check(not sold, "...and the shop doesn't sell those")
+	var keep := Achievements.done.duplicate()
+	Achievements.done.erase("clear_10")
+	var had := Session.owns_costume(0, "explorer")
+	Achievements.done["clear_10"] = true
+	check(not had and Session.owns_costume(0, "explorer") and Session.owns_costume(1, "explorer") and Session.costumes_of(0).has("explorer"),
+		"...earned, everyone playing can wear it")
+	Achievements.done = keep
+
+
+## Read aloud: one line at a time, in turn, its words up till it's been read.
+func _voice_tests() -> void:
+	print("== read aloud, in turn")
+	Voice.stop()
+	var was: Variant = Session.settings.get("read_aloud", true)
+	Session.settings["read_aloud"] = true
+	var fv: Array = MapFaith.FORGIVEN
+	var a := Voice.say("%s. %s" % [fv[1], fv[0]])
+	var b := Voice.say(GoodNews.spoken(0))
+	check(a > 0 and b > a and not Voice.done(a) and not Voice.done(b) and Voice._lines[0].id == a and not Voice._lines[1].started,
+		"two things to read: the second waits for the first")
+	check(Voice.say(GoodNews.spoken(0)) == b, "...the same words again aren't read twice")
+	var hud: Hud = map_node.hud
+	hud.flash_read("Read me", GoodNews.spoken(0), 0.5)
+	for i in 5:
+		hud.flash("note %d" % i, 1.0)
+	for i in 90:
+		await get_tree().process_frame
+	var up := func() -> Array: return hud._toasts.get_children().filter(func(t: Node) -> bool: return t.get("text") == "Read me" and not t.leaving)
+	check(up.call().size() == 1, "...its words stay up while it waits its turn, whatever else pops up")
+	Voice._finish()
+	check(Voice.done(a) and not Voice.done(b) and Voice._lines[0].id == b and Voice._lines[0].started, "...the first is read: the next begins")
+	Voice._finish()
+	for i in 100:
+		await get_tree().process_frame
+	check(Voice.done(b) and up.call().is_empty(), "...and once it's been read they go")
+	var p1 := Voice.say(GoodNews.spoken(0), "book")
+	var p2 := Voice.say(GoodNews.spoken(1), "book")
+	check(Voice.done(p1) and not Voice.done(p2) and Voice._lines.size() == 1, "a page turned is read at once, not after the last one")
+	Voice.stop("book")
+	check(Voice._lines.is_empty(), "...and the book shut, it stops")
+	Session.settings["read_aloud"] = false
+	check(Voice.say("Hello.") == 0 and Voice.done(0), "read-aloud off: nothing waits on it")
+	Session.settings["read_aloud"] = was
+
+
+## A level cleared for the first time: what it opened starts grey and locked, its trail and colours come back in a scene.
+func _unlock_tests() -> void:
+	print("== places locked and unlocked")
+	var keep := [Session.stats.duplicate(true), Session.seen_maps.duplicate(true), Session.map_path, Session.map_return.duplicate(true)]
+	Session.map_path = "res://maps/world_1.json"
+	Session.stats.clear()
+	Session.seen_maps = {"opening": true, "res://maps/world_1.json": true}
+	Session.map_return = {}
+	get_tree().change_scene_to_file("res://scenes/map.tscn")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	map_node = get_tree().current_scene
+	map_node.input_provider = _provider
+	await ticks(10)
+	var md: MapData = map_node.map
+	var hedges := md.props.filter(func(pr: Dictionary) -> bool: return pr.type == "hedge")
+	var stuck := hedges.filter(func(pr: Dictionary) -> bool:
+		var at := md.cell_top(Vector2i(int(pr.cell[0]), int(pr.cell[1])))
+		return not map_node.collide.clear_at(at.x, at.y + 0.4, at.z, 0.7))
+	check(hedges.size() > 10 and stuck.is_empty(), "the big hedges are leaves: walked through (%d, %d solid)" % [hedges.size(), stuck.size()])
+	var first := {}
+	var next := {}
+	for n: Dictionary in md.nodes:
+		if str(n.get("type", "")) == "level" and md.is_unlocked(n) and not md.is_cleared(n):
+			Session.stats[str(n.level)] = {"clears": 1}  # (what it would open, cleared)
+			var op: Array = md.opened_by(str(n.id)).filter(func(o: Dictionary) -> bool: return str(o.get("type", "")) == "level")
+			Session.stats.erase(str(n.level))
+			if not op.is_empty():
+				first = n
+				next = op[0]
+				break
+	check(not first.is_empty() and not md.is_unlocked(next), "World 1 has a level that opens another (%s, %s)" % [first.get("id"), next.get("id")])
+	if first.is_empty():
+		return
+	var grey := func(id: String) -> int:
+		var n := 0
+		for part: Node3D in map_node._places[id].parts:
+			for mi: Node in [part] + part.find_children("*", "MeshInstance3D", true, false):
+				n += int(mi.has_meta(&"lit"))
+		return n
+	check(grey.call(str(next.id)) > 0 and grey.call(str(first.id)) == 0 and (map_node._places[str(next.id)].label as Label3D).text == "?",
+		"a level not open yet is all grey, its name a ? (%d parts); an open one's in colour" % grey.call(str(next.id)))
+	check(MapBuilder.path_colour(next, false).s < 0.12 and MapBuilder.path_colour(next, true).s > 0.2, "...and so is the way to it")
+	Session.stats[str(first.level)] = {"clears": 1}
+	Session.map_return = {"map": "res://maps/world_1.json", "node": str(first.id), "first": true}
+	Session.skip_intros = false
+	get_tree().change_scene_to_file("res://scenes/map.tscn")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	map_node = get_tree().current_scene
+	map_node.input_provider = _provider
+	await ticks(5)
+	md = map_node.map
+	check(map_node._opening_t > 0.0 and map_node._fresh.has(str(next.id)) and md.is_unlocked(md.node(str(next.id))) and grey.call(str(next.id)) > 0,
+		"the level cleared: a scene shows what it opened, grey still as it starts")
+	var at: Vector3 = map_node.players[0].global_position
+	cur[0] = Vector3(1, 0, 0)
+	var long := int(map_node._opening_t * 60.0) + 20
+	await ticks(long / 2)
+	check(map_node.players[0].global_position.distance_to(at) < 0.3, "...everyone holds still for it")
+	cur[0] = Vector3.ZERO
+	await ticks(long - long / 2)
+	var door: Dictionary = map_node._node_vis.get(str(next.id), {})
+	check(map_node._opening_t == 0.0 and grey.call(str(next.id)) == 0 and (map_node._places[str(next.id)].label as Label3D).text != "?"
+		and (door.get("door") as Node3D).visible, "...and ends with its door open, in colour, with its name")
+	get_tree().change_scene_to_file("res://scenes/map.tscn")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	map_node = get_tree().current_scene
+	map_node.input_provider = _provider
+	await ticks(5)
+	check(map_node._opening_t == 0.0 and grey.call(str(next.id)) == 0, "...once only")
+	Session.skip_intros = true
+	Session.stats = keep[0]
+	Session.seen_maps = keep[1]
+	Session.map_path = keep[2]
+	Session.map_return = keep[3]
 
 
 ## Pause Settings, fast travel, and map cards.
@@ -3474,6 +3617,13 @@ func _pet_grab_tests(q: MapPlayer) -> void:
 		for rb_i in mini(rb_new.size(), rb_at.size()):
 			rb_same = rb_same and (rb_new[rb_i] as Node3D).global_position.distance_to(rb_at[rb_i]) < 0.001
 		check(rb_same, "changing a hat or costume leaves the pets where they are")
+	var spot_area := Rect2(960, 0, 960, 1080)
+	var spot_menu: Array[Rect2] = [Rect2(1150, 560, 600, 430)]
+	var clear_spot: Vector3 = WORLD_MAP.card_spot(Vector2(420, 150), spot_area, [] as Array[Rect2], 90.0)
+	var spot: Vector3 = WORLD_MAP.card_spot(Vector2(420, 150), spot_area, spot_menu, 90.0)
+	var spot_r := Rect2(spot.x, spot.y, 420 * spot.z, 150 * spot.z)
+	check(clear_spot.z == 1.0 and absf(clear_spot.x + 210.0 - 1440.0) < 1.0 and spot_area.encloses(spot_r) and not spot_r.intersects(spot_menu[0]) and spot.z > 0.6,
+		"a level's card sits in its player's part, clear of a menu open there (%s)" % spot_r)
 	map_node._show_card_text("P1 got Triple Jump!")
 	map_node._place_card(5.0)
 	var nt_mid: bool = map_node._card.visible
@@ -5612,6 +5762,29 @@ func _split_tests() -> void:
 	var vb: Transform3D = Sfx.ears[1]
 	var side: Vector3 = map_node.ears.global_transform.affine_inverse() * Sfx.heard_at(vb.origin + vb.basis.x * 6.0)
 	check(side.distance_to(Vector3(6.0, 0, 0)) < 0.01, "...and on the side they are in their own view")
+	# a house each: side by side, only whoever went in stands still
+	var own: OwnMenus = map_node._own
+	own.open(MapMenus.house_game("slots", map_node, a.slot))
+	own.open(Awards.new(map_node, b.slot))
+	await ticks(3)
+	var ra: Rect2 = own.area_of(a.slot)
+	var rb: Rect2 = own.area_of(b.slot)
+	check(own.is_open(a.slot) and own.is_open(b.slot) and not ra.intersects(rb) and ra.size.x > 300.0 and rb.size.x > 300.0 and ra.position.x < rb.position.x,
+		"each in their own menu, in their own part of the screen (%s, %s)" % [ra, rb])
+	own.close(b.slot)
+	var b_at := b.global_position
+	var a_at := a.global_position
+	cur[a.slot] = Vector3(0, 1, 0)
+	cur[b.slot] = Vector3(0, 1, 0)
+	await ticks(15)
+	cur[a.slot] = Vector3.ZERO
+	cur[b.slot] = Vector3.ZERO
+	check(b.global_position.distance_to(b_at) > 0.3 and Vector2(a.global_position.x - a_at.x, a.global_position.z - a_at.z).length() < 0.1,
+		"...one in a house, the other walks on")
+	own.close_all()
+	b.global_position = b_at
+	b.velocity = Vector3.ZERO
+	await ticks(5)
 	var yaw_b: float = map_node.yaw_of(b.slot)
 	var cam0: float = map_node.cam_yaw
 	map_node._turn(a.slot, 0.6)
@@ -6282,8 +6455,32 @@ func _full_map_tests() -> void:
 	var open_ms := (Time.get_ticks_usec() - t0) / 1000.0
 	check(open_ms < 400.0, "opening the full map is quick (%.0f ms)" % open_ms)
 	await ticks(2)
+	var vp: Viewport = map_node.get_viewport()
+	check(vp.disable_3d and InputHub.map_open, "...the island under it isn't drawn meanwhile")
+	var c0: Vector2 = ms.centre
+	ms._next(1)
+	var picked: int = ms._focus
+	for i in 60:
+		await get_tree().process_frame
+	check(ms.centre.distance_to(ms._middle(picked)) < 2.0 and picked >= 0, "Tab glides to the next island (%s)" % ms.centre)
+	ms.look_by(Vector2(30, 0))
+	var c1: Vector2 = ms.centre
+	for i in 40:
+		await get_tree().process_frame
+	check(ms.centre.is_equal_approx(c1), "...looking round from there stays put: nothing pulls the view back")
+	var pin := Vector2(300, 260)
+	var under: Vector2 = ms.centre + (pin - ms.view.size * 0.5) / (MapScreen.PX * ms.zoom)
+	ms._zoom_at(1.2, pin)
+	check((ms.centre + (pin - ms.view.size * 0.5) / (MapScreen.PX * ms.zoom)).distance_to(under) < 0.1, "...zooming keeps what's under the mouse there")
+	ms.look_by(Vector2(-99999, 0))
+	check(MapScreen._bounds().grow(0.1).has_point(ms.centre), "...and the view never leaves the islands")
+	ms._home()
+	for i in 60:
+		await get_tree().process_frame
+	check(ms.centre.distance_to(c0) < 2.0, "Home glides back to you")
 	ms.close()
 	await ticks(2)
+	check(not vp.disable_3d, "...and the island's drawn again after")
 	check(map_node.get_node_or_null("MapScreen") == null and not InputHub.map_open, "...and it closes")
 	var cp: MapCompass = map_node.compass
 	if cp != null:

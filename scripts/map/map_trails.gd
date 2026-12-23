@@ -171,13 +171,16 @@ static func _smooth(pts: PackedVector2Array, passes: int) -> PackedVector2Array:
 	return pts
 
 
-## The haze over `m`'s ground: `unlocked` says which places' trails are lit.
-static func build(m: MapData, unlocked: Callable) -> Node3D:
-	var lines := routes(m)
-	if lines.is_empty():
-		return null
+## The trails painted into one picture: [its colours, which way each bit runs, the cells it's on, when each bit of a fresh
+## trail lights (0: it doesn't change, else 1 to 255 along them all in turn)]. `dark`: fresh ones as they were, unlit.
+static func _paint(m: MapData, lines: Array, unlocked: Callable, fresh: Dictionary, dark: bool) -> Array:
 	var w := m.width * PX
 	var h := m.depth * PX
+	var turns := 1
+	for id: String in fresh:
+		turns = maxi(turns, int(fresh[id]) + 1)
+	var when := PackedByteArray()
+	when.resize(w * h)
 	# painted: for each pixel near a trail its colours (weighed by how near) and how strong it is there
 	var heat := {}      # pixel -> [colour x weight, weight, strength, direction x weight]
 	var cells := {}
@@ -186,11 +189,12 @@ static func build(m: MapData, unlocked: Callable) -> Node3D:
 		var pts: PackedVector2Array = ln[0]
 		var a: Dictionary = ln[1]
 		var b: Dictionary = ln[2]
-		var lit: bool = unlocked.call(b)
+		var new_ := fresh.has(str(b.get("id", "")))
+		var lit: bool = unlocked.call(b) and not (dark and new_)
 		var col := MapBuilder.path_colour(a if str(b.get("type", "")) == "start" else b, lit)
 		if lit:
 			col = Color.from_hsv(col.h, minf(col.s * 1.15, 1.0), maxf(col.v, 0.9))
-		var full := 1.0 if lit else 0.62
+		var full := 1.0 if lit else 0.6
 		var ends: Array = []
 		for e: Array in [[a, pts[0]], [b, pts[pts.size() - 1]]]:
 			ends.append([e[1], MapBuilder.node_scale(m, str((e[0] as Dictionary).get("type", ""))) / MapData.CELL])
@@ -216,11 +220,13 @@ static func build(m: MapData, unlocked: Callable) -> Node3D:
 					var id := y * w + x
 					var had: Variant = mine.get(id)
 					if had == null or s > (had as Array)[0]:
-						mine[id] = [s, dir]
+						mine[id] = [s, dir, i]
 		for id: int in mine:
 			var s: float = mine[id][0]
 			var at := Vector2((id % w + 0.5) / PX, (id / w + 0.5) / PX)
 			var fade := full
+			if new_:
+				when[id] = clampi(1 + int(254.0 * (int(fresh[str(b.id)]) + float(mine[id][2]) / pts.size()) / turns), 1, 255)
 			for e: Array in ends:  # (up to a place's step, not over it)
 				fade *= smoothstep(0.75, 1.35, at.distance_to(e[0]) / float(e[1]))
 			var got: Variant = heat.get(id)
@@ -248,10 +254,26 @@ static func build(m: MapData, unlocked: Callable) -> Node3D:
 		var d: Vector2 = (got[3] as Vector2).normalized()
 		flow[id * 2] = int(d.x * 127.0) + 128
 		flow[id * 2 + 1] = int(d.y * 127.0) + 128
+	return [Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, paint), Image.create_from_data(w, h, false, Image.FORMAT_RG8, flow),
+		cells, Image.create_from_data(w, h, false, Image.FORMAT_R8, when)]
+
+
+## The haze over `m`'s ground: `unlocked` says which places' trails are lit. `fresh` (node id -> its turn, from 0): places
+## opened just now - their trails start grey, and light along their length as show_to goes from 0 to 1.
+static func build(m: MapData, unlocked: Callable, fresh := {}) -> Node3D:
+	var lines := routes(m)
+	if lines.is_empty():
+		return null
+	var made := _paint(m, lines, unlocked, fresh, false)
+	var cells: Dictionary = made[2]
 	var mat := _material()
-	mat.set_shader_parameter(&"paint", ImageTexture.create_from_image(Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, paint)))
-	mat.set_shader_parameter(&"flow", ImageTexture.create_from_image(Image.create_from_data(w, h, false, Image.FORMAT_RG8, flow)))
+	mat.set_shader_parameter(&"paint", ImageTexture.create_from_image(made[0]))
+	mat.set_shader_parameter(&"flow", ImageTexture.create_from_image(made[1]))
 	mat.set_shader_parameter(&"land", Vector2(m.width, m.depth) * MapData.CELL)
+	if not fresh.is_empty():
+		mat.set_shader_parameter(&"paint_was", ImageTexture.create_from_image(_paint(m, lines, unlocked, fresh, true)[0]))
+		mat.set_shader_parameter(&"when", ImageTexture.create_from_image(made[3]))
+		mat.set_shader_parameter(&"show", 0.0)
 	var root := Node3D.new()
 	root.name = "Trails"
 	var chunks := {}
@@ -296,7 +318,27 @@ static func build(m: MapData, unlocked: Callable) -> Node3D:
 		mi.material_override = mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mi)
+	root.set_meta(&"mat", mat)
 	return root
+
+
+## The fresh trails lit up to `k` (0 to 1: all of them).
+static func show_to(trails: Node3D, k: float) -> void:
+	if trails != null and trails.has_meta(&"mat"):
+		(trails.get_meta(&"mat") as ShaderMaterial).set_shader_parameter(&"show", 2.0 if k >= 1.0 else k)
+
+
+## The trail that leads to place `id`, from its other end to it, as points on the ground (none: it has no trail).
+static func way_to(m: MapData, id: String) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for ln: Array in routes(m):
+		if str((ln[2] as Dictionary).get("id", "")) != id or not m.is_cleared(ln[1]):
+			continue
+		for p: Vector2 in ln[0]:
+			var c := Vector2i(int(p.x), int(p.y))
+			out.append(Vector3(p.x * MapData.CELL, m.cell_top(c).y if m.has_ground(c.x, c.y) else 0.0, p.y * MapData.CELL))
+		break
+	return out
 
 
 static func _material() -> ShaderMaterial:

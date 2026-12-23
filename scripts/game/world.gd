@@ -40,8 +40,6 @@ var tick: int:
 	get:
 		return tick_count
 ## A 2D hub's house (hub_door.gd) open: everyone holds still while its owner plays it (MapMenus).
-var hub_menu: MapMenu = null
-var _hub_view: Control  # ...drawn by a screen of its own (null: the HUD's panel)
 ## Wall-clock cost of the last simulated tick (diagnostics only, never read by gameplay).
 var tick_usec := 0
 ## tests/perf_probe.gd: the tick's parts timed (usec summed per part name) while this is on.
@@ -146,7 +144,7 @@ var _mini: MiniPause              # the small pause and inventory pop-ups (local
 var _wheels := {}                 # slot -> PowerWheel: this machine's players' power-up wheels, open
 var _bots_page: BotsPage          # the pause menu's Bots page, while it's open
 var _controls_open := false       # the Controls page (_rebind: see and change the bindings)
-var _inv_menu: MapMenus.Inventory = null  # the world map's full inventory, over the paused level
+var _inv_menu: MapMenu = null  # (or Awards) the world map's full inventory, over the paused level
 var _own: OwnMenus = null    # online: each player's own full inventory, nobody else stopping (OwnMenus)
 var _inv_view: Control = null
 var _rebind: RebindPage = null
@@ -1129,8 +1127,8 @@ func _tick(dt: float) -> void:
 			elif p.input.swap > 0:  # (the power-up wheel's)
 				wheel_swap(p, p.input.swap - 1)
 	PowerWheel.sync(self, _wheels)
-	if state == State.PLAYING and lockstep != null:
-		_own.step()  # (each player's own full inventory online: they stand still, everyone else plays on; first, so its presses are its own)
+	if state == State.PLAYING:
+		_own.step()  # (each player's own house game or shop, and online their full inventory: they stand still, everyone else plays on; first, so its presses are its own)
 	elif not _own.menus.is_empty() and state != State.PAUSED:
 		_own.close_all()
 	if state == State.PLAYING:
@@ -1142,13 +1140,6 @@ func _tick(dt: float) -> void:
 		return  # (offline, everyone's in a little menu: the level waits for them)
 	if lockstep != null and _net_presence():
 		return
-	if hub_menu != null:
-		if state == State.PLAYING:
-			_hub_menu_step()
-			return
-		hub_menu = null
-		_close_hub_view()
-
 	match state:
 		State.PAUSED:
 			_pause_menu_input()
@@ -2685,8 +2676,7 @@ func faith_deed(p: Player, light: bool, text: String) -> void:
 	if not light:
 		SoulLight.sin(p.slot)
 		if text != "":
-			hud.flash("%s\n%s" % [text, Session.faith_after_sin()], 4.0, null, Color(0.55, 0.35, 0.75))
-			Voice.say(text)
+			hud.flash_read("%s\n%s" % [text, Session.faith_after_sin()], text, 4.0, null, Color(0.55, 0.35, 0.75))
 	elif was and not Session.faith_burdened(p.slot):
 		hud.flash("%s's burden is lifted - forgiven!" % Session.tag_of(p.slot), 2.5, null, Hud.GOOD)
 
@@ -3070,7 +3060,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _pause_options() -> Array[String]:
-	var opts: Array[String] = ["Resume", "Restart level", "Controls", "Bots"]  # (online, Bots is your own page)
+	var opts: Array[String] = ["Resume", "Chat", "Restart level", "Achievements", "Controls", "Bots"]  # (online, Bots is your own page)
 	opts.append("Graphics")  # (yours: the screen and how everything looks; under Bots, over Settings)
 	opts.append("Settings")  # (online too: yours, changed on your machine only)
 	opts.append("Game rules")  # (online: the host's; the host's changes count from the next level)
@@ -3122,7 +3112,7 @@ func _hub_door_list() -> Array:
 ## previous / next open door. Ticks of synced input, so every machine hops on the same tick.
 func _tick_hub_travel() -> void:
 	_travel_tap = false
-	if state != State.PLAYING or hub_menu != null or not _hub_travel_on():
+	if state != State.PLAYING or _own == null or _own.is_open(0) or not _hub_travel_on():
 		_travel_ticks = 0
 		_travel_dir = 0
 		return
@@ -3279,7 +3269,7 @@ func find_door(id: String) -> Entity:
 func use_door(p: Player, door: Entity) -> void:
 	if p.twin_of != null:
 		return
-	if state != State.PLAYING or section != null or hub_menu != null or not is_physics_processing():
+	if state != State.PLAYING or section != null or _own == null or _own.is_open(p.slot) or not is_physics_processing():
 		return
 	if door.type != "house_door" and not (p.slot == 0 or bool(Session.rule("any_start"))):
 		Sfx.play(&"ui_back")
@@ -3293,6 +3283,7 @@ func use_door(p: Player, door: Entity) -> void:
 		Sfx.play(&"ui_back")
 		hud.flash("Doors lead on in the game itself: save this level and play it (from the lobby or an island)", 2.6)
 		return
+	Session.fresh_clear = ""  # (the doors it opened have been shown)
 	match door.type:
 		"level_door", "minigame_door":
 			var to: String = door.target()
@@ -3352,81 +3343,29 @@ func _back_to_hub() -> bool:
 	return true
 
 
-## The islands' houses, in a level: the same little games (MapMenus), once per cleared level.
+## The islands' houses, in a level: the same little games (MapMenus), for whoever went in - once each per cleared level -
+## while everyone else plays on (OwnMenus).
 func _open_house(p: Player, door: Entity) -> void:
 	var kind := str(door.prop("kind", "items"))
 	if kind == "shop":
 		Sfx.play(&"ui_confirm")
-		hub_menu = MapMenus.Shop.new(self, p.slot)
-		_draw_hub_menu()
+		_own.open(MapMenus.Shop.new(self, p.slot))
 		return
-	var key := level_key + "#" + str(door.prop("id", ""))
-	var cleared := Session.progress().size()
-	if int(Session.house_used.get(key, -1)) == cleared:
+	if not Session.use_house(level_key + "#" + str(door.prop("id", "")), p.slot):
 		Sfx.play(&"ui_back")
 		hud.flash("Come back after clearing another level!", 1.6)
 		return
-	Session.house_used[key] = cleared
-	var slots: Array[int] = []
-	for q in players:
-		if not q.is_a_bot():
-			slots.append(q.slot)
-	if slots.is_empty():
-		slots.append(p.slot)
 	Sfx.play(&"ui_confirm")
-	match kind:
-		"items":
-			hub_menu = MapMenus.Chests.new(self, slots)
-		"slots":
-			hub_menu = MapMenus.Slots.new(self, slots)
-		"lives":
-			hub_menu = MapMenus.Lives.new(self, slots)
-		_:
-			for q in players:
-				q.give(HOUSE_POWERS[(q.slot + cleared) % HOUSE_POWERS.size()])
-			Sfx.play(&"powerup")
-			hud.flash("Everyone got a power-up!", 1.8, null, Hud.GOOD)
-			return
-	_draw_hub_menu()
+	var game := MapMenus.house_game(kind, self, p.slot)
+	if game != null:
+		_own.open(game)
+		return
+	p.give(HOUSE_POWERS[(p.slot + Session.progress().size()) % HOUSE_POWERS.size()])
+	Sfx.play(&"powerup")
+	hud.flash("%s got a power-up!" % Session.tag_of(p.slot), 1.8, null, Hud.GOOD)
 
 
 const HOUSE_POWERS: Array[String] = ["speed", "jump", "triple_jump"]
-
-
-func _hub_menu_step() -> void:
-	var who := hub_menu.owner_slot()
-	for p in players:
-		if p.slot == who:
-			if hub_menu.step(p.input):
-				hub_menu = null
-				_close_hub_view()
-			else:
-				_draw_hub_menu()
-			return
-	hub_menu = null  # (its player dropped out)
-	_close_hub_view()
-
-
-## The house's own screen (HouseView), or the panel: away.
-func _close_hub_view() -> void:
-	if _hub_view != null and is_instance_valid(_hub_view):
-		_hub_view.queue_free()
-	_hub_view = null
-	hud.hide_panel()
-
-
-func _draw_hub_menu() -> void:
-	if hub_menu == null:
-		return
-	if _hub_view == null:
-		_hub_view = hub_menu.make_view()
-		if _hub_view != null:
-			hud.add_child(_hub_view)
-	if _hub_view != null:
-		_hub_view.call("refresh")
-		return
-	hud.panel_device = int(_devices.get(hub_menu.owner_slot(), -100000))
-	hud.show_panel(hub_menu.title(), hub_menu.lines(), hub_menu.selected(), 0, hub_menu.icons(), hub_menu.kept_rows() if hub_menu.has_method(&"kept_rows") else Vector2i.ZERO)
 
 
 ## The island this level belongs to (a hub's shop sells for its seeds).
@@ -3470,6 +3409,10 @@ func mini_has_full_inventory() -> bool:
 
 
 func mini_run(slot: int, option: String) -> void:
+	if option == "Achievements":  # theirs alone, in their part of the screen (OwnMenus): the level carries on
+		_mini.close(slot)
+		_own.open(Awards.new(self, slot))
+		return
 	if lockstep != null:  # online: nothing that stops everyone
 		if option == "Controls":
 			if _mini.is_local(slot):
@@ -3509,8 +3452,8 @@ func mini_full(slot: int, kind: String) -> void:
 
 
 ## The full inventory: the same screen as the world map's (holding Storage in the little one opens it).
-func _open_inventory(slot: int) -> void:
-	_inv_menu = MapMenus.Inventory.new(self, slot)
+func _open_inventory(slot: int, menu: MapMenu = null) -> void:
+	_inv_menu = menu if menu != null else MapMenus.Inventory.new(self, slot)
 	_inv_view = _inv_menu.make_view()
 	hud.hide_panel()
 	if _inv_view != null:
@@ -3577,8 +3520,12 @@ func _pause_menu_input() -> void:
 			continue
 		if _inv_menu != null:
 			if _inv_menu.step(f):
+				var awards := _inv_menu is Awards
 				_close_inventory()
-				_resume()
+				if awards:  # (a page of the pause menu: back to it)
+					_draw_pause(_disconnect_message())
+				else:
+					_resume()
 			elif _inv_view != null:
 				_inv_view.call("refresh")
 			return
@@ -3625,6 +3572,11 @@ func _pause_run(option: String) -> void:
 	match option:
 		"Resume": _resume()
 		"Restart level": _change_scene("res://scenes/world.tscn", false)
+		"Achievements": _open_inventory(maxi(_pause_by, 0), Awards.new(self, maxi(_pause_by, 0)))
+		"Chat":
+			var by := int(_devices.get(_pause_by, InputHub.KB_A))
+			_resume()
+			Chat.open(by)
 		"Controls":
 			_open_controls()
 		"Settings", "Game rules", "Graphics":
@@ -3761,7 +3713,11 @@ func _show_results() -> void:
 	_results_t = Tuning.RESULTS_TIME
 	hud.set_countdown(0.0)
 	var best_before := float((Session.progress().get(level_key, {}) as Dictionary).get("best", 0.0))
+	var first_time := level_key != "" and not from_editor and not Session.progress().has(level_key)
 	Session.complete_level(level_key, medals, rescued, elapsed, seeds_found)
+	Session.fresh_clear = level_key if first_time else ""
+	if first_time and not Session.map_return.is_empty():
+		Session.map_return["first"] = true  # (the island shows what it opened: WorldMap._start_unlock)
 	var hatched := Session.hatch_seeds() if level_key != "" else []
 	var new_stickers: Array[String] = []
 	if level_key != "" and not from_editor:  # a sticker for every level cleared (and one for all 3 crowns)

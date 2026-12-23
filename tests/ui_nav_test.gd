@@ -433,24 +433,11 @@ func _lobby() -> void:
 	check(Net.slot_of(Net.my_peer(), ctl.device) >= 0, "...and the player is still in")
 	await _lobby_inventory(lb, i)
 	await press("inv")
-	await ticks(2)
-	check(lb.get_node_or_null("LobbyMenu") == null and lb._inv_menu == null and lb._mini != null and lb._mini.is_open(i),
-		"%s: the inventory key opens the little inventory in the lobby, not the lobby menu" % ctl.name)
-	if lb._mini != null and lb._mini.is_open(i):
-		var little: MiniMenu = lb._mini.mini.menus[i].menu
-		await ticks(20)
-		check(Rect2(Vector2.ZERO, lb._mini.mini_screen()).grow(2.0).encloses(little.visual_rect()), "...all of it on the screen")
-		await press("down")
-		check(little.sel == 1, "...and they steer it")
+	await ticks(3)
+	check(lb.get_node_or_null("LobbyMenu") == null and lb._inv_menu != null and lb._inv_view != null, "%s: the inventory key opens the full inventory in the lobby" % ctl.name)
 	await press("back")
 	await ticks(3)
-	check(not lb._mini.is_open(i) and Net.slot_of(Net.my_peer(), ctl.device) >= 0, "...Back closes it (and they're still in)")
-	await press("inv", int(MiniMenu.HOLD_FULL * 60.0) + 12)
-	await ticks(3)
-	check(lb._inv_menu != null and not lb._mini.is_open(i), "...held: the full inventory")
-	await press("back")
-	await ticks(3)
-	check(lb._inv_menu == null, "...and Back closes that")
+	check(lb._inv_menu == null and Net.slot_of(Net.my_peer(), ctl.device) >= 0, "...and Back closes it (and they're still in)")
 	await press("back")
 	await ticks(3)
 	check(Net.slot_of(Net.my_peer(), ctl.device) < 0, "Back leaves the lobby")
@@ -823,31 +810,31 @@ func _chat(w: World) -> void:
 				await press("ok")
 				await ticks(3)
 	await open_it.call()
-	check(Chat.is_open() and Chat._edit.has_focus(), "chat: %s opens it" % ("T" if kb else "the small menu's Chat row"))
-	if not Chat.is_open():
-		return
-	check(Chat._edit.text == "" and not w._mini.is_open(0), "chat: ...with nothing typed yet (and no menu left open)")
-	await ticks(20)
-	shot("Chat open")
-	var pos: Vector2 = w.players[0].global_position
-	await press("right", 40)
-	check(w.players[0].global_position.distance_to(pos) < 4.0, "chat: while typing, that player stands still")
-	Chat._edit.text = "hello [b]world[/b]"
-	await key.call(KEY_ENTER)
-	await ticks(6)
-	var last: String = Chat.lines_text()[-1] if not Chat.lines_text().is_empty() else ""
-	check(not Chat.is_open() and last.begins_with("<") and last.ends_with("> hello [b]world[/b]"), "chat: Enter sends it (%s)" % last)
-	check(w.state == World.State.PLAYING and not w._mini.is_open(0), "chat: ...and Enter didn't also pause")
-	await open_it.call()
-	Chat._edit.text = "never sent"
-	if kb:
-		await key.call(KEY_ESCAPE)
+	if not kb:
+		await _pad_chat(w, open_it)
 	else:
-		await press("back")
-	await ticks(6)
-	check(not Chat.is_open() and Chat.lines_text()[-1] == last, "chat: %s cancels, nothing sent" % ("Esc" if kb else "B"))
-	check(w.state == World.State.PLAYING and not w._mini.is_open(0), "chat: ...and didn't pause")
-	pos = w.players[0].global_position
+		check(Chat.is_open() and Chat._edit.has_focus(), "chat: T opens it")
+		if not Chat.is_open():
+			return
+		check(Chat._edit.text == "" and not w._mini.is_open(0), "chat: ...with nothing typed yet (and no menu left open)")
+		await ticks(20)
+		shot("Chat open")
+		var pos: Vector2 = w.players[0].global_position
+		await press("right", 40)
+		check(w.players[0].global_position.distance_to(pos) < 4.0, "chat: while typing, that player stands still")
+		Chat._edit.text = "hello [b]world[/b]"
+		await key.call(KEY_ENTER)
+		await ticks(6)
+		var last: String = Chat.lines_text()[-1] if not Chat.lines_text().is_empty() else ""
+		check(not Chat.is_open() and last.begins_with("<") and last.ends_with("> hello [b]world[/b]"), "chat: Enter sends it (%s)" % last)
+		check(w.state == World.State.PLAYING and not w._mini.is_open(0), "chat: ...and Enter didn't also pause")
+		await open_it.call()
+		Chat._edit.text = "never sent"
+		await key.call(KEY_ESCAPE)
+		await ticks(6)
+		check(not Chat.is_open() and Chat.lines_text()[-1] == last, "chat: Esc cancels, nothing sent")
+		check(w.state == World.State.PLAYING and not w._mini.is_open(0), "chat: ...and didn't pause")
+	var pos: Vector2 = w.players[0].global_position
 	await press("right", 30)
 	check(w.players[0].global_position.distance_to(pos) > 4.0, "chat: closed, the player moves again")
 	if kb:
@@ -874,6 +861,57 @@ func _chat(w: World) -> void:
 	Chat.say("/clear")
 	check(Chat.lines_text().is_empty(), "chat: /clear")
 	await ticks(10)
+
+
+## A pad's chat: the lobby's on-screen keys, over its player's card, steered by that pad alone.
+func _pad_chat(w: World, open_it: Callable) -> void:
+	var d: int = ctl.device
+	var keys: NameEditor = Chat._pads.get(d)
+	check(keys != null and not Chat._open and not w._mini.is_open(0), "chat: the small menu's Chat row opens the on-screen keys")
+	if keys == null:
+		return
+	await ticks(20)
+	shot("Chat keys")
+	var view := Rect2(Vector2.ZERO, keys.get_viewport_rect().size)
+	check(view.encloses(keys.get_global_rect()) and keys._box.text == "" and keys._box.focus_mode == Control.FOCUS_NONE,
+		"chat: ...all on the screen, nothing typed yet, and the keyboard isn't taken (%s)" % keys.get_global_rect())
+	var pos: Vector2 = w.players[0].global_position
+	await press("right", 4)
+	check(keys._col == 1 and keys._row == 0 and w.players[0].global_position.distance_to(pos) < 4.0, "chat: the stick picks a key, and the player stands still")
+	await press("ok")
+	await press("down")
+	await press("ok")
+	check(keys._box.text == "bl", "chat: Jump types it (%s)" % keys._box.text)
+	await press("back")
+	check(keys._box.text == "b" and Chat.is_open(), "chat: Back takes a letter off")
+	await press("pause")
+	await ticks(6)
+	var last: String = Chat.lines_text()[-1] if not Chat.lines_text().is_empty() else ""
+	check(not Chat.is_open() and last.begins_with("<") and last.ends_with("> b"), "chat: Pause sends it (%s)" % last)
+	check(w.state == World.State.PLAYING and not w._mini.is_open(0), "chat: ...and didn't also pause")
+	await open_it.call()
+	check(Chat.is_open(), "chat: opened again")
+	await press("back")
+	await ticks(6)
+	check(not Chat.is_open() and Chat.lines_text()[-1] == last, "chat: Back with nothing typed closes it, nothing sent")
+	check(w.state == World.State.PLAYING and not w._mini.is_open(0), "chat: ...and nothing else opens")
+	# two pads at once: their own keys each, side by side
+	var other := 41
+	InputHub.test_pads.append(other)
+	var was: Variant = w._devices.get(1)
+	if w.players.size() > 1:
+		w._devices[1] = other
+		Chat.open(d)
+		Chat.open(other)
+		await ticks(4)
+		check(Chat._pads.size() == 2 and not (Chat._pads[d] as Control).get_global_rect().intersects((Chat._pads[other] as Control).get_global_rect()),
+			"chat: two pads type at once, side by side")
+		Chat._close_keys(d)
+		w._devices[1] = was
+	InputHub.test_pads.erase(other)
+	await ticks(3)
+	check(not Chat.is_open(), "chat: a pad unplugged takes its keys away")
+	Chat._close_keys(d)
 
 
 ## The little inventory goes through everything they have while nothing's starred; with favourites (starred in the full

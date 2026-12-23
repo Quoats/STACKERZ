@@ -356,7 +356,7 @@ func _host_main() -> void:
 	check(await at_map_tick(5, OWN_INV_CHECK, 60.0) and map_scene()._own.is_open(1) and map_scene()._own.menus[1].view == null
 		and not map_scene()._paused and map_scene()._menu == null,
 		"P2 holds Inventory for their full inventory: online it's theirs alone - nobody else stops, and the host doesn't show it")
-	check(map_scene()._own.is_open(2) and map_scene()._own.menus[2].menu is MapMenus.Shop and map_scene()._own._panel_slot != 2,
+	check(map_scene()._own.is_open(2) and map_scene()._own.menus[2].menu is MapMenus.Shop and map_scene()._own.menus[2].view == null,
 		"...while P3 shops from their small pause menu, at the same time (the host doesn't show that either)")
 	check(await at_map_tick(5, OWN_INV_CHECK + 30, 60.0) and not map_scene()._own.is_open(1) and not map_scene()._own.is_open(2),
 		"...and their Backs close them")
@@ -499,7 +499,7 @@ func _guest_main() -> void:
 		"guest: its map camera is turned right round and follows P2 and P3, not P1")
 	check(await at_map_tick(5, OWN_INV_CHECK, 60.0) and map_scene()._own.is_open(1) and map_scene()._own.menus[1].view != null,
 		"guest: P2's full inventory shows on P2's own machine")
-	check(map_scene()._own.is_open(2) and map_scene()._own._panel_slot == 2, "guest: ...and P3's shop, on the same screen")
+	check(map_scene()._own.is_open(2) and map_scene()._own.menus[2].view != null, "guest: ...and P3's shop, on the same screen")
 	check(await until(in_lobby, 30.0), "guest: back in the lobby from the map")
 	check(Net.desyncs == 0, "guest: no desync on the map")
 	Net.set_rule("coin_drop", true)  # (the lobby's Game rules, on a guest: the room's)

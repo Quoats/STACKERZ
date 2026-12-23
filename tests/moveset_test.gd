@@ -1719,7 +1719,7 @@ func _bot_achievements() -> void:
 	var ids := {}
 	var bad: Array = []
 	for a: Array in Achievements.LIST:
-		if ids.has(a[0]) or Hats.index_of(str(a[5])) < 0:
+		if ids.has(a[0]) or (Achievements.reward(a)[0] == "hat" and Hats.index_of(str(a[5])) < 0):
 			bad.append(a[0])
 		ids[a[0]] = true
 	check(bad.is_empty(), "every achievement has its own id and a real hat (%s)" % str(bad))

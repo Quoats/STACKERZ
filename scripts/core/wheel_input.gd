@@ -51,7 +51,7 @@ static func filter(device: int, v: Vector3) -> Vector3:
 		if not down[k]:
 			waits.erase(k)
 	var s: Dictionary = _st.get(device, {})
-	if not InputHub.in_play or InputHub.menu_devices.has(device):
+	if InputHub.in_menu(device):
 		# (a menu has Storage as it is; a hold that runs on out of one must be let go before it counts)
 		_st.erase(device)
 		for k: String in KINDS:

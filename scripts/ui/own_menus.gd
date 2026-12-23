@@ -1,15 +1,13 @@
 class_name OwnMenus extends RefCounted
 
-## Online, each player's own full menus - the full inventory, the shop - open side by side, and nobody
-## else stops: it plays like couch play, only everyone has their own screen. Every machine steps every
+## Each player's own menus - the houses' games and the shop, and online the full inventory - open side by side, and
+## nobody else stops. On one screen each sits in its player's part of it (area_of). Every machine steps every
 ## player's menu off that player's synced input (in slot order), so what they buy, give or put on lands
 ## the same everywhere; only the machine they play on draws it, and only they stand still meanwhile.
 ## The host (a World or a WorldMap) provides: players, hud, _devices, _mini (MiniPause: is_local).
 
 var host: Node
-var menus: Dictionary = {}  # slot -> {menu: MapMenu, view: Control or null}; a Toad house's is its first player's,
-                            # and steps on whoever's turn it is (MapMenus.House: everyone in it waits their turn)
-var _panel_slot := -1       # the local player whose menu has the HUD panel (menus without a screen of their own: the shop)
+var menus: Dictionary = {}  # slot -> {menu: MapMenu, view: Control or null (another machine's player's)}
 
 
 func _init(p_host: Node) -> void:
@@ -27,8 +25,9 @@ func open(menu: MapMenu) -> void:
 	var view: Control = null
 	if host._mini.is_local(slot):
 		view = menu.make_view()
-		if view != null:
-			host.hud.add_child(view)
+		if view == null:
+			view = PanelView.new(menu, host)
+		host.hud.add_child(view)
 		Sfx.play(&"pause")
 	menus[slot] = {menu = menu, view = view}
 	_draw(slot)
@@ -82,16 +81,46 @@ func _in_house(slot: int) -> bool:
 
 
 func _draw(slot: int) -> void:
-	var d: Dictionary = menus[slot]
-	if d.view != null:
-		(d.view as Control).call("refresh")
+	var view: Control = menus[slot].view
+	if view == null:
 		return
-	if not host._mini.is_local(slot) or (_panel_slot >= 0 and _panel_slot != slot and menus.has(_panel_slot)):
-		return  # (another machine's player, or another of ours already has the panel)
-	_panel_slot = slot
-	var m: MapMenu = d.menu
-	host.hud.panel_device = int(host._devices.get(m.owner_slot(), -100000))
-	host.hud.show_panel(m.title(), m.lines(), m.selected(), 0, m.icons())
+	if view.has_method(&"fit"):
+		view.call(&"fit", area_of(slot))
+	view.call(&"refresh")
+
+
+## Where `slot`'s menu goes: their part of the screen in splitscreen; on a screen they share with someone else here, half
+## of it (P1's on the left), a column each once more are open; clear of the splitscreen's minimap.
+## (`busy`: who has something open to place side by side, the menus unless told: Chat's on-screen keys.)
+func area_of(slot: int, busy: Array = menus.keys()) -> Rect2:
+	var rect := Rect2(Vector2.ZERO, host.hud.mini_screen())
+	var mates: Array = host.players
+	if host.has_method(&"view_rect"):
+		rect = host.view_rect(slot)
+		mates = host.view_mates(slot)
+	var here: Array[int] = []
+	for q in mates:
+		if host._mini.is_local(int(q.slot)) and not BotBrain.is_bot(int(host._devices.get(q.slot, 0))):
+			here.append(int(q.slot))
+	here.sort()
+	if here.size() > 1:
+		var open_: Array[int] = here.filter(func(s: int) -> bool: return busy.has(s))
+		var n := maxi(open_.size(), 2)
+		var col := maxi(open_.find(slot), 0) if open_.size() > 1 else (0 if slot == here[0] else 1)
+		rect = Rect2(rect.position.x + rect.size.x * col / n, rect.position.y, rect.size.x / n, rect.size.y)
+	if host.has_method(&"minimap_rect"):
+		var mm: Rect2 = host.minimap_rect()
+		if mm.size.x > 1.0 and rect.intersects(mm):
+			var best := Rect2()
+			for r: Rect2 in [Rect2(rect.position, Vector2(mm.position.x - rect.position.x, rect.size.y)),
+					Rect2(Vector2(mm.end.x, rect.position.y), Vector2(rect.end.x - mm.end.x, rect.size.y)),
+					Rect2(rect.position, Vector2(rect.size.x, mm.position.y - rect.position.y)),
+					Rect2(Vector2(rect.position.x, mm.end.y), Vector2(rect.size.x, rect.end.y - mm.end.y))]:
+				if minf(r.size.x, r.size.y) > 0.0 and minf(r.size.x / 1240.0, r.size.y / 880.0) > minf(best.size.x / 1240.0, best.size.y / 880.0):
+					best = r
+			if best.size.x > 1.0:
+				rect = best
+	return rect
 
 
 func close(slot: int) -> void:
@@ -100,9 +129,6 @@ func close(slot: int) -> void:
 	var d: Dictionary = menus[slot]
 	if d.view != null and is_instance_valid(d.view):
 		(d.view as Control).queue_free()
-	if _panel_slot == slot:
-		host.hud.hide_panel()
-		_panel_slot = -1
 	if host._mini.is_local(slot):
 		Sfx.play(&"ui_back")
 	menus.erase(slot)
@@ -131,3 +157,34 @@ func state() -> PackedFloat64Array:
 		out.append(slot)
 		out.append((menus[slot].menu as MapMenu).sel)
 	return out
+
+
+## A menu with no screen of its own (the shop), as a panel in its player's part of the screen.
+class PanelView extends Control:
+	var menu: MapMenu
+	var host: Node
+	var panel := MenuPanel.new()
+
+	func _init(p_menu: MapMenu, p_host: Node) -> void:
+		menu = p_menu
+		host = p_host
+		name = "PanelView"
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(panel)
+		panel.tapped.connect(func(row: int, at: float) -> void:
+			InputHub.touch_menu(Hud.tap_device(int(host._devices.get(menu.owner_slot(), -100000))),
+				Hud.tap_steps(row, menu.selected(), at, not panel.tapped_value)))
+
+	func fit(r: Rect2) -> void:
+		if r != Rect2(position, size):
+			position = r.position
+			size = r.size
+			queue_redraw()
+
+	func refresh() -> void:
+		panel.room = Vector2(size.x * 0.94, maxf(size.y - 2.0 * minf(size.y * 0.13, 130.0), 160.0))
+		panel.show_menu(menu.title(), menu.lines(), menu.selected(), 0, menu.icons(), menu.kept_rows())
+		panel.position = ((size - panel.size) * 0.5).max(Vector2.ZERO).round()
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.01, 0.06, 0.4))

@@ -2406,6 +2406,30 @@ func _swim_tests(sandbox: int) -> void:
 			world.level.set_ch(cx, cy, "w")
 	check(world.level.water.get_cell_source_id(Vector2i(10, 3)) == 0 and world.level.tiles.get_cell_source_id(Vector2i(10, 3)) == -1,
 		"water is drawn on its own layer over the players")
+	# the pets' three lanes: a dragon over the heads, a dog on the ground; in the water the squid swims under, the dog floats
+	var kind_at := func(kinds: Array) -> int:
+		return range(Followers.VARIANTS).filter(func(v: int) -> bool: return str(PropModels.PETS[v][2]) in kinds)[0]
+	var fl: Followers = world.followers
+	fl.add(p(0).position, kind_at.call(MapFollowers.FLY_KINDS), p(0))
+	fl.add(p(0).position, kind_at.call(MapFollowers.SEA_KINDS), p(0))
+	fl.add(p(0).position, range(Followers.VARIANTS).filter(func(v: int) -> bool:
+		return not str(PropModels.PETS[v][2]) in MapFollowers.FLY_KINDS + MapFollowers.SEA_KINDS)[0], p(0))
+	p(0).place(Vector2(22.0 * Level.TILE, ground_y() - Tuning.FEET_Y), false)
+	await ticks(90)
+	var pets: Array = fl._lines[0]
+	var g_y := p(0).position.y + Tuning.FEET_Y
+	check(absf(pets[0].position.y - (g_y - Followers.SKY_H)) < 8.0 and absf(pets[1].position.y - g_y) < 6.0 and absf(pets[2].position.y - g_y) < 6.0,
+		"2D pets: the winged one flies a lane above, the others are on the ground (%s)" % [pets.map(func(q: Node2D) -> int: return roundi(q.position.y - g_y))])
+	check(absf(pets[0].position.x - pets[1].position.x) < 4.0 and absf(pets[2].position.x - pets[1].position.x) > 20.0, "...each lane its own file")
+	p(0).place(Vector2(9.0 * Level.TILE, 7.0 * Level.TILE), false)
+	cur[0] = Vector3(1, 0, 0)
+	await ticks(100)
+	cur[0] = Vector3.ZERO
+	await ticks(60)
+	var top_y := 3.0 * Level.TILE
+	check(p(0).in_water and pets[0].position.y < top_y - 30.0 and absf(pets[2].position.y - top_y - Followers.AFLOAT) < 8.0
+		and pets[1].wet and pets[1].position.y > top_y + 25.0,
+		"...in water: it flies over it, the walker floats at the top and the sea pet swims under it (%s)" % [pets.map(func(q: Node2D) -> int: return roundi(q.position.y - top_y))])
 	# underwater, let go: you hover where you are (you swim back up yourself)
 	p(0).place(Vector2(12.0 * Level.TILE, 7.0 * Level.TILE), false)
 	p(0).velocity = Vector2.ZERO
@@ -3905,32 +3929,32 @@ func _hub_tests() -> void:
 	check(left_to == "" and Session.hubs.is_empty(), "...and Up there goes nowhere")
 	# the house: the Item House's chests, a turn each
 	var house: Entity = world.find_door("h1")
-	Session.house_used.erase(hub_file + "#h1")
+	Session.house_used.erase(hub_file + "#h1@0")
 	p(0).position = house.position + Vector2(0, -Tuning.FEET_Y - 2.0)
 	await ticks(10)
 	var before := Session.stored(0).size() + Session.queued(0).size()
 	cur[0] = Vector3(0, -1, 0)
 	await ticks(3)
 	cur[0] = Vector3.ZERO
-	check(world.hub_menu is MapMenus.Chests, "Up at a house opens its game (the Item House's chests)")
+	check(world._own.is_open(0) and world._own.menus[0].menu is MapMenus.Chests, "Up at a house opens its game (the Item House's chests)")
+	check(world._own.menus[0].view is HouseView and not world._own.is_open(1), "...on a screen of its own, for them alone")
 	var x0 := p(1).position.x
-	check(world._hub_view is HouseView, "...on a screen of its own")
-	for i in 1200:  # (looked in, shuffled, three picked: along one, open, along one, open...)
-		for s in 2:
-			cur[s] = Vector3(1 if i % 4 == 2 else 0, 0, J if i % 4 == 0 else 0)
+	cur[1] = Vector3(1, 0, 0)
+	await ticks(30)
+	cur[1] = Vector3.ZERO
+	check(absf(p(1).position.x - x0) > 20.0, "...while P2 plays on")
+	for i in 700:  # (looked in, shuffled, one picked)
+		cur[0] = Vector3(1 if i % 4 == 2 else 0, 0, J if i % 4 == 0 else 0)
 		await ticks(1)
-		if world.hub_menu == null:
+		if not world._own.is_open(0):
 			break
 	cur[0] = Vector3.ZERO
-	cur[1] = Vector3.ZERO
-	check(world.hub_menu == null and world._hub_view == null,
-		"everyone takes a turn and P1's prize goes to their storage")
-	check(absf(p(1).position.x - x0) < 4.0, "...while everyone else holds still")
+	check(not world._own.is_open(0) and Session.stored(0).size() + Session.queued(0).size() > before, "their prize goes to their storage")
 	await ticks(10)
 	cur[0] = Vector3(0, -1, 0)
 	await ticks(3)
 	cur[0] = Vector3.ZERO
-	check(world.hub_menu == null, "the house is used up until another level is cleared")
+	check(not world._own.is_open(0), "the house is used up until another level is cleared")
 	# fast travel: P1 holds RB, the group hops to the next open door (the shut one skipped), LB back
 	Session.hubs.clear()
 	Session.play_path = hub_file
@@ -3969,7 +3993,7 @@ func _hub_tests() -> void:
 	Session.hubs.clear()
 	Session.hub_arrive = ""
 	Session.play_path = ""
-	Session.house_used.erase(hub_file + "#h1")
+	Session.house_used.erase(hub_file + "#h1@0")
 	DirAccess.remove_absolute(hub_file)
 
 

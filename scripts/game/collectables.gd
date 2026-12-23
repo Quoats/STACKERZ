@@ -1,12 +1,13 @@
 class_name Collectables extends RefCounted
 
-## Everything there is to find in the game, for the inventory's Collectables tab: the crowns, seeds, green coins and
-## green crowns of each world, the verse scrolls, the fruit of the Spirit and the Armor of God. Each one:
+## Everything there is to earn and find in the game, for the Achievements menu (Awards): the achievements, then the crowns,
+## seeds, green coins and green crowns of each world, the verse scrolls, the fruit of the Spirit and the Armor of God. Each:
 ##   {group, name, desc, have, need, found, icon}  (have / need: how many of it, 1 for a one-off; found: any yet)
+## An achievement also has a gift (what it unlocks), and is found only once it's earned; a trail's picture has a material.
 ## Read from the save (Session): nothing here changes the game.
 
 const GROUPS: Array[String] = ["Crowns", "Seeds", "Green coins", "Green crowns", "Verse scrolls", "Fruit of the Spirit",
-	"The Armor of God"]
+	"The Armor of God", "Achievements"]
 const PX := 64
 const SEEDS_PER_PLACE := 5          # in each level, and out on each island...
 const ISLE_SEEDS := {"Wild West": 2}  # ...but these (map_test checks it against the maps)
@@ -36,7 +37,7 @@ static func _one(group: int, name: String, desc: String, have: int, need: int, i
 
 
 static func _list(slot: int) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
+	var out: Array[Dictionary] = _awards()
 	var st: Dictionary = Session.progress()
 	var paths: Array = MapScreen.LAYOUT.keys()  # (the islands, in Session.WORLDS' order)
 	# The levels' and islands' gold, silver and bronze crowns, then each world's own.
@@ -100,11 +101,32 @@ static func _list(slot: int) -> Array[Dictionary]:
 	return out
 
 
-## How many there are of everything: [found, all].
-static func progress(slot: int) -> Vector2i:
+static var _gifts := []  # an achievement's gift, by its place in the list: [name, picture] (they never change)
+
+static func _awards() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for i in Achievements.LIST.size():
+		var a: Array = Achievements.LIST[i]
+		if _gifts.size() <= i:
+			var r := Achievements.reward(a)
+			_gifts.append(["%s (%s)" % [Achievements.reward_name(a), r[0]], Achievements.reward_icon(a)])
+		var done := Achievements.is_done(a[0])
+		var p := Achievements.progress(a[0])
+		var e := _one(GROUPS.size() - 1, str(a[1]), str(a[2]), int(p.y) if done else mini(int(p.x), int(p.y) - 1), int(p.y), _gifts[i][1].get("texture"))
+		e.found = done
+		e.gift = _gifts[i][0]
+		e.material = _gifts[i][1].get("material")
+		e.tint = _gifts[i][1].get("modulate", Color.WHITE)
+		out.append(e)
+	return out
+
+
+## How much of everything is done, or of just these `kinds` (GROUPS): [have, all]. An achievement counts as one.
+static func progress(slot: int, kinds: Array = []) -> Vector2i:
 	var n := Vector2i.ZERO
 	for e in list(slot):
-		n += Vector2i(int(e.have), int(e.need))
+		if kinds.is_empty() or kinds.has(e.group):
+			n += Vector2i(int(e.found), 1) if e.has("gift") else Vector2i(int(e.have), int(e.need))
 	return n
 
 

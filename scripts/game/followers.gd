@@ -1,7 +1,9 @@
 class_name Followers extends Node2D
 
 ## Rescued sprouts trail behind the player who saved them in a little conga
-## line, retracing their steps (jumps included), and cheer at the goal. Every
+## line, retracing their steps (jumps included), and cheer at the goal. The line has the islands' three lanes
+## (MapFollowers.Lane): winged pets fly along over everyone's heads, the rest are on the ground (afloat on
+## water), and sea pets swim along under the water after a leader who's in it. Every
 ## kind you free joins your collection (Session.pets_of); the ones following
 ## you (Session.parade, up to MAX_PER_PLAYER, picked in the inventory's Pets
 ## tab) come along to every level and the map, and are saved.
@@ -136,6 +138,9 @@ const STEP := 6.0            # a trail point every this many px the leader moves
 const GAP := 5               # trail points between two sprouts in a line (an even 30 px apart)
 const CLEAR := 26.0          # a sprout stays at least this far (and each next one this much more) from its leader
 const TRAIL := 80            # points kept per leader (MAX_PER_PLAYER * GAP, plus spare)
+const SKY_H := 84.0          # the sky lane: this high over the ground lane's feet, clear of the players' heads
+const AFLOAT := 9.0          # a floating pet sits this deep in the water
+const UNDER := 34.0          # a sea pet swims at least this deep (or as deep as its leader)
 const CROWD := 6             # past this many in a line, sprouts shrink a little to keep the screen clear
 
 var world: World
@@ -279,14 +284,18 @@ func _process(delta: float) -> void:
 		var trail: PackedVector2Array = _trails.get(p.slot, PackedVector2Array())
 		# The trail only grows with sideways movement, so jumping (or bobbing) in place
 		# doesn't pile points on one spot and bunch the whole line up there.
-		if trail.is_empty() or absf(trail[trail.size() - 1].x - feet.x) > STEP:
+		# (In the water it grows with swimming up and down too.)
+		if trail.is_empty() or absf(trail[trail.size() - 1].x - feet.x) > STEP or p.in_water and trail[trail.size() - 1].distance_to(feet) > STEP * 2.0:
 			trail.append(feet)
 			if trail.size() > TRAIL:
 				trail = trail.slice(trail.size() - TRAIL)
 		_trails[p.slot] = trail
 		var small := 0.9 if line.size() <= CROWD else 0.75
-		for i in line.size():
-			var s: Sprout = line[i]
+		var in_lane := [0, 0, 0]  # (each lane a single file of its own, up behind the leader)
+		for s: Sprout in line:
+			s.lane = MapFollowers.Lane.SKY if s.flier else (MapFollowers.Lane.UNDER if s.sea and p.in_water else MapFollowers.Lane.GROUND)
+			var i: int = in_lane[s.lane]
+			in_lane[s.lane] = i + 1
 			var k := trail.size() - 1 - (i + 1) * GAP
 			var goal := trail[maxi(k, 0)] if not trail.is_empty() else feet
 			if k < 0:  # not enough trail yet: line up evenly behind its oldest point
@@ -295,17 +304,57 @@ func _process(delta: float) -> void:
 				goal.x = feet.x - p.facing * CLEAR * (i + 1)
 			var big := GOLDEN_SCALE if golden(s.variant) else 1.0
 			s.sprite.scale = Vector2(small, small) * big
-			s.follow(goal, delta, cheering)
+			s.follow(_in_its_lane(s, goal), delta, cheering)
+
+
+## A pet's spot on the trail, moved into its lane: up in the air, afloat, or under the water.
+func _in_its_lane(s: Sprout, goal: Vector2) -> Vector2:
+	var level: Level = world.level
+	if level == null:
+		return goal
+	var probe := goal - Vector2(0, 6.0)
+	var top := goal.y  # the ground, or the water's top over it
+	s.wet = level.in_water(probe)
+	if s.wet:
+		top = probe.y - level.liquid_depth(probe)
+	if s.lane == MapFollowers.Lane.SKY:
+		var up := minf(goal.y, top) - SKY_H
+		var air := top - 4.0 if s.wet else goal.y - 4.0
+		while up < air - Level.TILE * 0.5 and _blocked(goal.x, up, air):  # (a low ceiling: as high as it can)
+			up += Level.TILE * 0.5
+		s.wet = level.in_water(Vector2(goal.x, up))
+		return Vector2(goal.x, up)
+	if not s.wet:
+		return goal
+	if s.sea:  # (a sea pet swims wherever its spot is water: with its leader, or along behind them)
+		s.lane = MapFollowers.Lane.UNDER
+		return Vector2(goal.x, maxf(goal.y - 14.0, top + UNDER) if level.in_water(Vector2(goal.x, top + UNDER)) else goal.y - 4.0)
+	return Vector2(goal.x, top + AFLOAT)
+
+
+## Anything solid in the way between a flying pet's spot and what it's over?
+func _blocked(x: float, up: float, low: float) -> bool:
+	for cy in range(floori((up - 24.0) / Level.TILE), floori(low / Level.TILE) + 1):
+		if world.level.is_solid_cell(Vector2i(floori(x / Level.TILE), cy)):
+			return true
+	return false
 
 
 class Sprout extends Node2D:
 	var variant := 0
+	var flier := false  # a winged pet: the lane over everyone's heads (MapFollowers.FLY_KINDS)
+	var sea := false    # a sea pet: swims under the water (SEA_KINDS)
+	var lane := 0       # MapFollowers.Lane
+	var wet := false    # its spot's in the water: afloat, or swimming
 	var sprite: AnimatedSprite2D
 	var _t := 0.0
 	var _leaving := -1.0
 
 	func _init(v: int) -> void:
 		variant = v
+		var kind: String = str(PropModels.PETS[v][2]) if v < PropModels.PETS.size() else ""
+		flier = kind in MapFollowers.FLY_KINDS
+		sea = kind in MapFollowers.SEA_KINDS
 		sprite = Art.sprite("sprout_v%d" % v, "happy")
 		sprite.scale = Vector2(0.9, 0.9) * (Followers.GOLDEN_SCALE if Followers.golden(v) else 1.0)
 		add_child(sprite)
@@ -325,8 +374,28 @@ class Sprout extends Node2D:
 		var anim := &"happy" if cheering else (&"hop" if moving else &"idle")
 		if sprite.animation != anim:
 			sprite.play(anim)
+		var way := position - before
+		var tilt := 0.0
+		if lane == MapFollowers.Lane.SKY:  # (gliding, bobbing on its wings, leaning into the way it goes)
+			sprite.position.y = sin(_t * 3.2) * (9.0 if cheering else 4.0)
+			tilt = clampf(way.x / maxf(delta, 0.001) * 0.0008, -0.22, 0.22)
+			_lean(tilt, delta)
+			return
+		if wet:
+			var under := lane == MapFollowers.Lane.UNDER
+			sprite.position.y = sin(_t * (1.8 if under else 2.6)) * (3.0 if under else 2.0)
+			if under and moving:  # (swimming: nose the way it goes, its body waving)
+				tilt = clampf(atan2(way.y, absf(way.x)), -0.9, 0.9) * (-1.0 if sprite.flip_h else 1.0) + sin(_t * 9.0) * 0.16
+			else:  # (afloat: rocking)
+				tilt = sin(_t * (4.5 if moving else 2.2)) * (0.16 if moving else 0.08)
+			_lean(tilt, delta)
+			return
+		_lean(0.0, delta)
 		var hop := absf(sin(_t * (8.0 if cheering else 11.0)))
 		sprite.position.y = -hop * (14.0 if cheering else 6.0) if cheering or moving else 0.0
+
+	func _lean(to: float, delta: float) -> void:
+		sprite.rotation = lerp_angle(sprite.rotation, to, 1.0 - exp(-12.0 * delta))
 
 	func leave() -> void:
 		_leaving = 0.0

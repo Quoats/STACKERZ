@@ -511,13 +511,17 @@ func _realm_look(realm: String) -> void:
 
 
 func _build_world() -> void:
+	_find_fresh()
 	var made := MapBuilder.build(self, map, {
+		"fresh": _fresh,
 		"unlocked": map.is_unlocked,
 		"cleared": map.is_cleared,
 		"medal": Session.has_medal,
 		"taken": func(key: String) -> bool: return Session.map_taken.has(key) or Session.has_island_crown(key),
 	})
 	HitchLog.mark("  world: MapBuilder.build done")
+	_trails = made.get("trails")
+	_places = made.get("places", {})
 	_blocks.assign(made.blocks)
 	_coins.assign(made.coins)
 	_chests.assign(made.chests)
@@ -1560,20 +1564,30 @@ func _capture_mouse(on: bool) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion and Session.mouse_look:
+	if event is InputEventMouseMotion and Session.mouse_look and not InputHub.map_open:
 		look_around((event as InputEventMouseMotion).relative)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
-	if k != null and k.pressed and not k.echo and k.keycode == KEY_M and section.is_empty() and game == null 			and MapScreen.LAYOUT.has(str(map.path)) and get_node_or_null("MapScreen") == null:
-		var ms := MapScreen.new(self)  # (M: the full map of every island)
-		ms.name = "MapScreen"
-		add_child(ms)
+	if InputHub.map_open:
+		return  # (the map has the keys: - and + zoom it, not the island behind)
+	if k != null and k.pressed and not k.echo and k.keycode == KEY_M and open_map():
 		get_viewport().set_input_as_handled()
 		return
 	if StageCamera.zoom_key(event, self):  # (- / +: the camera zoom, without opening Graphics)
 		get_viewport().set_input_as_handled()
+
+
+## The full map of every island (M, or Map in the pause menu). False: not from here (a level's part, a party game).
+func open_map() -> bool:
+	if not section.is_empty() or game != null or _leaving or _beam != Beam.NONE or not MapScreen.LAYOUT.has(str(map.path)) \
+			or get_node_or_null("MapScreen") != null:
+		return false
+	var ms := MapScreen.new(self)
+	ms.name = "MapScreen"
+	add_child(ms)
+	return true
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1730,8 +1744,8 @@ func _tick(dt: float) -> void:
 		for p in players:
 			p.input = InputFrame.empty()
 		return
-	if lockstep != null:
-		_own.step()  # (each player's own full menu online: they stand still, everyone else plays on; first, so its presses are its own)
+	if lockstep != null or (_menu == null and not _paused):
+		_own.step()  # (each player's own house game or shop, and online their full inventory: they stand still, everyone else plays on; first, so its presses are its own)
 	if _menu == null and not _paused and _opening_t <= 0.0 and _beam == Beam.NONE and _dive.is_empty() and _door.is_empty() and _pop.is_empty():
 		_mini.tick(dt)  # (opens them, steers them, and stops the players who have one open)
 	elif not _mini.menus.is_empty():
@@ -1974,55 +1988,21 @@ func _activate(n: Dictionary, p: MapPlayer) -> void:
 		"house":
 			var kind := str(n.get("kind", "items"))
 			if kind == "shop":
-				if lockstep != null:
-					_own.open(MapMenus.Shop.new(self, p.slot))  # (online: theirs alone, the map carries on)
-				else:
-					_open_menu(MapMenus.Shop.new(self, p.slot))
+				_own.open(MapMenus.Shop.new(self, p.slot))  # (theirs alone: the island carries on)
 				return
-			var key := map.path + "#" + str(n.id)
-			var cleared := Session.progress().size()
-			if int(Session.house_used.get(key, -1)) == cleared:
+			if _own.is_open(p.slot):
+				return
+			if not Session.use_house(map.path + "#" + str(n.id), p.slot):
 				Sfx.play(&"ui_back")
 				_show_card_text("Come back after clearing another level!")
 				return
-			Session.house_used[key] = cleared
-			var slots: Array[int] = []
-			for entry in Session.roster:
-				if not BotBrain.is_bot(int(entry.get("device", 0))):  # (a bot can't take its turn: the house would wait for it forever)
-					slots.append(int(entry.slot))
-			if slots.is_empty():
-				slots.append(p.slot)
-			if lockstep != null and kind in ["items", "slots", "lives"]:
-				# online: each machine's players take their turns on their own screen, every machine at once,
-				# and nobody else stops (OwnMenus)
-				var by_peer := {}
-				for entry in Session.roster:
-					var peer := int(entry.get("peer", 1))
-					if _own.is_open(int(entry.slot)) or BotBrain.is_bot(int(entry.get("device", 0))):
-						continue  # (in the shop or their inventory just now: they miss this go; bots don't take turns)
-					if not by_peer.has(peer):
-						var turns: Array[int] = []
-						by_peer[peer] = turns
-					(by_peer[peer] as Array[int]).append(int(entry.slot))
-				for peer: int in by_peer:
-					var turns: Array[int] = by_peer[peer]
-					match kind:
-						"items": _own.open(MapMenus.Chests.new(self, turns))
-						"slots": _own.open(MapMenus.Slots.new(self, turns))
-						"lives": _own.open(MapMenus.Lives.new(self, turns))
+			var house := MapMenus.house_game(kind, self, p.slot)
+			if house != null:  # (for whoever went in, in their part of the screen: everyone else plays on - OwnMenus)
+				_own.open(house)
 				return
-			match kind:
-				"items":
-					_open_menu(MapMenus.Chests.new(self, slots))
-				"slots":
-					_open_menu(MapMenus.Slots.new(self, slots))
-				"lives":
-					_open_menu(MapMenus.Lives.new(self, slots))
-				_:
-					for q in players:
-						Session.next_powers[q.slot] = POWER_CYCLE[(q.slot + cleared) % POWER_CYCLE.size()]
-					Vfx.sound(&"powerup", p.global_position, p.color)
-					_show_card_text("Everyone got a power-up for the next level!")
+			Session.next_powers[p.slot] = POWER_CYCLE[(p.slot + Session.progress().size()) % POWER_CYCLE.size()]
+			Vfx.sound(&"powerup", p.global_position, p.color)
+			_show_card_text("%s got a power-up for the next level!" % Session.tag_of(p.slot))
 		"minigame":
 			var path := MapData.minigame_path(str(n.get("game", "coin_rush")))
 			if not Content.exists(path):
@@ -2703,6 +2683,8 @@ func _start_opening() -> void:
 	if _cine_pending and not Session.map_test and not in_section() and game == null:
 		_start_arrival()
 		return
+	if _start_unlock():
+		return
 	if Session.map_test or Session.skip_intros or Session.seen_maps.has("opening") or not Session.stats.is_empty() \
 			or Session.map_path != "res://maps/world_1.json":
 		return
@@ -2746,6 +2728,7 @@ func map_travel(to: String) -> void:
 	if w < 0 or not open_worlds().has(w):
 		return
 	_beam_world = to
+	Achievements.add("travels")
 	hud.flash("Off to %s!" % str(Session.WORLDS[w].name), 1.4, null, Color.GOLD)
 	_beam = Beam.UP
 	_beam_t = 0.0
@@ -2767,7 +2750,207 @@ func ask_travel(to: String) -> void:
 		map_travel(to)
 
 
+# --- A level cleared for the first time: what it opened, shown ------------------------------------------------
+
+const UNLOCK_IN := 0.7      # the camera leaves the players
+const UNLOCK_GO := 1.9      # ...follows the colour along the path to the new place
+const UNLOCK_AT := 1.7      # ...and holds on it: the lock bursts and its colours rise
+const UNLOCK_OUT := 1.1     # ...then back
+const UNLOCK_SHOWN := 2     # this many are visited in turn; any others open along with the last
+
+var _fresh := {}            # node id -> its turn (0 on): opened by the level just cleared (the same on every machine)
+var _trails: Node3D
+var _places := {}           # node id -> {parts, label} (MapBuilder)
+var _unlock := {}           # the scene playing: {ids, ways, turns, len, looks} (its clock is _opening_t, in the sim)
+var _unlock_cam := []       # [where it looks, how far off, its yaw, its pitch], eased
+
+
+## What the level just cleared for the first time opened here (Session.map_return's "first": World's results).
+func _find_fresh() -> void:
+	_fresh = {}
+	var back := Session.map_return
+	if in_section() or game != null or not bool(back.get("first", false)) or str(back.get("map", "")) != str(map.path):
+		return
+	back.erase("first")  # (once)
+	if Session.skip_intros:
+		return
+	var turn := 0
+	var opened := map.opened_by(str(back.get("node", "")))
+	opened.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:  # (levels first; then as the island lists them)
+		var la := int(str(a.get("type", "")) != "level")
+		var lb := int(str(b.get("type", "")) != "level")
+		return la < lb if la != lb else map.nodes.find(a) < map.nodes.find(b))
+	for n in opened:
+		_fresh[str(n.id)] = mini(turn, UNLOCK_SHOWN - 1)
+		if str(n.get("type", "")) == "level" or turn == 0:
+			turn += 1
+
+
+func _start_unlock() -> bool:
+	if _fresh.is_empty():
+		return false
+	var turns := 0
+	for id: String in _fresh:
+		turns = maxi(turns, int(_fresh[id]) + 1)
+	_unlock = {"turns": turns, "len": UNLOCK_IN + (UNLOCK_GO + UNLOCK_AT) * turns + UNLOCK_OUT, "ways": [], "looks": {}, "burst": {}}
+	_opening_t = _unlock.len
+	for i in turns:
+		var id: String = _fresh.keys().filter(func(k: String) -> bool: return int(_fresh[k]) == i)[0]
+		var way := MapTrails.way_to(map, id)
+		var to := map.cell_top(map.node_cell(map.node(id)))
+		way.append(to)
+		_unlock.ways.append([id, way])
+	for id: String in _fresh:
+		_grey_again(id)
+	var first := map.node(str(_unlock.ways[0][0]))
+	hud.boss_intro(_unlock_name(first), "Unlocked!", float(_unlock.len) - 0.4)
+	Sfx.play(&"ui_move")
+	_unlock_cam = []
+	_update_camera(0.0, true)
+	return true
+
+
+func _unlock_name(n: Dictionary) -> String:
+	match str(n.get("type", "")):
+		"level":
+			return "%s  %s" % [str(n.get("id", "")), preload("res://scripts/entities/hub_door.gd").level_title(str(n.get("level", "")))]
+		"pipe":
+			return _pipe_label(n)
+	return PlaceModels.name_of(n)
+
+
+## A place just opened, put back as it was while it was locked, for the scene to open it.
+func _grey_again(id: String) -> void:
+	var pl: Dictionary = _places.get(id, {})
+	if pl.is_empty():
+		return
+	var n := map.node(id)
+	var look := {"words": "", "lock": null, "boards": null}
+	for part: Node3D in pl.parts:
+		LockedLook.cover(part)
+	if pl.label != null:
+		look.words = (pl.label as Label3D).text
+		look.colour = (pl.label as Label3D).modulate
+		(pl.label as Label3D).text = "?"
+		(pl.label as Label3D).modulate = Color(0.66, 0.67, 0.74)
+	var vis: Dictionary = _node_vis.get(id, {})
+	if vis.get("door") != null:
+		var door: Node3D = vis.door
+		var boss := bool(n.get("boss", false))
+		var shut := EntranceModels.instance(map.theme, not MapBuilder.has_tiles(str(n.get("level", ""))), boss, EntranceModels.LOCKED)
+		shut.transform = door.transform
+		look.lock = MapBuilder.hang_padlock(shut, boss)
+		LockedLook.cover(shut)
+		door.get_parent().add_child(shut)
+		door.visible = false
+		look.boards = shut
+		for sp: Sprite3D in vis.medals:
+			sp.visible = false
+	_unlock.looks[id] = look
+
+
+## The lock bursts: the boarded door is gone, the real one there (grey still: its colour rises next).
+func _unlock_burst(id: String) -> void:
+	_unlock.burst[id] = true
+	var look: Dictionary = _unlock.looks.get(id, {})
+	var at := map.cell_top(map.node_cell(map.node(id))) + Vector3(0, 1.1, 0.8)
+	if look.get("boards") != null:
+		var shut: Node3D = look.boards
+		at = (look.lock as Node3D).global_position
+		shut.queue_free()
+		look.boards = null
+		(_node_vis[id].door as Node3D).visible = true
+	Vfx.spawn("poof", at, -1, {scale = 1.4})
+	Vfx.spawn("sparkle", at, -1, {scale = 1.8})
+	Sfx.play(&"gate", at)
+	Sfx.play(&"secret", at)
+
+
+## Everything the scene shows at second `t` of it. Presentation only.
+func _unlock_show(t: float) -> void:
+	var turns := int(_unlock.turns)
+	var each := UNLOCK_GO + UNLOCK_AT
+	var at := clampf(t - UNLOCK_IN, 0.0, each * turns)
+	var turn := mini(int(at / each), turns - 1)
+	var go := clampf((at - turn * each) / UNLOCK_GO, 0.0, 1.0)
+	MapTrails.show_to(_trails, (turn + smoothstep(0.0, 1.0, go)) / turns if t < UNLOCK_IN + each * turns - UNLOCK_AT * 0.5 else 1.0)
+	for id: String in _fresh:
+		var k := clampf((at - int(_fresh[id]) * each - UNLOCK_GO - 0.15) / (UNLOCK_AT * 0.62), 0.0, 1.0)
+		if k <= 0.0:
+			continue
+		if not _unlock.burst.has(id):
+			_unlock_burst(id)
+		var pl: Dictionary = _places.get(id, {})
+		var low := map.cell_top(map.node_cell(map.node(id))).y - 0.3
+		for part: Node3D in pl.get("parts", []):
+			LockedLook.rise(part, low + k * 5.5, k)
+		var look: Dictionary = _unlock.looks.get(id, {})
+		if k >= 0.6 and str(look.get("words", "")) != "":
+			(pl.label as Label3D).text = look.words
+			(pl.label as Label3D).modulate = look.colour
+			look.words = ""
+			for sp: Sprite3D in _node_vis.get(id, {}).get("medals", []):
+				sp.visible = true
+
+
+## All of it open and in colour (over, or skipped).
+func _unlock_done() -> void:
+	for id: String in _fresh:
+		if not _unlock.burst.has(id):
+			_unlock_burst(id)
+		var pl: Dictionary = _places.get(id, {})
+		for part: Node3D in pl.get("parts", []):
+			LockedLook.uncover(part)
+		var look: Dictionary = _unlock.looks.get(id, {})
+		if str(look.get("words", "")) != "":
+			(pl.label as Label3D).text = look.words
+			(pl.label as Label3D).modulate = look.colour
+		for sp: Sprite3D in _node_vis.get(id, {}).get("medals", []):
+			sp.visible = true
+	MapTrails.show_to(_trails, 1.0)
+	_unlock = {}
+	_fresh = {}
+
+
+## Where the scene's camera looks from at second `t`: [at, how far, yaw, pitch], easing after it.
+func _unlock_view(t: float, dt: float) -> Array:
+	var goal := [_cam_target, _cam_dist, cam_yaw, maxf(cam_pitch, PITCH_MIN)]
+	var each := UNLOCK_GO + UNLOCK_AT
+	var turns := int(_unlock.turns)
+	if t < UNLOCK_IN + each * turns:
+		var at := maxf(t - UNLOCK_IN, 0.0)
+		var turn := mini(int(at / each), turns - 1)
+		var go := smoothstep(0.0, 1.0, clampf((at - turn * each) / UNLOCK_GO, 0.0, 1.0))
+		var way: PackedVector3Array = _unlock.ways[turn][1]
+		var f := go * (way.size() - 1)
+		var i := mini(int(f), way.size() - 1)
+		var spot := way[i].lerp(way[mini(i + 1, way.size() - 1)], f - i)
+		var near := smoothstep(0.7, 1.0, go)
+		goal = [spot + Vector3(0, 1.3 * near, 0), lerpf(15.0, 9.5, near), 0.0, deg_to_rad(lerpf(38.0, 22.0, near))]
+	if _unlock_cam.is_empty():
+		_unlock_cam = [_cam_target, _cam_dist, cam_yaw, maxf(cam_pitch, PITCH_MIN)]
+	var ease_ := 1.0 - exp(-5.5 * dt)
+	_unlock_cam[0] = (_unlock_cam[0] as Vector3).lerp(goal[0], ease_)
+	_unlock_cam[1] = lerpf(_unlock_cam[1], goal[1], ease_)
+	_unlock_cam[2] = lerp_angle(_unlock_cam[2], goal[2], ease_)
+	_unlock_cam[3] = lerpf(_unlock_cam[3], goal[3], ease_)
+	return _unlock_cam
+
+
 func _tick_opening(dt: float) -> void:
+	if not _unlock.is_empty():
+		var t := float(_unlock.len) - _opening_t
+		var skip_it := t > OPENING_SKIP and players.any(func(p: MapPlayer) -> bool: return p.input.just(InputFrame.JUMP))
+		_opening_t = 0.0 if skip_it else maxf(_opening_t - dt, 0.0)
+		for p in players:
+			p.input = InputFrame.empty()
+			p.invuln = maxf(p.invuln, 0.05)  # (nothing gets at them while they can't move)
+		if _opening_t == 0.0:
+			_unlock_done()
+			hud.end_boss_intro()
+		else:
+			_unlock_show(t + dt)
+		return
 	var skip := OPENING_TIME - _opening_t > OPENING_SKIP and players.any(
 		func(p: MapPlayer) -> bool: return p.input.just(InputFrame.JUMP))
 	_opening_t = 0.0 if skip else maxf(_opening_t - dt, 0.0)
@@ -2886,7 +3069,12 @@ func _update_camera(dt: float, snap: bool) -> void:
 	_zoom_k = want_k if snap else lerpf(_zoom_k, want_k, 1.0 - DetMath.exp(-3.0 * dt))
 	var d := _cam_dist / _zoom_k * HitchLog.far
 	var yaw := cam_yaw
-	if _opening_t > 0.0 and _arrival:
+	var show_view: Array = _unlock_view(float(_unlock.len) - _opening_t, dt) if not _unlock.is_empty() and _opening_t > 0.0 else []
+	if not show_view.is_empty():
+		at = show_view[0]
+		d = show_view[1]
+		yaw = show_view[2]
+	elif _opening_t > 0.0 and _arrival:
 		# an island's arrival: high over the sea, circling the whole island (its mountains, its woods), then gliding
 		# in low over the land and settling behind everyone on the spawn platform
 		var u := clampf(1.0 - _opening_t / OPENING_TIME, 0.0, 1.0)
@@ -2911,7 +3099,9 @@ func _update_camera(dt: float, snap: bool) -> void:
 		d = lerpf(d, SKY_DIST, sky)
 		at += Vector3.UP * (SKY_HEAD * sky)
 	var look_up := 0.0
-	if _opening_t > 0.0 and _arrival:  # (looking down on the whole island, then tipping to the usual view)
+	if not show_view.is_empty():
+		pitch = show_view[3]
+	elif _opening_t > 0.0 and _arrival:  # (looking down on the whole island, then tipping to the usual view)
 		var u2 := clampf(1.0 - _opening_t / OPENING_TIME, 0.0, 1.0)
 		var s2 := smoothstep(0.0, 1.0, clampf((u2 - 0.42) / 0.5, 0.0, 1.0))
 		pitch = lerpf(deg_to_rad(38.0), cam_pitch, s2)
@@ -2922,7 +3112,7 @@ func _update_camera(dt: float, snap: bool) -> void:
 	_cam_up = Vector3.UP if snap or game != null or _opening_t > 0.0 or _beam != Beam.NONE else view_up(framed, _cam_up, dt)
 	var stand := MapPlayer.frame_of(_cam_up)  # (on a steep face the view turns with them: the face is its flat ground)
 	var cam_at := at + stand * (Basis(Vector3.UP, yaw) * (Vector3(0, DetMath.sin(pitch), DetMath.cos(pitch)) * d))
-	if _opening_t <= 0.0 and (game == null or game.open):  # (over hills and cliffs, the group never behind the ground)
+	if (_opening_t <= 0.0 or not show_view.is_empty()) and (game == null or game.open):  # (over hills and cliffs, the group never behind the ground)
 		cam_at = _clear_of_ground(at + _cam_up * 0.5, cam_at, _cam_up)
 	camera.global_position = cam_at
 	camera.look_at(at + _cam_up * (0.5 + look_up), _cam_up)
@@ -2940,6 +3130,8 @@ func _update_camera(dt: float, snap: bool) -> void:
 	var seen: Array[Vector3] = []  # (and trees and rocks in the way thinned, for each one it follows)
 	for p: MapPlayer in framed:
 		seen.append(p.global_position + Vector3(0, 0.7, 0))
+	if not show_view.is_empty():
+		seen.append(at + Vector3(0, 0.5, 0))
 	MapBuilder.see_from(cam_at, seen)
 	if split != null:
 		split.update(split_groups, split_on, dt)
@@ -3463,7 +3655,7 @@ func _update_card() -> void:
 	# then it's whoever else is standing on one (a person before a bot)
 	var who: MapPlayer = null
 	for p in players:
-		if p.slot == _card_slot:
+		if p.slot == _card_slot and not _own.is_open(p.slot):
 			n = _node_under(p)
 			if not n.is_empty():
 				who = p
@@ -3471,7 +3663,7 @@ func _update_card() -> void:
 	if who == null:
 		for bots_too in [false, true]:
 			for p in players:
-				if (not bots_too and BotBrain.is_bot(int(_devices.get(p.slot, 0)))) or who != null:
+				if (not bots_too and BotBrain.is_bot(int(_devices.get(p.slot, 0)))) or who != null or _own.is_open(p.slot):
 					continue
 				var m := _node_under(p)
 				if not m.is_empty():
@@ -3517,7 +3709,7 @@ func _update_card() -> void:
 			text = str(MapBuilder.HOUSE_NAMES.get(str(n.get("kind", "items")), "House")) if unlocked else "???"
 			action_text = "Open" if unlocked else ""
 		"minigame":
-			text = "Minigame: %s" % str(n.get("game", "")).replace("_", " ").capitalize() if unlocked else "???"
+			text = "Minigame: %s" % GameHuts.title_of(str(n.get("game", ""))) if unlocked else "???"
 			action_text = "Play" if unlocked else ""
 		"pipe":
 			text = _pipe_label(n) if unlocked else "This pipe is sealed..."
@@ -3587,6 +3779,84 @@ func _card_compass_rects() -> Array[Rect2]:
 	return out
 
 
+## The minimap in splitscreen, and the little menus: what the card keeps off besides the HUD's own pieces.
+func _card_menus() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	var mm := minimap_rect()
+	if mm.size.x > 1.0:
+		out.append(mm)
+	for d: Dictionary in _mini.menus.values():
+		var m: MiniMenu = d.menu
+		if is_instance_valid(m) and m.visible:
+			var r := m.visual_rect()
+			if r.size.y > 1.0:
+				out.append(r)
+	for d: Dictionary in _own.menus.values() if _own != null else []:
+		if d.view != null:
+			out.append((d.view as Control).get_rect())
+	for c: Variant in hud._chips_by_slot.values():
+		if c is Control and is_instance_valid(c) and (c as Control).is_visible_in_tree():
+			out.append((c as Control).get_global_rect())
+	return out
+
+
+## Where the minimap is on the screen (nothing: it isn't shown).
+func minimap_rect() -> Rect2:
+	if minimap == null or not is_instance_valid(minimap):
+		return Rect2()
+	var holder: Variant = minimap.get_meta(&"cache", null)
+	var c := (holder as Control) if holder != null else (minimap as Control)
+	return Rect2(c.position, minimap.size) if c.visible and minimap.visible else Rect2()
+
+
+## The part of the screen player `slot` is seen in (all of it with one view), and who's seen there with them.
+func view_rect(slot: int) -> Rect2:
+	var size := get_viewport().get_visible_rect().size
+	if split == null or not split.active:
+		return Rect2(Vector2.ZERO, size)
+	return MapSplit.cell(split.sites.size(), split.part_of(slot), size)
+
+
+func view_mates(slot: int) -> Array:
+	return split.groups[split.part_of(slot)] if split != null and split.active and not split.groups.is_empty() else players
+
+
+var _card_spot := Vector3(0, 0, 1)
+var _card_spot_key := 0
+
+
+## The best spot for a card of this `full` size in `area`, clear of `rects`: x, y and how big it's drawn (1 to CARD_MIN).
+## Its bottom middle, `up` off the edge, as big as it goes there; else the nearest clear spot, at the biggest size with one.
+static func card_spot(full: Vector2, area: Rect2, rects: Array[Rect2], up: float) -> Vector3:
+	var sizes := [1.0, 0.9, 0.8, 0.7, 0.62, CARD_MIN]
+	var most := (area.size.x - 16.0) / maxf(full.x, 1.0)
+	var want := func(size: Vector2) -> Vector2: return Vector2(area.get_center().x - size.x * 0.5, maxf(area.end.y - size.y - up, area.position.y + 8.0))
+	for s: float in sizes:
+		var k := minf(s, most)
+		var at: Vector2 = want.call(full * k)
+		if s >= 0.7 and UiDodge.clear(Rect2(at, full * k), rects):
+			return Vector3(at.x, at.y, k)
+	for s: float in sizes:
+		var k := minf(s, most)
+		var size := full * k
+		var from: Vector2 = want.call(size)
+		var best := Vector2.INF
+		for iy in 60:
+			var y := from.y - iy * 16.0
+			if y < area.position.y + 8.0:
+				break
+			for ix in 21:
+				var x := from.x + (ix / 2 + ix % 2) * 24.0 * (1.0 if ix % 2 == 1 else -1.0)
+				if x < area.position.x + 8.0 or x + size.x > area.end.x - 8.0:
+					continue
+				if (best == Vector2.INF or Vector2(x, y).distance_squared_to(from) < best.distance_squared_to(from)) and UiDodge.clear(Rect2(x, y, size.x, size.y), rects):
+					best = Vector2(x, y)
+		if best != Vector2.INF:
+			return Vector3(best.x, best.y, k)
+	var least := minf(CARD_MIN, most)  # (nowhere clear: the top of its part)
+	return Vector3(area.get_center().x - full.x * least * 0.5, area.position.y + 8.0, least)
+
+
 ## Just above the bottom row of HUD cards, however big those are, and above any little pause or
 ## inventory menu that's open where it would be (it slides up out of the way, `dt` > 0, and back down).
 func _place_card(dt := 0.0) -> void:
@@ -3602,25 +3872,21 @@ func _place_card(dt := 0.0) -> void:
 	var full := _card.get_combined_minimum_size()
 	_card.size = full
 	var view := DisplayLayout.viewport_size(self)
-	# Clear of the player cards, hint bars and (splitscreen) the cards' compasses at any UI size: where it wants to
-	# be, shrunk as far as CARD_MIN to fit the gap there; only if it can't, moved (as small as it got) somewhere free.
+	# In the part of the screen its player is seen in, over the bottom of it; clear of the player cards, hint bars,
+	# compasses, the minimap and any little pause or inventory menu open there: as near there as it fits, a little
+	# smaller if it must be. Worked out again only when one of those moves.
+	var area := view_rect(_card_slot) if _card_slot >= 0 and _card_fade_t <= 0.0 else Rect2(Vector2.ZERO, view)
 	var extra := _card_compass_rects()
+	extra.append_array(_card_menus())
 	var rects := UiDodge.solids(_card, extra)
-	var k := 1.0
-	var size := full
-	var x := (view.x - size.x) * 0.5
-	var y := view.y - size.y - maxf(hud.bottom_inset(), 78.0) - 8.0
-	for s in [1.0, 0.9, 0.8, 0.7, 0.62, CARD_MIN]:
-		k = s
-		size = full * s
-		x = (view.x - size.x) * 0.5
-		y = view.y - size.y - maxf(hud.bottom_inset(), 78.0) - 8.0
-		if UiDodge.clear(Rect2(x, y, size.x, size.y), rects):
-			break
-	if not UiDodge.clear(Rect2(x, y, size.x, size.y), rects):
-		var free := UiDodge.place(_card, Vector2(x, y), size, extra)
-		x = free.x
-		y = free.y
+	var key := [full, area, rects, hud.bottom_inset()].hash()
+	if key != _card_spot_key:
+		_card_spot_key = key
+		_card_spot = card_spot(full, area, rects, 14.0 if area.end.y < view.y - 1.0 else maxf(hud.bottom_inset(), 78.0) + 8.0)
+	var k := _card_spot.z
+	var size := full * k
+	var x := _card_spot.x
+	var y := _card_spot.y
 	_card.pivot_offset = Vector2.ZERO
 	_card.scale = Vector2(k, k)
 	var covered := false
@@ -3634,15 +3900,10 @@ func _place_card(dt := 0.0) -> void:
 			else:
 				covered = true
 	_card.modulate.a = move_toward(_card.modulate.a, 0.0 if covered else 1.0, maxf(dt, 0.02) * 8.0)
-	for d: Dictionary in _mini.menus.values():
-		var m: MiniMenu = d.menu
-		if not is_instance_valid(m) or not m.visible:
-			continue
-		var r := m.visual_rect()
-		if r.size.y > 1.0 and Rect2(x, y, size.x, size.y).intersects(r.grow(6.0)):
-			y = maxf(r.position.y - size.y - 10.0, 8.0)
-	if dt > 0.0 and absf(_card.position.y - y) > 0.5:
-		y = lerpf(_card.position.y, y, 1.0 - DetMath.exp(-14.0 * dt))
+	if dt > 0.0 and _card.position.distance_to(Vector2(x, y)) > 0.5 and area.grow(4.0).encloses(Rect2(_card.position, size)):
+		var to := _card.position.lerp(Vector2(x, y), 1.0 - exp(-14.0 * dt))  # (slides within its part; into another, at once)
+		x = to.x
+		y = to.y
 	_card.position = Vector2(x, y)
 	var want := "Buy" if _menu is MapMenus.Shop and _card_base_action != "" else _card_base_action
 	if want != _card_shows_action:
@@ -3689,9 +3950,14 @@ func mini_run(slot: int, option: String) -> void:
 		if _mini.is_local(slot):
 			_open_net_controls(slot)
 		return
-	if lockstep != null and option == "Shop":  # online: theirs alone (OwnMenus), the map carries on
+	if option == "Map":  # (this machine's: everyone else plays on)
 		_mini.close(slot)
-		_own.open(MapMenus.Shop.new(self, slot))
+		if _mini.is_local(slot):
+			open_map()
+		return
+	if option == "Shop" or option == "Achievements":  # theirs alone (OwnMenus), the map carries on
+		_mini.close(slot)
+		_own.open(MapMenus.Shop.new(self, slot) if option == "Shop" else Awards.new(self, slot))
 		return
 	if lockstep != null and option == "Bots":  # online: this machine's own page; its changes go to everyone
 		_mini.close(slot)
@@ -3775,10 +4041,12 @@ func _open_pause(slot: int) -> void:
 
 
 func _pause_options() -> Array[String]:
-	var options: Array[String] = ["Resume", "Shop", "Controls", "Bots"]  # (online, Bots is your own page)
+	var options: Array[String] = ["Resume", "Chat", "Shop", "Achievements", "Controls", "Bots"]  # (online, Bots is your own page)
 	options.append("Graphics")  # (yours: the screen and how everything looks; under Bots, over Settings)
 	options.append("Settings")  # (online too: yours, changed on your machine only)
 	options.append("Game rules")  # (online: the host's; the host's changes count from the next round)
+	if MapScreen.LAYOUT.has(str(map.path)) and not in_section() and game == null:
+		options.insert(1, "Map")  # (every island: a pad's and a phone's way in, M on a keyboard)
 	if players.size() > 1:
 		options.append("Drop out")  # (as in a level's pause menu)
 	if in_section() and _has_side_on():
@@ -3846,8 +4114,17 @@ func _pause_input() -> void:
 func _pause_run(option: String) -> void:
 	match option:
 		"Resume": _close_pause()
+		"Map":
+			_close_pause()
+			open_map()
 		"Shop":
 			_open_menu(MapMenus.Shop.new(self, _pause_by), true)
+		"Achievements":
+			_open_menu(Awards.new(self, maxi(_pause_by, 0)), true)
+		"Chat":
+			var by := int(_devices.get(_pause_by, InputHub.KB_A))
+			_close_pause()
+			Chat.open(by)
 		"The Good News":
 			_open_menu(GoodNews.new(self, maxi(_pause_by, 0)), true)
 		"Book":

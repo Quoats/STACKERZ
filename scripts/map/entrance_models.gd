@@ -27,12 +27,10 @@ const OPEN := 1
 const CLEARED := 2
 
 static var _cache := {}
-static var _dim: StandardMaterial3D
 
 
 static func clear_cache() -> void:
 	_cache.clear()
-	_dim = null
 
 
 ## An entrance for `theme` (course: a 3D course's hatch; boss: a boss level's; state LOCKED, OPEN or CLEARED).
@@ -41,7 +39,7 @@ static func instance(theme: String, course: bool, boss: bool, state: int) -> Mes
 	if not _cache.has(key):
 		_cache[key] = _build(theme, course, boss, state, hash(key))
 	var made: Array = _cache[key]
-	var mat := TreeModels.material() if state != LOCKED else dim_material()
+	var mat := TreeModels.material()  # (a locked one is greyed by the builder: LockedLook)
 	var mi := MeshInstance3D.new()
 	mi.name = "Entrance"
 	mi.mesh = made[0]
@@ -89,13 +87,9 @@ static func height(boss: bool) -> float:
 	return DAIS_H + SOLID_HI.y * (BOSS_SCALE + 0.22 if boss else 1.0)
 
 
-## A locked level's: the same toon look, greyed and darkened.
-static func dim_material() -> StandardMaterial3D:
-	if _dim == null:
-		_dim = TreeModels.material().duplicate() as StandardMaterial3D
-		_dim.albedo_color = Color(0.42, 0.42, 0.5)
-	_dim.next_pass = InkLines.hull()
-	return _dim
+## Where a locked one's padlock hangs: the middle of its boards.
+static func lock_spot(boss: bool) -> Vector3:
+	return Vector3(0, DAIS_H + 0.98 * (BOSS_SCALE if boss else 1.0) * 0.45, DOOR_Z + 0.25)
 
 
 # =====================================================================================================================

@@ -740,7 +740,7 @@ func _ready() -> void:
 			for i in 10:
 				await get_tree().process_frame
 			get_viewport().get_texture().get_image().save_png(out + "/hub_house.png")
-			world.hub_menu = null
+			world._own.close_all()
 			Session.levels_override.clear()
 			world.queue_free()
 			await get_tree().process_frame

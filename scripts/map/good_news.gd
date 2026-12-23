@@ -44,7 +44,7 @@ static func spoken(i: int) -> String:
 ## Read on the machine of whoever opened it (nobody else's voice talks over their game).
 func _read() -> void:
 	if map._is_mine(slot):
-		Voice.say(spoken(sel))
+		Voice.say(spoken(sel), "book")
 
 
 func step(f: InputFrame) -> bool:
@@ -54,7 +54,7 @@ func step(f: InputFrame) -> bool:
 		turn = dy
 	if _back(f) or (_confirm(f) and sel == PAGES.size() - 1):
 		if map._is_mine(slot):
-			Voice.stop()
+			Voice.stop("book")
 		MapMenus.sfx(&"ui_back")
 		return true
 	if _confirm(f):

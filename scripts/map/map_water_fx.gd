@@ -76,6 +76,7 @@ func _ready() -> void:
 	rm.set_shader_parameter(&"foam", _foam)
 	rings.material_override = rm
 	rings.extra_cull_margin = 16384.0  # (instances anywhere on the island: never culled by the node's own box)
+	rings.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF  # (moved each frame: a slot's next ring is somewhere else)
 	add_child(rings)
 	var ball := SphereMesh.new()
 	ball.radius = 0.5
@@ -96,6 +97,7 @@ func _ready() -> void:
 	dm.albedo_color = _foam
 	drops.material_override = dm
 	drops.extra_cull_margin = 16384.0
+	drops.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(drops)
 
 

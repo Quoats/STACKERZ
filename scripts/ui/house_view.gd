@@ -33,6 +33,15 @@ func _init(p_menu: MapMenus.House) -> void:
 	_phone = Session.phone_web()
 
 
+## Its player's part of the screen (OwnMenus): all of it, unless told.
+func fit(r: Rect2) -> void:
+	if r == Rect2(position, size) and anchor_right == 0.0:
+		return
+	set_anchors_preset(Control.PRESET_TOP_LEFT)
+	position = r.position
+	size = r.size
+
+
 ## Called each tick the menu's open.
 func refresh() -> void:
 	if menu.turn != _turn:
@@ -52,7 +61,7 @@ func refresh() -> void:
 func _process(delta: float) -> void:
 	_t += delta
 	_tick = minf(_tick + delta * 60.0, _last + 1.0)
-	var room := get_viewport_rect().size
+	var room := size
 	_k = minf(room.x / (SIZE.x + 24.0), room.y / (SIZE.y + 24.0))
 	_at = (room - SIZE * _k) * 0.5
 	for i in range(_bits.size() - 1, -1, -1):
@@ -102,7 +111,7 @@ func _cheer() -> void:
 # ---- drawing
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, get_viewport_rect().size), Color(0.03, 0.01, 0.06, 0.62))
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.01, 0.06, 0.62))
 	draw_set_transform(_at, 0.0, Vector2.ONE * _k)
 	if menu is MapMenus.Slots:
 		_draw_slots(menu)
@@ -183,7 +192,7 @@ func _footer(ask: String) -> void:
 	if who.get_luminance() < 0.3:
 		who = who.lerp(Color.WHITE, 0.6)
 	if menu.message == "":
-		_words("%s's turn" % Session.tag_of(menu.who()), r.get_center() - Vector2(0, 24), 38, who, r.size.x - 60)
+		_words("%s's turn" % Session.tag_of(menu.who()) if menu.turns.size() > 1 else Session.tag_of(menu.who()), r.get_center() - Vector2(0, 24), 38, who, r.size.x - 60)
 		_words(ask, r.get_center() + Vector2(0, 25), 27, CREAM, r.size.x - 60)
 		return
 	_words(menu.message, r.get_center() - Vector2(0, 24), 36, Color(1.0, 0.93, 0.55), r.size.x - 60)

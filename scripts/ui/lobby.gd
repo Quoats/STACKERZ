@@ -616,6 +616,9 @@ func _open_pad_menu(device: int) -> void:
 	if WiiWeb.active() and not Session.phone_web():
 		entry.call("Connect Wii Remote", func() -> void: _nav_panel(_toggle_wii_web, "WiiWebPanel"))
 	entry.call("Controls", func() -> void: _open_rebind_for_device(device))
+	entry.call("Chat", func() -> void:
+		_end_pad_menu()
+		Chat.open(device))
 	entry.call("Achievements", _open_achievements)
 	entry.call("Stickers", func() -> void: _nav_panel(_toggle_stickers, "StickersPanel"))
 	if Net.mode != Net.Mode.OFFLINE:
@@ -1367,9 +1370,6 @@ class InvHud extends RefCounted:
 		pass
 
 
-var _mini: LobbyMini = null
-
-
 ## Session.roster made from the lobby: what the inventories read and change.
 func _lobby_roster() -> Array:
 	var roster: Array = []
@@ -1381,27 +1381,11 @@ func _lobby_roster() -> Array:
 	return roster
 
 
-## The inventory button in the lobby: the little one out of their card, as in play (or straight to the full one with
-## the little menus turned off).
-func _open_mini_inventory(i: int, device: int) -> void:
-	if _inv_menu != null or _look_editor != null or _name_editor != null:
-		return
-	if not bool(Session.settings.get("mini_pause", true)):
-		_open_lobby_inventory(i)
-		return
-	_lobby_roster()
-	if _mini == null:
-		_mini = LobbyMini.new(self)
-		add_child(_mini)
-	_mini.open(i, device)
-
-
+## The full inventory (the button on their card, and the inventory key: in the lobby it's always the full one).
 func _open_lobby_inventory(i: int) -> void:
 	if _inv_menu != null or _look_editor != null or _name_editor != null or Net.lobby[i].ready:
 		return
 	_end_pad_menu()
-	if _mini != null:
-		_mini.mini.close_all()
 	var roster := _lobby_roster()
 	_inv_host = InvHost.new()
 	_inv_host.lobby = self
@@ -1780,8 +1764,6 @@ func _on_join() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if _mini != null:
-		_mini.check()
 	if Net.in_round:
 		return
 	_anim_t += delta
@@ -1822,9 +1804,6 @@ func _physics_process(delta: float) -> void:
 		if typing and d < 0:
 			continue  # the keyboard is typing an address
 		var i := Net.slot_of(Net.my_peer(), d)
-		if _mini != null and i >= 0 and _mini.is_open(i):  # their little inventory: only they're in it
-			_mini.step(i, f, delta)
-			continue
 		if _look_editor != null and d == _look_editor.driver:
 			if _look_editor.nav(f, delta):
 				_close_look_editor()
@@ -2058,8 +2037,8 @@ func _handle(i: int, device: int, f: InputFrame) -> void:
 	if f.just(InputFrame.CROUCH) and not s.ready:
 		_open_look_editor(i, device)
 		return
-	if f.just(InputFrame.STORAGE) and not s.ready:  # the inventory key (Tab / View / Minus): the inventory, as in play
-		_open_mini_inventory(i, device)
+	if f.just(InputFrame.STORAGE) and not s.ready:  # the inventory key (Tab / View / Minus): the full inventory
+		_open_lobby_inventory(i)
 		return
 	if f.just(InputFrame.JUMP) and not s.ready:
 		Net.lobby_input(device, Net.READY)

@@ -611,6 +611,19 @@ func greens_text() -> String:
 ## A notification: a small card that drops in at the top middle and slides
 ## away after `seconds`. `icon` sits on its left; `accent` colours its edge.
 ## The same message again keeps its card up longer instead of stacking.
+## A card whose words are read aloud (`words`: what's said): it stays up till they have been, however long the ones
+## before it take.
+func flash_read(text: String, words: String, seconds := 4.0, icon: Texture2D = null, accent := INFO) -> void:
+	var id := Voice.say(words)
+	flash(text, seconds, icon, accent)
+	if id <= 0:
+		return
+	for t: Toast in _toasts.get_children():
+		if t.text == text and not t.leaving:
+			t.voice = id
+			Voice.shown_on(id, t)
+
+
 func flash(text: String, seconds := 1.5, icon: Texture2D = null, accent := INFO) -> void:
 	var live: Array[Toast] = []
 	for t: Toast in _toasts.get_children():
@@ -620,8 +633,11 @@ func flash(text: String, seconds := 1.5, icon: Texture2D = null, accent := INFO)
 			t.life = maxf(t.life, seconds)
 			return
 		live.append(t)
-	for i in live.size() - TOAST_MAX + 1:  # too many up: the oldest go first
-		live[i].leave()
+	var over := live.size() - TOAST_MAX + 1
+	for t in live:  # too many up: the oldest go first (never one being read, or waiting to be)
+		if over > 0 and Voice.done(t.voice):
+			t.leave()
+			over -= 1
 	_toasts.add_child(Toast.new(text, seconds, icon, accent))
 
 
@@ -647,6 +663,7 @@ class Toast extends Control:
 	var text := ""
 	var life := 0.0
 	var leaving := false
+	var voice := 0  # the line reading it aloud (Voice): it stays till that's done
 	var _card: PanelContainer
 	var _t := 0.0  # 0 -> 1 coming in, 1 -> 0 going out
 
@@ -710,6 +727,11 @@ class Toast extends Control:
 		else:
 			_t = minf(_t + delta / IN, 1.0)
 			life -= delta
+			if voice > 0:
+				if Voice.done(voice):
+					voice = 0
+				else:
+					life = maxf(life, 0.9)  # (and a moment after)
 			if life <= 0.0 and _t >= 1.0:
 				leaving = true
 		var card_size := _card.get_combined_minimum_size()

@@ -40,8 +40,6 @@ const CLIFF := {"s": "sand_side", "w": "sand_side", "d": "canyon_side", "h": "ha
 ## Houses by kind (a node's "kind"): Toad houses (MapMenus) and the shop.
 const HOUSE_NAMES := {"items": "Item House", "slots": "Lucky Slots", "lives": "1-UP House", "shop": "Shop",
 	"minigame": "Minigame"}
-const HOUSE_ROOF := {"items": "roof_green", "slots": "roof_red", "lives": "roof_green", "shop": "roof_red",
-	"minigame": "roof_purple"}
 
 static var _atlas_mat: StandardMaterial3D
 static var _atlas_ink := false  # which art style _atlas_mat was built for
@@ -57,6 +55,7 @@ static func clear_cache() -> void:
 	_terrain_shader = null
 	TreeModels.clear_cache()
 	MapTrails.clear_cache()
+	LockedLook.clear_cache()
 	PlaceModels.clear_cache()
 	EntranceModels.clear_cache()
 	WorldTrees.clear_cache()
@@ -363,6 +362,7 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 		t.mesh = split_regions(t.mesh as MeshInstance3D)
 		(t.mesh as Node3D).name = "TerrainMesh"
 	HitchLog.mark("  build: split_regions")
+	always_drawn(t.mesh)
 	parent.add_child(t.mesh)
 	var occ := ground_occluder(m)
 	if occ != null:
@@ -379,13 +379,17 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 			if m.is_crumble(x, z):
 				out.crumbles.append(crumble_slab(parent, m, Vector2i(x, z), collide))
 	HitchLog.mark("  build: terrain, grass, crumbles")
-	parent.add_child(water(m))
+	var sea := water(m)
+	always_drawn(sea)
+	parent.add_child(sea)
 	var pools := pool_water(m)
 	if pools != null:
+		always_drawn(pools)
 		parent.add_child(pools)
 	if SHORES and not chunked:  # (the coast and the pools' banks, smooth: MapShores)
 		var shores := MapShores.build(m, _chunk_sea[2] if not _chunk_sea.is_empty() and _chunk_sea[0] == m else null)
 		if shores != null:
+			always_drawn(shores)
 			parent.add_child(shores)
 	elif pools != null:
 		var shore := pool_shore(m)
@@ -401,7 +405,9 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 		parent.add_child(solids)
 
 	# the trails between the places: a haze of light along the roads (MapTrails)
-	var trails := MapTrails.build(m, unlocked)
+	var trails := MapTrails.build(m, unlocked, state.get("fresh", {}))
+	out.trails = trails
+	out.places = {}  # node id -> {parts, label} (the unlock scene: WorldMap)
 	if trails != null:
 		parent.add_child(trails)
 
@@ -411,6 +417,7 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 		var top := m.cell_top(c)
 		var type := str(n.get("type", ""))
 		var open: bool = unlocked.call(n)
+		var before := parent.get_child_count()
 		var ns := node_scale(m, type)  # (the open islands: places as big as places, next to you)
 		match type:
 			"level":
@@ -423,6 +430,8 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 				way_in.scale = Vector3.ONE * ns
 				way_in.position = top - Vector3(0, sink, 0)
 				parent.add_child(way_in)
+				if not open:
+					hang_padlock(way_in, boss)
 				out.doors[n.get("id", "")] = way_in  # (its door swings as someone goes in: WorldMap._tick_door)
 				box_collider(solids, top + Vector3(0, 0.225, 0), Vector3(1.95 * ns, 0.45, 1.95 * ns))
 				var house_box := EntranceModels.solid(boss)
@@ -456,7 +465,8 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 						pedestal(st, top, 1.4 * ns, 0.15)
 						label(parent, top + Vector3(0, 1.0 * ns, 0.3), "START", int(38 * sqrt(ns)))
 			"house", "minigame":
-				var kind := str(n.get("kind", "items")) if type == "house" else "minigame"
+				var kind := PlaceModels.kind_of(n)
+				var called := PlaceModels.name_of(n)
 				if kind == "shop":  # (a sprout's travelling stall, its wares on show: shop_stall)
 					var stall := Node3D.new()
 					stall.name = "ShopStall"
@@ -472,32 +482,18 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 					for b: Array in STALL_SOLIDS:  # (square boxes, turned with it: MapCollide's boxes never turn)
 						stall_collider(solids, top, sk, turns, b[0], b[1])
 					label(parent, top + Vector3(0, 2.75 * sk, 0), str(HOUSE_NAMES.get(kind)) if open else "?", int(34 * sqrt(ns)))
+					_place_done(out, parent, before, n, open)
 					continue
-				if kind != "minigame":  # (a casino, someone's stand, a heart house: PlaceModels, each island's own)
-					var look := PlaceModels.look_of(kind, m.theme, c)
-					var way := stall_facing(m, c, ns)
-					var place := PlaceModels.build(kind, m.theme, look, c.x * 7919 + c.y * 104729 + 17)
-					place.position = top
-					place.scale = Vector3.ONE * ns
-					place.rotation.y = way * PI * 0.5
-					parent.add_child(place)
-					PlaceModels.add_solids(solids, top, ns, way, kind, look)
-					label(parent, top + Vector3(0, PlaceModels.height(kind, look) * ns, 0), str(HOUSE_NAMES.get(kind, "Item House")) if open else "?", int(34 * sqrt(ns)))
-					continue
-				if ns == 1.0:
-					house(st, top, HOUSE_ROOF.get(kind, "roof_green"))
-				else:  # (built round its own middle, then grown: a building you stand beside)
-					var hst := SurfaceTool.new()
-					hst.begin(Mesh.PRIMITIVE_TRIANGLES)
-					house(hst, Vector3.ZERO, HOUSE_ROOF.get(kind, "roof_green"))
-					var hmi := MeshInstance3D.new()
-					hmi.mesh = hst.commit()
-					hmi.material_override = atlas_material()
-					hmi.position = top
-					hmi.scale = Vector3.ONE * ns
-					parent.add_child(hmi)
-				house_colliders(solids, top, ns)
-				label(parent, top + Vector3(0, 2.4 * ns, 0), str(HOUSE_NAMES.get(kind, "Item House")) if open else "?", int(34 * sqrt(ns)))
+				# a casino, someone's stand, a heart house, a party game's hut: PlaceModels, each its own
+				var look := PlaceModels.look_at(m, n)
+				var way := stall_facing(m, c, ns)
+				var place := PlaceModels.build(kind, m.theme, look, c.x * 7919 + c.y * 104729 + 17)
+				place.position = top
+				place.scale = Vector3.ONE * ns
+				place.rotation.y = way * PI * 0.5
+				parent.add_child(place)
+				PlaceModels.add_solids(solids, top, ns, way, kind, look)
+				label(parent, top + Vector3(0, PlaceModels.height(kind, look) * ns, 0), called if open else "?", int(34 * sqrt(ns)))
 			"pipe":
 				if m.open_all:  # a 3D section's way back to its 2D level: a portal (2D <-> 3D is always a portal)
 					out.portals.append(portal(parent, top, _towards(m, top, "start"), m.theme))
@@ -517,6 +513,7 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 					WorldTrees.log_pipe(pipe_at, Vector3.ZERO, m.theme, open)
 					cylinder_collider(solids, top + Vector3(0, 0.54, 0), 0.66 * ns, 1.08)  # solid; you can stand on it
 					label(parent, top + Vector3(0, 2.0 * sqrt(ns), 0), pipe_label(n) if open else "?", int(34 * sqrt(ns)))
+		_place_done(out, parent, before, n, open)
 
 	var tex_q := block_textures(m.theme)
 	var i := 0
@@ -574,14 +571,13 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 				var boulder := TreeModels.instance("rock", m.theme, c)  # (a lumpy stone, not a box)
 				_holder(statics, top, gs, c).add_child(boulder)
 				box_collider(solids, top + Vector3(0, 0.3 * gs, 0), Vector3(0.95, 0.6, 0.8) * gs)
-			"hedge":
+			"hedge":  # (leaves: walked through, as a bush - no box)
 				var hedge := _holder(statics, top, 1.0, c)
 				for k in 3:  # (three bushes squeezed into a row: a hedge with leaves)
 					var b := TreeModels.instance("bush", m.theme, c + Vector2i(k, 0))
 					b.position = Vector3(-0.65 + k * 0.65, 0, 0)
 					b.scale = Vector3(1.6, 1.5, 2.3)
 					hedge.add_child(b)
-				box_collider(solids, top + Vector3(0, 0.575, 0), Vector3(2.0, 1.15, 2.0))
 			"bush":
 				bush(_holder(statics, top, gs, c), Vector3.ZERO, m.theme, c)  # (leaves: walked through, no box)
 			"palm":
@@ -1434,6 +1430,43 @@ static func ground_occluder(m: MapData) -> OccluderInstance3D:
 	return oi
 
 
+## A place is built (everything on `parent` from child `from` on): greyed all over if it isn't open yet (LockedLook), and
+## kept with its name for the scene that opens it.
+static func _place_done(out: Dictionary, parent: Node3D, from: int, n: Dictionary, open: bool) -> void:
+	var parts: Array[Node3D] = []
+	var sign_: Label3D = null
+	for i in range(from, parent.get_child_count()):
+		var c := parent.get_child(i)
+		if c is Label3D:
+			sign_ = c
+		elif c is Node3D and not c is Sprite3D:
+			parts.append(c)
+	if not open:
+		for part in parts:
+			LockedLook.cover(part)
+	if sign_ != null and not open:
+		sign_.modulate = Color(0.66, 0.67, 0.74)
+	out.places[str(n.get("id", ""))] = {"parts": parts, "label": sign_}
+
+
+## The padlock on a locked level's door, over its boards.
+static func hang_padlock(way_in: Node3D, boss: bool) -> Node3D:
+	var lock := LockedLook.padlock()
+	lock.position = EntranceModels.lock_spot(boss)
+	way_in.add_child(lock)
+	return lock
+
+
+## The ground and the water are never culled by the ground's own occluder: Godot tests it on a coarse picture (a pixel
+## of it is some 16 of the screen's), and a patch of far ground showing over a hill's edge was taken for hidden - the
+## pale sky flashed through it for a moment as the camera moved. What stands on the ground is still culled.
+static func always_drawn(n: Node) -> void:
+	if n is GeometryInstance3D:
+		(n as GeometryInstance3D).ignore_occlusion_culling = true
+	for c in n.get_children():
+		always_drawn(c)
+
+
 static func node_scale(m: MapData, type: String) -> float:
 	return float(NODE_SIZE.get(type, 1.0)) if m.has_relief() else 1.0
 
@@ -1451,13 +1484,12 @@ static func stand_spot(m: MapData, n: Dictionary) -> Vector3:
 		var sk := ns * STALL_SCALE
 		var out: float = float(STALL_SOLIDS[0][1].z) * sk + 0.55
 		return top + _quarter(Vector3(0, 0, out), stall_facing(m, m.node_cell(n), sk))
-	if type == "house":
-		var kind := str(n.get("kind", "items"))
+	if type == "house" or type == "minigame":
 		var front := 0.0
-		for s: Array in PlaceModels.solids(kind, PlaceModels.look_of(kind, m.theme, m.node_cell(n))):
+		for s: Array in PlaceModels.solids(PlaceModels.kind_of(n), PlaceModels.look_at(m, n)):
 			front = maxf(front, float(s[2].z) if str(s[0]) == "box" else (float(s[1].y) if str(s[0]) == "gable" else float(s[1])))
 		return top + _quarter(Vector3(0, 0, front * ns + 0.65), stall_facing(m, m.node_cell(n), ns))
-	return top + Vector3(0, 0, 0.55 * ns + 0.5)
+	return top
 
 
 static func pipe_label(n: Dictionary) -> String:
@@ -1541,12 +1573,6 @@ static func spire_collider(body: StaticBody3D, at: Vector3, half: float, y0: flo
 		var k := PackedFloat32Array([at.y + y0, at.y + y0, at.y + y0, at.y + y0, float(q % 2)])
 		k[(q + 2) % 4] = at.y + y1
 		slope_collider(body, at + Vector3(x, y0 - 0.06, z), at + Vector3(x + half, y1, z + half), k)
-
-
-## A house's walls and its roof (house(), grown by `ns`).
-static func house_colliders(solids: StaticBody3D, top: Vector3, ns: float) -> void:
-	box_collider(solids, top + Vector3(0, 0.3, 0) * ns, Vector3(1.4, 1.4, 1.1) * ns)  # (the walls as drawn, and on down into the ground)
-	gable_collider(solids, top, Vector2(0.85, 0.75) * ns, 1.0 * ns, 1.75 * ns)
 
 
 static func cylinder_collider(body: StaticBody3D, center: Vector3, radius: float, height: float) -> void:
@@ -3735,31 +3761,10 @@ static func _stall_keeper(parent: Node3D, at: Vector3, v := 0) -> void:
 	parent.add_child(keeper)
 
 
-static func house(st: SurfaceTool, at: Vector3, roof_tile: String) -> void:
-	box(st, at + Vector3(-0.7, 0, -0.55), at + Vector3(0.7, 1.0, 0.55), "wall", "wall")
-	var y0 := 1.0
-	var y1 := 1.75
-	var l := at.x - 0.85
-	var r := at.x + 0.85
-	var f := at.z + 0.75
-	var b := at.z - 0.75
-	quad(st, Vector3(l, at.y + y0, f), Vector3(r, at.y + y0, f), Vector3(r, at.y + y1, at.z), Vector3(l, at.y + y1, at.z), Vector3(0, 0.7, 0.7), roof_tile)
-	quad(st, Vector3(l, at.y + y0, b), Vector3(r, at.y + y0, b), Vector3(r, at.y + y1, at.z), Vector3(l, at.y + y1, at.z), Vector3(0, 0.7, -0.7), roof_tile)
-	# gable ends
-	for gx in [l + 0.15, r - 0.15]:
-		var r2 := uv_rect("wall")
-		for v in [[Vector3(gx, at.y + y0, f - 0.2), r2.position], [Vector3(gx, at.y + y0, b + 0.2), Vector2(r2.end.x, r2.position.y)],
-				[Vector3(gx, at.y + y1 - 0.05, at.z), Vector2(r2.get_center().x, r2.end.y)]]:
-			st.set_normal(Vector3.RIGHT)
-			st.set_uv(v[1])
-			st.add_vertex(v[0])
-	box(st, at + Vector3(-0.2, 0, 0.55), at + Vector3(0.2, 0.6, 0.58), "planks", "planks")
-
-
 ## The colour a path to `n` is painted (its compass pin's), grey while it's locked.
 static func path_colour(n: Dictionary, open: bool) -> Color:
 	if not open:
-		return Color(0.72, 0.72, 0.84)
+		return Color(0.6, 0.6, 0.63)
 	var kind := str(n.get("type", ""))
 	if kind == "pipe" and str(n.get("kind", "")) == "bridge":
 		kind = "bridge"

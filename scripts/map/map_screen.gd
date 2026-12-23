@@ -2,8 +2,10 @@ class_name MapScreen extends CanvasLayer
 
 ## The full map (M on an island): every island of the archipelago from above, where they lie on the sea, with
 ## their levels (cleared, open, locked), houses, pipes and named areas, and where everyone on this island is.
-## Zoom with the wheel, + / -, or the triggers; look around with the stick, the arrows / WASD, or by dragging;
-## Tab / the shoulder buttons jump to the next island, Home / Y back to you; M, Escape or B closes it.
+## Zoom with the wheel, + / -, a pinch, or the triggers; look around with the stick, the arrows / WASD, or by dragging;
+## Tab / the shoulder buttons glide to the next island, Home / Y back to you; M, Escape or B closes it (and it has
+## buttons for a mouse or a finger). What moves (frames, arrows, the reticle) is on a layer of its own over the map, which
+## is only drawn again when the view changes; the 3D under it isn't drawn at all meanwhile.
 ##
 ## Presentation only, on this machine: while it's open this machine's players stand still (InputHub.map_open: their
 ## input goes out as nothing pressed, so online every machine still sees the same game).
@@ -39,13 +41,23 @@ var view: Control
 var zoom := 1.4
 var centre := Vector2.ZERO   # the map point (in cells, sea coordinates) in the middle of the screen
 var _drag := false
-var _focus := -1
-var _moved := false
+var _press := Vector2.INF                    # where the mouse went down (INF: it's moved since, or it's up)
+var _focus := -1                             # the island picked
+var _goal := Vector2.INF                     # where the view is gliding (INF: nowhere): looking round or zooming stops it
+var _touches := {}                           # finger -> where (two: a pinch)
 var _mouse_was := Input.MOUSE_MODE_VISIBLE   # (the island hides the pointer for mouse look: shown here, put back after)
 var _hover := -1                             # the island under the pointer (or the pad's reticle)
-var _pad_used := false
+var _pad_used := false                       # looking round with a stick or keys: the reticle in the middle points
+var _by_pad := false
 var _t := 0.0
 var _isles: Control
+var _live: Control                           # what moves, over the still map
+var _sig := 0                                # what the still map was last drawn for
+var _titles := {}                            # map path -> its name on the map
+var _taken: Array[Rect2] = []                # words drawn so far: no two over each other
+var _font: Font
+var _hint: Label
+var _was_3d := false
 
 
 func _init(p_host: Node) -> void:
@@ -65,12 +77,13 @@ func _ready() -> void:
 	view.draw.connect(_draw_map)
 	view.gui_input.connect(_on_gui)
 	add_child(view)
-	var hint := UiKit.hint("Wheel / + -  zoom     Stick / WASD / drag  look     Tab / click  pick an island     Enter / A  travel there     Home  you     M / Esc  close")
-	hint.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	hint.offset_top = -40
-	hint.offset_bottom = -10
-	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(hint)
+	_font = LuckyArt.font()
+	_live = Control.new()
+	_live.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_live.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_live.draw.connect(_draw_live)
+	add_child(_live)
+	_build_ui()
 	_isles = Control.new()  # (the islands' pictures and the bridges, under the rest: the coast's sharp edge is a shader's)
 	_isles.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_isles.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -84,12 +97,57 @@ func _ready() -> void:
 			_step_job(p)
 	centre = _here()
 	InputHub.map_open = true
+	var vp := get_viewport()  # (all of the screen is the map: the island under it isn't drawn)
+	_was_3d = not vp.disable_3d
+	vp.disable_3d = true
 	_mouse_was = Input.mouse_mode
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	view.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 
+## A dark strip along the bottom with what to press on what's being used, and the buttons on the right.
+func _build_ui() -> void:
+	var strip := PanelContainer.new()
+	strip.add_theme_stylebox_override("panel", UiKit.box(Color(0.04, 0.06, 0.12, 0.78), Color.TRANSPARENT, 0, 0, 8))
+	strip.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	strip.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint = UiKit.hint("")
+	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	strip.add_child(_hint)
+	add_child(strip)
+	var row := VBoxContainer.new()
+	row.name = "MapButtons"
+	row.add_theme_constant_override("separation", 10)
+	for b: Array in [["Close", close], ["+", func() -> void: _zoom_at(1.3, view.size * 0.5)], ["-", func() -> void: _zoom_at(1.0 / 1.3, view.size * 0.5)],
+			["Me", _home], ["Travel", _travel]]:
+		var btn := UiKit.button(b[0], b[1])
+		btn.custom_minimum_size.x = 96
+		row.add_child(btn)
+	add_child(row)
+	var safe := Session.safe_insets()
+	row.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	row.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	row.offset_right = -18.0 - safe.z
+	row.offset_left = row.offset_right
+	row.offset_top = 18.0 + safe.y
+	_show_hint()
+
+
+func _show_hint() -> void:
+	var words := "Wheel or + / -: zoom     Drag or WASD: look around     Tab or click: pick an island     Enter: travel there     Home: back to you     M: close"
+	if Session.phone_web():
+		words = "Drag: look around     Pinch: zoom     Tap an island, then Travel"
+	elif _pad_used and _by_pad:
+		words = "Stick: look around     Triggers: zoom     LB / RB: next island     A: travel there     Y: back to you     B: close"
+	if _hint.text != words:
+		_hint.text = words
+
+
 func _exit_tree() -> void:
+	if _was_3d:
+		get_viewport().disable_3d = false
 	InputHub.map_open = false
 	Input.mouse_mode = _mouse_was
 
@@ -267,30 +325,61 @@ func _to_screen(at: Vector2) -> Vector2:
 
 func _process(delta: float) -> void:
 	_t += delta
-	var pan := Vector2(Input.get_axis("ui_left", "ui_right"), Input.get_axis("ui_up", "ui_down"))
-	pan += Vector2(float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A)),
+	if host._leaving or host._beam != 0:  # (everyone's off somewhere: a level picked, a fast travel)
+		close()
+		return
+	var keys := Vector2(Input.get_axis("ui_left", "ui_right"), Input.get_axis("ui_up", "ui_down"))
+	keys += Vector2(float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A)),
 		float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_W)))
+	var pan := Vector2.ZERO
 	for d in Input.get_connected_joypads():
 		var stick := Vector2(Input.get_joy_axis(d, JOY_AXIS_LEFT_X), Input.get_joy_axis(d, JOY_AXIS_LEFT_Y))
 		if stick.length() > 0.2:
 			pan += stick
+			_by_pad = true
 		var trig := Input.get_joy_axis(d, JOY_AXIS_TRIGGER_RIGHT) - Input.get_joy_axis(d, JOY_AXIS_TRIGGER_LEFT)
 		if absf(trig) > 0.15:
-			zoom = clampf(zoom * (1.0 + trig * delta * 2.0), ZOOM_MIN, ZOOM_MAX)
+			_by_pad = true
+			_pad_used = true
+			_zoom_at(1.0 + trig * delta * 2.0, view.size * 0.5)
+	if pan == Vector2.ZERO and keys != Vector2.ZERO:
+		pan = keys
+		_by_pad = false
 	if pan.length() > 0.0:
-		centre += pan.limit_length(1.0) * delta * 260.0 / zoom
-		_focus = -1
+		look_by(pan.limit_length(1.0) * delta * 260.0 / zoom)
 		_pad_used = true
-	if _pad_used:  # (looking round with a stick or the keys: the reticle in the middle points)
 		_hover = _island_at(view.size * 0.5)
 		if _hover >= 0:
 			_focus = _hover
-	if _focus >= 0:
-		var keys := LAYOUT.keys()
-		var goal: Vector2 = LAYOUT[keys[_focus]] + Vector2(66, 45)
-		centre = centre.lerp(goal, 1.0 - exp(-8.0 * delta))
-	view.queue_redraw()
-	_isles.queue_redraw()
+	if _goal != Vector2.INF:
+		centre = centre.lerp(_goal, 1.0 - exp(-8.0 * delta))
+		if centre.distance_to(_goal) < 0.2:
+			_goal = Vector2.INF
+	_show_hint()
+	var sig := [centre, zoom, view.size, _textures.size(), _rails.size(), _stale.size()].hash()
+	if sig != _sig:
+		_sig = sig
+		view.queue_redraw()
+		_isles.queue_redraw()
+	_live.queue_redraw()
+
+
+## Looks round by `by` (in cells): never off the archipelago, and it stops any glide.
+func look_by(by: Vector2) -> void:
+	_goal = Vector2.INF
+	var all := _bounds()
+	centre = (centre + by).clamp(all.position, all.end)
+
+
+static var _all := Rect2()
+
+static func _bounds() -> Rect2:
+	if _all.size == Vector2.ZERO:
+		for p: String in LAYOUT:
+			var m := _island(p)
+			var r := Rect2(LAYOUT[p], Vector2(m.width, m.depth) if m != null else Vector2(132, 90))
+			_all = r if _all.size == Vector2.ZERO else _all.merge(r)
+	return _all
 
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -300,19 +389,20 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_M, KEY_ESCAPE:
 				close()
 			KEY_EQUAL, KEY_PLUS, KEY_KP_ADD:
-				zoom = clampf(zoom * 1.25, ZOOM_MIN, ZOOM_MAX)
+				_zoom_at(1.25, view.size * 0.5)
 			KEY_MINUS, KEY_KP_SUBTRACT:
-				zoom = clampf(zoom / 1.25, ZOOM_MIN, ZOOM_MAX)
+				_zoom_at(1.0 / 1.25, view.size * 0.5)
 			KEY_TAB:
 				_next(-1 if k.shift_pressed else 1)
 			KEY_HOME:
-				_focus = -1
-				centre = _here()
+				_home()
 			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 				_travel()
+	if k != null and is_inside_tree():
 		get_viewport().set_input_as_handled()
 	var jb := e as InputEventJoypadButton
 	if jb != null and jb.pressed:
+		_by_pad = true
 		match jb.button_index:
 			JOY_BUTTON_B, JOY_BUTTON_BACK:
 				close()
@@ -321,11 +411,15 @@ func _unhandled_input(e: InputEvent) -> void:
 			JOY_BUTTON_LEFT_SHOULDER:
 				_next(-1)
 			JOY_BUTTON_Y:
-				_focus = -1
-				centre = _here()
+				_home()
 			JOY_BUTTON_A:
 				_travel()
 		get_viewport().set_input_as_handled()
+
+
+func _home() -> void:
+	_focus = LAYOUT.keys().find(_path())
+	_goal = _here()
 
 
 func _next(step: int) -> void:
@@ -333,9 +427,39 @@ func _next(step: int) -> void:
 	if _focus < 0:
 		_focus = keys.find(_path())
 	_focus = posmod(_focus + step, keys.size())
+	_goal = _middle(_focus)
+	Sfx.play(&"ui_move")
+
+
+func _middle(i: int) -> Vector2:
+	var p: String = LAYOUT.keys()[i]
+	var m: MapData = _maps.get(p)
+	return LAYOUT[p] + (Vector2(m.width, m.depth) * 0.5 if m != null else Vector2(66, 45))
 
 
 func _on_gui(e: InputEvent) -> void:
+	var st := e as InputEventScreenTouch
+	if st != null:
+		if st.pressed:
+			_touches[st.index] = st.position
+		else:
+			_touches.erase(st.index)
+		if _touches.size() > 1:
+			_drag = false
+			_press = Vector2.INF
+		return
+	var sd := e as InputEventScreenDrag
+	if sd != null:
+		if _touches.size() == 2 and _touches.has(sd.index):  # (a pinch: about the middle of the two fingers)
+			var other: Vector2 = _touches.values()[0] if _touches.keys()[1] == sd.index else _touches.values()[1]
+			var was: Vector2 = _touches[sd.index]
+			_zoom_at(clampf(sd.position.distance_to(other) / maxf(was.distance_to(other), 1.0), 0.5, 2.0), (sd.position + other) * 0.5)
+			look_by((was - sd.position) * 0.5 / (PX * zoom))
+		_touches[sd.index] = sd.position
+		return
+	var pinch := e as InputEventMagnifyGesture
+	if pinch != null:
+		_zoom_at(pinch.factor, pinch.position)
 	var mb := e as InputEventMouseButton
 	if mb != null:
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
@@ -343,24 +467,28 @@ func _on_gui(e: InputEvent) -> void:
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
 			_zoom_at(1.0 / 1.15, mb.position)
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
-			_drag = mb.pressed
-			if mb.pressed:  # (a click on an island picks it; on the one that's picked, travels there)
-				var at := centre + (mb.position - view.size * 0.5) / (PX * zoom)
-				var keys := LAYOUT.keys()
-				for i in keys.size():
-					var m: MapData = _maps.get(keys[i])
-					if m != null and Rect2(LAYOUT[keys[i]], Vector2(m.width, m.depth)).has_point(at):
-						if _focus == i and mb.double_click:
-							_travel()
-						_focus = i
-				_moved = false
+			if mb.pressed:
+				_drag = _touches.size() < 2
+				_press = mb.position
+				if mb.double_click and _island_at(mb.position) >= 0:
+					_focus = _island_at(mb.position)
+					_press = Vector2.INF
+					_travel()
+			else:  # (let go where it went down: a click, which picks the island there. A drag only looked round)
+				_drag = false
+				if _press != Vector2.INF and _island_at(mb.position) >= 0:
+					_focus = _island_at(mb.position)
+					Sfx.play(&"ui_move")
+				_press = Vector2.INF
 	var mm := e as InputEventMouseMotion
 	if mm != null:
-		_pad_used = false
+		if mm.relative != Vector2.ZERO:
+			_pad_used = false
 		_hover = _island_at(mm.position)
-	if mm != null and _drag:
-		centre -= mm.relative / (PX * zoom)
-		_focus = -1
+		if _drag and _touches.size() < 2:
+			if _press != Vector2.INF and mm.position.distance_to(_press) > 8.0:
+				_press = Vector2.INF
+			look_by(-mm.relative / (PX * zoom))
 
 
 ## The island under a point on the screen (-1: the sea).
@@ -375,9 +503,10 @@ func _island_at(screen: Vector2) -> int:
 
 
 func _zoom_at(f: float, at: Vector2) -> void:  # (the point under the mouse stays put)
+	_goal = Vector2.INF
 	var before := centre + (at - view.size * 0.5) / (PX * zoom)
 	zoom = clampf(zoom * f, ZOOM_MIN, ZOOM_MAX)
-	centre = before - (at - view.size * 0.5) / (PX * zoom)
+	centre = (before - (at - view.size * 0.5) / (PX * zoom)).clamp(_bounds().position, _bounds().end)
 
 
 ## Fast travel to the picked island (Tab / a click), when it's open: the map closes and everyone beams off
@@ -408,8 +537,15 @@ static func WorldMap_open(w: int) -> bool:  # (the worlds you can fast travel to
 
 
 func close() -> void:
+	if is_queued_for_deletion():
+		return
 	InputHub.map_open = false
 	Input.mouse_mode = _mouse_was
+	for p in host.players:  # (the button that closed it, or picked an island, isn't a jump or a pause too: let go first)
+		if host._is_mine(p.slot) and host._devices.has(p.slot):
+			InputHub.chat_devices[int(host._devices[p.slot])] = Time.get_ticks_msec() + 1500
+	if _was_3d and is_inside_tree():
+		get_viewport().disable_3d = false
 	queue_free()
 
 
@@ -438,31 +574,26 @@ func _draw_isles() -> void:
 		if m == null or tex == null:
 			continue
 		var r := Rect2(_to_screen(LAYOUT[p]), Vector2(m.width, m.depth) * PX * zoom)
+		if not r.intersects(Rect2(Vector2.ZERO, view.size)):
+			continue
 		_isles.draw_texture_rect(tex, r, false, Color(1, 1, 1, 1) if p == here else Color(0.82, 0.82, 0.86))
 
 
 func _draw_map() -> void:
-	var font := ThemeDB.fallback_font
 	var here := _path()
-	var labels: Array = []  # [at, words]: the levels' names, drawn after every island's shapes (text breaks the batch)
+	var screen := Rect2(Vector2.ZERO, view.size)
+	var labels: Array = []  # [at, words, size, colour]: drawn after every island's shapes (text breaks the batch), what matters most first
+	_taken.clear()
 	for p: String in LAYOUT:
 		var m: MapData = _maps.get(p)
-		var tex: ImageTexture = _textures.get(p)
-		if m == null or tex == null:
+		if m == null or _textures.get(p) == null:
 			continue
 		var off: Vector2 = LAYOUT[p]
 		var r := Rect2(_to_screen(off), Vector2(m.width, m.depth) * PX * zoom)
+		if not r.grow(60.0).intersects(screen):
+			continue
 		if p == here:
 			view.draw_rect(r.grow(4), Color(1, 0.86, 0.3, 0.8), false, 3.0)
-		var keys_all := LAYOUT.keys()
-		if _focus >= 0 and keys_all[_focus] == p:
-			var pulse := 0.6 + 0.4 * sin(_t * 5.0)
-			view.draw_rect(r.grow(8), Color(1, 1, 1, pulse), false, 4.0)
-			var wn := Session.world_number_of_map(p) - 1
-			var can := p == here or (wn >= 0 and WorldMap_open(wn))
-			_text(font, _to_screen(LAYOUT[p] + Vector2(m.width * 0.5, m.depth + 8.0)),
-				"You're here" if p == here else ("Enter / A: travel here" if can else "Locked: clear more levels"), 18,
-				Color(0.6, 1.0, 0.6) if can else Color(1.0, 0.6, 0.5))
 		# its paths in their colours and a pin for each place, as on the minimap (MapMinimap draws them both)
 		if not _rails.has(p):
 			_rails[p] = MapMinimap.rails_of(m)
@@ -471,40 +602,67 @@ func _draw_map() -> void:
 		for rl: Array in _rails[p]:
 			var pts: PackedVector2Array = rl[0]
 			var col := MapBuilder.path_colour(rl[1], m.is_unlocked(rl[1]))
+			var a := _to_screen(off + pts[0])
 			for i in range(1, pts.size()):
-				Batch2D.line(view, _to_screen(off + pts[i - 1]), _to_screen(off + pts[i]), col, lw)
+				var b := _to_screen(off + pts[i])
+				if i + 1 < pts.size() and a.distance_squared_to(b) < 9.0:
+					continue  # (zoomed out: bits shorter than their own width)
+				Batch2D.line(view, a, b, col, lw)
+				a = b
 		var ps := clampf(zoom, 0.8, 2.4)
 		for pl: Array in _places[p]:
 			var at := _to_screen(off + (pl[0] as Vector2))
+			if not screen.grow(30.0).has_point(at):
+				continue
 			MapMinimap.pin(view, m, at, pl[1], pl[2], ps)
 			if zoom > 1.1 and pl[1] == "level":
-				labels.append([at + Vector2(0, -5.5 * ps - 8.0), str((pl[2] as Dictionary).get("id", ""))])
-		# its named areas (zoomed in)
-		var areas: Array = m.places()
-		if zoom > 1.7:
-			for a: Variant in areas:
+				labels.append([at + Vector2(0, -5.5 * ps - 8.0), str((pl[2] as Dictionary).get("id", "")), 15, Color.WHITE])
+		if zoom > 1.7:  # its named areas (zoomed in)
+			for a: Variant in m.places():
 				if a is Array and (a as Array).size() >= 4:
-					_text(font, _to_screen(off + Vector2(float(a[1]), float(a[2]))), str(a[0]), 13, Color(1, 1, 1, 0.75))
-		# its name
-		var title := m.name
-		var w := Session.WORLDS.find_custom(func(wd: Dictionary) -> bool: return m.nodes.any(func(n: Dictionary) -> bool: return wd.levels.has(str(n.get("level", "")))))
-		if w >= 0:
-			title = "WORLD %d  %s" % [w + 1, m.name]
-		_text(font, _to_screen(off + Vector2(m.width * 0.5, -6.0)), title, int(clampf(16.0 * sqrt(zoom), 14.0, 34.0)), Color(1, 0.95, 0.75))
+					labels.append([_to_screen(off + Vector2(float(a[1]), float(a[2]))), str(a[0]), 14, Color(1, 1, 1, 0.8)])
+		labels.push_front([_to_screen(off + Vector2(m.width * 0.5, -6.0)), _title(p, m), int(clampf(17.0 * sqrt(zoom), 14.0, 34.0)), Color(1, 0.95, 0.75)])
 	for lb: Array in labels:
-		_text(font, lb[0], lb[1], 14, Color.WHITE)
-	# the island under the pointer: a soft frame and its name, so you can see what a click picks
-	if _hover >= 0 and _hover != _focus:
-		var hk: String = LAYOUT.keys()[_hover]
-		var hm: MapData = _maps.get(hk)
-		if hm != null:
-			view.draw_rect(Rect2(_to_screen(LAYOUT[hk]), Vector2(hm.width, hm.depth) * PX * zoom).grow(6), Color(1, 1, 1, 0.45), false, 3.0)
-	if _pad_used:  # the pad's reticle
+		_text(view, lb[0], lb[1], lb[2], lb[3], true)
+
+
+## "WORLD 3  Haunted Hollow": worked out once.
+func _title(p: String, m: MapData) -> String:
+	if not _titles.has(p):
+		var w := Session.WORLDS.find_custom(func(wd: Dictionary) -> bool: return m.nodes.any(func(n: Dictionary) -> bool: return wd.levels.has(str(n.get("level", "")))))
+		_titles[p] = "WORLD %d  %s" % [w + 1, m.name] if w >= 0 else m.name
+	return _titles[p]
+
+
+## What moves, every frame: the frames round the island picked and the one pointed at, everyone on this island, the reticle.
+func _draw_live() -> void:
+	var here := _path()
+	var keys := LAYOUT.keys()
+	for i: int in ([_hover, _focus] if _hover != _focus else [_focus]):
+		if i < 0:
+			continue
+		var p: String = keys[i]
+		var m: MapData = _maps.get(p)
+		if m == null:
+			continue
+		var r := Rect2(_to_screen(LAYOUT[p]), Vector2(m.width, m.depth) * PX * zoom)
+		if i != _focus:
+			_live.draw_rect(r.grow(6), Color(1, 1, 1, 0.45), false, 3.0)
+			continue
+		_live.draw_rect(r.grow(8), Color(1, 1, 1, 0.6 + 0.4 * sin(_t * 5.0)), false, 4.0)
+		var wn := Session.world_number_of_map(p) - 1
+		var can := p == here or (wn >= 0 and WorldMap_open(wn))
+		var go := "Travel button: go here" if Session.phone_web() else ("A: travel here" if _by_pad else "Enter: travel here")
+		var at := _to_screen(LAYOUT[p] + Vector2(m.width * 0.5, m.depth + 8.0))
+		at = at.clamp(Vector2(140, 90), view.size - Vector2(140, 70))  # (its words always on the screen)
+		_text(_live, at, "You're here" if p == here else (go if can else "Locked: clear more levels"), 20,
+			Color(0.6, 1.0, 0.6) if can else Color(1.0, 0.6, 0.5))
+	if _pad_used:  # the reticle
 		var c := view.size * 0.5
-		view.draw_arc(c, 14.0, 0.0, TAU, 24, Color(0, 0, 0, 0.7), 5.0)
-		view.draw_arc(c, 14.0, 0.0, TAU, 24, Color(1, 1, 1, 0.95), 2.5)
+		_live.draw_arc(c, 14.0, 0.0, TAU, 24, Color(0, 0, 0, 0.7), 5.0)
+		_live.draw_arc(c, 14.0, 0.0, TAU, 24, Color(1, 1, 1, 0.95), 2.5)
 		for dd: Vector2 in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
-			view.draw_line(c + dd * 18.0, c + dd * 28.0, Color(1, 1, 1, 0.95), 2.5)
+			_live.draw_line(c + dd * 18.0, c + dd * 28.0, Color(1, 1, 1, 0.95), 2.5)
 	# everyone on this island: an arrow each in their colour, the way they face (as on the minimap)
 	var off_here: Vector2 = LAYOUT.get(here, Vector2.ZERO)
 	var ss := clampf(zoom, 1.0, 2.2) * (1.0 + 0.12 * sin(_t * 6.0))
@@ -512,14 +670,22 @@ func _draw_map() -> void:
 		var at := _to_screen(off_here + Vector2(p.global_position.x, p.global_position.z) / MapData.CELL)
 		var face: Vector3 = p.get("face_dir")
 		var dir := Vector2(face.x, face.z)
-		MapMinimap.arrow(view, at, dir.normalized() if dir.length() > 0.01 else Vector2(0, -1), Session.look_color(int(p.color)), ss)
+		MapMinimap.arrow(_live, at, dir.normalized() if dir.length() > 0.01 else Vector2(0, -1), Session.look_color(int(p.color)), ss)
 	for p in host.players:
 		var col: Color = Session.look_color(int(p.color))
-		_text(font, _to_screen(off_here + Vector2(p.global_position.x, p.global_position.z) / MapData.CELL) + Vector2(0, -12.0 * ss - 4.0),
-			"P%d" % (p.slot + 1), 14, col.lightened(0.4))
+		_text(_live, _to_screen(off_here + Vector2(p.global_position.x, p.global_position.z) / MapData.CELL) + Vector2(0, -12.0 * ss - 4.0),
+			Session.tag_of(p.slot), 15, col.lightened(0.4))
 
 
-func _text(font: Font, at: Vector2, s: String, size: int, col: Color) -> void:
-	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_CENTER, -1, size).x
-	view.draw_string_outline(font, at - Vector2(w * 0.5, 0), s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 4, Color(0, 0, 0, 0.85))
-	view.draw_string(font, at - Vector2(w * 0.5, 0), s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
+## Words centred over `at`, outlined. `apart`: not over any drawn so far this way.
+func _text(on: Control, at: Vector2, s: String, size: int, col: Color, apart := false) -> void:
+	var w := _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var from := at - Vector2(w * 0.5, 0)
+	if apart:
+		var box := Rect2(from - Vector2(2, size * 0.8), Vector2(w + 4.0, size))
+		for r in _taken:
+			if r.intersects(box):
+				return
+		_taken.append(box)
+	on.draw_string_outline(_font, from, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 6, Color(0, 0, 0, 0.85))
+	on.draw_string(_font, from, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)

@@ -10,8 +10,6 @@ class_name InventoryView extends Control
 ##              the trail streaming out behind it).
 ##   Pets       every sprout kind (the ones not met yet as dark shapes), the one
 ##              under the cursor hopping big beside them; up to 12 follow you.
-##   Collectables every one-of-a-kind thing to find (Collectables): the ones not found yet greyed out,
-##              but with their name and description, and a bar of how many are found.
 ##   Favourites everything starred on the other tabs (Run, or the star button under
 ##              the try-on figure; a right click on a box), to put on from here and in
 ##              the little inventory (Favourites). A starred box has a gold star.
@@ -68,13 +66,6 @@ var _fav_grid: GridContainer  # the Favourites tab: rebuilt when what's starred 
 var _fav_empty: Label
 var _fav_keys: Array[String] = []
 var _fav_shown := -1  # (-1: the Favourites grid hasn't been built yet)
-# the collectables page
-var _col_bar: ProgressBar
-var _col_count: Label
-var _col_icon: TextureRect
-var _col_name: Label
-var _col_group: Label
-var _col_desc: Label
 
 
 func _init(p_menu) -> void:
@@ -148,7 +139,7 @@ func _build() -> void:
 	stack.add_child(_more_up)
 	_pages = [_build_powers(), _build_grid(MapMenus.Inventory.Tab.LOOKS), _build_grid(MapMenus.Inventory.Tab.HATS),
 		_build_grid(MapMenus.Inventory.Tab.COSTUMES), _build_grid(MapMenus.Inventory.Tab.TRAILS),
-		_build_grid(MapMenus.Inventory.Tab.PETS), _build_favs(), _build_collect()]
+		_build_grid(MapMenus.Inventory.Tab.PETS), _build_favs()]
 	for pg in _pages:
 		stack.add_child(pg)
 	_more_down = _more_label("v more v")
@@ -243,98 +234,6 @@ func _build_preview() -> Control:
 	row.add_child(_fav_label)
 	_on_tap(_fav_button, _tap_fav)
 	return v
-
-
-## Collectables: how many are found (a bar), the one under the cursor big with its name and description, then
-## every one in a grid (greyed out until found).
-func _build_collect() -> Control:
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	var width := (SWATCH_PX + 8) * MapMenus.Inventory.GRID_COLS
-	var bar_row := HBoxContainer.new()
-	bar_row.add_theme_constant_override("separation", 14)
-	v.add_child(bar_row)
-	_col_bar = ProgressBar.new()
-	_col_bar.show_percentage = false
-	_col_bar.custom_minimum_size = Vector2(width - 260, 30)
-	_col_bar.size_flags_vertical = SIZE_SHRINK_CENTER
-	_col_bar.add_theme_stylebox_override("background", UiKit.box(Color(0.06, 0.07, 0.12), Color(1, 1, 1, 0.2), 2, 15, 0))
-	_col_bar.add_theme_stylebox_override("fill", UiKit.box(Color.GOLD.darkened(0.1), Color.GOLD.lightened(0.4), 2, 15, 0))
-	bar_row.add_child(_col_bar)
-	_col_count = UiKit.text(28, Color.GOLD)
-	_col_count.custom_minimum_size = Vector2(246, 0)
-	bar_row.add_child(_col_count)
-	var detail := PanelContainer.new()
-	detail.add_theme_stylebox_override("panel", UiKit.box(Color(0.09, 0.1, 0.17), Color(1, 1, 1, 0.12), 2, 14, 10))
-	v.add_child(detail)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	detail.add_child(row)
-	_col_icon = TextureRect.new()
-	_col_icon.custom_minimum_size = Vector2(112, 112)
-	_col_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_col_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	row.add_child(_col_icon)
-	var words := VBoxContainer.new()
-	words.add_theme_constant_override("separation", 2)
-	row.add_child(words)
-	_col_group = UiKit.text(20, UiKit.SUB_COLOR)
-	words.add_child(_col_group)
-	_col_name = UiKit.text(30, Color.GOLD)
-	words.add_child(_col_name)
-	_col_desc = UiKit.text(22)
-	_col_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_col_desc.custom_minimum_size = Vector2(width - 170, 124)
-	words.add_child(_col_desc)
-	var grid := GridContainer.new()
-	grid.columns = MapMenus.Inventory.GRID_COLS
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
-	v.add_child(grid)
-	var cells: Array = []
-	var list := Collectables.list(menu.slot)
-	for k in list.size():
-		var box := PanelContainer.new()
-		box.custom_minimum_size = Vector2(SWATCH_PX, SWATCH_PX)
-		var st := UiKit.box(UiKit.TILE, UiKit.LINE, 2, 10, 4)
-		box.add_theme_stylebox_override("panel", st)
-		var t := TextureRect.new()
-		t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		t.mouse_filter = MOUSE_FILTER_IGNORE
-		t.texture = list[k].icon
-		box.add_child(t)
-		_on_tap(box, _tap_item.bind(MapMenus.Inventory.Tab.COLLECT, k))
-		grid.add_child(box)
-		cells.append({box = box, style = st, icon = t})
-	_cells[MapMenus.Inventory.Tab.COLLECT] = cells
-	return v
-
-
-func _refresh_collect() -> void:
-	var list := Collectables.list(menu.slot)
-	var cells: Array = _cells[MapMenus.Inventory.Tab.COLLECT]
-	var pr := Collectables.progress(menu.slot)
-	for k in mini(cells.size(), list.size()):
-		var got := bool(list[k].found)
-		_mark(cells[k], k == menu.sel, false, false)
-		(cells[k].icon as CanvasItem).modulate = Color.WHITE if got else Color(0.3, 0.3, 0.36, 0.75)  # (greyed: not found yet)
-	_col_bar.max_value = maxi(pr.y, 1)
-	_col_bar.value = pr.x
-	_col_count.text = "%d / %d found" % [pr.x, pr.y]
-	if list.is_empty():
-		return
-	var e: Dictionary = list[clampi(menu.sel, 0, list.size() - 1)]
-	var got := bool(e.found)
-	_col_icon.texture = e.icon
-	_col_icon.modulate = Color.WHITE if got else Color(0.3, 0.3, 0.36, 0.8)
-	_col_group.text = str(e.group) + ("  -  not found yet" if not got else "  -  found" if int(e.need) == 1 else "  -  %d / %d found" % [e.have, e.need])
-	_col_name.text = str(e.name)
-	_col_name.add_theme_color_override("font_color", Color.GOLD if got else Color(0.6, 0.62, 0.7))
-	_col_desc.text = str(e.desc)
-	_col_desc.modulate = Color.WHITE if got else Color(1, 1, 1, 0.6)
-	_info.text = "%d%% of the game's collectables found" % floori(100.0 * pr.x / maxf(pr.y, 1.0))
-	_refresh_hints("")
 
 
 func _build_powers() -> Control:
@@ -618,8 +517,7 @@ func refresh() -> void:
 	var slot: int = menu.slot
 	var sig := [tab, menu.sel, Session.coins_of(slot), Session.hat_of(slot), Session.color_index_of(slot),
 		Session.costume_of(slot), Session.trail_of(slot), Session.owned_of(slot).hash(), Session.stored(slot).size(),
-		(Session.parade.get(slot, []) as Array).size(), _color, menu.get("stage"), menu.get("target"), Session.queued(slot).size(),
-		Collectables.progress(slot).x if tab == MapMenus.Inventory.Tab.COLLECT else -1].hash()
+		(Session.parade.get(slot, []) as Array).size(), _color, menu.get("stage"), menu.get("target"), Session.queued(slot).size()].hash()
 	if sig == _last_sig:
 		return  # (nothing it shows has changed: redrawing every cell every tick is what made it lag)
 	_last_sig = sig
@@ -638,7 +536,7 @@ func refresh() -> void:
 		_more_down.visible = false
 	else:
 		_window_grid(tab)
-	_preview_box.visible = tab != MapMenus.Inventory.Tab.POWERS and tab != MapMenus.Inventory.Tab.COLLECT
+	_preview_box.visible = tab != MapMenus.Inventory.Tab.POWERS
 	_preview.custom_minimum_size.x = CROP.size.x * PREVIEW * (TRAIL_WIDTH if tab == MapMenus.Inventory.Tab.TRAILS else 1.0)
 	match tab:
 		MapMenus.Inventory.Tab.POWERS:
@@ -655,9 +553,7 @@ func refresh() -> void:
 			_refresh_pets()
 		MapMenus.Inventory.Tab.FAVS:
 			_refresh_favs()
-		MapMenus.Inventory.Tab.COLLECT:
-			_refresh_collect()
-	if tab != MapMenus.Inventory.Tab.POWERS and tab != MapMenus.Inventory.Tab.COLLECT:
+	if tab != MapMenus.Inventory.Tab.POWERS:
 		_refresh_stars(tab)
 
 

@@ -90,7 +90,7 @@ func title() -> String:
 		"house_door":
 			return str(MapBuilder.HOUSE_NAMES.get(str(prop("kind", "items")), "Power-up House"))
 		"minigame_door":
-			return "Minigame: " + str(prop("game", "coin_rush")).replace("_", " ").capitalize()
+			return GameHuts.title_of(str(prop("game", "coin_rush")))
 		"hub_pipe":
 			var to := target()
 			if to.contains("/maps/"):
@@ -120,12 +120,59 @@ class Look extends Node2D:
 	var door
 	var _t := 0.0
 
+	var _show := -1.0      # seconds into opening: grey and locked, the lock bursts, its colour rises (under 0: not)
+	var _asked := false
+	static var _grey: Shader
+
 	func _process(delta: float) -> void:
 		_t += delta
+		if not _asked:
+			_asked = true
+			if Session.fresh_clear != "" and str(door.prop("needs", "")) == Session.fresh_clear and door.is_open():
+				_show = 0.0
+		if _show >= 0.0:
+			var was := _show
+			_show += delta
+			if was < SHOW_WAIT and _show >= SHOW_WAIT:
+				Vfx.spawn("poof", door.position + Vector2(0, -H * 0.45))
+				Vfx.spawn("sparkle", door.position + Vector2(0, -H * 0.45))
+				Sfx.play(&"secret", door.position)
+			if _show >= SHOW_WAIT + SHOW_RISE:
+				_show = -1.0
+		_dress(door.is_open())
 		queue_redraw()
 
+	const SHOW_WAIT := 1.1
+	const SHOW_RISE := 1.3
+
+	## In greys while it's locked; as it opens the colour comes up it from the ground.
+	func _dress(open: bool) -> void:
+		if open and _show < 0.0:
+			material = null
+			return
+		if material == null:
+			if _grey == null:
+				_grey = Shader.new()
+				_grey.code = """
+shader_type canvas_item;
+uniform float rise = 0.0;
+varying float up;
+void vertex() {
+	up = -VERTEX.y;
+}
+void fragment() {
+	float l = dot(COLOR.rgb, vec3(0.3, 0.55, 0.15));
+	COLOR.rgb = mix(vec3(0.95, 0.97, 1.05) * (0.06 + l * 0.7), COLOR.rgb, smoothstep(up - 8.0, up + 8.0, rise));
+	COLOR.rgb += vec3(0.7, 0.55, 0.2) * exp(-abs(up - rise) * 0.12) * step(1.0, rise);
+}
+"""
+			var m := ShaderMaterial.new()
+			m.shader = _grey
+			material = m
+		(material as ShaderMaterial).set_shader_parameter(&"rise", maxf(_show - SHOW_WAIT, 0.0) / SHOW_RISE * (H + 130.0) if _show >= 0.0 else -100.0)
+
 	func _draw() -> void:
-		var open: bool = door.is_open()
+		var open: bool = door.is_open() and (_show < 0.0 or _show >= SHOW_WAIT)
 		var font := ThemeDB.fallback_font
 		match str(door.type):
 			"level_door": _arch(Color(0.62, 0.58, 0.66), Color(0.08, 0.06, 0.14), open)
@@ -275,15 +322,78 @@ class Look extends Node2D:
 		draw_line(Vector2(0, -57), Vector2(0, -2), ink, 2.0)
 		draw_circle(Vector2(5, -28), 3.0, trim)
 
+	## A party game's hut: a round-topped front in that game's two colours, its sign over the door (GameHuts' looks).
 	func _tent(open: bool) -> void:
 		var r := W * 0.5
-		var pts := PackedVector2Array([Vector2(-r, 0), Vector2(0, -H + 6.0), Vector2(r, 0)])
-		draw_colored_polygon(pts, Color(0.6, 0.36, 0.95))
-		for i in 3:
-			var x := -r + (i + 0.5) * W / 3.0
-			draw_line(Vector2(0, -H + 6.0), Vector2(x, 0), Color(0.78, 0.6, 1.0), 4.0)
-		draw_colored_polygon(PackedVector2Array([Vector2(-20, 0), Vector2(0, -56), Vector2(20, 0)]),
-			Color(0.12, 0.05, 0.2) if open else Color(0.3, 0.25, 0.35))
+		var ink := Color(0.12, 0.07, 0.13)
+		var look := GameHuts.look_of(str(door.prop("game", "coin_rush")))
+		var main: Color = GameHuts.COLOURS[look][0]
+		var trim: Color = GameHuts.COLOURS[look][1]
+		_block(Rect2(-r + 4.0, -H + 34.0, W - 8.0, H - 34.0), main, ink, 10)
+		for i in 5:
+			draw_line(Vector2(-r + 10.0, -H + 52.0 + i * 17.0), Vector2(r - 10.0, -H + 52.0 + i * 17.0), main.darkened(0.2), 2.0)
+		for x: float in [-r + 10.0, r - 10.0]:
+			_block(Rect2(x - 7.0, -H + 28.0, 14.0, H - 28.0), trim, ink, 5)
+			draw_circle(Vector2(x, -H + 22.0), 9.0, ink)
+			draw_circle(Vector2(x, -H + 22.0), 6.5, trim.lightened(0.3))
+		_block(Rect2(-r - 2.0, -H + 30.0, W + 4.0, 13.0), trim, ink, 6)
+		var c := Vector2(0, -H + 26.0)
+		draw_circle(c, 28.0, ink)
+		draw_circle(c, 24.5, trim)
+		draw_circle(c, 19.5, main.darkened(0.35))
+		_emblem(look, c, trim.lightened(0.35))
+		for i in 7:
+			draw_circle(Vector2(-r + 14.0 + i * (W - 28.0) / 6.0, -H + 36.5), 3.0, Color(1.0, 0.95, 0.6) if open and posmod(i - int(_t * 6.0), 3) == 0 else trim.darkened(0.35))
+		_way_in(open, main.darkened(0.4), trim)
+
+	func _emblem(look: int, c: Vector2, col: Color) -> void:
+		var hot := Color(1.0, 0.5, 0.15)
+		match str(GameHuts.GAMES[look]):
+			"coin_rush": LuckyArt.draw(self, "coin", Rect2(c - Vector2(15, 15), Vector2(30, 30)))
+			"king": LuckyArt.draw(self, "crown", Rect2(c - Vector2(16, 16), Vector2(32, 32)))
+			"survival":
+				draw_colored_polygon(PackedVector2Array([c + Vector2(4, -15), c + Vector2(-9, 3), c + Vector2(-1, 3), c + Vector2(-4, 15), c + Vector2(9, -4), c + Vector2(1, -4)]), col)
+			"lava":
+				draw_colored_polygon(PackedVector2Array([c + Vector2(-14, 11), c + Vector2(-5, -7), c + Vector2(5, -7), c + Vector2(14, 11)]), Color(0.32, 0.2, 0.22))
+				draw_colored_polygon(PackedVector2Array([c + Vector2(-5, -7), c + Vector2(5, -7), c + Vector2(3, 2), c + Vector2(0, 8), c + Vector2(-3, 1)]), hot)
+				draw_circle(c + Vector2(0, -11.0 - absf(sin(_t * 4.0)) * 3.0), 3.0, hot)
+			"dodgeball":
+				draw_circle(c, 12.0, Color(0.95, 0.26, 0.22))
+				draw_arc(c + Vector2(-12, 0), 12.0, -0.9, 0.9, 10, Color(0.4, 0.06, 0.08), 2.0)
+				draw_arc(c + Vector2(12, 0), 12.0, PI - 0.9, PI + 0.9, 10, Color(0.4, 0.06, 0.08), 2.0)
+			"potato":
+				draw_circle(c + Vector2(-3, 2), 10.0, Color(0.76, 0.54, 0.3))
+				draw_circle(c + Vector2(5, 0), 8.5, Color(0.76, 0.54, 0.3))
+				draw_line(c + Vector2(4, -7), c + Vector2(9, -13), Color(0.9, 0.85, 0.75), 2.5)
+				draw_circle(c + Vector2(10, -14), 3.0 + absf(sin(_t * 9.0)) * 1.5, hot)
+			"waves":
+				for s: float in [-1.0, 1.0]:
+					draw_line(c + Vector2(-11 * s, 12), c + Vector2(11 * s, -12), Color(0.86, 0.9, 0.96), 4.0)
+					draw_line(c + Vector2(-11 * s, 4), c + Vector2(-3 * s, 11), Color(1.0, 0.8, 0.3), 3.0)
+			"laser_tag":
+				for q: float in [14.0, 9.0, 4.0]:
+					draw_arc(c, q, 0.0, TAU, 20, col, 2.5)
+			"race":
+				for i in 12:
+					draw_rect(Rect2(c + Vector2(-12 + (i % 4) * 6.0, -9 + (i / 4) * 6.0), Vector2(6, 6)), Color(0.95, 0.95, 0.95) if (i + i / 4) % 2 == 0 else Color(0.12, 0.1, 0.16))
+			"rugby":
+				draw_set_transform(c, -0.5, Vector2(1.0, 0.62))
+				draw_circle(Vector2.ZERO, 15.0, Color(0.72, 0.38, 0.2))
+				draw_set_transform(c, -0.5)
+				draw_line(Vector2(-7, 0), Vector2(7, 0), col, 2.0)
+				for i in 4:
+					draw_line(Vector2(-5 + i * 3.4, -3), Vector2(-5 + i * 3.4, 3), col, 1.6)
+				draw_set_transform(Vector2.ZERO)
+			"paint":
+				for i in 5:
+					draw_circle(c + Vector2(cos(i * TAU / 5.0), sin(i * TAU / 5.0)) * 9.0, 5.5, Color.from_hsv(i / 5.0, 0.75, 1.0))
+				draw_circle(c, 6.0, Color.WHITE)
+			"crumble":
+				for b: Array in [[Vector2(-9, 5), 0.1], [Vector2(2, 6), -0.15], [Vector2(-3, -5), 0.3], [Vector2(9, -8), 0.7]]:
+					draw_set_transform(c + (b[0] as Vector2), b[1])
+					draw_rect(Rect2(-5, -4.5, 10, 9), col)
+				draw_set_transform(Vector2.ZERO)
+			_: LuckyArt.draw(self, "star", Rect2(c - Vector2(15, 15), Vector2(30, 30)))
 
 	## A cut log of the level's world's tree (WorldTrees), ink or pixel by the art setting.
 	func _pipe(open: bool) -> void:

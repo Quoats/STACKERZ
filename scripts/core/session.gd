@@ -192,6 +192,7 @@ var settings: Dictionary = DEFAULT_SETTINGS.duplicate()
 ## back to after a level; map_arrive: map we warped from (spawn at its pipe).
 var map_path := "res://maps/world_1.json"
 var map_return: Dictionary = {}
+var fresh_clear := ""   # the level just cleared for the first time: a 2D hub's doors it opened show their colour coming back
 var map_arrive := ""
 var from_map := false
 ## The World Editor's open map while the editor is away (playing it, or editing
@@ -1272,8 +1273,8 @@ func crown_hats() -> Array[int]:
 
 
 ## The hats `slot` can wear: everything achievements unlocked, plus what they bought.
-func hats_for(slot: int) -> Array[int]:
-	var out: Array[int] = Achievements.unlocked_hats()
+func hats_for(slot: int, shared := false) -> Array[int]:
+	var out: Array[int] = Achievements.unlocked_hats(shared)
 	for i in crown_hats():  # the crowns found: each world's gold, silver and bronze, to wear
 		if not out.has(i):
 			out.append(i)
@@ -1295,7 +1296,20 @@ func costume_of(slot: int) -> String:
 
 
 func owns_costume(slot: int, id: String) -> bool:
-	return (owned_of(slot).get("costumes", []) as Array).has(id)
+	return (owned_of(slot).get("costumes", []) as Array).has(id) or Achievements.earned("costume", id)
+
+
+func owns_trail(slot: int, id: String) -> bool:
+	return (owned_of(slot).get("trails", []) as Array).has(id) or Achievements.earned("trail", id)
+
+
+## Every costume / trail `slot` can wear: bought, found or earned.
+func costumes_of(slot: int) -> Array:
+	return Costumes.ids().filter(func(c: String) -> bool: return owns_costume(slot, c))
+
+
+func trails_of(slot: int) -> Array:
+	return MapMenus.TRAILS.keys().filter(func(t: String) -> bool: return owns_trail(slot, t))
 
 
 ## The sprout kinds `slot` has freed (Followers.NAMES).
@@ -1316,6 +1330,16 @@ func add_pet(slot: int, v: int) -> bool:
 	pets.append(v)
 	o.pets = pets
 	set_owned(slot, o)
+	return true
+
+
+## Player `slot` goes into the house `key` ("map#id"): once each per cleared level. False: they've been already.
+func use_house(key: String, slot: int) -> bool:
+	var k := "%s@%d" % [key, slot]
+	var cleared := progress().size()
+	if int(house_used.get(k, -1)) == cleared:
+		return false
+	house_used[k] = cleared
 	return true
 
 
@@ -2510,7 +2534,7 @@ func put_on(slot: int, outfit: Dictionary) -> void:
 	if (costume == "" or owns_costume(slot, costume)) and str(o.get("costume", "")) != costume:
 		o.costume = costume
 		changed = true
-	if (trail == "" or (o.get("trails", []) as Array).has(trail)) and str(o.get("trail", "")) != trail:
+	if (trail == "" or owns_trail(slot, trail)) and str(o.get("trail", "")) != trail:
 		o.trail = trail
 		changed = true
 	if changed:
@@ -2520,7 +2544,7 @@ func put_on(slot: int, outfit: Dictionary) -> void:
 ## The costume after the one `slot` wears, among none and the ones they own. Returns it.
 func cycle_costume(slot: int, dir: int) -> String:
 	var options: Array = [""]
-	options.append_array(owned_of(slot).get("costumes", []))
+	options.append_array(costumes_of(slot))
 	var id := str(options[wrapi(maxi(options.find(costume_of(slot)), 0) + dir, 0, options.size())])
 	var o: Dictionary = owned_of(slot).duplicate(true)
 	o.costume = id
@@ -2531,7 +2555,7 @@ func cycle_costume(slot: int, dir: int) -> String:
 ## The same for trails.
 func cycle_trail(slot: int, dir: int) -> String:
 	var options: Array = [""]
-	options.append_array(owned_of(slot).get("trails", []))
+	options.append_array(trails_of(slot))
 	var kind := str(options[wrapi(maxi(options.find(trail_of(slot)), 0) + dir, 0, options.size())])
 	var o: Dictionary = owned_of(slot).duplicate(true)
 	o.trail = kind

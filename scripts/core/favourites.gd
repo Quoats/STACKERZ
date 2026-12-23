@@ -96,10 +96,8 @@ static func everything(slot: int, kind: String) -> Array[String]:
 				if Session.owns_costume(slot, id):
 					out.append("costume:" + str(id))
 		"trail":
-			var have: Array = Session.owned_of(slot).get("trails", [])
-			for t: String in MapMenus.TRAILS:
-				if have.has(t):
-					out.append("trail:" + t)
+			for t: String in Session.trails_of(slot):
+				out.append("trail:" + t)
 		"pet":
 			var have: Array = Session.pets_of(slot)
 			for v in Followers.VARIANTS:

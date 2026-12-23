@@ -196,6 +196,25 @@ static func layout(n: int) -> Array[Vector2]:
 	return out
 
 
+## Part `i` of `n` as a box of the screen (three or more: about where its view is, round its spot in layout()).
+static func cell(n: int, i: int, size: Vector2) -> Rect2:
+	if n < 2:
+		return Rect2(Vector2.ZERO, size)
+	var mid := layout(n)[i] * size
+	var half := Vector2(size.x * 0.25, size.y * (0.5 if n == 2 or (n == 3 and i == 0) else 0.25))
+	if n > 4:
+		half.x = size.x * 0.5 / (ceili(n / 2.0) if i < ceili(n / 2.0) else n - ceili(n / 2.0))
+	return Rect2(mid - half, half * 2.0)
+
+
+## Which part player `slot` is seen in (0 with one view).
+func part_of(slot: int) -> int:
+	for i in groups.size():
+		if (groups[i] as Array).any(func(p: MapPlayer) -> bool: return p.slot == slot):
+			return i
+	return 0
+
+
 ## Each group's widest spread (world units): how far out the camera needs to be for the biggest of them.
 static func spread_of(g: Array) -> float:
 	var box := AABB((g[0] as MapPlayer).global_position, Vector3.ZERO)
@@ -311,7 +330,7 @@ func update(gs: Array, on: bool, dt: float) -> void:
 			continue
 		var vp: SubViewport = _views[i - 1][0]
 		var vc: Camera3D = _views[i - 1][1]
-		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		vp.render_target_update_mode = SubViewport.UPDATE_DISABLED if InputHub.map_open else SubViewport.UPDATE_ALWAYS
 		vp.size = Vector2i(maxi(int(size.x * res), 64), maxi(int(size.y * res), 64))
 		vc.global_transform = xf
 		vc.set_meta(&"up", up)

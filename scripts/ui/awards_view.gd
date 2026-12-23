@@ -1,0 +1,287 @@
+class_name AwardsView extends Control
+
+## Draws Awards: the tabs, how much of the tab is done (a bar), the one under the cursor big with what it's for and what
+## it unlocks, and all of them in a grid (greyed till they're earned or found). It keeps to its player's part of
+## the screen (fit), smaller there, with fewer rows when there's little height.
+
+const CELL := 72
+const GAP := 8
+const WIDTH := (CELL + GAP) * Awards.COLS
+const GREY := Color(0.3, 0.3, 0.36, 0.75)
+
+var menu: Awards
+var _color := Color.WHITE
+var _card: PanelContainer
+var _dim: ColorRect
+var _tabs: Array[PanelContainer] = []
+var _bar: ProgressBar
+var _count: Label
+var _icon: TextureRect
+var _group: Label
+var _name: Label
+var _desc: Label
+var _gift: Label
+var _cells: Array[Dictionary] = []  # {box, style, icon}: one for each in Collectables.list
+var _more_up: Label
+var _more_down: Label
+var _hints: CenterContainer
+var _hint_key := ""
+var _rows := 6
+var _first := 0
+var _sig := 0
+
+
+func _init(p_menu: Awards) -> void:
+	menu = p_menu
+	_color = Session.color_of(menu.slot)
+	set_anchors_preset(PRESET_FULL_RECT)
+	mouse_filter = MOUSE_FILTER_IGNORE
+	_build()
+
+
+func _build() -> void:
+	_dim = ColorRect.new()
+	_dim.color = Color(0, 0, 0, 0.55)
+	_dim.set_anchors_preset(PRESET_FULL_RECT)
+	_dim.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(_dim)
+	_card = PanelContainer.new()
+	_card.add_theme_stylebox_override("panel", UiKit.box(UiKit.BG, _color, 5, 24, 22))
+	add_child(_card)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 10)
+	_card.add_child(col)
+
+	var head := HBoxContainer.new()
+	col.add_child(head)
+	var title := UiKit.text(44, _color.lightened(0.3), menu.title())
+	title.size_flags_horizontal = SIZE_EXPAND_FILL
+	head.add_child(title)
+	var close := _chip("Close")
+	close.size_flags_vertical = SIZE_SHRINK_CENTER
+	_on_tap(close, func() -> void: _tap([Vector3(0, 0, InputFrame.BACK)] as Array[Vector3]))
+	head.add_child(close)
+
+	var tabs := HFlowContainer.new()  # (two rows: eight names don't fit one)
+	tabs.alignment = FlowContainer.ALIGNMENT_CENTER
+	tabs.add_theme_constant_override("h_separation", 8)
+	tabs.add_theme_constant_override("v_separation", 6)
+	tabs.custom_minimum_size.x = WIDTH
+	col.add_child(tabs)
+	for t in Awards.TABS.size():
+		var box := _chip(Awards.TABS[t][0])
+		_on_tap(box, _tap_tab.bind(t))
+		tabs.add_child(box)
+		_tabs.append(box)
+
+	var bar_row := HBoxContainer.new()
+	bar_row.add_theme_constant_override("separation", 14)
+	col.add_child(bar_row)
+	_bar = UiKit.bar(0, 1, UiKit.HEAD_COLOR, 24)
+	_bar.size_flags_horizontal = SIZE_EXPAND_FILL
+	_bar.size_flags_vertical = SIZE_SHRINK_CENTER
+	bar_row.add_child(_bar)
+	_count = UiKit.text(26, Color.GOLD)
+	_count.custom_minimum_size.x = 250
+	bar_row.add_child(_count)
+
+	var detail := PanelContainer.new()
+	detail.add_theme_stylebox_override("panel", UiKit.box(Color(0.09, 0.1, 0.17), Color(1, 1, 1, 0.12), 2, 14, 10))
+	col.add_child(detail)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	detail.add_child(row)
+	_icon = _picture()
+	_icon.custom_minimum_size = Vector2(112, 112)
+	row.add_child(_icon)
+	var words := VBoxContainer.new()
+	words.add_theme_constant_override("separation", 2)
+	row.add_child(words)
+	_group = UiKit.text(20, UiKit.SUB_COLOR)
+	words.add_child(_group)
+	_name = UiKit.text(30, Color.GOLD)
+	words.add_child(_name)
+	_desc = UiKit.text(22)
+	_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_desc.custom_minimum_size = Vector2(WIDTH - 170, 92)
+	words.add_child(_desc)
+	_gift = UiKit.text(22, Color(0.75, 0.9, 1.0))
+	words.add_child(_gift)
+
+	_more_up = _more("^ more ^")
+	col.add_child(_more_up)
+	var grid := GridContainer.new()
+	grid.columns = Awards.COLS
+	grid.add_theme_constant_override("h_separation", GAP)
+	grid.add_theme_constant_override("v_separation", GAP)
+	col.add_child(grid)
+	var list := Collectables.list(menu.slot)
+	for k in list.size():
+		var box := PanelContainer.new()
+		box.custom_minimum_size = Vector2(CELL, CELL)
+		var st := UiKit.box(UiKit.TILE, UiKit.LINE, 2, 10, 4)
+		box.add_theme_stylebox_override("panel", st)
+		var t := _picture()
+		t.texture = list[k].icon
+		t.material = list[k].get("material")
+		box.add_child(t)
+		_on_tap(box, _tap_cell.bind(k))
+		grid.add_child(box)
+		_cells.append({box = box, style = st, icon = t})
+	_more_down = _more("v more v")
+	col.add_child(_more_down)
+	_hints = CenterContainer.new()
+	col.add_child(_hints)
+
+
+static func _picture() -> TextureRect:
+	var t := TextureRect.new()
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.mouse_filter = MOUSE_FILTER_IGNORE
+	return t
+
+
+static func _chip(words: String) -> PanelContainer:
+	var box := PanelContainer.new()
+	box.add_theme_stylebox_override("panel", UiKit.box(UiKit.TILE, UiKit.LINE, 2, 12, 7))
+	var l := UiKit.text(22, Color(0.75, 0.8, 0.95), words)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(l)
+	return box
+
+
+## (It keeps its line when there's no more that way: nothing jumps as the grid scrolls.)
+static func _more(words: String) -> Label:
+	var l := UiKit.text(18, Color(1, 1, 1, 0.55), words)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return l
+
+
+## Its player's part of the screen (OwnMenus): all of it, unless told.
+func fit(r: Rect2) -> void:
+	if r == Rect2(position, size) and anchor_right == 0.0:
+		return
+	set_anchors_preset(PRESET_TOP_LEFT)
+	position = r.position
+	size = r.size
+
+
+func refresh() -> void:
+	var rows := 6 if size.y >= 800.0 else (4 if size.y >= 560.0 else 3)  # (part of a screen: bigger, not longer)
+	var pr := menu.progress()
+	var sig := [menu.tab, menu.sel, pr, rows, Achievements.done.size(), int(menu.entry().get("have", 0))].hash()
+	if sig == _sig:
+		return
+	_sig = sig
+	_rows = rows
+	for t in _tabs.size():
+		var on := t == menu.tab
+		var st := _tabs[t].get_theme_stylebox("panel") as StyleBoxFlat
+		st.bg_color = Color(_color.darkened(0.55), 0.95) if on else UiKit.TILE
+		st.border_color = _color.lightened(0.2) if on else UiKit.LINE
+		(_tabs[t].get_child(0) as Label).add_theme_color_override("font_color", Color.GOLD if on else Color(0.75, 0.8, 0.95))
+	_bar.max_value = maxi(pr.y, 1)
+	_bar.value = pr.x
+	_count.text = "%d / %d  (%d%%)" % [pr.x, pr.y, floori(100.0 * pr.x / maxf(pr.y, 1.0))]
+	var list := Collectables.list(menu.slot)
+	var items := menu.items()
+	var at := clampi(menu.sel, 0, maxi(items.size() - 1, 0)) / Awards.COLS
+	_first = clampi(clampi(_first, at - _rows + 1, at), 0, maxi(ceili(float(items.size()) / Awards.COLS) - _rows, 0))
+	for c in _cells:
+		(c.box as Control).visible = false
+	for n in items.size():
+		var k: int = items[n]
+		var row := n / Awards.COLS
+		if row < _first or row >= _first + _rows:
+			continue
+		var c := _cells[k]
+		var on := n == menu.sel
+		(c.box as Control).visible = true
+		(c.icon as CanvasItem).modulate = list[k].get("tint", Color.WHITE) if bool(list[k].found) else GREY
+		var st: StyleBoxFlat = c.style
+		st.border_color = _color.lightened(0.3) if on else (Color(1.0, 0.82, 0.3, 0.6) if int(list[k].have) >= int(list[k].need) else UiKit.LINE)
+		st.set_border_width_all(5 if on else 2)
+		st.bg_color = Color(_color.darkened(0.6), 0.95) if on else UiKit.TILE
+	_more_up.modulate.a = float(_first > 0)
+	_more_down.modulate.a = float((_first + _rows) * Awards.COLS < items.size())
+	var e := menu.entry()
+	if not e.is_empty():
+		var got := bool(e.found)
+		_icon.texture = e.icon
+		_icon.material = e.get("material")
+		_icon.modulate = e.get("tint", Color.WHITE) if got else GREY
+		var words := "earned" if e.has("gift") else "found"
+		_group.text = "%s  -  %s" % [e.group, words if int(e.have) >= int(e.need) else
+			("%d / %d" % [e.have, e.need] if int(e.need) > 1 else "not %s yet" % words)]
+		_name.text = str(e.name)
+		_name.add_theme_color_override("font_color", Color.GOLD if got else Color(0.6, 0.62, 0.7))
+		_desc.text = str(e.desc)
+		_desc.modulate.a = 1.0 if got else 0.75
+		_gift.text = ("" if not e.has("gift") else ("Yours to wear: %s" if got else "Unlocks: %s") % e.gift)
+	_refresh_hints()
+
+
+func _refresh_hints() -> void:
+	var parts := ["Tap one to see it"] if TouchPad.active() else ["< >", "Pick", "     ", _cap("prev"), _cap("next"), "Tabs", "     ", _cap("back"), "Close"]
+	var key := "|".join(parts)
+	if key == _hint_key:
+		return
+	_hint_key = key
+	for c in _hints.get_children():
+		c.queue_free()
+	_hints.add_child(Hud.hint_row(parts, 22))
+
+
+func _cap(action: String) -> String:
+	var device := int(menu.map._devices.get(menu.slot, -1000))
+	var b := Bindings.hint_bind(device, action, true) if device != -1000 else -1
+	return "[%s]" % Bindings.bind_name(device, b) if b >= 0 else ""
+
+
+## A tap is the presses a pad would make, by the player whose menu it is (so it's the same online).
+func _tap(steps: Array[Vector3]) -> void:
+	var device := int(menu.map._devices.get(menu.slot, -1000))
+	if device != -1000 and not steps.is_empty():
+		InputHub.touch_menu(device, steps)
+
+
+func _on_tap(c: Control, act: Callable) -> void:
+	c.mouse_filter = MOUSE_FILTER_STOP
+	c.gui_input.connect(func(e: InputEvent) -> void:
+		if (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT) or (e is InputEventScreenTouch and e.pressed):
+			c.accept_event()
+			act.call())
+
+
+func _tap_tab(t: int) -> void:
+	var steps: Array[Vector3] = []
+	for k in absi(t - menu.tab):
+		steps.append(Vector3(0, 0, InputFrame.NEXT if t > menu.tab else InputFrame.PREV))
+	_tap(steps)
+
+
+func _tap_cell(k: int) -> void:
+	var to := menu.items().find(k)
+	if to < 0:
+		return
+	var steps: Array[Vector3] = []
+	var at := menu.sel
+	var dy := to / Awards.COLS - at / Awards.COLS
+	for r in absi(dy):
+		steps.append(Vector3(0, signi(dy), 0))
+		at = clampi(at + signi(dy) * Awards.COLS, 0, menu.count() - 1)
+	for c in absi(to - at):
+		steps.append(Vector3(signi(to - at), 0, 0))
+	_tap(steps)
+
+
+## In the middle of its part of the screen, as big as fits there.
+func _process(_dt: float) -> void:
+	var need := _card.get_combined_minimum_size()
+	_card.size = need
+	var safe := Session.safe_insets()
+	var room := size - Vector2(20.0 + safe.x + safe.z, 24.0)
+	var k := minf(minf(room.x / need.x, room.y / need.y), 1.0)
+	_card.scale = Vector2(k, k)
+	_card.position = ((size - need * k) * 0.5).round()

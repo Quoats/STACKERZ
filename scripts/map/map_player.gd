@@ -1957,7 +1957,10 @@ func _lean_rig(dt: float) -> void:
 	else:
 		var on := _ground_on
 		var want := lean_toward(unturned(ray.get_collision_normal())) if on else Vector3.UP
-		_lean_up = _lean_up.slerp(want, 1.0 - exp(-(12.0 if on else 6.0) * dt)).normalized()
+		var k := 1.0 - exp(-(12.0 if on else 6.0) * dt)
+		# (nearly there already: straight on - turning between two all but equal ways has no axis to turn about, and
+		# Godot logged an error for it, thousands an hour)
+		_lean_up = (_lean_up.lerp(want, k) if _lean_up.dot(want) > 0.9999 else _lean_up.slerp(want, k)).normalized()
 	var local := Basis(Vector3.UP, rig.rotation.y).inverse() * _lean_up  # (in the figure's own turn)
 	rig.rotation.x = atan2(local.z, local.y)
 	rig.rotation.z = -asin(clampf(local.x, -1.0, 1.0))
