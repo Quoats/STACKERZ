@@ -3365,6 +3365,13 @@ func _entity_tests() -> void:
 	var c := world.spawn("coin", p(0).position + Vector2(0, -20))
 	await ticks(2)
 	check(world.coins == 1 and not is_instance_valid(c), "coins are collected")
+	var talker := world.spawn("guide", p(0).position + Vector2(260, Tuning.FEET_Y))
+	talker.say("Hello!")
+	var words := talker.get_node_or_null("Bubble") as Node2D
+	var zoom: Camera2D = world.get_viewport().get_camera_2d()
+	check(words != null and zoom != null and words.position.y < -talker.size.y and absf(words.scale.x * zoom.zoom.x - 0.9) < 0.001
+		and not words.is_physics_interpolated(), "an NPC's text box is over its head at its own size from its first frame")
+	talker.alive = false
 	var spring := world.spawn("spring", p(0).position + Vector2(200, Tuning.FEET_Y))
 	drop_on(0, spring, 100.0)
 	var launched := false

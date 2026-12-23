@@ -119,6 +119,10 @@ func say(text: String, color := Color.WHITE) -> void:
 	if b == null:
 		b = Bubble.new()
 		b.name = "Bubble"
+		# (in its place and size before it's first drawn: it flashed up big, down at their feet, for a frame)
+		b.position = Vector2(0, -size.y - 24)
+		b.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		b.fit(get_viewport().get_camera_2d() if is_inside_tree() else null)
 		add_child(b)
 	b.position = Vector2(0, -size.y - 24)
 	b.set_text(text, color)
@@ -139,7 +143,10 @@ class Bubble extends Node2D:
 			queue_redraw()
 
 	func _process(_d: float) -> void:
-		var cam := get_viewport().get_camera_2d()
+		fit(get_viewport().get_camera_2d())
+
+	## The same size on screen whatever the camera's zoom.
+	func fit(cam: Camera2D) -> void:
 		scale = Vector2.ONE / maxf(cam.zoom.x if cam != null else 1.0, 0.01) * 0.9
 
 	func _draw() -> void:
