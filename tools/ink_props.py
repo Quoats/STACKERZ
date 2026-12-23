@@ -530,10 +530,10 @@ def p_speed(s, f):
 
 
 def p_jump(s, f):
-    s.part(s.poly([(4, 4), (14, 4), (14, 8), (4, 8)]), "#4caf6a")
+    s.part(s.poly([(4, 4), (14, 4), (14, 8), (4, 8)]), "#e8483a")  # (red, springs and all, as its 3D model and pixel sheet)
     for i in range(3):
         y = 9.6 + i * 2.2
-        s.stroke([(5, y), (13, y + 1.0)], 0.9, 0.9, "#a8acb8")
+        s.stroke([(5, y), (13, y + 1.0)], 0.9, 0.9, "#d8382c")
     s.part(s.blob(9, 16.0, 5.6, 1.2, seed=90), IRON)
 
 

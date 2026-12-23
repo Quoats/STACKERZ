@@ -2829,10 +2829,10 @@ def powerup_frames(kind):
             c.poly([(4, 7), (0, 3), (1, 9)], H("#ffffff"))
             c.poly([(4, 10), (0, 8), (2, 12)], H("#e8e8e8"))
         elif kind == "jump":  # spring shoe
-            c.rect(4, 4, 10, 6, S(H("#4caf3a"), 1 + glow * 0.3))
-            c.rect(4, 4, 10, 1, H("#a0f090"))
+            c.rect(4, 4, 10, 6, S(H("#e8483a"), 1 + glow * 0.3))  # (red, springs and all, as its 3D model and ink sheet)
+            c.rect(4, 4, 10, 1, H("#ffa090"))
             for y in (11, 13, 15):
-                c.rect(5, y, 8, 1, H("#c9ced3"))
+                c.rect(5, y, 8, 1, H("#f0584a"))
             c.rect(3, 16, 12, 2, H("#3a3a48"))
         elif kind == "triple_jump":  # feather
             col = S(H("#a05ae0"), 1 + glow * 0.3)

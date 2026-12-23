@@ -14,9 +14,9 @@ const MODELS := {
 	"gear_spring": {"parts": [
 		{"name": "sole", "shape": "box", "size": [7.6, 1.4, 3.8], "at": [0.4, -0.7, 0], "color": "#e8483a", "accent": "#8a1a1a", "pattern": "bands", "cell": 0.6, "amount": 0.3},
 		{"name": "cap", "shape": "box", "size": [6.4, 0.6, 3.2], "at": [0.4, -1.6, 0], "color": "#c8ccd8", "metal": true},
-		{"name": "coil1", "shape": "ring", "size": [1.8, 0.42, 1.8], "at": [0.4, -2.4, 0], "color": "#d8dce8", "accent": "#6a6e7c", "metal": true},
-		{"name": "coil2", "shape": "ring", "size": [1.8, 0.42, 1.8], "at": [0.4, -3.4, 0], "color": "#d8dce8", "accent": "#6a6e7c", "metal": true},
-		{"name": "coil3", "shape": "ring", "size": [1.8, 0.42, 1.8], "at": [0.4, -4.4, 0], "color": "#d8dce8", "accent": "#6a6e7c", "metal": true},
+		{"name": "coil1", "shape": "ring", "size": [1.8, 0.42, 1.8], "at": [0.4, -2.4, 0], "color": "#f0584a", "accent": "#8a1a1a", "metal": true},
+		{"name": "coil2", "shape": "ring", "size": [1.8, 0.42, 1.8], "at": [0.4, -3.4, 0], "color": "#f0584a", "accent": "#8a1a1a", "metal": true},
+		{"name": "coil3", "shape": "ring", "size": [1.8, 0.42, 1.8], "at": [0.4, -4.4, 0], "color": "#f0584a", "accent": "#8a1a1a", "metal": true},
 		{"name": "pad", "shape": "box", "size": [5.6, 1.0, 3.4], "at": [0.4, -5.4, 0], "color": "#3a3e50", "accent": "#16181e", "pattern": "bands", "cell": 0.5},
 	], "anims": {"idle": [["coil2", "sy", 0.0, 0.08, 1.2, 0.0], ["coil3", "sy", 0.0, 0.08, 1.2, 0.2]]}},
 	"gear_speed": {"parts": [
