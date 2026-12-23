@@ -1880,6 +1880,7 @@ func _tick(dt: float) -> void:
 	if World.laps_on:
 		World._lap("stacking")
 	_player_contacts(dt)
+	_pound_shoves()
 	if World.laps_on:
 		World._lap("player contacts")
 	_map_entity_contacts(dt)
@@ -2410,6 +2411,43 @@ func _player_contacts(dt := 1.0 / 60.0) -> void:
 				else:
 					a.move_and_collide(-push)
 					b.move_and_collide(push)
+
+
+## PvP on: a ground pound landing on someone or right beside them shoves them away and stuns them (as the 2D
+## levels': Pvp.pound_beside). It costs them nothing. Battle has its own hits (MapGame._battle_hits).
+func _pound_shoves() -> void:
+	if not bool(Session.rule("pvp")) or (game != null and game.mode == "battle"):
+		return
+	for a in players:
+		if a.pound_land_t != Tuning.POUND_JUMP_WINDOW or a.out or a.bubble:  # (landed one this tick)
+			continue
+		for b in players:
+			if b == a or b.out or b.bubble or b.carrier != null or b.invuln > 0.0 or b.has_star() or not b.grounded() \
+					or b.pound_land_t > 0.0 or MapStacking.same_stack(a, b) or _pound_allies(a, b):
+				continue  # (someone landing their own pound with you is in it together)
+			var d := a.unturned(b.global_position - a.global_position)
+			var flat := Vector2(d.x, d.z).length()
+			if flat > MapEnemies.POUND_SHOCK or absf(d.y) > 1.0:
+				continue
+			var away := Vector3(d.x, 0.0, d.z) / flat if flat > 0.01 else Vector3(a.face_dir.x, 0.0, a.face_dir.z).normalized()
+			if away == Vector3.ZERO:
+				away = Vector3.BACK
+			var up := b.velocity.y
+			if b.mount == "":
+				b._bonk(away)
+				up = b.velocity.y
+			else:  # (in the saddle: shoved, not sat down)
+				up = -Tuning.BONK_KNOCK.y * MapPlayer.MAP_SCALE
+			var knock := away * Tuning.PVP_KNOCK_X * MapPlayer.MAP_SCALE
+			b.velocity = (Vector3(knock.x, up, knock.z) * MapCarry.SNAP).round() / MapCarry.SNAP
+			b.invuln = Tuning.PVP_INVULN
+			Vfx.sound(&"hurt", b.global_position, b.color, 1.1, b.facing)
+
+
+func _pound_allies(a: MapPlayer, b: MapPlayer) -> bool:
+	if game != null and game.mg != null and game.mg.team_game():
+		return Minigame.team_of(a.slot) == Minigame.team_of(b.slot)
+	return Session.teams_on() and Session.team_of(a.slot) != 0 and Session.team_of(a.slot) == Session.team_of(b.slot)
 
 
 func _map_entity_contacts(dt: float) -> void:

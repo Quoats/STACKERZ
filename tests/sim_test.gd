@@ -1483,6 +1483,24 @@ func _new_worlds_tests() -> void:
 	press(1, DOWN); await ticks(2); press(1, 0)
 	await ticks(50)
 	check(p(1).carrier == null and p(0).last_hit_by == 1 and p(0).dizzy_t > 0.0, "...a ground pound onto a head still hits")
+	# one landing right beside them: shoved off and stunned with PvP on, just bounced with it off, untouched further out
+	for c: Array in [[true, 70.0, true], [true, -70.0, true], [false, 70.0, false], [true, 190.0, false]]:
+		Session.settings["pvp"] = c[0]
+		await boot(2, sandbox)
+		p(0).give("speed")
+		await ticks(5)
+		var was := p(0).position.x
+		p(1).place(p(0).position + Vector2(-float(c[1]), -260), false)
+		await ticks(3)
+		press(1, DOWN); await ticks(2); press(1, 0)
+		var stunned := false
+		for i in 60:
+			await ticks(1)
+			stunned = stunned or p(0).bonk_t > 0.0
+		var went := (p(0).position.x - was) * signf(float(c[1]))
+		check(stunned == bool(c[2]) and (went > 60.0) == bool(c[2]) and p(0).powers == (["speed"] as Array[String]) and p(1).bonk_t == 0.0,
+			"PvP %s, a ground pound landing %d px away: stunned %s, pushed %.0f, nothing lost" % ["on" if c[0] else "off", absf(c[1]), stunned, went])
+	Session.settings["pvp"] = true
 	await boot(2, sandbox)
 	p(1).place(p(0).position + Vector2(-200, 0), false)
 	p(0).give("speed")

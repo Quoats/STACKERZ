@@ -5515,6 +5515,30 @@ func _aim_catch_tests(p: MapPlayer, q: MapPlayer) -> void:
 		"...and it's over your head, ready to throw back")
 	c.drop_by(q)
 	await ticks(60)
+	# a ground pound on someone or right beside them: shoved away and stunned with PvP on
+	var pvp_was: Variant = Session.settings.get("pvp", false)
+	var ground: Vector3 = (rock.home as Vector3) + Vector3(8.0, MapPlayer.FEET + 0.02, 0.0)
+	for t: Array in [[true, 1.3, true], [true, 0.1, true], [false, 1.3, false], [true, 3.5, false]]:
+		Session.settings["pvp"] = t[0]
+		q.global_position = ground
+		q.velocity = Vector3.ZERO
+		q.invuln = 0.0
+		q.bonk_t = 0.0
+		p.global_position = ground + Vector3(-6.0, 0.0, 0.0)
+		await ticks(20)
+		var stood := q.global_position
+		p.global_position = stood + Vector3(-float(t[1]), 3.0, 0.0)
+		p.velocity = Vector3.ZERO
+		await ticks(2)
+		await _press(0, InputFrame.POUND)
+		var stun := false
+		for k in 60:
+			await ticks(1)
+			stun = stun or q.bonk_t > 0.0
+		var gone := q.global_position.x - stood.x
+		check(stun == bool(t[2]) and (gone > 0.8) == bool(t[2]) and not q.bubble and p.bonk_t <= 0.0,
+			"PvP %s, a ground pound landing %.1f away: stunned %s, pushed %.2f" % ["on" if t[0] else "off", float(t[1]), stun, gone])
+	Session.settings["pvp"] = pvp_was
 	# power-up shots: players are targets with PvP on, not off
 	var w: MapWeapons = map_node.weapons
 	q.held_item = -1

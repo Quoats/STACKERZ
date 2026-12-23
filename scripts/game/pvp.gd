@@ -5,6 +5,8 @@ class_name Pvp
 ##   stomp ........ landing on someone's head (Battle only: with the PvP rule in a
 ##                  level, a plain jump onto a head stands on it, so stacking works)
 ##   pound ........ a ground pound onto someone (also flattens them for a moment)
+##   pound beside .. one landing right next to someone shoves them away and stuns them (pound_beside: it costs
+##                  them nothing; only a direct hit does)
 ##   spin ......... a spin in reach (a Cutlass reaches further)
 ##   roll ......... a roll, slide or air roll bowling into them
 ##   throw ........ a thrown friend flying into them
@@ -86,6 +88,33 @@ static func head_landing(world: World, a: Player, b: Player, pounding: bool) -> 
 	return true
 
 
+## `a`'s ground pound landed right beside `v` (World._pound_shock: in its reach, on the ground): shoved away and
+## dazed. False when it isn't an attack (PvP off, a teammate, your own copy): a friend just bounces, as ever.
+static func pound_beside(world: World, a: Player, v: Player) -> bool:
+	if not on(world) or a.slot == v.slot or allies(a, v) or Stacking.same_stack(a, v):
+		return false
+	if v.finished or v.invuln > 0.0 or v.has_star() or v.bubble or v.pound_land_t > 0.0:
+		return true  # (nothing happens to them; someone landing their own pound with you is in it together)
+	var dir := signf(v.position.x - a.position.x)
+	if dir == 0.0:
+		dir = float(a.facing)
+	if v.mount == "":
+		v.bonk(a.position.x if v.position.x != a.position.x else v.position.x - dir)
+	else:  # (in the saddle: shoved, not sat down)
+		v.velocity.y = Tuning.BONK_KNOCK.y
+		v.grounded = false
+		v.jump_t = -1.0
+	v.velocity.x = dir * Tuning.PVP_KNOCK_X
+	v.knock_t = Tuning.PVP_KNOCK_TIME
+	v.invuln = Tuning.PVP_INVULN
+	v.last_hit_by = a.slot
+	v.last_hit_t = Tuning.PVP_KO_CREDIT
+	Sfx.play(&"kick", v.position, 1.1)
+	world.effect("poof", v.position + Vector2(0, -24))
+	world.float_text("POW!", v.position + Vector2(0, -90), Session.look_color(a.color))
+	return true
+
+
 ## A weapon (laser, disc, lasso...) owned by slot `owner` touching players.
 static func weapon_hits(world: World, owner: int, rect: Rect2) -> Player:
 	if not on(world):
@@ -103,6 +132,8 @@ static func shockwave(world: World, group: Array[Player], center: Vector2, radiu
 		return
 	for v in world.players:
 		if not group.has(v) and center.distance_to(v.body_rect().get_center()) <= radius:
+			if v.bonk_t > 0.0 and group.any(func(g: Player) -> bool: return g.slot == v.last_hit_by):
+				v.invuln = 0.0  # (the first of these pounds only shoved them: the big one still lands)
 			hit(world, group[0], v, "sync", center.x)
 
 

@@ -2312,7 +2312,8 @@ func _on_block_broken(at: Vector2) -> void:
 
 
 ## A ground pound landing shakes the floor: enemies standing close get bumped
-## over (like a block hit from below) and nearby players are bounced off their feet.
+## over (like a block hit from below) and nearby players are bounced off their feet - with PvP on, shoved
+## away and stunned (Pvp.pound_beside).
 func _pound_shock(p: Player) -> void:
 	var feet := p.position + Vector2(0, Tuning.FEET_Y)
 	var zone := Rect2(feet.x - Tuning.POUND_REACH, feet.y - 44.0, Tuning.POUND_REACH * 2.0, 52.0)
@@ -2324,6 +2325,8 @@ func _pound_shock(p: Player) -> void:
 	for o in players:
 		if o != p and not o.dead and o.grounded and o.carrier == null and not o.is_warping() \
 				and zone.intersects(o.body_rect()):
+			if Pvp.pound_beside(self, p, o):
+				continue
 			o.launch(Tuning.POUND_BOUNCE)
 			o.velocity.x += signf(o.position.x - p.position.x) * 160.0
 	Vfx.sound(&"pound", p.position, p.color)
