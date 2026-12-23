@@ -876,7 +876,8 @@ func _chat(w: World) -> void:
 	await ticks(10)
 
 
-## The little inventory switches only between what's worn and the favourites (starred in the full inventory),
+## The little inventory goes through everything they have while nothing's starred; with favourites (starred in the full
+## inventory), only between what's worn and those,
 ## and says so; a starred colour is then one press away on the Colour row, and nothing else is.
 func _mini_favourites(host: Node, where: String) -> void:
 	var keep: Dictionary = Session.owned_of(0).duplicate(true)
@@ -887,10 +888,39 @@ func _mini_favourites(host: Node, where: String) -> void:
 	mp._show(0, 1)
 	var menu: MiniMenu = mp.menus[0].menu
 	var colour := Session.color_index_of(0)
-	check(menu._note.visible and menu._note.text.contains("full inventory") and Favourites.choices(0, "look") == (["look:%d" % colour] as Array[String]),
-		"%s: no favourites: only what's worn, and where to get more" % where)
+	check(menu._note.visible and menu._note.text.contains("Everything you have") and Favourites.choices(0, "look").size() >= Session.COLORS.size(),
+		"%s: no favourites: the Colour row has every colour, and says so" % where)
 	mp._cycle(0, 0, 1)
-	check(Session.color_index_of(0) == colour, "%s: ...so the Colour row stays put" % where)
+	check(Session.color_index_of(0) != colour, "%s: ...and goes on to the next" % where)
+	o = Session.owned_of(0).duplicate(true)
+	o.trails = ["hearts", "stars"].filter(func(t: String) -> bool: return MapMenus.TRAILS.has(t))
+	o.costumes = Costumes.ids().slice(0, 3)
+	o.trail = ""
+	o.costume = ""
+	Session.set_owned(0, o)
+	for row: Array in [[1, "hat", Session.hats_for(0).size()], [2, "costume", 3], [3, "trail", (o.trails as Array).size()]]:
+		var seen := {}
+		for i in int(row[2]) + 1:
+			mp._cycle(0, row[0], 1)
+			seen[Favourites.current_key(0, row[1])] = true
+		check(seen.size() == int(row[2]) + 1, "%s: ...the %s row goes through none and all %d they have, nothing they don't (%d)" % [where, row[1], row[2], seen.size()])
+	check(Favourites.pet_keys(0).size() == Session.pets_of(0).size(), "%s: ...and every pet they have (%d)" % [where, Favourites.pet_keys(0).size()])
+	# a colour of their own, not saved: scrolled past, it's still on the row
+	var own_i := Session.COLORS.size() + 40
+	Session.set_custom_look(own_i, {color = Color(0.31, 0.62, 0.17), metallic = 0.5, name = "Mossy"})
+	Session.roster[0].color = own_i
+	mp._cycle(0, 0, 1)
+	var moved := Session.color_index_of(0) != own_i
+	Favourites.put(0, "look:own")
+	var back: Dictionary = Session.look(Session.color_index_of(0))
+	check(moved and Favourites.choices(0, "look").has("look:own") and (back.color as Color).is_equal_approx(Color(0.31, 0.62, 0.17)) and is_equal_approx(float(back.metallic), 0.5),
+		"%s: ...an unsaved colour of their own isn't lost by scrolling past it" % where)
+	Session.roster[0].erase("look")
+	Session.roster[0].color = colour
+	o = keep.duplicate(true)
+	o.favs = []
+	Session.set_owned(0, o)
+	host.mini_apply(0)
 	var look := 5 if colour != 5 else 6
 	Favourites.toggle(0, "look:%d" % look)
 	Favourites.toggle(0, "trail:nope")  # (not a real one: left out)

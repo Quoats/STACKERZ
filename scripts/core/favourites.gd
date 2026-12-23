@@ -5,6 +5,7 @@ class_name Favourites
 ## Favourites tab. Kept in Session.owned[slot].favs, so they're saved with the rest of what the player
 ## owns and ride along with the host's economy online. Each one is a key, "kind:id":
 ##   look:3  a preset colour   look:saved:<name>  a look saved on this machine
+##   look:own  a colour of their own that isn't saved, kept when the quick list moves off it (never starred)
 ##   hat:<hat id>   costume:<id>   trail:<kind>   pet:<sprout kind>
 
 const KINDS: Array[String] = ["look", "hat", "costume", "trail", "pet"]  # (the order they're listed in)
@@ -67,6 +68,65 @@ static func list(slot: int) -> Array[String]:
 	return out
 
 
+## What the quick lists offer of `kind`: the starred ones - or, with nothing starred at all, everything the player has.
+static func offered(slot: int, kind: String) -> Array[String]:
+	var starred := list(slot)
+	if starred.is_empty():
+		return everything(slot, kind)
+	return starred.filter(func(key: String) -> bool: return kind_of(key) == kind)
+
+
+## Everything of `kind` that `slot` has, in the full inventory's order.
+static func everything(slot: int, kind: String) -> Array[String]:
+	var out: Array[String] = []
+	match kind:
+		"look":
+			for i in Session.COLORS.size():
+				out.append("look:%d" % i)
+			if not _own_look(slot).is_empty():
+				out.append("look:own")
+			if not Net.is_online():
+				for l in LookEditor.saved():
+					out.append("look:saved:" + str(l.get("name", "")))
+		"hat":
+			for h in Session.hats_for(slot):
+				out.append("hat:" + Hats.id_of(h))
+		"costume":
+			for id in Costumes.ids():
+				if Session.owns_costume(slot, id):
+					out.append("costume:" + str(id))
+		"trail":
+			var have: Array = Session.owned_of(slot).get("trails", [])
+			for t: String in MapMenus.TRAILS:
+				if have.has(t):
+					out.append("trail:" + t)
+		"pet":
+			var have: Array = Session.pets_of(slot)
+			for v in Followers.VARIANTS:
+				if have.any(func(x: Variant) -> bool: return int(x) == v):
+					out.append("pet:%d" % v)
+	return out
+
+
+## The unsaved colour of their own the quick list moved off ({}: none). Plain numbers with what they own, so it's saved
+## and every machine online has it.
+static func _own_look(slot: int) -> Dictionary:
+	var a: Variant = Session.owned_of(slot).get("own_look")
+	if not a is Array or (a as Array).size() != 7:
+		return {}
+	return Session.clean_look({color = Color(float(a[0]), float(a[1]), float(a[2])), metallic = float(a[3]),
+		roughness = float(a[4]), emissive = float(a[5]), name = str(a[6])})
+
+
+static func _keep_own_look(slot: int) -> void:
+	var l: Dictionary = Session.look(Session.color_index_of(slot))
+	var c: Color = l.color
+	var o: Dictionary = Session.owned_of(slot).duplicate(true)
+	o.own_look = [c.r, c.g, c.b, float(l.get("metallic", 0.0)), float(l.get("roughness", Session.PAINT_ROUGHNESS)),
+		float(l.get("emissive", 0.0)), str(l.get("name", "Custom"))]
+	Session.set_owned(slot, o)
+
+
 static func _valid(key: String) -> bool:
 	var id := id_of(key)
 	match kind_of(key):
@@ -115,6 +175,8 @@ static func worn(slot: int, key: String) -> bool:
 	match kind_of(key):
 		"look":
 			var c := Session.color_index_of(slot)
+			if id == "own":
+				return current_key(slot, "look") == key
 			if id.begins_with("saved:"):
 				return c >= Session.COLORS.size() and Session.look_name(c) == id.trim_prefix("saved:")
 			return c == int(id)
@@ -142,14 +204,14 @@ static func wear(slot: int, key: String) -> String:
 			if e.is_empty():
 				return "Not playing"
 			var n := Session.COLORS.size()
-			if not id.begins_with("saved:"):
+			if id.is_valid_int():
 				for r in Session.roster:
 					if int(r.slot) != slot and int(r.color) == int(id):
 						return "%s is wearing %s" % [Session.tag_of(int(r.slot)), Session.look_name(int(id))]
 				e.color = int(id)
 				e.erase("look")
 				return ""
-			var l := _saved_look(id)
+			var l := _own_look(slot) if id == "own" else _saved_look(id)
 			if l.is_empty():
 				return "That look isn't saved here"
 			var idx := int(e.color)
@@ -192,16 +254,16 @@ static func wear(slot: int, key: String) -> String:
 	return ""
 
 
-## The quick lists (the little inventory's rows, a lobby card's colour and hat) offer only what's worn now and the
-## favourites: anything else is put on or starred in the full inventory first. `kind`: "look", "hat", "costume"
+## The quick lists (the little inventory's rows, a lobby card's hat) offer only what's worn now and the favourites -
+## or everything the player has, while nothing at all is starred (offered). `kind`: "look", "hat", "costume"
 ## or "trail"; each is a key (an id of "" is none: hat, costume and trail can be taken off), none first, then
 ## what's worn if it isn't starred, then the starred ones in the order they were starred.
 static func choices(slot: int, kind: String) -> Array[String]:
 	var out: Array[String] = []
 	if kind != "look":
 		out.append(kind + ":")
-	for key in list(slot):
-		if kind_of(key) == kind and not out.has(key):
+	for key in offered(slot, kind):
+		if not out.has(key):
 			out.append(key)
 	var cur := current_key(slot, kind)  # (one worn that isn't starred: just after none, so the order holds still)
 	if cur != "" and not out.has(cur):
@@ -217,7 +279,10 @@ static func current_key(slot: int, kind: String) -> String:
 			if c < Session.COLORS.size():
 				return "look:%d" % c
 			var key := "look:saved:" + Session.look_name(c)
-			return key if _valid(key) else ""
+			if _valid(key):
+				return key
+			var own := _own_look(slot)
+			return "look:own" if not own.is_empty() and own.color.is_equal_approx(Session.look(c).color) and str(own.name) == Session.look_name(c) else ""
 		"hat":
 			var h := Session.hat_of(slot)
 			return "hat:" + (Hats.id_of(h) if h >= 0 else "")
@@ -236,10 +301,14 @@ static func cycle(slot: int, kind: String, dir: int) -> String:
 	var at := opts.find(cur)
 	if at < 0:
 		at = -1 if dir > 0 else 0  # (a look of their own, not saved: the list from its start)
+	var kept := false
 	for step in range(1, opts.size() + 1):
 		var key := opts[wrapi(at + dir * step, 0, opts.size())]
 		if key == cur:
 			continue
+		if key.begins_with("look:") and cur == "" and not kept:
+			_keep_own_look(slot)  # (a colour of their own, not saved: not lost by scrolling past it)
+			kept = true
 		if put(slot, key) == "":
 			return ""
 	return "Star or put on more in the full inventory"
@@ -266,12 +335,11 @@ static func put(slot: int, key: String) -> String:
 	return wear(slot, key)
 
 
-## The pets for the little inventory's rows: the favourite ones, then any following that aren't.
+## The pets for the little inventory's row: the favourite ones (none starred: every one they have), then any following
+## that aren't.
 static func pet_keys(slot: int) -> Array[String]:
 	var out: Array[String] = []
-	for key in list(slot):
-		if kind_of(key) == "pet":
-			out.append(key)
+	out.append_array(offered(slot, "pet"))
 	for v in Session.parade.get(slot, []):
 		var key := "pet:%d" % int(v)
 		if not out.has(key):
@@ -279,13 +347,13 @@ static func pet_keys(slot: int) -> Array[String]:
 	return out
 
 
-## The hat after `current` (dir +1 / -1) among none, `current` and `slot`'s favourite hats they have (a lobby
+## The hat after `current` (dir +1 / -1) among none, `current` and the hats `slot`'s offered (a lobby
 ## card's up / down; Session.next_hat is every hat).
 static func next_hat(slot: int, current: int, dir: int) -> int:
 	var opts: Array[int] = [-1]
-	for key in list(slot):
+	for key in offered(slot, "hat"):
 		var h := Hats.index_of(id_of(key))
-		if kind_of(key) == "hat" and not opts.has(h) and Session.hats_for(slot).has(h):
+		if not opts.has(h) and Session.hats_for(slot).has(h):
 			opts.append(h)
 	if current >= 0 and not opts.has(current):
 		opts.insert(1, current)

@@ -7,7 +7,7 @@ class_name MiniPause extends RefCounted
 ## Resume, Inventory and Settings work right there, and the others open the full menu
 ## at that row. The inventory page switches your colour, hat, costume and trail live, but only
 ## between what you have on and your favourites (Favourites.choices: starred in the full
-## inventory), and under them one Pet row: left / right goes through your favourite pets (and any
+## inventory; with none starred, everything you have), and under them one Pet row: left / right goes through your favourite pets (and any
 ## following), a press brings the one shown along or sends it home. Everything else is put on or starred in the full inventory.
 ##
 ## The host (a World or a WorldMap) provides: hud, players, _devices, lockstep and
@@ -24,6 +24,7 @@ var menus: Dictionary = {}   # slot -> {menu, kind: "pause" / "inv", page: "main
 
 const INV_ROWS := ["Colour", "Hat", "Costume", "Trail"]
 const NOTE := "Star or put on things in the full inventory to switch between them here"
+const NOTE_ALL := "Everything you have. Star things in the full inventory to see just those here"
 const KIND_OF_ROW: Array[String] = ["look", "hat", "costume", "trail"]
 ## A costume's little picture: shoulders to thighs, so the outfit fills it (a whole figure is too small to see in a
 ## row), drawn taller than a row's other pictures (`scale`).
@@ -297,7 +298,7 @@ func _show(slot: int, sel: int) -> void:
 			if pet != "":
 				icons[INV_ROWS.size()] = Favourites.icon(slot, pet)
 			m.set_page("%s Inventory" % who, _inv_lines(slot), sel, icons)
-			m.set_note(NOTE)
+			m.set_note(NOTE_ALL if Favourites.list(slot).is_empty() else NOTE)
 			return
 	m.set_note("")
 
@@ -389,7 +390,13 @@ func _pet_key(slot: int) -> String:
 	var pets := Favourites.pet_keys(slot)
 	if pets.is_empty() or not menus.has(slot):
 		return ""
-	return pets[clampi(int(menus[slot].get("pet", 0)), 0, pets.size() - 1)]
+	if not menus[slot].has("pet"):  # (first shown: the one following them, if any)
+		menus[slot].pet = 0
+		for i in pets.size():
+			if Favourites.worn(slot, pets[i]):
+				menus[slot].pet = i
+				break
+	return pets[clampi(int(menus[slot].pet), 0, pets.size() - 1)]
 
 
 ## A favourite on (a worn one off again; a pet brought along or sent home).
