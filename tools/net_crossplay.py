@@ -142,6 +142,9 @@ def main():
         server.shutdown()
     out = open(host_out, encoding="utf-8", errors="replace").read()
     blog = open(browser_log, encoding="utf-8", errors="replace").read() if os.path.isfile(browser_log) else ""
+    if not a.keep and "DESYNC in round" in out + blog:  # (rare ones may not come again: both sides' states, to compare)
+        a.keep = os.path.join(ROOT, "..", "dist", "desync_%s.log" % time.strftime("%m%d_%H%M%S"))
+        print("both sides' logs kept: " + os.path.normpath(a.keep))
     if a.keep:
         shutil.copy(browser_log, a.keep)
         shutil.copy(host_out, a.keep + ".host.log")
