@@ -591,10 +591,10 @@ func _round_2(slot: int, t: int) -> Vector3:
 			if t == 124:
 				return Vector3(0, 0, InputFrame.BACK)
 		1:
-			if t == 20:
+			if t == 16:
 				return Vector3(0, 0, InputFrame.PAUSE)
-			if t >= 24 and t <= 52 and (t - 24) % 4 == 0:
-				return Vector3(0, 1, 0)      # eight down: Game rules (past Chat, Graphics, under Bots)
+			if t >= 20 and t <= 52 and (t - 20) % 4 == 0:
+				return Vector3(0, 1, 0)      # nine down: Game rules (past Chat, Achievements, Graphics, under Bots)
 			if t == 56 or t == 62 or t == 70:
 				return Vector3(0, 0, J)      # into it, PvP on... and off again
 			if t == 76:
@@ -603,8 +603,8 @@ func _round_2(slot: int, t: int) -> Vector3:
 				return Vector3(0, 0, J)
 			if t == 130:
 				return Vector3(0, 0, InputFrame.PAUSE)
-			if t >= 136 and t <= 172 and (t - 136) % 4 == 0:
-				return Vector3(0, 1, 0)      # menu down, ten times (Resume, Inventory, Chat, Restart, Controls, Bots, Graphics, Settings, Game rules, Drop out)
+			if t >= 134 and t <= 174 and (t - 134) % 4 == 0:
+				return Vector3(0, 1, 0)      # menu down, eleven times (Resume, Inventory, Chat, Restart, Achievements, Controls, Bots, Graphics, Settings, Game rules, Drop out)
 	return Vector3.ZERO
 
 
@@ -654,8 +654,8 @@ func _map_round(m: Node, slot: int, t: int) -> Vector3:
 				return Vector3(0, 0, InputFrame.PREV)  # (held: fast travel fills its ring first)
 			if t == pause_at:
 				return Vector3(0, 0, InputFrame.PAUSE)
-			if t >= pause_at + 6 and t <= pause_at + 42 and (t - pause_at - 6) % 4 == 0:
-				return Vector3(0, 1, 0)  # (ten down: Resume, Inventory, Chat, Shop, Controls, Bots, Graphics, Settings, Game rules, Drop out)
+			if t >= pause_at + 4 and t <= pause_at + 44 and (t - pause_at - 4) % 4 == 0:
+				return Vector3(0, 1, 0)  # (eleven down: Resume, Inventory, Chat, Shop, Achievements, Controls, Bots, Graphics, Settings, Game rules, Drop out)
 			if t == pause_at + 48 or t == pause_at + 54:
 				return Vector3(0, 0, J)
 	return Vector3.ZERO
@@ -666,8 +666,8 @@ func _round_4(slot: int, t: int) -> Vector3:
 	if slot == 0:
 		if t == 60:
 			return Vector3(0, 0, InputFrame.PAUSE)
-		if t >= 66 and t <= 102 and (t - 66) % 4 == 0:
-			return Vector3(0, 1, 0)  # (ten down, past Chat, Bots, Graphics and Drop out)
+		if t >= 64 and t <= 104 and (t - 64) % 4 == 0:
+			return Vector3(0, 1, 0)  # (eleven down, past Chat, Achievements, Bots, Graphics and Drop out)
 		if t == 100 + 8 or t == 106 + 8:
 			return Vector3(0, 0, J)
 	return Vector3.ZERO

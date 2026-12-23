@@ -2930,3 +2930,25 @@ are saved in the progress file's "achievements" section.
 - The islands' paths are a glowing, drifting haze that follows the ground, and their colours blend where they cross.
 - Names and signs in the 3D world use a sharper, bolder font.
 - Shopkeepers, guides and stand keepers turn a little toward the nearest player.
+
+## v134 notes
+
+- Achievements and Collectables are one menu now, in the pause menu and the little pause menu, with tabs for crowns, seeds, green coins, scrolls and more.
+- 28 new achievements. Costumes and trails can be earned from them too, not only hats.
+- Controller players can chat: open it from the pause menu and type on the on-screen keys. Several players can type at once.
+- Item houses, 1-Up houses and Lucky Slots are only for the player who walks in, in their own part of the screen. Everyone else plays on.
+- All of these menus fit with 3 to 8 players in split screen and on one shared screen. Level cards stay clear of open menus.
+- Locked levels, houses and paths are grey until they open, with a short scene when they do: the camera goes to the new level and its colour comes back. A locked level still shows its title.
+- Every minigame hut has its own look, matching its game.
+- The maps screen is rebuilt: smooth zoom and drag, clearer names, buttons for touch, double-click to travel.
+- Read-aloud words stay up until the voice has finished, and voices wait their turn instead of talking over each other.
+- Pets in 2D levels have three lanes, as in 3D: flying pets overhead, the rest on the ground, and sea pets swim under the water.
+- The big bushes can be walked through.
+- The inventory key in the lobby opens the full inventory. The little inventory goes through everything you own if you have no favourites.
+- Either stick works on the wheels.
+- Player stacks bounce on mushrooms. Spring Shoes are red in every art style.
+- With PvP on, a ground pound knocks back and stuns players right next to it.
+- In split screen, sounds no longer fade as players move apart, and players in bubbles no longer slow the game at the edge of the screen.
+- A person's text box in 2D no longer flashes up big before it opens.
+- A fix for the ground flashing white while moving.
+- Faster: a level's clock no longer makes the whole HUD draw again ten times a second.
