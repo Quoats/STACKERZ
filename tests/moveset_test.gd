@@ -2779,13 +2779,30 @@ func _props() -> void:
 	if shroom != null:
 		p(0).place(shroom.position + Vector2(0, -200), false)
 		p(0).grounded = false
+		p(0).coyote_t = 0.0
+		p(0).jumps_used = 9  # (no jump of their own: only the mushroom sends them up)
 		press(0, InputFrame.JUMP)
 		var top := 0.0
 		for i in 60:
 			await ticks(1)
 			top = minf(top, p(0).velocity.y)
 		press(0, 0)
-		check(top < -700.0, "landing on a mushroom holding Jump bounces you up (%.0f)" % top)
+		check(top < -1000.0, "landing on a mushroom holding Jump bounces you up (%.0f)" % top)
+		var spot := shroom.position
+		await boot(2)  # (and with someone on your head)
+		await ticks(4)
+		p(0).place(spot + Vector2(0, -200), false)
+		p(0).grounded = false
+		p(0).coyote_t = 0.0
+		p(0).jumps_used = 9  # (no jump of their own: only the mushroom sends them up)
+		Stacking.attach(p(1), p(0), 0.0)
+		press(0, InputFrame.JUMP)
+		top = 0.0
+		for i in 60:
+			await ticks(1)
+			top = minf(top, p(0).velocity.y)
+		press(0, 0)
+		check(top < -1000.0 and p(1).carrier == p(0), "...and so does a stack (%.0f)" % top)
 
 
 ## The emote wheel's dances on the 2D sprites, and what's worn staying on the body at speed.

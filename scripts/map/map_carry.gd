@@ -431,7 +431,7 @@ func _hits(it: Dictionary, players: Array[MapPlayer]) -> bool:
 
 
 ## Mushrooms are springy: come down on a resting one's cap and you bounce up off it (higher holding Jump, as the
-## islands' bounce ground, MapGrounds), and it squashes. The 2D levels' mushrooms do the same (IslandProp, Prop).
+## islands' bounce ground, MapGrounds), and it squashes. A stack bounces by its bottom player, riders and all. The 2D levels' mushrooms do the same (IslandProp, Prop).
 var _mushrooms: Array[Dictionary] = []  # (the mushroom props: the only ones that bounce)
 
 
@@ -453,10 +453,14 @@ func _mushroom_bounce(players: Array[MapPlayer]) -> void:
 			if absf(q.x - a.x) > sz.x * 0.5 + 0.15 or absf(q.z - a.z) > sz.z * 0.5 + 0.15:
 				continue
 			var feet := q.y - MapPlayer.FEET
-			if feet < top - 0.15 or feet > top + 0.3:
+			# (its box is flat and lower than its round cap: met where the cap's drawn, or feet sank into it first)
+			var gs := sz.y / (KINDS.mushroom[1] as Vector3).y
+			var r2 := ((q.x - a.x) * (q.x - a.x) + (q.z - a.z) * (q.z - a.z)) / (MapBuilder.MUSH_R * MapBuilder.MUSH_R * gs * gs)
+			var dome := a.y + (MapBuilder.MUSH_B + MapBuilder.MUSH_H * sqrt(maxf(1.0 - r2, 0.0))) * gs
+			if feet < top - 0.15 or feet > maxf(top + 0.3, dome):
 				continue
 			var p := players[i]
-			if p.out or p.bubble or p.carrier != null or p.carried != null or p.velocity.y > 0.05:
+			if p.out or p.bubble or p.carrier != null or p.velocity.y > 0.05:
 				continue
 			p.bounce(MapGrounds.BOUNCE_HELD if p.input != null and p.input.is_held(InputFrame.JUMP) else MapGrounds.BOUNCE)
 			it.squash = SPRING_SQUASH

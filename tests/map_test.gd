@@ -252,6 +252,7 @@ func _ready() -> void:
 		_swap_fade_tests()
 		await _water_tests()
 		await _carry_tests()
+		await _mushroom_tests()
 	_done()
 
 
@@ -5222,6 +5223,58 @@ func _throw_far(p: MapPlayer, i: int, run := false) -> Array:
 	var at: Vector3 = it.at
 	var predicted: Vector3 = arc[arc.size() - 1] if arc.size() > 1 else Vector3.INF
 	return [Vector2(at.x - from.x, at.z - from.z).length() if flew else 0.0, predicted, at]
+
+
+## Mushrooms on the islands: alone or as a stack, you bounce off the cap where it's drawn.
+func _mushroom_tests() -> void:
+	print("== mushrooms bounce players and stacks")
+	var m := CARRY_MAP.duplicate(true)
+	m.props = [{"type": "mushroom", "cell": [12, 3]}]
+	await _load_water_map(m, 2)
+	await ticks(40)
+	var a: MapPlayer = map_node.players[0]
+	var b: MapPlayer = map_node.players[1]
+	var it: Dictionary = map_node.carry.items[0]
+	var small: Vector3 = it.size
+	for grown: float in [1.0, 2.0]:  # (and as big as they grow on the open islands)
+		it.size = small * grown
+		map_node.carry._grid_dirty = true
+		var at: Vector3 = it.at
+		var cap := at.y + (MapBuilder.MUSH_B + MapBuilder.MUSH_H) * grown
+		for stacked: bool in [false, true]:
+			if stacked:
+				MapStacking.attach(b, a, 0.0)
+			else:
+				b.global_position = Vector3(3.0, 1.0, 11.0)
+			var rise := {}
+			for held: bool in [false, true]:
+				cur[0] = Vector3.ZERO
+				await ticks(2)
+				a.global_position = Vector3(at.x, cap + 2.0 + MapPlayer.FEET, at.z)
+				a.velocity = Vector3.ZERO
+				a.was_on_floor = false
+				a.coyote_t = 0.0
+				a.jumps_used = 9  # (no jump of their own on the way down: only the mushroom sends them up)
+				var low := INF
+				var up := 0.0
+				for i in 80:
+					if i == 6 and held:
+						cur[0] = Vector3(0, 0, InputFrame.JUMP)
+					await ticks(1)
+					low = minf(low, a.global_position.y - MapPlayer.FEET)
+					up = maxf(up, a.velocity.y)
+					if up > 1.0:
+						break
+				rise[held] = up
+				check(up > 5.0 and absf(low - cap) < 0.35 and (not stacked or (b.carrier == a and a.carried == b)),
+					"%s bounces off a mushroom x%d%s, at its cap (up %.1f, feet %.2f under the top)"
+					% ["a stack" if stacked else "a player", int(grown), " holding Jump" if held else "", up, cap - low])
+			check(rise[true] > rise[false], "...higher holding Jump")
+			cur[0] = Vector3.ZERO
+			await ticks(2)
+			if stacked:
+				MapStacking.detach(b, Vector3.ZERO)
+	it.size = small
 
 
 func _carry_tests() -> void:
