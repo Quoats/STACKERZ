@@ -105,7 +105,11 @@ def main():
     ap.add_argument("--publish-web", action="store_true",
                     help="with --web: after the checks pass, put the browser build on GitHub Pages "
                          "(the gh-pages branch of %s: %s)" % ("Quoats/STACKERZ", "https://quoats.github.io/STACKERZ/"))
+    ap.add_argument("--shader-print", action="store_true", help="just what tools/web_shaders.json is compared with")
     args = ap.parse_args()
+    if args.shader_print:
+        print(shader_print())
+        return 0
     version = args.version.replace('"', "'")
     # (the far islands' heights, for the maps as they are now: an island changed since is worked out live, only slower)
     subprocess.run([GODOT, "--headless", "--path", ROOT, "res://tools/far_heights.tscn"], capture_output=True)
@@ -190,6 +194,25 @@ def brand_web(web_dir):
     fresh_updates(web_dir)
 
 
+SHADERS = os.path.join(ROOT, "tools", "web_shaders.json")  # (in tools/: not packed into the game)
+
+
+def shader_print():
+    """What the shader list was made from: every file with a shader in it (tools/record_shaders.js runs this too:
+    python tools/export_beta.py --shader-print)."""
+    h = hashlib.sha256()
+    for d, _, names in sorted(w for top in ("scripts", "shaders") for w in os.walk(os.path.join(ROOT, top))):
+        for n in sorted(names):
+            if n.endswith((".gd", ".gdshader", ".gdshaderinc")):
+                t = open(os.path.join(d, n), "rb").read().replace(b"\r\n", b"\n")
+                if n.endswith(".gd"):  # (just the lines of a script's shaders, near enough: the ones that end in ;)
+                    if b"shader_type" not in t:
+                        continue
+                    t = b"\n".join(l for l in t.split(b"\n") if l.rstrip().endswith((b";", b"{", b"}")))
+                h.update(t)
+    return h.hexdigest()
+
+
 def fresh_updates(web_dir):
     """A new release takes over at once. Godot's offline service worker serves its cached copy
     first and only swaps in a new build once every tab using the old one is closed - and the
@@ -243,13 +266,22 @@ def fresh_updates(web_dir):
            "else{go_on();bar();}}).catch(function(){go_on();});}"
            "check();document.addEventListener('visibilitychange',function(){if(!document.hidden)check();});"
            "setInterval(check,300000);})();</script>")
+    # the shaders the engine will ask for, built in the background first (tools/web_shaders.js)
+    import shutil
+    shutil.copy(SHADERS, os.path.join(web_dir, "web_shaders.json"))
+    js += "<script>" + open(os.path.join(ROOT, "tools", "web_shaders.js"), encoding="utf-8").read() + "</script>"
+    if shader_print() != open(SHADERS + ".print").read().strip():
+        print("    NOTE: shaders changed since tools/web_shaders.json was made: run tools/record_shaders.js again (see its top)")
     assert "</head>" in h
     h = h.replace("</head>", js + "</head>", 1)
     # (the engine starts once that check says this copy is the newest, or it timed out)
     start_old = "\t\tsetStatusMode('progress');\n\t\tengine.startGame({"
     end_old = "\t\t}, displayFailureNotice);\n\t}\n}());"
     assert h.count(start_old) == 1 and h.count(end_old) == 1, "Godot's web shell changed: update fresh_updates()"
-    h = h.replace(start_old, "\t\tsetStatusMode('progress');\n\t\t(window.__szReady || Promise.resolve()).then(() => engine.startGame({", 1)
+    h = h.replace(start_old, "\t\tsetStatusMode('progress');\n"
+                  "\t\tconst begin = engine.start;\n"
+                  "\t\tengine.start = (...a) => window.__szShaders.then(() => begin.apply(engine, a));\n"
+                  "\t\t(window.__szReady || Promise.resolve()).then(() => engine.startGame({", 1)
     h = h.replace(end_old, "\t\t}, displayFailureNotice));\n\t}\n}());", 1)
     open(html, "w", encoding="utf-8").write(h)
 

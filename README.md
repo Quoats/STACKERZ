@@ -1725,6 +1725,22 @@ Settings).
   title builds only the island it shows (the next one when it switches, the last one taken down), and its menu,
   sky and island each get a first frame of their own. `?hitch` on the address prints `BOOT` steps (ms from the
   engine's start) and every slow frame.
+- **Shaders built ahead, off the page** (`tools/web_shaders.js`, put in the page by `export_beta.py`): on a computer
+  with a Chromium browser, a worker with a WebGL context of its own builds the shaders in the background, from a list
+  of every one the game uses (`tools/web_shaders.json`); the engine then gets each from the browser's cache. The
+  engine waits for the ones it starts with (they're built while it downloads, 25 s at most), and the loading screen
+  for the ones its island or level draws (`Loading._shaders_coming`, 90 s at most), the page answering all along.
+  In batches of 120: Chrome only keeps about the last 300 built, and an island asks for nearly 400. The picked
+  island's first batch is built while the title and lobby are up (`Loading.build_ahead`), and nothing is while the
+  engine's busy or a game's on: its own work waits behind it.
+  `?noshaders` turns it off, to compare. After changing shaders or materials (the export prints a NOTE) make the list
+  again: `python tools/web_bench.py --scene=res://tests/shader_tour.tscn`, then `node tools/record_shaders.js`
+  (about 15 minutes). An out of date list is safe: a shader that's not in it is built the old way.
+- **Nothing 3D drawn before the warming** (`Loading._hold`): a new scene used to be drawn whole in the frame it went
+  in, before `ShaderWarm.build` hid its things: 34 s in one frame on an island in a fresh browser.
+- **The title in a browser** is the video or, till that plays, a plain sky: never the live islands (it used to build
+  them after 5 s without a picture, which froze the page on a slow connection).
+- **Ctrl + wheel** doesn't zoom the page: Ctrl is ground pound and the wheel the camera's zoom.
 - **No instance uniforms on many things**: WebGL has room for only a few thousand, and a map full of models
   ran out (garbage values: dark, flickering model-to-billboard dissolves). A model's dissolve (`swap_k`) is a
   plain uniform: it shares its look's materials while whole and has copies of its own only while part way

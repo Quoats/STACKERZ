@@ -72,15 +72,14 @@ var _stage: Array = []  # the shown island's things still to come into view (Sha
 ## Made by tools/record_title_video.py (only when asked: it takes a while). A PC draws the islands live.
 const CAP_SECONDS := 7.5      # (tools: each island's stretch of the video, recorded by ?titlecap)
 const CAP_FPS := 24
-const VIDEO_WAIT := 5.0       # (no picture by then - no file, a blocked video: the islands live after all)
 var _video_on := false        # the page's video is wanted
 var _video_shown := false     # ...and playing
-var _video_t := 0.0
 var _cap := false
 var _hold := 0
 
 func _ready() -> void:
-	var scene := _scene_arg()
+	var scene := _scene_arg() if not _arg_done else ""
+	_arg_done = true
 	if scene != "":
 		Loading.go(scene)
 		return
@@ -99,6 +98,7 @@ func _ready() -> void:
 		_build_ui()
 		_start_video()
 		HitchLog.mark("title: video asked for")
+		Loading.build_ahead(Session.map_path)
 		return
 	_build_live()
 
@@ -143,7 +143,7 @@ func _start_video() -> void:
 	JavaScriptBridge.eval("""(function(){var v=document.getElementById('stz_title');if(!v){v=document.createElement('video');
 		v.id='stz_title';v.muted=true;v.loop=true;v.autoplay=true;v.playsInline=true;v.setAttribute('playsinline','');
 		v.setAttribute('muted','');v.preload='auto';v.src='title.mp4';
-		v.style.cssText='position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;pointer-events:none;background:#000';
+		v.style.cssText='position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;pointer-events:none;background:linear-gradient(#2f7fd6,#1c3f86 55%,#14285c)';
 		document.body.insertBefore(v,document.body.firstChild);}var p=v.play();if(p&&p.catch)p.catch(function(){});})();""", true)
 
 
@@ -164,16 +164,12 @@ func _stop_video() -> void:
 	JavaScriptBridge.eval("(function(){var v=document.getElementById('stz_title');if(v){v.pause();v.removeAttribute('src');v.load();v.remove();}})();", true)
 
 
-func _video_tick(delta: float) -> void:
+func _video_tick() -> void:
 	if not _video_on or _video_shown:
 		return
-	_video_t += delta
-	if _video_playing():
-		_video_shown = true
+	if _video_playing():  # (till then - a slow connection, no file - a plain sky's behind the menu. Never the live
+		_video_shown = true  # islands instead: building those stopped the page for seconds at a time)
 		HitchLog.mark("title: video playing")
-	elif _video_t > VIDEO_WAIT:
-		_stop_video()  # (no video: the islands live, as a PC has them)
-		_build_live()
 
 
 func _exit_tree() -> void:
@@ -229,6 +225,8 @@ func _warm_up_shaders() -> void:
 
 ## `-- --scene=res://...` starts in that scene. Exported release builds don't take a
 ## scene path on the command line, so the exported test build runs its tests this way.
+static var _arg_done := false  # (once: coming back to the title later is the title)
+
 static func _scene_arg() -> String:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--scene=") and ResourceLoader.exists(arg.get_slice("=", 1)):
@@ -482,7 +480,7 @@ func _letter_top(i: int) -> Vector2:
 
 func _process(delta: float) -> void:
 	_update_screen_layout()
-	_video_tick(delta)
+	_video_tick()
 	_poll_wii()
 	_t += delta
 	_map_t += delta
@@ -493,7 +491,7 @@ func _process(delta: float) -> void:
 		_hold -= 1
 	else:
 		ShaderWarm.reveal(_stage)
-		var scenery := camera != null or _video_shown
+		var scenery := camera != null or _video_shown or _video_on and _t > 3.0
 		if not _dropping and _stage.is_empty() and scenery and not _letters.is_empty() and not Loading.busy() and not _cap:
 			_start_drops()
 	_animate_logo(delta)
@@ -758,8 +756,17 @@ static func _vignette() -> GradientTexture2D:
 
 ## The game's blessing: a small gold cross and the words, quiet in the corner, and a verse under them.
 ## Bottom left, its last line just over the screen's edge, however many lines it wraps to.
+var _blessing_wide := 0.0
+
 func _place_blessing() -> void:
 	var h := get_viewport().get_visible_rect().size.y if is_inside_tree() else _screen_size.y
+	var wide := clampf(_screen_size.x * 0.5 - 270.0, 320.0, 760.0)  # (clear of PRESS START and the players line)
+	if _blessing_wide != wide:
+		_blessing_wide = wide
+		for l in _blessing.get_children():
+			if l is Label:
+				(l as Label).custom_minimum_size.x = wide
+		_blessing.size = Vector2(wide, 0.0)
 	_blessing.position = Vector2(20.0, h - _blessing.size.y - 12.0)
 
 
@@ -789,17 +796,14 @@ func _make_blessing() -> Control:
 		var xmas := Hud.make_label(22, Color(1.0, 0.85, 0.45, 0.9))
 		xmas.text = "Merry Christmas! Jesus is born.  \"%s\"  - %s" % MapFaith.BORN
 		xmas.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		xmas.custom_minimum_size.x = 760.0
 		col.add_child(xmas)
 		col.move_child(xmas, 0)
 	var verse := Hud.make_label(18, Color(1.0, 0.95, 0.8, 0.55))
 	verse.text = "\"May the LORD bless you and protect you.\"  - Numbers 6:24\nToday: " + Scripture.line(Scripture.of_the_day())
 	verse.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	verse.custom_minimum_size.x = 760.0
 	col.add_child(verse)
 	var notice := Hud.make_label(11, Color(1.0, 0.95, 0.8, 0.4))
 	notice.text = Scripture.NOTICE
 	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	notice.custom_minimum_size.x = 760.0
 	col.add_child(notice)
 	return col

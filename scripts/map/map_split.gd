@@ -303,7 +303,7 @@ func _show(size: Vector2) -> void:
 		var pic: TextureRect = _views[i][2]
 		var shown := i < cells.size()
 		pic.visible = shown
-		var mode := SubViewport.UPDATE_ALWAYS if shown and not InputHub.map_open else SubViewport.UPDATE_DISABLED
+		var mode := SubViewport.UPDATE_ALWAYS if shown and not InputHub.map_open and not Loading.holding_3d() else SubViewport.UPDATE_DISABLED
 		if vp.render_target_update_mode != mode:
 			vp.render_target_update_mode = mode
 		if not shown:

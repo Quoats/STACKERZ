@@ -22,6 +22,13 @@ var _phase := 0      # 0 idle, 1 showing (a frame or two to draw it), 2 loading,
 ## The loading screen is up (a stutter behind it isn't one anybody sees).
 func busy() -> bool:
 	return _phase != 0
+
+
+## The new scene's 3D isn't to be drawn yet, on the screen or in a splitscreen window (_hold).
+func holding_3d() -> bool:
+	return _held_3d
+
+
 var _frames := 0
 var _fade := 0.0
 var _threaded := false
@@ -30,6 +37,7 @@ var _verse: Label    # a verse from the Bible under the bar, a new one each load
 var _told := false   # this round's scene has said it's loaded (Net.round_loaded)
 var _warm: Node3D    # one of everything the new scene can show, drawn behind the screen (ShaderWarm)
 var _warm_left := 0
+var _held_3d := false
 
 
 func _ready() -> void:
@@ -97,6 +105,7 @@ func go(path: String) -> void:
 		_tell_soon()
 		return
 	_path = path
+	build_ahead("")
 	HitchLog.note("loading " + path.get_file())
 	if OS.has_feature("web"):  # (a browser: the last scene's sprite sheets let go, not kept for later - a phone's
 		Art._frames.clear()     # video memory filled up with every stage's sheets: "WebGL context lost")
@@ -137,8 +146,16 @@ func _process(delta: float) -> void:
 				get_tree().change_scene_to_file(_path)
 				_hold()
 		3:  # the new scene's first frames (its shaders compiling) stay hidden
+			if _frames > 0 and (_held_3d or _warm != null) and _shaders_coming():
+				_bar.value = minf(_bar.value + delta * 0.4, 97.0)
+				return
+			if _frames > 0 and _held_3d:
+				get_tree().root.disable_3d = false
+				_held_3d = false
 			_frames += 1
 			if _frames == 1:
+				# (before the wait for its shaders: the scene's things are hidden as they came, in the order the
+				# list's in - left alone a while, the far ones turn into their billboards)
 				_warm = ShaderWarm.build(get_tree().current_scene)
 				_warm_left = WARM_FRAMES if _warm != null else 0
 			elif _warm != null and not ShaderWarm.step(_warm):
@@ -164,8 +181,45 @@ func _process(delta: float) -> void:
 			if _fade >= FADE:
 				_root.visible = false
 				_phase = 0
+				if _path.get_file() in ["lobby.tscn", "title.tscn"]:
+					build_ahead(Session.map_path)
 				HitchLog.note("screen off")
 				HitchLog.mark("loading screen off")
+
+
+## A browser: the shaders the scene at `path` draws are built while there's nothing else to do ("": stop, the engine's
+## busy).
+func build_ahead(path: String) -> void:
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.__szIdle && __szIdle('%s')" % path.get_file().get_basename(), true)
+
+
+## A browser: are this scene's shaders still being built in the background (tools/web_shaders.js)? The loading screen
+## waits for them, the page answering meanwhile, rather than building them itself, the page standing still for each.
+## In batches (a browser only keeps so many): one before anything 3D is drawn, the next when ShaderWarm's got through it.
+const MOST_WAIT := 90.0
+var _asked := false
+var _asked_ms := 0
+var _batches := false
+
+func _shaders_coming() -> bool:
+	if not _asked:
+		_asked = true
+		_asked_ms = Time.get_ticks_msec()
+		var path := Session.map_path if _path.ends_with("map.tscn") else ""
+		var scene := get_tree().current_scene
+		if scene is World:
+			path = (scene as World).level_key
+		var ok: Variant = JavaScriptBridge.eval("window.__szWant ? __szWant('%s') : 0" % path.get_file().get_basename(), true) if path != "" else 0
+		_batches = ok != null and int(ok) == 1
+	if not _batches:
+		return false
+	if Time.get_ticks_msec() - _asked_ms > MOST_WAIT * 1000.0:
+		build_ahead("")
+		_batches = false
+		return false
+	var left: Variant = JavaScriptBridge.eval("__szLeft()" if _held_3d else "__szMore()", true)
+	return left != null and int(left) > 0
 
 
 ## Online: this machine's round is in and drawn - tell the host (it says go once everyone's is).
@@ -182,10 +236,17 @@ func _tell_soon() -> void:
 			return
 
 
+## The scene goes in at the end of this frame and is drawn in it, before ShaderWarm.build can hide its things and bring
+## them back a few at a time: that one frame built nearly every shader an island has (34 seconds in a browser that had
+## never run the game: Chrome's "Page unresponsive"). So nothing 3D is drawn till then.
 func _hold() -> void:
+	if ShaderWarm.wanted() and not get_tree().root.disable_3d:
+		get_tree().root.disable_3d = true
+		_held_3d = true
 	HitchLog.note("scene in")
 	_waiting.visible = false
 	_told = false
+	_asked = false
 	_phase = 3
 	_frames = 0
 	_bar.value = 90.0
