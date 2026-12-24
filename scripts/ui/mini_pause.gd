@@ -112,7 +112,7 @@ func arrange() -> void:
 		return
 	var split: Variant = host.get("split")
 	for m in live:
-		m.part = host.view_rect(m.slot) if split is MapSplit and split.active and split.sites.size() > 1 else Rect2()
+		m.part = host.view_rect(m.slot) if split is MapSplit and split.active else Rect2()
 	var screen: Vector2 = host.hud.mini_screen()
 	var f := 1.0
 	var lefts: Array[float] = []

@@ -648,6 +648,8 @@ func _map_round(m: Node, slot: int, t: int) -> Vector3:
 					return Vector3(0, 0, InputFrame.BACK)
 			if slot != 0:  # (the guest's camera is turned right round: left on the stick walks them east)
 				m.cam_yaw = PI
+				if m.split.active and slot != 1:  # (P3's own window: turned the same)
+					m._turn(slot, wrapf(PI - m.yaw_of(slot), -PI, PI))
 				if t < FAST_TRAVEL_AT - 20 and m.players[slot].global_position.x < 17.0:
 					var row: float = m.map.cell_top(Vector2i(8, 5 if slot == 1 else 3)).z  # (east along the rows with the seed, P2's, and the crown, P3's, at their ends)
 					var dz: float = row - m.players[slot].global_position.z

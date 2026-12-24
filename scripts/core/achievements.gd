@@ -360,7 +360,10 @@ func _process(delta: float) -> void:
 		var out := clampf((k - (POPUP_TIME - 0.35)) / 0.35, 0.0, 1.0)
 		var view := DisplayLayout.viewport_size(self)
 		# its resting place: the bottom-right corner, moved clear of the HUD (hint bars, player cards)
-		var rest := UiDodge.place(_card, Vector2(view.x - _card.size.x - 24, view.y - _card.size.y - 24), _card.size)
+		var want := Vector2(view.x - _card.size.x - 24, view.y - _card.size.y - 24)
+		if UiDodge.calm != Vector2.INF:  # (splitscreen: on the line between the windows, over nobody)
+			want = UiDodge.calm - Vector2(_card.size.x + 24, _card.size.y * 0.5)
+		var rest := UiDodge.place(_card, want, _card.size)
 		_card.position = Vector2(rest.x, lerpf(view.y, rest.y, slide * (1.0 - out)))
 		if k > POPUP_TIME:
 			_card.queue_free()

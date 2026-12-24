@@ -12,8 +12,9 @@ const FLIGHT := Vector2(0.32, 1.1)  # the flight time's range (s)
 const LEAD := 0.6                 # how much of a moving target's run it leads
 
 
-## Who a throw by `p` from `from` would lock on to: {mid, vel, enemy | player}, or {} (`skip`: the one being thrown).
-static func target(p: Player, from: Vector2, skip: Player = null) -> Dictionary:
+## Who a throw by `p` from `from` would lock on to: {mid, vel, enemy | player}, or {} (`skip`: the one being thrown;
+## `seen`: only what's in a straight line of sight, for a shot that flies at it).
+static func target(p: Player, from: Vector2, skip: Player = null, seen := false) -> Dictionary:
 	var w := p.world
 	if w == null or (p.input != null and p.input.move_y < -0.5):  # (holding up: the high throw)
 		return {}
@@ -27,7 +28,7 @@ static func target(p: Player, from: Vector2, skip: Player = null) -> Dictionary:
 		if d.x * p.facing <= 8.0 or absf(d.y) > HIGH:
 			continue
 		var dist := d.length()
-		if dist < best:
+		if dist < best and (not seen or clear(w, from, mid)):
 			best = dist
 			out = {mid = mid, vel = Vector2.ZERO, enemy = e}
 	if bool(Session.rule("pvp")):
@@ -41,10 +42,19 @@ static func target(p: Player, from: Vector2, skip: Player = null) -> Dictionary:
 			if d.x * p.facing <= 8.0 or absf(d.y) > HIGH:
 				continue
 			var dist := d.length()
-			if dist < best:
+			if dist < best and (not seen or clear(w, from, mid)):
 				best = dist
 				out = {mid = mid, vel = q.velocity, player = q}
 	return out
+
+
+## Nothing solid in a straight line between these two?
+static func clear(w: World, from: Vector2, to: Vector2) -> bool:
+	var n := ceili(from.distance_to(to) / 16.0)
+	for i in range(1, n):
+		if w.level.is_solid_cell(Level.cell_of(from + (to - from) * (float(i) / n))):
+			return false
+	return true
 
 
 ## The launch that lands on `aim`'s middle from `from` under gravity `g`, as the sim steps a throw (velocity

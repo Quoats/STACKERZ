@@ -52,6 +52,8 @@ func _draw() -> void:
 			var aim := Aim2D.target(p, p.position + Vector2(0, -80.0))
 			_draw_dots(p.held_prop.call("throw_path", MAX_TIME), Session.look_color(p.color), aim.is_empty())  # (the thrower's colour)
 			_draw_lock(aim)
+		elif p.weapon() == "fire_flower" and p.mount == "" and p.carried == null:
+			_draw_lock(Aim2D.target(p, p.position + Player.FIRE_HAND * Vector2(p.facing, 1.0), null, true))
 		elif world.minigame != null:
 			var ball := _ball_of(p)
 			if ball != null:

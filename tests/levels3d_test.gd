@@ -161,11 +161,11 @@ func _race() -> void:
 	var a: MapPlayer = sec.players[0]
 	var b: MapPlayer = sec.players[1]
 	var home := b.global_position
-	b.global_position = a.global_position + Vector3(40.0, 0.0, 0.0)  # (far apart on one machine: splitscreen)
+	b.global_position = a.global_position + Vector3(40.0, 0.0, 0.0)  # (on one machine: splitscreen)
 	for i in 3:
 		await get_tree().process_frame
 	var sp: MapSplit = sec.split
-	check(sp.active and sp.sites.size() == 2, "a 3D level's part: two players far apart split the screen")
+	check(sp.active and sp.cells.size() == 2, "a 3D level's part: two players have a window each")
 	b.global_position = home
 	sec.reach_goal(b)
 	check(world.minigame.finish == [b.slot] and float(world.minigame.scores.get(b.slot, 0.0)) == Minigame.RACE_POINTS[0] and b.out,

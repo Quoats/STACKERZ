@@ -940,21 +940,10 @@ func _card_compasses(on: bool, dt: float) -> void:
 					cam = split.camera_of(i)
 		var r := chip.get_global_rect()
 		c.set_small(clampf(r.size.x - 16.0, 140.0, 320.0), CARD_COMPASS_H)
-		# flush on top of the card, its pins above it (flipped) - or under it, pins below, where the top would cross
-		# into another player's part of the screen (or off it)
+		# flush on top of the card, its pins above it (flipped) - or in the top row of windows under it, pins below
 		var tall := c.high + c.lane
 		var x0 := r.get_center().x - c.wide * 0.5
-		var vi := split.view_at(r.get_center()) if split != null and split.active else 0
-		var fits := func(y: float) -> bool:
-			if y < 0.0 or y + tall > view.y:
-				return false
-			if split == null or not split.active:
-				return true
-			for pt: Vector2 in [Vector2(x0, y), Vector2(x0 + c.wide, y), Vector2(x0, y + tall), Vector2(x0 + c.wide, y + tall)]:
-				if split.view_at(pt) != vi:
-					return false
-			return true
-		var up: bool = fits.call(r.position.y - tall) or not fits.call(r.end.y)
+		var up := r.get_center().y > view.y * 0.5
 		c.flip = up
 		c.position = Vector2(x0, r.position.y - tall if up else r.end.y).round()
 		var shown := on and chip.is_visible_in_tree() and cam != null and is_instance_valid(cam)
@@ -1011,56 +1000,40 @@ func _place_hints() -> void:
 		var was := float(plate.get_meta(&"lift", 0.0))
 		var bottom := plate.get_global_rect().end.y + was  # (where it sits unlifted)
 		var lift := maxf(bottom - top + 6.0, 0.0) if top < INF else 0.0
+		# (splitscreen: small enough to stay in the one window it's over; too small to read like that, it goes where
+		# the two rows of windows meet, left of the minimap, instead)
+		var k := 1.0
+		if not hud.windows.is_empty():
+			var box: Rect2 = hud.windows[-1]
+			if plate == _hint_plate:
+				for w: Rect2 in hud.windows:
+					if w.position.x < 1.0 and w.end.y > view.y - 1.0:
+						box = w
+			k = minf((box.size.x - 24.0) / maxf(plate.size.x, 1.0), 1.0)
+			if k < 0.7 and hud.windows.size() > 3:
+				var left := hud.centre.position.x if hud.centre.has_area() else view.x * 0.5
+				k = minf((left - 28.0) / maxf(plate.size.x, 1.0), 1.0)
+				lift = bottom - (view.y * 0.5 + plate.size.y * k * 0.5)
+		if not is_equal_approx(plate.scale.x, k):
+			plate.pivot_offset = Vector2(plate.size.x if plate == _travel_plate else 0.0, plate.size.y)
+			plate.scale = Vector2(k, k)
 		if absf(lift - was) > 0.5:
 			plate.set_meta(&"lift", lift)
 			plate.offset_top = -38.0 - lift
 			plate.offset_bottom = -8.0 - lift
 	_hint_lift = float(_hint_plate.get_meta(&"lift", 0.0)) if _hint_plate != null else 0.0
+	hud.centre = minimap_rect()
+	# what else floating cards and popups keep off: the small compasses, the minimap, the notices
+	UiDodge.more = _card_compass_rects()
+	for r: Rect2 in [hud.centre, hud.notices_rect()]:
+		if r.has_area():
+			UiDodge.more.append(r)
+	UiDodge.calm = Vector2(view.x, view.y * 0.5) if hud.windows.size() > 2 else Vector2.INF
 
 
-## Where the minimap goes in splitscreen: where the views meet - of the corners where three or more views' borders
-## run together, the one nearest the middle of the screen (two views: the middle of their border). Null with one view.
+## Where the minimap goes in splitscreen: the middle of the screen, where the windows meet. Null with one view.
 func _minimap_spot() -> Variant:
-	if split == null or not split.active:
-		return null
-	var view := get_viewport().get_visible_rect().size
-	var mid := view * 0.5
-	var ss := split.sites
-	if ss.size() < 3:
-		return mid
-	var corners: Array = []
-	for i in ss.size():
-		for j in range(i + 1, ss.size()):
-			for k in range(j + 1, ss.size()):
-				var a := ss[i]
-				var b := ss[j]
-				var d := ss[k]
-				var den := 2.0 * (a.x * (b.y - d.y) + b.x * (d.y - a.y) + d.x * (a.y - b.y))
-				if absf(den) < 1.0:
-					continue
-				var c := Vector2((a.length_squared() * (b.y - d.y) + b.length_squared() * (d.y - a.y) + d.length_squared() * (a.y - b.y)) / den,
-					(a.length_squared() * (d.x - b.x) + b.length_squared() * (a.x - d.x) + d.length_squared() * (b.x - a.x)) / den)
-				if c.x < view.x * 0.15 or c.x > view.x * 0.85 or c.y < view.y * 0.15 or c.y > view.y * 0.85:
-					continue
-				var r := c.distance_to(a) - 0.5
-				if ss.size() > 3 and Array(ss).any(func(o: Vector2) -> bool: return o.distance_to(c) < r):
-					continue  # (another view's spot is nearer: not a corner of these three)
-				corners.append(c)
-	if corners.is_empty():
-		return mid
-	var near := INF
-	for c: Vector2 in corners:
-		near = minf(near, c.distance_to(mid))
-	var tied := corners.filter(func(c: Vector2) -> bool: return c.distance_to(mid) < near + 4.0)
-	var avg := Vector2.ZERO
-	for c: Vector2 in tied:
-		avg += c
-	avg /= tied.size()
-	var ds: Array = Array(ss).map(func(o: Vector2) -> float: return o.distance_to(avg))
-	ds.sort()
-	if tied.size() > 1 and ds[1] - ds[0] < 4.0:  # (two corners as near as each other, a border between them: its middle)
-		return avg
-	return tied[0]
+	return get_viewport().get_visible_rect().size * 0.5 if split != null and split.active else null
 
 
 ## This machine's views this frame, [camera, its frustum planes] each (the split's parts too): what MapPlayer looks at
@@ -1074,7 +1047,7 @@ func view_cameras() -> Array:
 		return _views
 	_views_frame = f
 	_views = []
-	var n := split.sites.size() if split != null and split.active else 1
+	var n := split.cells.size() if split != null and split.active else 1
 	for i in n:
 		var c: Camera3D = split.camera_of(i) if split != null else camera
 		if c != null and is_instance_valid(c) and c.is_inside_tree() and not _views.any(func(v: Array) -> bool: return v[0] == c):
@@ -1426,6 +1399,8 @@ func _lockstep_ready() -> bool:
 
 func _exit_tree() -> void:
 	Styles.swap_eyes = PackedVector3Array()
+	UiDodge.more.clear()
+	UiDodge.calm = Vector2.INF
 	MapPlayer.weapon_hook = Callable()  # (static: nothing may still point into this map once it's gone)
 	MapPlayer.water_hook = Callable()
 	if MapCave.current == cave:
@@ -1531,7 +1506,7 @@ func _stick_camera(dt: float) -> void:
 		return
 	var turners := cam_slots()
 	for p in players:  # (splitscreen: anyone with a view of their own turns it, whatever the camera setting)
-		if split != null and split.owns_view(p.slot) and not turners.has(p.slot) and _is_mine(p.slot) 				and not BotBrain.is_bot(int(_devices.get(p.slot, 0))):
+		if split != null and split.owns_view(p.slot) and not turners.has(p.slot) and _is_mine(p.slot) and not BotBrain.is_bot(int(_devices.get(p.slot, 0))):
 			turners.append(p.slot)
 	for slot in turners:
 		var d := int(_devices.get(slot, -1))
@@ -1555,9 +1530,9 @@ func _turn(slot: int, d: float) -> void:
 
 ## `slot` tilts the camera up or down by `d`: their own view in splitscreen (MapSplit.tilt), else the map camera.
 func _tilt(slot, d: float) -> void:
-	if split != null and slot >= 0 and split.tilt(slot, d, PITCH_MIN, PITCH_MAX):
-		return
 	var low := LOOK_UP_MIN if game == null or game.open else PITCH_MIN
+	if split != null and slot >= 0 and split.tilt(slot, d, low, PITCH_MAX):
+		return
 	cam_pitch = clampf(cam_pitch + d, low, PITCH_MAX)
 
 
@@ -3034,14 +3009,6 @@ func _update_camera(dt: float, snap: bool) -> void:
 		box = box.expand(p.global_position)
 	var spread := maxf(box.size.x, box.size.z * 1.4)
 	var target := box.get_center()
-	var split_on := _split_time()
-	var split_who := _split_framed(framed)
-	var split_groups: Array = split.regroup(split_who) if split != null and split_on and split_who.size() > 1 else []
-	if split_groups.size() > 1:  # (splitscreen: the camera stops pulling back early - the split takes over - but
-		var widest := 0.0          #  still fits the widest group)
-		for g: Array in split_groups:
-			widest = maxf(widest, MapSplit.spread_of(g))
-		spread = maxf(minf(spread, SPLIT_SPREAD), widest)
 	var dist := clampf(21.0 + spread * 0.6, 21.0, 42.0)
 	if not is_nan(course_yaw):  # the course camera: closer, lower, a little ahead of the group
 		_course_camera(dt, snap)
@@ -3151,15 +3118,18 @@ func _update_camera(dt: float, snap: bool) -> void:
 		camera.rotate_object_local(Vector3.RIGHT, gaze)
 	for p: MapPlayer in players:  # (drawn in to them: the figures right by the lens out of the way)
 		if is_instance_valid(p):
-			p.cam_hide = sky > 0.5 and p.global_position.distance_to(cam_at) < SKY_HIDE
+			p.cam_hide = sky > 0.5 and (split == null or not split.active) and p.global_position.distance_to(cam_at) < SKY_HIDE
 	var seen: Array[Vector3] = []  # (and trees and rocks in the way thinned, for each one it follows)
 	for p: MapPlayer in framed:
 		seen.append(p.global_position + Vector3(0, 0.7, 0))
 	if not show_view.is_empty():
 		seen.append(at + Vector3(0, 0.5, 0))
-	MapBuilder.see_from(cam_at, seen)
+	var from := PackedVector3Array()
+	from.resize(seen.size())
+	from.fill(cam_at)
+	MapBuilder.see_from(from, PackedVector3Array(seen))
 	if split != null:
-		split.update(split_groups, split_on, dt)
+		split.update(_split_people(), _split_time(), dt)
 
 
 ## Splitscreen's time: an island, a level's 3D part, an open party arena - nothing else holding the camera.
@@ -3167,23 +3137,40 @@ func _split_time() -> bool:
 	return (game == null or game.open or game.mode == "race") and _opening_t <= 0.0 and _beam == Beam.NONE and not _leaving
 
 
-## Who splitscreen splits for: this machine's own people. (A party game's camera frames everyone, bots and the
-## other machines' players too; its views are only for the ones on this screen.)
-func _split_framed(framed: Array[MapPlayer]) -> Array[MapPlayer]:
-	if game == null:
-		if split == null or not split.active:
-			return framed
-		var keep := framed.duplicate()  # (split already: someone bubbled keeps their view - it drifts to a friend and
-		for p in players:                #  joins theirs, rather than the screen snapping to one and back on the pop)
-			if p.bubble and not p.out and not keep.has(p) and (lockstep == null or _is_mine(p.slot)) \
-					and not BotBrain.is_bot(int(_devices.get(p.slot, 0))):
-				keep.append(p)
-		return keep
-	var out: Array[MapPlayer] = []
-	for p in framed:
-		if (lockstep == null or _is_mine(p.slot)) and not p.bubble and not BotBrain.is_bot(int(_devices.get(p.slot, 0))):
-			out.append(p)
-	return out
+## Who splitscreen gives a window: this machine's own people, never bots - out of the game for now or not, so nobody's
+## window comes and goes with a bubble or a knock-out.
+func _split_people() -> Array[MapPlayer]:
+	return players.filter(func(p: MapPlayer) -> bool:
+		return is_instance_valid(p) and _is_mine(p.slot) and not BotBrain.is_bot(int(_devices.get(p.slot, 0))))
+
+
+## Splitscreen: who a window with these players in follows: them, or if they're all out, the first one still in.
+func watched(g: Array) -> Array:
+	var here := g.filter(func(p: MapPlayer) -> bool: return not p.out)
+	if not here.is_empty():
+		return here
+	for p in players:
+		if not p.out:
+			return [p]
+	return g
+
+
+## Splitscreen: where a window's camera aims and how far off it is for someone at `at` (`spread`: how far apart
+## those in it are) looking `yaw` round: [target, distance, up the lava's tower]. As _update_camera's, for one.
+func view_aim(at: Vector3, spread: float, yaw: float) -> Array:
+	if game != null and game.open and game.tower_view(at.y):
+		return [Vector3(game.tower_mid_x(), at.y, at.z), 30.0, true]
+	if is_nan(course_yaw):
+		return [at, clampf(21.0 + spread * 0.6, 21.0, 42.0), false]
+	var lean := 0.0
+	var fight := arenas.fighting() if arenas != null else null
+	if fight != null and Vector2(fight.at.x - at.x, fight.at.z - at.z).length() < 40.0:  # (a boss fight: leaning toward the boss)
+		var to := Vector3(fight.at.x, at.y, fight.at.z) - at
+		at += to * 0.28 + Vector3.UP * clampf(fight.at.y - at.y, 0.0, 8.0) * 0.3
+		lean = Vector2(to.x, to.z).length() * 0.6
+	else:
+		at += Vector3(-sin(yaw), 0.0, -cos(yaw)) * COURSE_AHEAD_SOLO
+	return [at, clampf(18.0 + spread * 0.75 + lean, 18.0, 38.0), false]
 
 
 ## The course camera's height, so that it isn't down in the ground and the group isn't hidden behind a hill
@@ -3220,12 +3207,11 @@ var _card_compass := {}     # slot -> its small compass over the player's card (
 const CARD_COMPASS_H := 30.0
 var _crown_label: Label  # the tally's crown count (an island crown found bumps it)
 var minimap: MapMinimap   # the live minimap (top right; where the views meet in splitscreen)
-var split: MapSplit       # splitscreen for this machine's players far apart (an island)
+var split: MapSplit       # splitscreen: a window each for this machine's players
 var underwater: MapUnderwater  # presentation: the underwater look for each view whose camera is under the water
 var water_fx: MapWaterFx  # presentation: splashes and wakes on the water
 var lenses: MapLens       # the players the camera isn't showing, in lenses at the screen's edge
 const TOWER_PITCH := deg_to_rad(12.0)  # (the lava's tower: the camera low and side-on)
-const SPLIT_SPREAD := 30.0  # (splitscreen: the camera pulls back for a spread up to this - well out - then splits instead)
 var _area := ""
 var _area_t := 0.0
 
@@ -3841,7 +3827,7 @@ func view_rect(slot: int) -> Rect2:
 	var size := get_viewport().get_visible_rect().size
 	if split == null or not split.active:
 		return Rect2(Vector2.ZERO, size)
-	return MapSplit.cell(split.sites.size(), split.part_of(slot), size)
+	return split.cells[split.part_of(slot)]
 
 
 func view_mates(slot: int) -> Array:

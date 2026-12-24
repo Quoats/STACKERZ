@@ -9,7 +9,8 @@ class_name MapMinimap extends Control
 ## (the middle of the screen; three views: their meeting point). Presentation only: it reads the map, the players and
 ## this machine's camera, never the game.
 
-const R := 118.0          # the window's radius (screen pixels)
+const R := 118.0          # the window's radius (screen pixels)...
+var rad := R              # ...and what it is now: smaller where many windows meet (_place)
 const RIM := 9.0
 const NEAR := 24.0        # cells from the middle to the rim with one view
 const FAR := 70.0         # the most it zooms out to frame everyone in splitscreen
@@ -33,7 +34,7 @@ func _init(world_map: Node) -> void:
 	name = "Minimap"
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	size = Vector2.ONE * (R + RIM) * 2.0
+	size = Vector2.ONE * (rad + RIM) * 2.0
 
 
 ## The island to show (once it's built; again after an edit).
@@ -124,6 +125,14 @@ func _sig() -> PackedInt32Array:
 func _place(split_at: Variant) -> void:
 	var view := host.get_viewport().get_visible_rect().size  # (the screen: it may draw inside a CachedCanvas)
 	var s := size
+	var want := R
+	if split_at is Vector2 and host.split != null and not (host.split.cells as Array).is_empty():
+		var cell: Vector2 = (host.split.cells as Array)[-1].size  # (it covers a corner of each window: never much of one)
+		want = clampf(minf(cell.x, cell.y) * 0.2, 52.0, R)
+	if not is_equal_approx(want, rad):
+		rad = want
+		size = Vector2.ONE * (rad + RIM) * 2.0
+		s = size
 	if split_at is Vector2:
 		position = ((split_at as Vector2) - s * 0.5).clamp(Vector2(8, 8), view - s - Vector2(8, 8)).round()
 		return
@@ -138,7 +147,7 @@ func _place(split_at: Variant) -> void:
 
 
 func _to_screen(cell: Vector2) -> Vector2:
-	return size * 0.5 + (cell - _centre).rotated(_turn) * (R / _range)
+	return size * 0.5 + (cell - _centre).rotated(_turn) * (rad / _range)
 
 
 func _draw() -> void:
@@ -147,49 +156,49 @@ func _draw() -> void:
 	var mid := size * 0.5
 	var ink := Color(0.04, 0.04, 0.09)
 	# the window: the sea, then the island's picture cut to the circle
-	draw_circle(mid, R + RIM, ink)
-	draw_circle(mid, R, SEA)
+	draw_circle(mid, rad + RIM, ink)
+	draw_circle(mid, rad, SEA)
 	var ring := PackedVector2Array()
 	var uvs := PackedVector2Array()
 	var dims := Vector2(_map.width, _map.depth)
 	for i in 48:
 		var a := TAU * i / 48.0
-		var p := mid + Vector2(cos(a), sin(a)) * R
+		var p := mid + Vector2(cos(a), sin(a)) * rad
 		ring.append(p)
-		uvs.append((_centre + ((p - mid) / (R / _range)).rotated(-_turn)) / dims)
+		uvs.append((_centre + ((p - mid) / (rad / _range)).rotated(-_turn)) / dims)
 	if _tex != null:
 		draw_colored_polygon(ring, Color.WHITE, uvs, _tex)
 	# the rails
-	var lw := clampf(R / _range * 0.7, 1.5, 4.0)
+	var lw := clampf(rad / _range * 0.7, 1.5, 4.0)
 	for rl: Array in _rails:
 		var pts: PackedVector2Array = rl[0]
 		var col := MapBuilder.path_colour(rl[1], _map.is_unlocked(rl[1]))
 		for i in range(1, pts.size()):
 			var a := _to_screen(pts[i - 1])
 			var b := _to_screen(pts[i])
-			if a.distance_to(mid) < R - 1.0 and b.distance_to(mid) < R - 1.0:
+			if a.distance_to(mid) < rad - 1.0 and b.distance_to(mid) < rad - 1.0:
 				Batch2D.line(self, a, b, col, lw)  # (shapes share one draw call: Batch2D)
 	# the places: inside, a pin; open levels not cleared yet sit on the rim as locators when they're past it
 	for pl: Array in _places:
 		var at := _to_screen(pl[0])
 		var kind: String = pl[1]
 		var n: Dictionary = pl[2]
-		var off := at.distance_to(mid) > R - 6.0
+		var off := at.distance_to(mid) > rad - 6.0
 		if off:
 			var wanted := kind == "level" and not _map.is_cleared(n) and _map.is_unlocked(n)
 			if not wanted:
 				continue
-			at = mid + (at - mid).normalized() * (R - 2.0)
+			at = mid + (at - mid).normalized() * (rad - 2.0)
 		_pin(at, kind, n, 0.75 if off else 1.0)
 	# north and the other points round the rim
 	var points := [[Vector2(0, -1), "N"], [Vector2(1, 0), "E"], [Vector2(0, 1), "S"], [Vector2(-1, 0), "W"]]
 	for d: Array in points:
-		var at := mid + (d[0] as Vector2).rotated(_turn) * (R + RIM * 0.5)
+		var at := mid + (d[0] as Vector2).rotated(_turn) * (rad + RIM * 0.5)
 		var nm: String = d[1]
 		Batch2D.circle(self, at, 11.0 if nm == "N" else 9.0, ink)
 		Batch2D.circle(self, at, 9.0 if nm == "N" else 7.0, Color(0.85, 0.2, 0.15) if nm == "N" else Color(0.2, 0.22, 0.3))
-	Batch2D.ring(self, mid, R + 1.0, 2.5, Color(accent, 0.9))
-	Batch2D.ring(self, mid, R + RIM - 1.0, 1.5, Color(1, 1, 1, 0.25))
+	Batch2D.ring(self, mid, rad + 1.0, 2.5, Color(accent, 0.9))
+	Batch2D.ring(self, mid, rad + RIM - 1.0, 1.5, Color(1, 1, 1, 0.25))
 	# everyone: an arrow each in their colour (yours on top), on the rim when they're past it
 	var mine: Array = []
 	var others: Array = []
@@ -199,8 +208,8 @@ func _draw() -> void:
 		var pos := (p as Node3D).global_position
 		var at := _to_screen(Vector2(pos.x, pos.z) / MapData.CELL)
 		var s := 1.0
-		if at.distance_to(mid) > R - 6.0:
-			at = mid + (at - mid).normalized() * (R - 4.0)
+		if at.distance_to(mid) > rad - 6.0:
+			at = mid + (at - mid).normalized() * (rad - 4.0)
 			s = 0.75
 		var face: Vector3 = p.get("face_dir")
 		var dir := Vector2(face.x, face.z)
@@ -209,13 +218,13 @@ func _draw() -> void:
 	# the points' letters last (text is a draw call of its own: after all the shapes)
 	var font := get_theme_font("font", "Label")
 	for d: Array in points:
-		var at := mid + (d[0] as Vector2).rotated(_turn) * (R + RIM * 0.5)
+		var at := mid + (d[0] as Vector2).rotated(_turn) * (rad + RIM * 0.5)
 		var nm: String = d[1]
 		var fs := 18 if nm == "N" else 13
 		var w := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		draw_string_outline(font, at + Vector2(-w * 0.5, fs * 0.36), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, ink)
 	for d: Array in points:
-		var at := mid + (d[0] as Vector2).rotated(_turn) * (R + RIM * 0.5)
+		var at := mid + (d[0] as Vector2).rotated(_turn) * (rad + RIM * 0.5)
 		var nm: String = d[1]
 		var fs := 18 if nm == "N" else 13
 		var w := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x

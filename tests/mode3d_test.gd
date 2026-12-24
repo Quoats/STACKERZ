@@ -59,8 +59,8 @@ func _switch() -> void:
 	check(Session.RULES.has("mode_3d"), "the switch is a game rule (online, the host's goes to everyone)")
 
 
-## Splitscreen in a party arena: this machine's two people far apart get a part of the screen each (the bots
-## none), and back together it's one camera again.
+## Splitscreen in a party arena: this machine's two people have a window each (the bots none), apart or
+## together.
 func _split() -> void:
 	Session.roster.clear()
 	for i in 4:
@@ -87,12 +87,12 @@ func _split() -> void:
 	for g: Array in sp.groups:
 		for q: MapPlayer in g:
 			bots_in = bots_in or q.slot >= 2
-	check(sp.active and sp.sites.size() == 2 and not bots_in, "a party arena: two people far apart split the screen, the bots get no part")
+	check(sp.active and sp.cells.size() == 2 and not bots_in, "a party arena: two people have a window each, the bots none")
 	for i in 40:
 		b.global_position = a.global_position + Vector3(1.0, 0, 0)
 		b.velocity = Vector3.ZERO
 		await get_tree().process_frame
-	check(not sp.active, "...and together again, one camera")
+	check(sp.active and sp.cells.size() == 2, "...and still when they stand together")
 	var c: MapPlayer = sec.players[2]
 	var d: MapPlayer = sec.players[3]
 	for i in 5:

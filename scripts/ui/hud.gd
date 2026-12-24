@@ -508,17 +508,28 @@ func _process(delta: float) -> void:
 	_glide_cards(delta)
 	if _under_title != null and is_instance_valid(_under_title):
 		var at := Vector2(_info_plate.position.x, _info_plate.position.y + _info_plate.size.y + 6.0)
+		if not windows.is_empty() and _beside(_info_plate, _under_title) != Vector2.INF:  # (splitscreen: one line of plates
+			at = _beside(_info_plate, _under_title)  # along the top, when they all fit: more room for the windows under it)
 		if _under_title.position != at:  # (only on a change: a move makes the HUD's picture again)
 			_under_title.position = at
 	var below: Control = _under_title if _under_title != null and is_instance_valid(_under_title) and _under_title.visible else _info_plate
 	var t_at := Vector2(_info_plate.position.x, below.position.y + below.size.y + 6.0)
 	if not below.visible:  # (a level with no sprouts or green coins: its name and clock up in the corner)
 		t_at.y = _info_plate.position.y
+	elif not windows.is_empty() and _beside(below, _time_plate) != Vector2.INF:
+		t_at = _beside(below, _time_plate)
 	if _time_plate.position != t_at:
 		_time_plate.position = t_at
 	if sig != _layout_sig:  # (a plate changed size, the window did, a card came or went)
 		_layout_sig = sig
 		_layout_player_chips()
+	if windows.size() > 1:
+		_notices_in_windows(delta)
+		return
+	_toasts.offset_left = 0.0
+	_toasts.offset_right = 0.0
+	_countdown.position.x = _root.size.x * 0.5 - 200.0
+	_blue_timer.position = Vector2(_root.size.x * 0.5 - 200.0, 96.0)
 	# notifications and the goal countdown sit under the top row of cards, when there is one
 	var lower := 0.0 if _countdown.text == "" else TOAST_LOW - TOAST_TOP
 	var top := TOAST_TOP + toast_drop + lower if _top_inset <= 0.0 else maxf(_top_inset, toast_drop) + lower
@@ -536,6 +547,63 @@ func _process(delta: float) -> void:
 		_toasts.scale = Vector2(k, k)
 	_toasts.pivot_offset = Vector2(_toasts.size.x * 0.5, 0.0)
 	_countdown.position.y = 20.0 if _top_inset <= 0.0 else _top_inset + 6.0
+
+
+## Splitscreen (MapSplit): each window's box of the screen ([]: one view), and what sits where they meet (the minimap).
+var windows: Array[Rect2] = []
+var centre := Rect2()
+
+
+## Just right of plate `a`, where `b` goes if it's clear of the plates in the right corner there; INF: it doesn't fit.
+func _beside(a: Control, b: Control) -> Vector2:
+	var right := _root.size.x - 12.0
+	var plates: Array[Control] = [_tally_plate]
+	plates.append_array(avoid_top)
+	for c in plates:
+		if c != null and is_instance_valid(c) and c.visible:
+			right = minf(right, c.global_position.x - _root.global_position.x - 12.0)
+	var x := a.position.x + a.size.x + 8.0
+	return Vector2(x, a.position.y) if x + b.get_combined_minimum_size().x <= right else Vector2.INF
+
+
+## Splitscreen: the notices and countdowns go where nobody's playing - along the line between the two rows of windows
+## (beside the minimap, on the right), or with two side by side, along the top. As big as fits there.
+func _notices_in_windows(delta: float) -> void:
+	var off := _root.global_position
+	var need := _toasts.get_combined_minimum_size().max(Vector2(1, 1))
+	var room := Rect2(16.0, _top_plates_bottom() - off.y + 8.0, _root.size.x - 32.0, _root.size.y * 0.25)
+	var on_line := windows.size() > 2
+	if on_line:
+		var line := _root.size.y * 0.5
+		room = Rect2(16.0, line - _root.size.y * 0.11, _root.size.x - 32.0, _root.size.y * 0.22)
+		if windows.size() == 3 or centre.has_area():  # (three: the first window runs all the way down on the left)
+			var x := maxf(_root.size.x * 0.5, centre.end.x - off.x if centre.has_area() else 0.0) + 12.0
+			room.size.x = room.end.x - x
+			room.position.x = x
+	var count := 0.0
+	if _countdown.text != "":
+		count = 72.0
+	if _blue_timer.text != "":
+		count += 52.0
+	var k := clampf(minf(room.size.x / need.x, (room.size.y - count) / need.y), 0.3, 1.0)
+	var tall := need.y * k + count
+	var top := room.get_center().y - tall * 0.5 if on_line else room.position.y
+	var mid := room.get_center().x
+	_countdown.position = Vector2(mid - 200.0, top)
+	_blue_timer.position = Vector2(mid - 200.0, top + (72.0 if _countdown.text != "" else 0.0))
+	_toasts.offset_left = mid - _root.size.x * 0.5
+	_toasts.offset_right = _toasts.offset_left
+	_toasts.offset_top = top + count if on_line else move_toward(_toasts.offset_top, top + count, delta * 600.0)
+	if not is_equal_approx(_toasts.scale.x, k):
+		_toasts.scale = Vector2(k, k)
+	_toasts.pivot_offset = Vector2(_toasts.size.x * 0.5, 0.0)
+
+
+## Where the notices are on the screen now (nothing: none up).
+func notices_rect() -> Rect2:
+	if _toasts.get_child_count() == 0:
+		return Rect2()
+	return _toasts.get_global_rect()
 
 
 func set_title(text: String) -> void:
@@ -803,6 +871,7 @@ func update_chips(players: Array[Player], scores: Minigame = null, followers: Fo
 			c = Chip.new(p.slot, p.color)
 			_chips_by_slot[p.slot] = c
 			_chip_row(p.slot).add_child(c)
+			UiDodge.solid(c)  # (out in its own window too: float_cards)
 			HudGlint.over(self, c._coin_icon, 0.0, true)  # (each card's coin shimmering, gold, silver, bronze)
 			HudGlint.text_over(self, c._coins)  # (...and its count)
 			layout_changed = true
@@ -962,14 +1031,20 @@ func _layout_player_chips() -> void:
 	_top_anchor.offset_top = top_y
 	_top_anchor.offset_bottom = top_y + top_size.y * k
 	_top_inset = top_y + top_size.y * k + 8.0 if above > 0 else 0.0
+	if not _floating.is_empty():
+		_top_inset = _float_insets.x
+		_bottom_inset = _float_insets.y
 
 
-## Splitscreen (MapSplit): each view's players' cards leave the row along the bottom and glide to their own view's
-## corner of the screen (`spots`: [screen point, slots, true when it's along the bottom of that view] a view), and
-## glide back into the row when the views join again ({} / []). Presentation only.
+## Splitscreen (MapSplit): each window's players' cards leave the row along the bottom and glide to their own window
+## (`spots`: [its box of the screen, slots, true when it's in the bottom row] a window): along its bottom, or in the
+## top row under the plates, as big as fits it, all the same size. They glide back into the row when there's one view
+## again ([]). Presentation only.
 var _float: Control
 var _floating := {}   # slot -> where its card's going (top-left, in _root's space)
 var _float_k := 1.0
+var _float_insets := Vector2.ZERO  # how far down the top row's cards reach, and how far up the bottom row's
+const COMPASS_ROOM := 44.0  # (each card's small compass, under or over it: WorldMap._card_compasses)
 
 
 func float_cards(spots: Array) -> void:
@@ -979,37 +1054,48 @@ func float_cards(spots: Array) -> void:
 		_float.set_anchors_preset(Control.PRESET_FULL_RECT)
 		_float.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_root.add_child(_float)
+	windows.clear()
 	if spots.is_empty():
 		if not _floating.is_empty():
 			_cards_home()
 		return
-	if _floating.is_empty():  # (the size they were in the row when they left it)
-		_float_k = clampf(_chips.scale.x, 0.6, 1.2)
-	var want := {}
+	var gap := 10.0
+	var rows: Array = []  # [its box in _root's space, its cards, bottom row?, how wide they are together, how tall]
+	var k: float = 1.4 if spots.size() == 2 else (1.25 if spots.size() <= 4 else 1.0)
 	for s: Array in spots:
-		var at: Vector2 = (s[0] as Vector2) - _root.global_position
-		var slots: Array = s[1]
-		var along_bottom: bool = s[2]
+		var box: Rect2 = s[0]
+		windows.append(box)
+		box.position -= _root.global_position
 		var cards: Array[Chip] = []
-		for slot in slots:
+		var width := -gap
+		var height := 0.0
+		for slot in s[1]:
 			var c: Chip = _chips_by_slot.get(int(slot))
 			if c != null and is_instance_valid(c):
 				cards.append(c)
+				var cs := c.get_combined_minimum_size()
+				width += cs.x + gap
+				height = maxf(height, cs.y)
 		if cards.is_empty():
 			continue
-		var gap := 10.0
-		var width := -gap
-		var height := 0.0
-		for c in cards:
-			var cs := c.get_combined_minimum_size().max(c.size) * _float_k
-			width += cs.x + gap
-			height = maxf(height, cs.y)
-		var x := clampf(at.x - width * 0.5, 14.0, _root.size.x - width - 14.0)
-		var y := at.y - height if along_bottom else at.y
-		y = clampf(y, 14.0, _root.size.y - height - 14.0)
-		for c in cards:
+		rows.append([box, cards, s[2], width, height])
+		k = minf(k, minf((box.size.x - 20.0) / width, box.size.y * 0.2 / maxf(height, 1.0)))
+	_float_k = maxf(k, 0.3)
+	var under := _top_plates_bottom() - _root.global_position.y + 8.0
+	var want := {}
+	_float_insets = Vector2.ZERO
+	for r: Array in rows:
+		var box: Rect2 = r[0]
+		var tall: float = r[4] * _float_k
+		var x := clampf(box.get_center().x - r[3] * _float_k * 0.5, 10.0, maxf(_root.size.x - r[3] * _float_k - 10.0, 10.0))
+		var y := _root.size.y - 14.0 - tall if r[2] else under
+		if r[2]:
+			_float_insets.y = maxf(_float_insets.y, tall + 14.0 + COMPASS_ROOM)
+		else:
+			_float_insets.x = maxf(_float_insets.x, under + tall + COMPASS_ROOM)
+		for c: Chip in r[1]:
 			want[c._slot] = Vector2(x, y)
-			x += c.get_combined_minimum_size().max(c.size).x * _float_k + gap
+			x += (c.get_combined_minimum_size().x + gap) * _float_k
 	for slot in want.keys():  # (off its row, from right where it is)
 		var c: Chip = _chips_by_slot[slot]
 		if c.get_parent() != _float:
@@ -1019,6 +1105,8 @@ func float_cards(spots: Array) -> void:
 			c.scale = Vector2.ONE * _float_k
 			c.global_position = from
 		_floating[slot] = want[slot]
+		if c.size != c.get_combined_minimum_size():
+			c.size = c.get_combined_minimum_size()
 	for slot in _floating.keys():  # (someone no longer in any view: home)
 		if not want.has(slot):
 			_card_home(int(slot))
@@ -1103,6 +1191,7 @@ func add_roster_card(e: Dictionary) -> void:
 	_set_total(maxi(_total, int(e.slot) + 1))
 	var c := Chip.new(int(e.slot), int(e.color))
 	_chip_row(int(e.slot)).add_child(c)
+	UiDodge.solid(c)
 	HudGlint.over(self, c._coin_icon, 0.0, true)
 	HudGlint.text_over(self, c._coins)
 	var lives := Session.lives_of(int(e.slot)) if Session.lives_enabled() else -1

@@ -8,6 +8,11 @@ class_name UiDodge
 const SOLID := &"ui_solid"
 const GAP := 8.0
 
+## An island's moving pieces nothing else should cover either (WorldMap._place_hints, each frame), and splitscreen's
+## calm spot at the right edge, on the line between the rows of windows (INF: one row), where popups go.
+static var more: Array[Rect2] = []
+static var calm := Vector2.INF
+
 
 ## Mark `c` as a fixed piece nothing else may cover.
 static func solid(c: Control) -> void:
@@ -48,9 +53,24 @@ static func solids(me: Control, extra: Array[Rect2] = []) -> Array[Rect2]:
 		var r := c.get_global_rect()
 		if r.size.x > 1.0 and r.size.y > 1.0:
 			rects.append(r.grow(GAP))
+	for r in more:
+		rects.append(r.grow(GAP))
 	for r in extra:
 		rects.append(r.grow(GAP))
 	return rects
+
+
+## The nearest spot to `want` (top left) in `area` where a box of this `size` touches none of `rects`; `want` itself
+## when there's none.
+static func near(want: Vector2, size: Vector2, rects: Array[Rect2], area: Rect2) -> Vector2:
+	if clear(Rect2(want, size), rects):
+		return want
+	for ring in range(1, 40):
+		for i in 16:
+			var at := (want + Vector2.from_angle(i * TAU / 16.0) * ring * 14.0).clamp(area.position, (area.end - size).max(area.position))
+			if clear(Rect2(at, size), rects):
+				return at
+	return want
 
 
 ## Whether `r` touches none of `rects`.

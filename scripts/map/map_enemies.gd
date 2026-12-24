@@ -777,12 +777,11 @@ func present(delta := 1.0 / 60.0) -> void:
 	var cam: Camera3D = vp.get_camera_3d() if vp != null else null
 	if cam == null:
 		return
-	var eye := cam.global_position
 	for f in foes:
 		var n := f.node
 		if not is_instance_valid(n) or not n.visible:
 			continue
-		var to := eye - n.global_position
+		var to := MapSplit.near_camera(cam, n.global_position).global_position - n.global_position
 		_tier(n, Styles.ink("enemies") and not Styles.pixel_far(to.length()))
 		var flat := Vector2(to.x, to.z).length()
 		var down := clampf(atan2(to.y, maxf(flat, 0.001)), 0.0, deg_to_rad(85.0))  # how far the camera looks down at it

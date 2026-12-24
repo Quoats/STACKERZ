@@ -3212,7 +3212,7 @@ func _underwater_tests() -> void:
 	check(uw_node != null, "the island has an underwater look")
 	if uw_node == null:
 		return
-	var uw_cam: Camera3D = map_node.camera
+	var uw_cam: Camera3D = map_node.split.camera_of(0)
 	var uw_keep_hook: Callable = MapPlayer.water_hook
 	var uw_keep_env: Environment = uw_cam.environment
 	var uw_surface := uw_cam.global_position.y + 3.0
@@ -5752,7 +5752,7 @@ func _aim_catch_tests(p: MapPlayer, q: MapPlayer) -> void:
 	q.bonk_t = 0.0
 
 
-## Splitscreen on one machine: far apart, the screen splits with P1's part on the left and P2's on the right,
+## Splitscreen on one machine: always a window each, P1's on the left and P2's on the right, near or far apart,
 ## each turning only their own camera - and nobody changes side when anyone turns.
 func _split_tests() -> void:
 	print("== splitscreen")
@@ -5765,21 +5765,24 @@ func _split_tests() -> void:
 	b.global_position = Vector3(6.0, 1.2, 6.0)
 	a.velocity = Vector3.ZERO
 	b.velocity = Vector3.ZERO
-	for i in 40:
+	for i in 150:  # (the cameras glide over there and settle)
 		await get_tree().process_frame
 	var sp: MapSplit = map_node.split
-	var on: bool = sp.active and sp.sites.size() == 2
-	check(on, "far apart: the screen splits in two")
+	var on: bool = sp.active and sp.cells.size() == 2
+	check(on, "two people: a window each")
 	if not on:
 		return
-	check(sp.sites[0].x < sp.sites[1].x and (sp.groups[0][0] as MapPlayer) == a, "P1's part is on the left")
+	check(sp.cells[0].position.x < sp.cells[1].position.x and (sp.groups[0][0] as MapPlayer) == a, "P1's window is on the left")
+	check(map_node.get_viewport().disable_3d and sp._views.size() == 2, "...and the screen's own 3D isn't drawn under them")
 	for i in 2:  # (straight ahead is the middle of the part, near and far)
-		var c: Camera3D = map_node.camera if i == 0 else sp._views[0][1]
-		var k: float = float(c.get_viewport().size.x) / map_node.get_viewport().get_visible_rect().size.x if i == 1 else 1.0
-		var near_x: float = c.unproject_position(c.global_position - c.global_basis.z * 5.0).x / k
-		var far_x: float = c.unproject_position(c.global_position - c.global_basis.z * 200.0).x / k
-		check(absf(near_x - sp.sites[i].x) < 3.0 and absf(far_x - sp.sites[i].x) < 3.0,
-			"...what P%d faces, near or far, is in the middle of their part (%.0f, %.0f of %.0f)" % [i + 1, near_x, far_x, sp.sites[i].x])
+		var c: Camera3D = sp.camera_of(i)
+		var mid: Vector2 = sp.cells[i].get_center()
+		var near_at: Vector2 = sp.on_screen(c.global_position - c.global_basis.z * 5.0)
+		var far_at: Vector2 = sp.on_screen(c.global_position - c.global_basis.z * 200.0)
+		check(near_at.distance_to(mid) < 3.0 and far_at.distance_to(mid) < 3.0,
+			"...what P%d faces, near or far, is in the middle of their window (%s, %s of %s)" % [i + 1, near_at, far_at, mid])
+	var ahead: Vector3 = map_node.camera.global_position - map_node.camera.global_basis.z * 30.0 + map_node.camera.global_basis * Vector3(1.0, 2.0, 0.0)
+	check(map_node.camera.unproject_position(ahead).distance_to(sp.on_screen(ahead)) < 2.0, "...and the map's own camera shows things where P1's window does")
 	# each view its own ears: a player's own sounds are as loud however far they are from the others
 	for q: MapPlayer in [a, b]:
 		var off: float = Sfx.heard_at(q.global_position).distance_to(map_node.ears.global_position)
@@ -5824,7 +5827,7 @@ func _split_tests() -> void:
 		await get_tree().process_frame
 	check(absf(wrapf(map_node.yaw_of(a.slot) - yaw_a, -PI, PI)) < 0.001 and absf(wrapf(map_node.yaw_of(b.slot) - yaw_b + 0.9, -PI, PI)) < 0.001,
 		"P2 turning turns only P2's camera")
-	check(sp.active and sp.sites[0].x < sp.sites[1].x and (sp.groups[0][0] as MapPlayer) == a, "...and nobody changes side")
+	check(sp.active and sp.cells[0].position.x < sp.cells[1].position.x and (sp.groups[0][0] as MapPlayer) == a, "...and nobody changes side")
 	if map_node.compass != null:  # each player's own small compass on their card; the big one along the top steps aside
 		for i in 6:
 			await get_tree().process_frame
@@ -5889,45 +5892,44 @@ func _split_tests() -> void:
 	map_node._turn(b.slot, wrapf(map_node.cam_yaw - map_node.yaw_of(b.slot), -PI, PI))
 	for i in 90:
 		await get_tree().process_frame
-	check(not sp.active, "together again, zoomed alike: one camera")
-	check(Sfx.ears.is_empty() and Sfx.heard_at(b.global_position) == b.global_position, "...and one pair of ears")
-	# Someone in a bubble floats up to its LEASH from a friend: never a view of its own for drifting out there and back.
+	# Nothing merges: side by side, in a bubble, out of it - the same windows, the same pictures, never made anew.
+	var was_cells: Array = sp.cells.duplicate()
+	var was_vp: Array = sp._views.map(func(v: Array) -> Array: return [v[0].get_instance_id(), v[0].size])
 	var home := a.global_position
-	var two: Array[MapPlayer] = [a, b]
-	b.global_position = home + Vector3(2.0, 0, 0)
-	sp.regroup(two)
-	b.bubble = true
-	var most := 0
-	for i in 60:
-		b.global_position = home + Vector3(7.0 - cos(i * 0.4) * (MapBubbles.LEASH - 7.0), MapBubbles.FLOAT, 0)
-		most = maxi(most, sp.regroup(two).size())
-	b.global_position = home + Vector3(MapBubbles.LEASH, MapBubbles.FLOAT, 0)
-	most = maxi(most, sp.regroup(two).size())
-	b.bubble = false
-	check(most == 1 and sp.regroup(two).size() == 2, "a bubble at the end of its leash stays in its friend's view (on foot that far off: a view each)")
-	# ...and off the screen and back, over and over: the one lens, kept, not a new one each time.
-	b.global_position = home + Vector3(2.0, 0, 0)
-	sp.regroup(two)
-	for i in 30:
-		await get_tree().process_frame
-	map_node.bubbles.enter(b)
-	var ml: MapLens = map_node.lenses
-	var made := {}
-	var opened := 0
-	for go in 3:
-		for off: bool in [true, false]:
-			for i in 60:
-				a.global_position = home
-				b.global_position = home + (Basis(Vector3.UP, map_node.cam_yaw) * Vector3(0, 1.0, 12.8) if off else Vector3(4.0, 1.3, 0))
-				b.bubble_vel = Vector3.ZERO
-				await get_tree().process_frame
-			if off and ml != null and ml._lenses.has(b.slot):
-				opened += 1
-				made[(ml._lenses[b.slot] as Object).get_instance_id()] = true
-	check(opened == 3 and made.size() == 1 and not ml._lenses.has(b.slot),
-		"a bubble in and out of sight: its lens opens each time (%d), always the same one (%d), and shuts" % [opened, made.size()])
+	var steady := true
+	var lens := false
+	for part: String in ["beside", "far", "bubble", "out"]:
+		if part == "bubble":
+			map_node.bubbles.enter(b)
+		for i in 40:
+			a.global_position = home
+			b.global_position = home + (Vector3(1.0, 0, 0) if part == "beside" else Vector3(8.0 + i * 0.2, 1.0, 0))
+			b.out = part == "out"
+			await get_tree().process_frame
+			steady = steady and sp.active and sp.cells == was_cells and Sfx.ears.size() == 2 \
+				and sp._views.map(func(v: Array) -> Array: return [v[0].get_instance_id(), v[0].size]) == was_vp
+			lens = lens or (map_node.lenses != null and map_node.lenses._lenses.has(b.slot))
+	b.out = false
+	check(steady, "beside each other, far off, in a bubble or out: the same two windows all along")
+	check(not lens, "...and nobody with a window of their own needs a lens")
 	map_node.bubbles.pop(b, a)
 	b.invuln = 0.0
+	b.global_position = home + Vector3(1.0, 0, 0)
+	var alone: Array[MapPlayer] = [a]
+	sp.update(alone, true, 0.016)
+	check(not sp.active and not map_node.get_viewport().disable_3d and Sfx.ears.is_empty() and Sfx.heard_at(home) == home
+		and map_node.camera.projection == Camera3D.PROJECTION_PERSPECTIVE, "one person left: the whole screen, one pair of ears")
+	var crowd: Array[MapPlayer] = []
+	for i in 10:
+		var q := MapPlayer.new()
+		q.slot = 9 - i
+		crowd.append(q)
+	var win: Array = MapSplit.windows(crowd)
+	check(win.size() == 8 and win[0].map(func(q: MapPlayer) -> int: return q.slot) == [0, 8] and win[1].size() == 2 and win[7].size() == 1,
+		"ten people: eight windows, the ninth and tenth sharing one")
+	for q in crowd:
+		q.free()
+	await get_tree().process_frame
 	Session.settings["cam_zoom"] = zooms[0]
 	Session.settings["cam_zoom_by"] = zooms[1]
 
@@ -6506,7 +6508,8 @@ func _full_map_tests() -> void:
 	check(ms.centre.distance_to(c0) < 2.0, "Home glides back to you")
 	ms.close()
 	await ticks(2)
-	check(not vp.disable_3d, "...and the island's drawn again after")
+	check(vp.disable_3d == map_node.split.active, "...and the island's drawn again after (two people: in their windows)")
+	check(not map_node.split.active or map_node.split._views[0][0].render_target_update_mode == SubViewport.UPDATE_ALWAYS, "...the windows too")
 	check(map_node.get_node_or_null("MapScreen") == null and not InputHub.map_open, "...and it closes")
 	var cp: MapCompass = map_node.compass
 	if cp != null:
@@ -6547,7 +6550,9 @@ func _full_map_tests() -> void:
 		for g: HudGlint in counts:
 			same = same and (g.get_meta(&"text") as Label).text == (g.slot as Label).text and is_zero_approx(g.slot.self_modulate.a)
 			var copy := g.get_meta(&"text") as Label
-			same = same and copy.get_global_rect().is_equal_approx(g.slot.get_global_rect())  # (drawn as big as it)
+			var cr := copy.get_global_rect()
+			var sr := g.slot.get_global_rect()
+			same = same and cr.position.distance_to(sr.position) < 1.0 and cr.size.distance_to(sr.size) < 1.0  # (drawn as big as it, to the font's whole pixel)
 		check(same, "...and its count shimmers too, kept in step (%d)" % counts.size())
 		# the 3D figures lean with the slope they stand on (presentation only), never against a cliff
 		var slope := Vector3(0.5, 1.0, 0.0).normalized()  # (about 27 degrees)

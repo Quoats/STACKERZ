@@ -1888,6 +1888,53 @@ func _new_power_tests(sandbox: int) -> void:
 			break
 	check(bounced and (not is_instance_valid(wk) or not wk.alive or wk.dying), "...that bounces along the ground and knocks out an enemy")
 
+	# its lock-on: at whoever's ahead in sight, above you or moving, never through a wall
+	for c: Array in [["one in the air", Vector2(300, -190), 0.0], ["one overhead running off", Vector2(220, -150), 170.0]]:
+		await boot(1, sandbox)
+		p(0).place(at, false)
+		p(0).facing = 1
+		p(0).give("fire_flower")
+		var up: Entity = world.spawn("walker", at + (c[1] as Vector2), {"speed": 0})
+		await ticks(2)
+		press(0, InputFrame.SPIN)
+		await ticks(1)
+		press(0, 0)
+		var hit := false
+		for i in 90:
+			if is_instance_valid(up) and up.alive and not up.dying:  # (held up there, as a flyer is)
+				up.position = at + (c[1] as Vector2) + Vector2(float(c[2]) * i / 60.0, 0)
+			await ticks(1)
+			if not is_instance_valid(up) or not up.alive or up.dying:
+				hit = true
+				break
+		check(hit, "Fire Flower locks on to %s" % c[0])
+	await boot(1, sandbox)
+	p(0).place(at, false)
+	p(0).facing = 1
+	var hid: Entity = world.spawn("walker", at + Vector2(200, 0), {"speed": 0})
+	await ticks(1)
+	var hand := p(0).position + Player.FIRE_HAND
+	check(Aim2D.target(p(0), hand, null, true).get("enemy") == hid, "...the nearest one ahead it can see")
+	p(0).facing = -1
+	check(Aim2D.target(p(0), p(0).position + Player.FIRE_HAND * Vector2(-1, 1), null, true).is_empty(), "...not one behind")
+	check(not Aim2D.clear(world, hand, hand + Vector2(0, 200)), "...nor one through the floor")
+
+	# the lobby's shuffled music
+	var heard: Array[String] = []
+	Music.play("")
+	Music.shuffle(Music.LOBBY)
+	for i in Music.LOBBY.size():
+		heard.append(Music.current)
+		Music._process(1e6)
+	var once := {}
+	for t in heard:
+		once[t] = true
+	check(once.size() == Music.LOBBY.size() and Music.LOBBY.all(func(t: String) -> bool: return ResourceLoader.exists(Music.DIR + t + ".ogg")),
+		"the lobby's music: every tune once before any comes round again (%s)" % [heard])
+	Music.play("meadow")
+	Music._process(1e6)
+	check(Music.current == "meadow", "...until a stage plays its own")
+
 	await boot(1, sandbox)
 	p(0).place(at, false)
 	p(0).facing = 1

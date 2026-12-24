@@ -193,7 +193,7 @@ func _ready() -> void:
 	_build_pages()
 	_update_grid_columns()
 
-	Music.play("title", 1.0)
+	Music.shuffle(Music.LOBBY, 1.0)
 	Music.ambience("")
 	Session.map_test = false  # a World Editor map test that ended up here is over
 	Session.map_unlock_all = false

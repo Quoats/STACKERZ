@@ -244,6 +244,8 @@ func setup(p_slot: int, p_color: int) -> void:
 
 # --- the new worlds' power-ups ---------------------------------------------------
 
+const FIRE_HAND := Vector2(26.0, -24.0)  # where a fireball leaves from
+
 ## The power-ups that use the spin button. Returns true if one did (no spin then).
 func _power_spin() -> bool:
 	if world == null or carried != null or mount != "":
@@ -281,7 +283,9 @@ func _power_spin() -> bool:
 				return e.type == "fire_shot" and e.alive and int(e.prop("owner", -1)) == slot).size()
 			if power_cd <= 0.0 and out < Tuning.FIRE_MAX:
 				power_cd = Tuning.FIRE_COOLDOWN
-				world.spawn("fire_shot", position + Vector2(facing * 26.0, -24.0), {"dir": facing, "owner": slot})
+				var ball := world.spawn("fire_shot", position + FIRE_HAND * Vector2(facing, 1.0), {"dir": facing, "owner": slot})
+				if ball != null:
+					ball.call("lock_on", Aim2D.target(self, ball.position, null, true))
 				Vfx.sound(&"fireball", position, color, 1.0, facing)
 			return true
 		"hammer":

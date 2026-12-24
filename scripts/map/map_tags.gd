@@ -233,7 +233,6 @@ void vertex() {
 	// small to read far off; a little toward the camera, so the player's own hat never cuts it
 	bool deep = PROJECTION_MATRIX[3][3] == 0.0;
 	vec2 on = c.xy * vec2(PROJECTION_MATRIX[0][0], PROJECTION_MATRIX[1][1]) / (deep ? max(-c.z, 0.01) : 1.0);
-	on *= 1.0 + vec2(notEqual(vec2(PROJECTION_MATRIX[2][0], PROJECTION_MATRIX[2][1]), vec2(0.0)));  // (split screen: a part's half as big)
 	look = 1.0 - smoothstep(0.3, 1.0, length(on));
 	float sc = PROJECTION_MATRIX[3][3] != 0.0 ? 1.0 / abs(PROJECTION_MATRIX[1][1]) : 14.0;
 	sc *= deep ? max(1.0, -c.z / 24.0) : 1.0;

@@ -12,7 +12,16 @@ const AMB_BUS := &"Ambience"
 const THEME_TRACK := {"meadow": "meadow", "cave": "cave", "snow": "snow", "castle": "castle",
 	"haunt": "haunt", "manor": "manor", "west": "west", "pirate": "pirate", "desert": "desert", "alien": "alien"}
 
+## What the lobby plays, shuffled: the bright tunes (never a boss's, the caves' or the haunted ones).
+const LOBBY: Array[String] = ["title", "map", "meadow", "snow", "desert", "west", "pirate", "alien", "minigame",
+	"island_snow", "island_desert", "island_west", "island_pirate", "island_alien"]
+const SHUFFLE_FADE := 2.0   # one tune into the next (s)
+
 var current := ""
+var _shuffling: Array[String] = []  # the tunes being shuffled ([]: just the one track, over and over)
+var _bag: Array[String] = []        # ...those still to come before any comes round again
+var _next_in := 0.0                 # ...until the next one (s)
+var _dice := RandomNumberGenerator.new()  # (its own: the game's own dice never move for the music)
 var current_ambience := ""
 var _players: Array[AudioStreamPlayer] = []
 var _active := 0
@@ -56,11 +65,12 @@ static func _ensure_bus(bus: StringName) -> void:
 		AudioServer.set_bus_send(idx, &"Master")
 
 
-func _load(track: String) -> AudioStream:
+func _load(track: String, keep := true) -> AudioStream:
 	var path := DIR + track + ".ogg"
 	if not ResourceLoader.exists(path):
 		return null
-	var s := Preload.res(path) as AudioStreamOggVorbis  # (kept: the next stage with it doesn't read it again)
+	# (kept: the next stage with it doesn't read it again. Not the lobby's shuffled ones: one after another, they'd pile up)
+	var s := (Preload.res(path) if keep else load(path)) as AudioStreamOggVorbis
 	if s != null:
 		s.loop = true
 	return s
@@ -81,6 +91,42 @@ func preload_track(track: String) -> void:
 
 ## Crossfade to `track` ("" stops). Re-asking for the playing track does nothing.
 func play(track: String, fade := 1.0) -> void:
+	_shuffling = []
+	_start(track, fade)
+
+
+## Shuffle `tracks`: each once in a random order, then round again, one fading into the next. Already shuffling
+## them: they play on.
+func shuffle(tracks: Array[String], fade := 1.0) -> void:
+	if _shuffling == tracks:
+		return
+	_shuffling = tracks
+	_next_track(fade)
+
+
+func _next_track(fade: float) -> void:
+	if not _bag.any(func(t: String) -> bool: return t in _shuffling and t != current):
+		_bag = _shuffling.duplicate()
+	var left := _bag.filter(func(t: String) -> bool: return t in _shuffling and t != current)
+	if left.is_empty():
+		return
+	var track: String = left[_dice.randi_range(0, left.size() - 1)]
+	_bag.erase(track)
+	_next_in = 60.0
+	_start(track, fade, false)
+	if _players[_active].stream != null:
+		_next_in = maxf(_players[_active].stream.get_length() - SHUFFLE_FADE, 10.0)
+
+
+func _process(delta: float) -> void:
+	if _shuffling.is_empty():
+		return
+	_next_in -= delta
+	if _next_in <= 0.0:
+		_next_track(SHUFFLE_FADE)
+
+
+func _start(track: String, fade: float, keep := true) -> void:
 	if track == current:
 		return
 	current = track
@@ -88,7 +134,7 @@ func play(track: String, fade := 1.0) -> void:
 	_fade(_active, -80.0, fade, true)
 	if track == "":
 		return
-	var stream := _load(track)
+	var stream := _load(track, keep)
 	if stream == null:
 		return
 	_active = 1 - _active

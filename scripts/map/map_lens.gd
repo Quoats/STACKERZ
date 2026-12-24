@@ -39,8 +39,8 @@ func step(dt: float) -> void:
 	if on:  # (nearest first: who's likeliest to matter)
 		var away: Array[MapPlayer] = []
 		for p: MapPlayer in host.players:
-			if (framed.has(p) and not host.split.dropped.has(p.slot)) or p.out or not p.visible:
-				continue  # (one of ours too, when the screen's too packed to split for them: a lens)
+			if (framed.has(p) and not host.split.shared.has(p.slot)) or host.split.has_window(p.slot) or p.out or not p.visible:
+				continue  # (one of ours too, off the edge of a window they share: a lens)
 			if host.split.on_screen(p.global_position + Vector3(0, 0.5, 0)) == Vector2.INF:
 				away.append(p)
 		var cam: Camera3D = host.camera
@@ -122,6 +122,11 @@ func _place(view: Vector2, k: float) -> void:
 						spot += along * signf(gap.dot(along) + 0.001) * (r * 2.0 - gap.length())
 					spot = spot.clamp(box.position, box.end)
 		spot = _off_pads(spot, pads, r, mid, box)
+		if hud != null and not hud.windows.is_empty():  # (splitscreen: cards, compasses and plates are all over: the nearest gap)
+			var solid := UiDodge.solids(l)
+			for q in placed:
+				solid.append(Rect2(q - Vector2(r, r), Vector2(r, r) * 2.0))
+			spot = UiDodge.near(spot - Vector2(r, r), Vector2(r, r) * 2.0, solid, Rect2(Vector2(4, 4), view - Vector2(8, 8))) + Vector2(r, r)
 		placed.append(spot)
 		l.target = spot
 

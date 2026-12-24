@@ -1636,8 +1636,11 @@ on, the knock-out costs a life first, and with none left you sit out (in 3D, and
   (`MapWeapons.POINTED_SHADER`), not as flat billboards.
 - **Riding:** the 3D rider holds the reins, both hands low in front (`RigModel.REINS`, the "ride_map" pose);
   `RigModel.grip` puts the hands on anything (two-bone reach, `grip_arm`).
-- **Splitscreen:** each view turns on its own player's stick or mouse (`MapSplit.turn`), and the views keep the
-  main one's HDR setting (no brighter second screen).
+- **Splitscreen:** on islands and in 3D levels, everyone playing on this machine always has their own window (up to 8),
+  in player order, whether they stand together or far apart. Views never join or change places (`MapSplit`). Each is
+  its own small viewport, all of them together one screenful, and turns on its own player's stick or mouse
+  (`MapSplit.turn`). Cards, compasses, notices, hints and the minimap keep to the free space and scale to fit
+  (`Hud.float_cards`, `Hud._notices_in_windows`, `WorldMap._place_hints`). 2D levels share one camera.
 - Island enemies and bosses are drawn at their 2D size next to the player (`MapEnemies.PIXEL` 0.025), the
   pets twice as big as before, and the 3D models' colours are the sprites' (converted to linear light).
   Stomped 3D enemies squash flat and sink; anything else knocks them tumbling and they burst into pieces.
@@ -2964,3 +2967,10 @@ are saved in the progress file's "achievements" section.
 - Kindness: popping a friend's bubble, carrying them, catching them or giving them a power-up gets a thank-you and adds up to thank-you stickers.
 - 12 new achievements, each with a new costume.
 - A fix for the "Add to Home Screen" hint on iPhone, which never showed.
+
+## v136 notes
+- Split screen on islands, in 3D levels and in 3D party games: everyone playing on the same screen always has their own window, up to 8. Views no longer join and split as you move, which caused the freezes.
+- The HUD fits split screen for 1 to 8 players, on computers and phones. Cards, compasses, hints, notices and the minimap scale to fit and no longer cover each other.
+- Players in the top row of windows are seen clear of their own card and compass.
+- Fire Flower in 2D levels: fireballs lock on to the target you're shown, including enemies above and below you.
+- The lobby plays a shuffled mix of music.

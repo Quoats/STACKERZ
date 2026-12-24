@@ -1696,7 +1696,7 @@ func _process(_delta: float) -> void:
 	_show_bubble()
 	_show_signal()
 	_show_hands(_delta)
-	var turned := get_viewport().get_camera_3d().global_rotation.y if get_viewport().get_camera_3d() != null else 0.0
+	var turned := MapSplit.near_camera(get_viewport().get_camera_3d(), global_position).global_rotation.y if get_viewport().get_camera_3d() != null else 0.0
 	var sector := wrapi(roundi((DetMath.atan2(face_dir.x, face_dir.z) - turned) / (TAU / DIR_NAMES.size())), 0, DIR_NAMES.size())
 	var dir_name: String = DIR_NAMES[sector]
 	sprite.flip_h = false
@@ -1860,7 +1860,7 @@ func _process(_delta: float) -> void:
 		rig.rotation.y = DetMath.atan2(-face_dir.z, face_dir.x)  # (the rig faces +x; any angle, not just 16)
 		if mount != "" and _mount_model != null and is_instance_valid(_mount_model):
 			rig.rotation.y = _mount_model.rotation.y  # (riding: it turns with its mount, as smoothly, never apart)
-		var cam := get_viewport().get_camera_3d()
+		var cam := MapSplit.near_camera(get_viewport().get_camera_3d(), global_position)
 		if (cheer_t > 0.0 or dive_face_cam or (dance != "" and hs < 0.5)) and cam != null:  # (dancing along: the way they walk)
 			var to := cam.global_position - global_position
 			rig.rotation.y = atan2(-to.z, to.x)
@@ -2244,7 +2244,7 @@ func _show_mount(delta: float, hs: float) -> void:
 			want = "sprint"
 		if _mount_sprite.animation != StringName(want):
 			_mount_sprite.play(want)
-		var cam := get_viewport().get_camera_3d()
+		var cam := MapSplit.near_camera(get_viewport().get_camera_3d(), global_position)
 		var right := cam.global_basis.x if cam != null else Vector3.RIGHT
 		_mount_sprite.flip_h = face_dir.dot(right) < -0.1
 

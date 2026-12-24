@@ -30,6 +30,7 @@ func _ready() -> void:
 	await _phone_menu()
 	await _map_cards()
 	await _toast_fit()
+	await _split_hud()
 	await _panel_rows()
 	_touch_pad()
 	_rich_twice()
@@ -232,6 +233,70 @@ func _map_cards() -> void:
 	check(clear, "phone: ...and the top ones are clear of the corner plates")
 	hud.queue_free()
 	await get_tree().process_frame
+
+
+## Splitscreen on an island, one to eight people, on a computer's screen and a phone's: no piece of the HUD covers
+## another or runs off the screen, and everyone's card and compass are in their own window.
+func _split_hud() -> void:
+	var root := get_tree().root
+	var was := Session.roster.duplicate()
+	Session.skip_intros = true
+	Session.seen_maps = {"opening": true, "res://maps/world_1.json": true}
+	Session.map_path = "res://maps/world_1.json"
+	for many in range(1, 9):
+		Session.roster.clear()
+		for i in many:
+			Session.roster.append({slot = i, device = 100 + i, color = i, hat = i})
+		var m: Node = load("res://scenes/map.tscn").instantiate()
+		root.add_child(m)
+		for shape: Array in [[Vector2i(1920, 1080), 1.0], [Vector2i(1600, 900), 1.0], [Vector2i(1480, 684), 1.5]]:
+			root.size = shape[0]
+			root.content_scale_factor = shape[1]
+			var hud: Hud = m.hud
+			hud.flash("Today: Stomp on 12 enemies,  Finish 2 levels,  Reach a goal flag as a stack", 60.0)
+			for i in 150:
+				await get_tree().process_frame
+			var view: Vector2 = root.get_visible_rect().size
+			var tag := "%d players, %s" % [many, shape[0]]
+			var pieces := {}
+			var plates := {"title" = hud._info_plate, "sprouts" = hud._under_title, "hints" = m._hint_plate, "travel" = m._travel_plate, "notice" = m._card}
+			for i in hud.avoid_top.size():
+				plates["tally%d" % i] = hud.avoid_top[i]
+			for slot: int in hud._chips_by_slot:
+				plates["card P%d" % (slot + 1)] = hud._chips_by_slot[slot]
+			for k: String in plates:
+				var c: Control = plates[k]
+				if c != null and is_instance_valid(c) and c.is_visible_in_tree() and c.modulate.a > 0.05:
+					pieces[k] = c.get_global_rect()
+			var rects: Array[Rect2] = m._card_compass_rects()
+			for i in rects.size():
+				pieces["compass %d" % i] = rects[i]
+			pieces["minimap"] = m.minimap_rect()
+			pieces["toasts"] = hud.notices_rect()
+			check(pieces["toasts"].has_area(), "split HUD, %s: the notice is up" % tag)
+			var bad := PackedStringArray()
+			var keys := pieces.keys()
+			for i in keys.size():
+				var r: Rect2 = pieces[keys[i]]
+				if not r.has_area():
+					continue
+				r = r.grow(-1.0)
+				if not Rect2(Vector2.ZERO, view).encloses(r):
+					bad.append("%s off the screen %s" % [keys[i], r])
+				for j in range(i + 1, keys.size()):
+					if r.intersects((pieces[keys[j]] as Rect2).grow(-1.0)):
+						bad.append("%s on %s %s %s" % [keys[i], keys[j], r, pieces[keys[j]]])
+			check(bad.is_empty(), "split HUD, %s: nothing covers anything %s" % [tag, "; ".join(bad)])
+			if many > 1:
+				var out := PackedStringArray()
+				for slot: int in hud._chips_by_slot:
+					if not (m.view_rect(slot) as Rect2).encloses((hud._chips_by_slot[slot] as Control).get_global_rect().grow(-1.0)):
+						out.append("P%d" % (slot + 1))
+				check(m.split.cells.size() == many and out.is_empty(), "split HUD, %s: each card in its own window %s" % [tag, ", ".join(out)])
+		m.queue_free()
+		await get_tree().process_frame
+	Session.roster.assign(was)
+	Session.map_path = ""
 
 
 ## A long notice in a 2D level (its corner plates up: title, tally, clock) shrinks to fit between them, or drops in

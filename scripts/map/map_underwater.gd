@@ -77,9 +77,9 @@ func any_under() -> bool:
 func step(dt: float) -> void:
 	var views: Array = world.call("view_cameras")
 	var split: MapSplit = world.get("split")
-	var n := split.sites.size() if split != null and split.active else 1
+	var n := split.cells.size() if split != null and split.active else 1
 	var size := get_viewport().get_visible_rect().size if is_inside_tree() else Vector2(1920, 1080)
-	var sites := PackedVector2Array()
+	var cells := PackedVector4Array()  # (each view's box of the screen: x, y, right, bottom)
 	var amount := PackedFloat32Array()
 	var deep := PackedFloat32Array()
 	var seen := {}
@@ -90,7 +90,7 @@ func step(dt: float) -> void:
 		if i < n:
 			cam = (split.camera_of(i) if split != null and split.active else (views[0][0] if not views.is_empty() else null)) as Camera3D
 		if cam == null or not is_instance_valid(cam):
-			sites.append(Vector2(-1e6, -1e6))
+			cells.append(Vector4(-1.0, -1.0, -1.0, -1.0))
 			amount.append(0.0)
 			deep.append(0.0)
 			continue
@@ -104,7 +104,8 @@ func step(dt: float) -> void:
 			k = move_toward(k, 1.0 if depth > EDGE else 0.0, dt * FADE)
 			_k[id] = k
 			_fog(cam, k, depth)
-		sites.append(split.sites[i] if split != null and split.active and i < split.sites.size() else size * 0.5)
+		var box: Rect2 = split.cells[i] if split != null and split.active else Rect2(Vector2.ZERO, size)
+		cells.append(Vector4(box.position.x, box.position.y, box.end.x, box.end.y))
 		amount.append(k)
 		deep.append(clampf(depth / DEEP, 0.0, 1.0) if k > 0.0 else 0.0)
 		if i == 0:
@@ -118,7 +119,7 @@ func step(dt: float) -> void:
 			_k.erase(id)
 			if cam == null:
 				_env.erase(id)
-	_overlay(shown, n, sites, amount, deep, size)
+	_overlay(shown, n, cells, amount, deep, size)
 	_set_muffle(main_k > 0.5)
 
 
@@ -169,7 +170,7 @@ func _nearest_player(at: Vector3) -> float:
 	return minf(best, 30.0)
 
 
-func _overlay(on: bool, n: int, sites: PackedVector2Array, amount: PackedFloat32Array, deep: PackedFloat32Array,
+func _overlay(on: bool, n: int, cells: PackedVector4Array, amount: PackedFloat32Array, deep: PackedFloat32Array,
 		size: Vector2) -> void:
 	if not on:
 		if _layer != null:
@@ -192,7 +193,7 @@ func _overlay(on: bool, n: int, sites: PackedVector2Array, amount: PackedFloat32
 		_layer.add_child(_rect)
 	_layer.visible = true
 	_mat.set_shader_parameter(&"count", n)
-	_mat.set_shader_parameter(&"sites", sites)
+	_mat.set_shader_parameter(&"cells", cells)
 	_mat.set_shader_parameter(&"amount", amount)
 	_mat.set_shader_parameter(&"deep", deep)
 	_mat.set_shader_parameter(&"screen", size)
@@ -224,7 +225,7 @@ shader_type canvas_item;
 render_mode unshaded;
 //DEFINES
 uniform int count = 1;
-uniform vec2 sites[8];
+uniform vec4 cells[8];
 uniform float amount[8];
 uniform float deep[8];
 uniform vec2 screen = vec2(1920.0, 1080.0);
@@ -256,11 +257,9 @@ float bubbles(vec2 q, float t) {
 void fragment() {
 	vec2 p = SCREEN_UV * screen;
 	int a = 0;
-	float da = 1e12;
 	for (int i = 0; i < 8; i++) {
 		if (i >= count) break;
-		float d = dot(p - sites[i], p - sites[i]);
-		if (d < da) { da = d; a = i; }
+		if (p.x >= cells[i].x && p.y >= cells[i].y && p.x < cells[i].z && p.y < cells[i].w) { a = i; }
 	}
 	float k = amount[a];
 	if (k <= 0.001) {

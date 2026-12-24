@@ -32,7 +32,7 @@ uniform float max_px = 3.6;
 uniform float push = 0.06;
 uniform float bottom = 0.4;
 // (the merged props' see-through: MapBuilder.see_through's tube round each line of sight, the same dither)
-uniform vec3 eye = vec3(0.0, -1000.0, 0.0);
+uniform vec3 eyes[8];  // (whose camera looks at each target)
 uniform vec3 targets[8];
 uniform int count = 0;
 uniform float radius = 1.7;
@@ -56,10 +56,12 @@ void vertex() {
 	}
 }
 void fragment() {
-	if (count > 0 && distance(CAMERA_POSITION_WORLD, eye) < 4.0) {
+	if (count > 0) {
 		float keep = 1.0;
 		for (int i = 0; i < 8; i++) {
 			if (i >= count) break;
+			vec3 eye = eyes[i];
+			if (distance(CAMERA_POSITION_WORLD, eye) > 1.0) continue;
 			vec3 seg = targets[i] - eye;
 			float len2 = max(dot(seg, seg), 0.0001);
 			float t = clamp(dot(world - eye, seg) / len2, 0.0, 1.0);
@@ -192,10 +194,10 @@ static func see_hull() -> ShaderMaterial:
 
 
 ## Copies the see-through tube onto the merged props' hull (MapBuilder.see_from).
-static func see_from(eye: Vector3, arr: PackedVector3Array, count: int) -> void:
+static func see_from(eyes: PackedVector3Array, arr: PackedVector3Array, count: int) -> void:
 	if _see_hull == null:
 		return
-	_see_hull.set_shader_parameter(&"eye", eye)
+	_see_hull.set_shader_parameter(&"eyes", eyes)
 	_see_hull.set_shader_parameter(&"targets", arr)
 	_see_hull.set_shader_parameter(&"count", count)
 

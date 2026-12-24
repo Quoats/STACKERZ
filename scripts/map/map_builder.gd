@@ -1638,7 +1638,7 @@ static func crown_look(sprite: Sprite3D, hat: int, models: bool) -> void:
 ## see-through stay as they are, and so does anything that isn't a mesh (labels, sprites). Presentation only.
 ## The merged trees, rocks and props' material: vertex coloured, rough, and thinned by a fine dither wherever it
 ## stands between this machine's camera and one of the players it's following (a tube along each line of sight),
-## so a tree or a rock never hides them. Only from that camera (and its splitscreen views, shifted a little from it):
+## so a tree or a rock never hides them. Only from the camera that follows each (splitscreen: each window's own):
 ## shadows and the lenses draw it whole.
 ## WorldMap.see_players() feeds it each frame. Presentation only.
 const SEE_MOST := 8
@@ -1650,7 +1650,7 @@ static func see_through() -> ShaderMaterial:
 		sh.code = """
 shader_type spatial;
 render_mode cull_back, diffuse_toon, specular_disabled;
-uniform vec3 eye = vec3(0.0, -1000.0, 0.0);
+uniform vec3 eyes[8];  // (whose camera looks at each target)
 uniform vec3 targets[8];
 uniform int count = 0;
 uniform float radius = 1.7;
@@ -1665,10 +1665,12 @@ void fragment() {
 	ALBEDO = mix(COLOR.rgb / 12.92, pow((COLOR.rgb + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), COLOR.rgb));  // (sRGB as drawn: VCOL_SRGB)
 #endif
 	ROUGHNESS = 0.55;  // (toon: one soft cel step, as TreeModels.material)
-	if (count > 0 && distance(CAMERA_POSITION_WORLD, eye) < 4.0) {
+	if (count > 0) {
 		float keep = 1.0;
 		for (int i = 0; i < 8; i++) {
 			if (i >= count) break;
+			vec3 eye = eyes[i];
+			if (distance(CAMERA_POSITION_WORLD, eye) > 1.0) continue;
 			vec3 seg = targets[i] - eye;
 			float len2 = max(dot(seg, seg), 0.0001);
 			float t = clamp(dot(world - eye, seg) / len2, 0.0, 1.0);
@@ -1694,18 +1696,17 @@ void fragment() {
 	return _see
 
 
-## Where this machine's camera is and who it's following (their middles), for see_through().
-static func see_from(eye: Vector3, who: Array[Vector3]) -> void:
+## Who this machine's cameras follow (their middles) and where the camera on each is, for see_through().
+static func see_from(eyes: PackedVector3Array, who: PackedVector3Array) -> void:
 	if _see == null:
 		return
-	var arr := PackedVector3Array()
-	arr.resize(SEE_MOST)
-	for i in mini(who.size(), SEE_MOST):
-		arr[i] = who[i]
-	_see.set_shader_parameter(&"eye", eye)
-	_see.set_shader_parameter(&"targets", arr)
-	_see.set_shader_parameter(&"count", mini(who.size(), SEE_MOST))
-	InkLines.see_from(eye, arr, mini(who.size(), SEE_MOST))
+	var n := mini(who.size(), SEE_MOST)
+	eyes.resize(SEE_MOST)
+	who.resize(SEE_MOST)
+	_see.set_shader_parameter(&"eyes", eyes)
+	_see.set_shader_parameter(&"targets", who)
+	_see.set_shader_parameter(&"count", n)
+	InkLines.see_from(eyes, who, n)
 
 
 ## Merged by region (MERGE_REGION metres a side, each prop by its middle): one draw per region, not per prop, and
