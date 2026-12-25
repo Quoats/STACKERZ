@@ -2990,3 +2990,9 @@ are saved in the progress file's "achievements" section.
 - Players in the top row of windows are seen clear of their own card and compass.
 - Fire Flower in 2D levels: fireballs lock on to the target you're shown, including enemies above and below you.
 - The lobby plays a shuffled mix of music.
+
+## v137 notes
+- In Chrome and similar browsers on a computer, loading no longer freezes the page for long stretches. Graphics are prepared in the background while the loading screen keeps moving, and the first island opens in about half the time.
+- The title screen in a browser shows a plain sky until its video plays, instead of loading real islands behind it.
+- Ctrl with the mouse wheel no longer zooms the web page by accident while you play.
+- The Christmas verse and blessings on the title screen no longer run into the buttons.
