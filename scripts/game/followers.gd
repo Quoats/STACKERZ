@@ -93,7 +93,7 @@ static func shop_pets() -> Array[int]:
 
 ## A golden sprout's trail: a few tiny gold sparkles drifting off behind it (left in the world, so
 ## they trail as it moves).
-static func glitter(scale := 1.0) -> CPUParticles2D:
+static func glitter(scale := 1.0, rainbow := false) -> CPUParticles2D:
 	var g := CPUParticles2D.new()
 	g.name = "Glitter"
 	g.amount = 10
@@ -112,6 +112,11 @@ static func glitter(scale := 1.0) -> CPUParticles2D:
 	var ramp := Gradient.new()
 	ramp.set_color(0, Color(1.0, 0.95, 0.6, 0.95))
 	ramp.set_color(1, Color(1.0, 0.75, 0.2, 0.0))
+	if rainbow:  # (every colour, each fading out as the gold does)
+		g.color_initial_ramp = PetGrowth.rainbow_ramp()
+		ramp.set_color(0, Color(1, 1, 1, 0.95))
+		ramp.set_color(1, Color(1, 1, 1, 0.0))
+		g.amount = 16
 	g.color_ramp = ramp
 	g.z_index = 1
 	return g
@@ -184,6 +189,7 @@ func add(at: Vector2, variant: int, leader: Player) -> void:
 	if leader == null:
 		return
 	var s := Sprout.new(posmod(variant, VARIANTS))
+	s.grow(PetGrowth.stage_of(leader.slot, s.variant))
 	s.position = at
 	add_child(s)
 	_line(leader.slot).append(s)
@@ -269,6 +275,8 @@ func _process(delta: float) -> void:
 		var line := _line(p.slot)
 		if line.is_empty():
 			continue
+		if p.pet_perk == "sniff" and not p.dead:
+			_sniff(p, line, delta)
 		if p.dead or p.is_warping():  # your sprouts are yours alone: gone with you, back when you are
 			for s: Sprout in line:
 				if s.visible:
@@ -307,10 +315,67 @@ func _process(delta: float) -> void:
 			if absf(goal.x - feet.x) < CLEAR * (i + 1) and absf(goal.y - feet.y) < 40.0:  # never inside their leader: behind them
 				goal.x = feet.x - p.facing * CLEAR * (i + 1)
 			var big := GOLDEN_SCALE if golden(s.variant) else 1.0
-			s.sprite.scale = Vector2(small, small) * big
+			s.sprite.scale = Vector2(small, small) * big * s.grown
+			s.resting = rest
 			if rest and not p.in_water:  # (their leader's stood still: nobody hangs in the air where a jump went over)
 				goal.y = _ground_under(goal, feet)
 			s.follow(_in_its_lane(s, goal), delta, cheering)
+
+
+## Pet `v` in `slot`'s line gained a level (PetGrowth.say): a sparkle, or for a whole new stage a proper to-do.
+func grew(slot: int, v: int, new_stage: bool) -> void:
+	for s: Sprout in _line(slot):
+		if not is_instance_valid(s) or s.variant != v:
+			continue
+		s.grow(PetGrowth.stage_of(slot, v))
+		if not s.visible:
+			return
+		Vfx.spawn("sparkle", s.global_position + Vector2(0, -16), -1, {scale = 1.2 if new_stage else 0.8})
+		if new_stage:
+			s.show_off()
+			Sfx.play(&"star", s.global_position, 1.2)
+			Vfx.spawn("firework_a", s.global_position + Vector2(0, -60))
+		else:
+			Sfx.play(&"pop", s.global_position, 1.6)
+		return
+
+
+const SMELLS := ["secret_hat", "chest", "captive", "golden_sprout", "medal", "seed"]
+var _nose: Dictionary = {}  # slot -> seconds to its next sniff
+var _smelt: Dictionary = {}  # [slot, entity id] -> said already
+
+
+## A buddy with a nose for secrets (PetGrowth's perk): now and then it hops, and a sparkle drifts off the way the nearest
+## one is. Only shows: nothing in the game is any different for it.
+func _sniff(p: Player, line: Array, delta: float) -> void:
+	_nose[p.slot] = float(_nose.get(p.slot, 1.0)) - delta
+	if float(_nose[p.slot]) > 0.0:
+		return
+	_nose[p.slot] = 1.1
+	var buddy: Sprout = null
+	for s: Sprout in line:
+		if is_instance_valid(s) and s.visible and s.variant == PetGrowth.buddy_of(p.slot):
+			buddy = s
+	if buddy == null:
+		return
+	var best: Entity = null
+	var best_d := PetGrowth.sniff_reach(p.pet_rank)
+	for e in world.entities:
+		if e.alive and e.type in SMELLS and e.get(&"opened") != true:
+			var d := e.position.distance_to(p.position)
+			if d < best_d:
+				best = e
+				best_d = d
+	if best == null:
+		return
+	var from := buddy.global_position + Vector2(0, -22)
+	Vfx.spawn("sparkle", from + (best.position - from).limit_length(54.0), -1, {scale = 0.7})
+	buddy.hop_once()
+	var key := [p.slot, best.id]
+	if not _smelt.has(key):
+		_smelt[key] = true
+		world.hud.flash("%s smells a secret nearby!" % NAMES[buddy.variant], 1.8, Hud.pet_icon(buddy.variant), Session.color_of(p.slot))
+		Sfx.play(&"pop", buddy.global_position, 1.8)
 
 
 ## The ground under a spot on the trail that's in the air: the first floor below it, or (none near, or the leader's on
@@ -371,6 +436,66 @@ class Sprout extends Node2D:
 	var sprite: AnimatedSprite2D
 	var _t := 0.0
 	var _leaving := -1.0
+	var stage := 0       # how far it's grown up (PetGrowth.Stage)...
+	var grown := 1.0     # ...and how much bigger for it
+	var resting := false # its leader's standing about: time for a trick
+	var _tilt := 0.0
+	var _trick := -1.0   # how far through a trick (0-1), -1 none
+	var _which := 0
+	var _tricks := 0
+	var _wait := 4.0
+	var _hop := 0.0
+	var _shine: CPUParticles2D
+
+	## Its size, its coat and its sparkles for how far it's grown.
+	func grow(to: int) -> void:
+		if to == stage:
+			return
+		stage = to
+		grown = PetGrowth.STAGE_SIZE[to]
+		sprite.material = PetGrowth.coat(to)
+		if _shine != null:
+			_shine.queue_free()
+			_shine = null
+		if to >= PetGrowth.Stage.GOLDEN:
+			_shine = Followers.glitter(1.0, to >= PetGrowth.Stage.RAINBOW)
+			add_child(_shine)
+
+	func show_off() -> void:
+		_which = 1 if stage >= PetGrowth.Stage.GROWN else 0
+		_trick = 0.0
+
+	func hop_once() -> void:
+		_hop = 1.0
+
+	## Its tricks, on top of however it's sat, afloat or flying (PetGrowth.trick).
+	func _perform(delta: float, cheering: bool, moving: bool) -> void:
+		sprite.position.x = 0.0
+		if _hop > 0.0:
+			_hop = maxf(_hop - delta * 3.5, 0.0)
+			sprite.position.y -= sin(_hop * PI) * 12.0
+		if _trick < 0.0:
+			if stage < PetGrowth.Stage.KID or moving or not (resting or cheering):
+				return
+			_wait -= delta * (4.0 if cheering else 1.0)
+			if _wait > 0.0:
+				return
+			_which = _tricks % 2 if stage >= PetGrowth.Stage.GROWN else 0
+			_tricks += 1
+			_wait = PetGrowth.trick_wait(variant, _tricks)
+			_trick = 0.0
+		_trick += delta / PetGrowth.TRICK_TIME
+		if _trick >= 1.0:
+			_trick = -1.0
+			return
+		var k := PetGrowth.trick(_which, _trick)
+		sprite.position.y -= k.x * 30.0
+		sprite.scale.x *= cos(k.y)
+		if k.z != 0.0:  # (round its middle, not its feet)
+			var turn := -k.z if sprite.flip_h else k.z
+			var mid := Vector2(0, sprite.offset.y * sprite.scale.y)
+			sprite.position += mid - mid.rotated(turn)
+			sprite.rotation = _tilt + turn
 
 	func _init(v: int) -> void:
 		variant = v
@@ -387,6 +512,11 @@ class Sprout extends Node2D:
 	func follow(goal: Vector2, delta: float, cheering: bool) -> void:
 		if _leaving >= 0.0:
 			return
+		var was := position
+		_step(goal, delta, cheering)
+		_perform(delta, cheering, position.distance_to(was) > 0.6)
+
+	func _step(goal: Vector2, delta: float, cheering: bool) -> void:
 		_t += delta
 		var before := position
 		position = position.lerp(goal, 1.0 - exp(-10.0 * delta))
@@ -417,7 +547,8 @@ class Sprout extends Node2D:
 		sprite.position.y = -hop * (14.0 if cheering else 6.0) if cheering or moving else 0.0
 
 	func _lean(to: float, delta: float) -> void:
-		sprite.rotation = lerp_angle(sprite.rotation, to, 1.0 - exp(-12.0 * delta))
+		_tilt = lerp_angle(_tilt, to, 1.0 - exp(-12.0 * delta))
+		sprite.rotation = _tilt
 
 	func leave() -> void:
 		_leaving = 0.0

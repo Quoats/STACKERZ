@@ -1800,6 +1800,26 @@ shoulder), on the islands, in 3D levels and in levels with 3D players; the 2D sp
 the side once (IconStudio "side|", ink or pixel as the players' style) and placed on the same joints of the
 sprite's own frame (`RigModel.ends_of`), in front of or behind the body by its side.
 
+## Pets grow up
+
+`PetGrowth` (`scripts/core/pet_growth.gd`). Nothing in it can be bought, with coins or anything else, and no pet goes
+hungry or loses anything while you're away.
+
+- **XP**: the pets following you learn from what everyone playing does together. Everything `Achievements.add` counts comes
+  past (`WORTH`: coins, enemies, chests, secrets, levels, bosses, kindness, party games...), on the same tick on every machine.
+- **Your buddy** (the Pets tab: Crouch, or its button) earns all of it, the rest of the line a quarter each. None picked, or
+  it's at home: the first in line.
+- **Levels 1 to 50**, in stages: Baby, Kid (10: bigger, twirls), Grown (20: somersaults too), Golden (35), Rainbow (50). A pet
+  at level 1 is the size it always was. 2D coats are a shader (`COAT`);
+  the 3D models recolour all but the face (`BossModel.set_coat`).
+- **Treats** (chests, secrets, bosses, daily challenges, team goals, golden runaways) are 120 XP each for the pet under the
+  cursor (Ground pound, or the Treat button). Freeing a pet you already have gives it 80 XP.
+- **The buddy's perk**, stronger each stage: a flying pet pulls in coins near you, a sea pet swims you along faster, any other
+  sniffs out secrets (only shown: a sparkle that way). Off in party games, Race, Speedrun and with PvP on (`PetGrowth.fair`).
+- Kept in `Session.owned[slot]` (`pet_xp` in quarters, `buddy`, `treats`), so it travels with each online round. A guest's own
+  pets learn on the guest's own save too, and a guest's lobby can't make XP up (`PetGrowth.keep_grown`).
+- Tests: `tests/pets_test.gd`. To look at every stage: `python tools/web_bench.py --scene=res://tests/pets_look.tscn`.
+
 ## Pets keep clear, chests in 3D, the ? box
 
 - **Pets never stop inside you**: on the islands a stopped line huddles behind you, two by two, and no sprout's

@@ -46,6 +46,9 @@ func _stop(path: String, i: int) -> void:
 	Session.roster.clear()
 	for k in 2 if i % 8 < 4 and not path.contains("/maps/") else 1:  # (half of them in splitscreen: its windows are drawn a little differently)
 		Session.roster.append({slot = k, device = 100 + k, color = k * 2, hat = k + 1})
+	# (a golden and a rainbow pet along: PetGrowth.coat)
+	Session.owned[0] = {"hats": [], "trails": [], "trail": "", "pets": [22, 24], "pets_on": [22, 24], "pet_xp": {22: 999999, 24: PetGrowth._table()[34]}}
+	Session.parade[0] = [22, 24]
 	var map := path.contains("/maps/")
 	Session.play_path = "" if map else path
 	if map:

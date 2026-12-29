@@ -272,6 +272,7 @@ func _ready() -> void:
 		if not from_editor:
 			p.set_trail(Session.trail_of(p.slot))
 			p.set_costume(Session.costume_of(p.slot))
+			PetGrowth.give_perk(p, p.slot, not level.minigame.is_empty())
 		players.append(p)
 		_devices[entry.slot] = entry.device
 		_hub.prime(entry.device)
@@ -520,6 +521,8 @@ func on_cosmetics_changed(slot: int) -> void:
 		p.set_costume(Session.costume_of(slot))
 		p.set_trail(Session.trail_of(slot))
 		p.team = Session.team_of(slot)
+		if not from_editor:
+			PetGrowth.give_perk(p, slot, not level.minigame.is_empty())
 		hud.reset_chips()
 
 
@@ -1234,6 +1237,7 @@ func _tick(dt: float) -> void:
 		if p.carried != null and p.carrier == null and not p.dead and p.carried.twin_of == null:
 			Goals.carrying(p.slot, p.carried.slot, absf(p.velocity.x) > 60.0, tick_count)
 	Goals.say(hud)
+	PetGrowth.say(hud, followers)
 	Stacking.sync(free)
 	level.tick_crumble(dt, bodies())
 	_update_warp(dt)
@@ -2556,11 +2560,15 @@ func section_got(kind: String, n: int, slot: int) -> String:
 			if p != null:
 				followers.add(p.position + Vector2(0, -6), v, p)
 			var met := p != null and Session.add_pet(slot, v)
+			if not met:
+				PetGrowth.again(slot, v)
 			return ("%s met %s! (%d / %d)" % [Session.tag_of(slot), Followers.NAMES[v], rescued, rescue_total]) if met \
 				else "Rescued %s! (%d / %d)" % [Followers.NAMES[v], rescued, rescue_total]
 		"golden":
 			var v := Followers.golden_of_world(n)
 			var fresh := Session.find_for_all("pets", v, human_slots())
+			if not fresh:
+				PetGrowth.again(slot, v)
 			if p != null:
 				followers.add(p.position + Vector2(0, -6), v, p)
 			Achievements.add("golden_sprouts")
@@ -2613,6 +2621,8 @@ func collect_golden(e: Entity, p: Player) -> void:
 		SoulLight.lift(p.slot, SoulLight.FIND)
 	var v := Followers.golden_of_world(int(e.prop("world", maxi(Session.world_index_of(level_key), 0))))
 	var fresh := Session.find_for_all("pets", v, human_slots())
+	if not fresh and p != null:
+		PetGrowth.again(p.slot, v)
 	followers.add(e.position + Vector2(0, -6), v, p)
 	Achievements.add("golden_sprouts")
 	Session.award_sticker("gold_rush")
@@ -2851,6 +2861,8 @@ func rescue(e: Entity) -> void:
 	followers.add(e.position + Vector2(0, -6), v, leader)
 	Sfx.play(&"rescue", e.position)
 	var met := leader != null and Session.add_pet(leader.slot, v)  # a kind they hadn't met: into their Pets
+	if leader != null and not met:
+		PetGrowth.again(leader.slot, v)  # (one they have: it learns from it)
 	hud.flash(("%s met %s! (%d / %d)" % [Session.tag_of(leader.slot), Followers.NAMES[v], rescued, rescue_total]) if met
 		else "Rescued %s! (%d / %d)" % [Followers.NAMES[v], rescued, rescue_total], 1.8,
 		Hud.pet_icon(v), Hud.GOOD)

@@ -456,6 +456,9 @@ class Inventory extends MapMenu:
 				out.append(trail_name(t) + ("" if owns_trail(t) else "  (" + how_to_get_trail(t) + ")"))
 			Tab.PETS:
 				out.append(pet_name(sel) + ("  (following)" if following().has(sel) else ""))
+				if owns_pet(sel):
+					out.append("%s, level %d%s" % [PetGrowth.STAGE_NAMES[PetGrowth.stage_of(slot, sel)], PetGrowth.level_of(slot, sel),
+						"  (your buddy)" if PetGrowth.buddy_of(slot) == sel else ""])
 			Tab.FAVS:
 				var f := favs()
 				if f.is_empty():
@@ -482,6 +485,13 @@ class Inventory extends MapMenu:
 		if tab == Tab.PETS and f.just(InputFrame.SPIN):  # every pet home at once
 			send_all_home()
 			return false
+		if tab == Tab.PETS and not _back(f) and not f.just(InputFrame.PREV) and not f.just(InputFrame.NEXT):
+			if f.just(InputFrame.POUND):  # (RT / Ctrl, or the treat button)
+				give_treat()
+				return false
+			if f.just(InputFrame.CROUCH):  # (LT / C, or the buddy button)
+				make_buddy()
+				return false
 		if tab != Tab.POWERS and f.just(InputFrame.RUN) and not _back(f):  # star / unstar it (a pad's B is Run and Back both: Back)
 			toggle_fav()
 			return false
@@ -574,6 +584,42 @@ class Inventory extends MapMenu:
 		map.on_cosmetics_changed(slot)
 		map.hud.refresh_roster_card(slot)
 		MapMenus._toast(map, "%s: every pet sent home" % Session.tag_of(slot), slot, false)
+		MapMenus.sfx(&"ui_confirm")
+
+	## A treat for the pet under the cursor (PetGrowth.feed).
+	func give_treat() -> void:
+		var v := sel
+		var why := ""
+		if not owns_pet(v):
+			why = "You haven't met this one yet"
+		elif PetGrowth.level_of(slot, v) >= PetGrowth.MAX_LEVEL:
+			why = "%s is all grown up!" % pet_name(v)
+		elif PetGrowth.treats_of(slot) <= 0:
+			why = "No treats left! Find them in chests and secrets, and by beating bosses and daily challenges"
+		if why != "":
+			MapMenus._toast(map, why, slot, false)
+			MapMenus.sfx(&"ui_back")
+			return
+		var was := PetGrowth.stage_of(slot, v)
+		PetGrowth.feed(slot, v)
+		if PetGrowth.stage_of(slot, v) != was:
+			map.on_cosmetics_changed(slot)  # (its perk's a bit stronger)
+		MapMenus.sfx(&"pop")
+
+	## The pet under the cursor as the buddy: it comes along too, if it wasn't.
+	func make_buddy() -> void:
+		var v := sel
+		if not owns_pet(v):
+			MapMenus._toast(map, "You haven't met this one yet", slot, false)
+			MapMenus.sfx(&"ui_back")
+			return
+		if not following().has(v):
+			_toggle_pet(v)
+			if not following().has(v):
+				return  # (the line's full: it said so)
+		PetGrowth.set_buddy(slot, v)
+		map.on_cosmetics_changed(slot)
+		MapMenus._toast(map, "%s is your buddy: it %s" % [pet_name(v), PetGrowth.perk_words(v)], slot, false)
 		MapMenus.sfx(&"ui_confirm")
 
 	## A pet: bring it along, or send it home.

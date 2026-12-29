@@ -677,6 +677,7 @@ uniform float glow = 0.0;
 uniform int pattern = 0;
 uniform float cell = 10.0;
 uniform float amount = 0.5;
+uniform float rainbow = 0.0;  // (a pet all grown up: every colour in turn, moving slowly through it; PetGrowth)
 varying vec3 v_pos;
 uniform float far_fade = 0.0;   // (a model that turns into its billboard far off: it dissolves away over the
 uniform float fade_band = 2.0;  //  last fade_band before far_fade, its sprite fading in as it goes; 0: never)
@@ -770,6 +771,10 @@ void fragment() {
 		}
 		base = mix(base, accent, clamp(k * amount, 0.0, 1.0));
 		base = mix(base, accent * 0.85, (1.0 - smoothstep(-0.75, 0.35, up)) * 0.4);
+		if (rainbow > 0.5) {
+			vec3 hue = clamp(abs(fract(v_pos.y * 0.09 + v_pos.x * 0.03 - TIME * 0.12 + vec3(0.0, 0.6667, 0.3333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+			base = mix(base, mix(vec3(1.0), hue, 0.62) * (0.45 + 0.6 * dot(base, vec3(0.3, 0.59, 0.11))), 0.9);
+		}
 		vec3 l = normalize(vec3(-0.62, 0.68, 0.42));
 		vec3 h = normalize(l + vec3(0.0, 0.0, 1.0));
 		float d = dot(l, n);
@@ -1256,7 +1261,7 @@ static func material(c: Color, metal: bool, glow: bool, tone: Tone, look := {}) 
 	var acc: Color = look.get("accent", c.lerp(SHADOW_TONE, 0.5).darkened(0.15))
 	var ink := float(look.get("ink", 1.0))
 	var key := [c.to_rgba32(), metal, glow, tone, acc.to_rgba32(), int(look.get("pattern", 0)), float(look.get("cell", 8.0)),
-		float(look.get("amount", 0.55)), ink, bool(look.get("fade", false))]
+		float(look.get("amount", 0.55)), ink, bool(look.get("fade", false)), bool(look.get("rainbow", false))]
 	if _materials.has(key):
 		return _materials[key]
 	if _fill == null:
@@ -1278,6 +1283,8 @@ static func material(c: Color, metal: bool, glow: bool, tone: Tone, look := {}) 
 	m.set_shader_parameter(&"amount", float(look.get("amount", 0.55)))
 	m.set_shader_parameter(&"metal", 1.0 if metal and tone == Tone.NORMAL else 0.0)
 	m.set_shader_parameter(&"glow", 1.0 if glow else 0.0)
+	if look.get("rainbow", false):
+		m.set_shader_parameter(&"rainbow", 1.0)
 	var inner := _hull_material(INNER_INK, ink)
 	var outer := _hull_material(OUTER_INK, ink)
 	outer.set_shader_parameter(&"bottom", OUTER_BOTTOM)
@@ -1351,6 +1358,24 @@ func fade_with_distance() -> void:
 	_repaint()
 
 
+## A grown-up pet's coat (PetGrowth.Stage): all of it but its face in gold, or a rainbow moving through it.
+var _coat := 0
+
+
+func set_coat(stage: int) -> void:
+	if stage == _coat:
+		return
+	_coat = stage
+	_repaint()
+
+
+## Turned right round where it stands (`spin`), and head over heels round its middle (`tumble`), after this frame's pose.
+func turn_about(spin: float, tumble: float) -> void:
+	var mid := Vector3(0, (stars_at if stars_at > 0.0 else 26.0) * 0.5, 0)
+	var turn := Basis(Vector3.UP, spin) * Basis(Vector3.BACK, tumble)
+	_root.transform = Transform3D(turn, mid - turn * mid) * _root.transform
+
+
 static func _hull_material(row: Array, ink := 1.0) -> ShaderMaterial:
 	if _hull == null:
 		_hull = Shader.new()
@@ -1381,7 +1406,18 @@ func _repaint() -> void:
 		if not is_instance_valid(entry[0]):
 			continue  # (a part that's gone: the rest still repaint)
 		var mi := entry[0] as MeshInstance3D
-		var shared := material(entry[1], entry[2], entry[3], _tone, entry[4])
+		var c: Color = entry[1]
+		var look: Dictionary = entry[4]
+		var metal: bool = entry[2]
+		if _coat >= PetGrowth.Stage.GOLDEN and not entry[3] and PetGrowth.coated(c, type):
+			look = look.duplicate()
+			if _coat >= PetGrowth.Stage.RAINBOW:
+				look.rainbow = true
+			else:  # (its own patterns, in a darker gold)
+				c = PetGrowth.gold(c)
+				look.accent = PetGrowth.gold(look.accent).lerp(Color("#a8580e"), 0.6)
+				metal = true
+		var shared := material(c, metal, entry[3], _tone, look)
 		var fades := bool((entry[4] as Dictionary).get("fade", false)) and shared.next_pass != null
 		mi.material_override = _own_copy(mi, shared) if fades and _swap > 0.0 else shared
 

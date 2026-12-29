@@ -969,6 +969,7 @@ func _world4_tests() -> void:
 	check(world.players.size() == 1 and not world.can_drop_out() and not world._pause_options().has("Drop out"),
 		"the last player can't drop out")
 	Session.roster.resize(2)
+	Session.roster[1] = {slot = 1, device = 101, color = 1}  # (whole again, not a blank entry)
 
 
 ## NSMBW lives: knock-outs cost a life and come back as bubbles a teammate pops;

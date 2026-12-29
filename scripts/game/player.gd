@@ -57,6 +57,8 @@ var climb_from := Vector2.ZERO
 ## stack (you keep them all); the spin-button weapons (WEAPONS) replace each other.
 ## Each hit takes the newest one.
 var powers: Array[String] = []
+var pet_perk := ""  # the buddy's (PetGrowth.give_perk): "pull", "swim", "sniff", or none...
+var pet_rank := 0    # ...and how far it's grown (1-5)
 ## The newest power-up ("" for none). Setting it means "just this one" (or none).
 var power: String:
 	get:
@@ -1569,7 +1571,7 @@ func speed_mult() -> float:
 		"horse": m *= Tuning.HORSE_SPEED
 		"": m *= Tuning.PADDLE_SPEED if swim else 1.0  # treading water
 	if in_water:
-		m *= Tuning.SWIM_SPEED
+		m *= Tuning.SWIM_SPEED * (PetGrowth.swim_mult(pet_rank) if pet_perk == "swim" else 1.0)
 	if Session.twist == "speedy":
 		m *= Remix.SPEEDY
 	return m * StackSync.speed_power(self)  # (the bottom of a stack: faster with every rider, more so in sync)

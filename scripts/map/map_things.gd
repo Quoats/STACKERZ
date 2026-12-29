@@ -635,6 +635,8 @@ func _free_pet(th: Dictionary, p: MapPlayer) -> void:
 		return
 	var v := MapProps.captive_variant(th.entity, map.cell_of(th.at))
 	var met := Session.find_for_all("pets", v, _humans())
+	if not met:
+		PetGrowth.again(p.slot, v)
 	var line: Array = (Session.parade.get(p.slot, []) as Array).duplicate()
 	var joins := not line.has(v) and line.size() < Followers.MAX_PER_PLAYER
 	if joins:

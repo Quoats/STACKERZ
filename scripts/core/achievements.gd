@@ -194,6 +194,7 @@ func forget() -> void:
 
 ## Writes any unsaved counts now (before switching slots).
 func flush() -> void:
+	PetGrowth.flush()
 	_flush()
 
 
@@ -213,6 +214,7 @@ func add(stat: String, n := 1) -> void:
 	stats[stat] = float(stats.get(stat, 0.0)) + n
 	_check(stat)
 	Goals.count(stat, n)
+	PetGrowth.count(stat, n)
 
 
 ## A stat that's a best ("most players in one level"): keep the highest.
@@ -258,6 +260,7 @@ func _flush() -> void:
 
 
 func _exit_tree() -> void:
+	PetGrowth.flush()
 	_flush()
 
 
@@ -348,6 +351,7 @@ func cycle_hat(current: int, dir: int) -> int:
 # --- the popup -----------------------------------------------------------------
 
 func _process(delta: float) -> void:
+	PetGrowth.tick_save(delta)
 	_flush_t += delta
 	if _flush_t > 2.0:
 		_flush_t = 0.0

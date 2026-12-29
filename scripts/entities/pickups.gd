@@ -305,9 +305,26 @@ func _magnet(dt: float) -> void:
 			if d < best_d:
 				best = p
 				best_d = d
+	if best == null:
+		_pet_pull(dt)
+		return
+	var to := best.position + Vector2(0, -20) - position
+	position += to.normalized() * minf(Tuning.MAGNET_SPEED * dt, to.length())
+
+
+## A flying buddy's perk (PetGrowth): the same, from nearer by and gentler.
+func _pet_pull(dt: float) -> void:
+	var best: Player = null
+	var best_d := INF
+	for p in world.players:
+		if p.pet_perk == "pull" and not p.is_dead():
+			var d := (p.position + Vector2(0, -20)).distance_to(position)
+			if d < best_d and d < PetGrowth.pull_reach(p.pet_rank):
+				best = p
+				best_d = d
 	if best != null:
 		var to := best.position + Vector2(0, -20) - position
-		position += to.normalized() * minf(Tuning.MAGNET_SPEED * dt, to.length())
+		position += to.normalized() * minf(PetGrowth.PULL_SPEED * dt, to.length())
 
 
 func touch(p: Player) -> void:

@@ -1554,7 +1554,9 @@ func _economy_request(i: int, owned_one: Dictionary, storage: Dictionary, next_p
 	if int(lobby[i].peer) != multiplayer.get_remote_sender_id() and not BotBrain.is_bot(int(lobby[i].device)):
 		return  # (their own players' things, or a bot's: never someone else's)
 	# (it's written into the host's save: only what belongs there)
+	var was: Dictionary = Session.owned_of(i)
 	Session.owned[i] = Session.clean_owned(owned_one)
+	PetGrowth.keep_grown(was, Session.owned[i])  # (how far their pets have grown is this save's word)
 	Session.storage = Session.clean_powers(storage)
 	Session.next_powers = Session.clean_powers(next_powers)
 	Session.map_powers = Session.clean_powers(map_powers)
@@ -1752,6 +1754,7 @@ func _begin_round(id: int, info: Dictionary, roster: Array) -> void:
 	_pending_joins = 0
 	_pending_bots.clear()
 	Goals.round_starts()
+	PetGrowth.round_starts()
 	Session.roster.assign(roster)
 	Session.sync_looks(roster)
 	Session.level_index = int(info.get("level_index", 0))

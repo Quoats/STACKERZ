@@ -398,6 +398,7 @@ static func clean_owned(d: Dictionary) -> Dictionary:
 	for k: String in ["pets", "pets_on"]:
 		if p.has(k):
 			p[k] = (p[k] as Array).filter(func(x: Variant) -> bool: return x is int or x is float)
+	PetGrowth.clean(p)
 	return p
 
 
@@ -1169,7 +1170,8 @@ var wallets: Dictionary = {}
 var storage: Dictionary = {}
 ## slot -> {"hats": [hat ids bought], "trails": [trail ids bought], "trail": the one worn ("" none),
 ##   "pets": [sprout kinds freed], "pets_on": [the ones following you],
-##   "costumes": [costume ids owned], "costume": the one worn ("" none)}
+##   "costumes": [costume ids owned], "costume": the one worn ("" none),
+##   "pet_xp": {sprout kind: its XP}, "buddy": the one picked, "treats": how many (PetGrowth)}
 var owned: Dictionary = {}
 
 
@@ -1441,6 +1443,7 @@ func use_host_economy(w: Dictionary, s: Dictionary, o: Dictionary) -> void:
 
 
 func restore_own_economy() -> void:
+	PetGrowth.flush()  # (what a guest's own pets learned, into its own save)
 	if _own_economy is Dictionary:
 		wallets = _own_economy.wallets
 		storage = _own_economy.storage

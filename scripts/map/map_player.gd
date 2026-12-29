@@ -182,6 +182,8 @@ var signal_kind := ""        # the signal bubble over this player's head (presen
 var signal_t := 0.0
 var signal_sprite: Sprite3D
 var powers: Array[String] = []
+var pet_perk := ""  # the buddy's (PetGrowth.give_perk), as Player's
+var pet_rank := 0
 ## Riding a mount (MapMounts; as Player.mount): its kind, "" on foot.
 var mount := ""
 var flutter_t := 0.0            # the lizard's flutter / the saucer's hover used up this jump
@@ -973,6 +975,8 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 		Vfx.sound(&"dismount", global_position, color, 1.4, facing)
 	_update_mode(dt, dir, horizontal, on_floor, frozen)
 	var speed := (RUN * SPRINT_3D if f.is_held(InputFrame.RUN) else WALK) * speed_mult() * (Tuning.SWIM_SPEED if in_water else 1.0)
+	if in_water and pet_perk == "swim":
+		speed *= PetGrowth.swim_mult(pet_rank)
 	if held_item >= 0:  # (a prop overhead: slower the heavier it is; stood still while lifting it)
 		speed *= 0.0 if lift_t > 0.0 else 1.0 / (1.0 + 0.22 * held_weight)
 	if mount != "":  # a mount walks at its own pace and sprints with RUN (as Player)

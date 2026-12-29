@@ -2580,6 +2580,7 @@ func _animate_previews() -> void:
 		for k in pets.size():  # (left, right, left...: two pets flank the figure, not both on one side)
 			var pet: TextureRect = pets[(k % 2) * per_side + k / 2]
 			var v := int(on[k]) if k < on.size() else -1
+			pet.material = PetGrowth.coat(PetGrowth.stage_of(i, v)) if v >= 0 else null
 			pet.texture = Hud.pet_icon(v, "pets") if v >= 0 else null  # (in the pets' style: Medium ink, Low pixel)
 			pet.modulate.a = 1.0 if v >= 0 else 0.0  # (an empty spot keeps its room: the figure stays centred)
 			pet.flip_h = k % 2 == 1  # (both sides face the figure)

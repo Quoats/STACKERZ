@@ -91,6 +91,7 @@ var _blocks: Array[Dictionary] = []   # {node, key, used, base_y, bump}
 var _chests: Array[Dictionary] = []   # MapBuilder.chest's
 const CHEST_GRAB_BUFFER := 8           # ticks a GRAB press keeps opening a chest you then reach
 var _grab_buf: Dictionary = {}         # slot -> ticks left
+var _perks_due := true  # the buddies' perks to be given out again (PetGrowth.give_perk)
 var _coins: Array[Dictionary] = []    # {node, key, kind, power}
 var grounds: MapGrounds  # the course grounds: crumble slabs, bounce pads, conveyors, molten lava
 var _crowns: Array[Dictionary] = []  # the island crowns' sprites (MapBuilder.crown_look: 3D or the picture, live)
@@ -739,6 +740,7 @@ func drop_in(device: int, peer := -1, wire := -1) -> MapPlayer:
 	_devices[slot] = device
 	_idle_pads.erase(device)
 	_hub.prime(device)
+	_perks_due = true
 	if followers != null:
 		followers.rebuild(p)
 	if in_section():
@@ -1234,6 +1236,7 @@ func _props_models(on: bool) -> void:
 
 ## Someone changed their hat, trail or look (the inventory, the shop): show it.
 func on_cosmetics_changed(slot: int) -> void:
+	_perks_due = true
 	for p in players:
 		if p.slot == slot:
 			p.set_hat(Session.hat_of(slot))
@@ -1884,6 +1887,7 @@ func _tick(dt: float) -> void:
 		if p.carried != null and p.carrier == null and not p.out:
 			Goals.carrying(p.slot, p.carried.slot, Vector2(p.velocity.x, p.velocity.z).length_squared() > 1.0, tick)
 	Goals.say(hud)
+	PetGrowth.say(hud, followers)
 	if World.laps_on:
 		World._lap("stacking")
 	_player_contacts(dt)
@@ -2569,9 +2573,13 @@ func _blocks_and_coins(dt: float) -> void:
 				_pop_power(kind, node.position, p, _blocks.find(blk))  # (out it comes: go and grab it)
 				Sfx.play(&"item_appear", node.position)
 				break
-	var magnets: Array[MapPlayer] = []  # (who has the Coin Magnet: asked once a tick, not once a coin)
+	if _perks_due:  # (the first tick, someone joined, or changed their pets)
+		_perks_due = false
+		for p in players:
+			PetGrowth.give_perk(p, p.slot, game != null)
+	var magnets: Array[MapPlayer] = []  # (who has the Coin Magnet, or a flying buddy: asked once a tick, not once a coin)
 	for p in players:
-		if p.has_power("magnet"):
+		if p.has_power("magnet") or p.pet_perk == "pull":
 			magnets.append(p)
 	_coin_spin_due = true  # (the coins turn once a frame, in _process: presentation)
 	# Who could reach a coin in each 2x2 cell (0.85 either way of them): a coin asks only its own cell's players,
@@ -2608,13 +2616,15 @@ func _blocks_and_coins(dt: float) -> void:
 				c.erase("pop")
 		if kind_c == "coin" and not magnets.is_empty():  # the Coin Magnet (as pickups.gd): coins this close fly to you
 			var to_p: MapPlayer = null
-			var best := Tuning.MAGNET_REACH * MapPlayer.MAP_SCALE
+			var best := INF
 			for p in magnets:
-				if p.global_position.distance_to(sp.position) < best:
+				var off := p.global_position.distance_to(sp.position)
+				if off < best and off < (Tuning.MAGNET_REACH if p.has_power("magnet") else PetGrowth.pull_reach(p.pet_rank)) * MapPlayer.MAP_SCALE:
 					to_p = p
-					best = p.global_position.distance_to(sp.position)
+					best = off
 			if to_p != null:
-				sp.position = sp.position.move_toward(to_p.global_position, Tuning.MAGNET_SPEED * MapPlayer.MAP_SCALE * dt)
+				sp.position = sp.position.move_toward(to_p.global_position,
+					(Tuning.MAGNET_SPEED if to_p.has_power("magnet") else PetGrowth.PULL_SPEED) * MapPlayer.MAP_SCALE * dt)
 				c.erase("cell")
 		if kind == "blue" and not bool(c.get("on", false)):
 			continue  # (an outline: nobody can take it until its switch)

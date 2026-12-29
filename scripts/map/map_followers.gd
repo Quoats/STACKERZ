@@ -37,6 +37,7 @@ func setup(players: Array) -> void:
 			add_child(s)
 			s.global_position = _feet(p) + _huddle(i)
 			s.use_model(models_on)
+			s.grow(PetGrowth.stage_of(p.slot, s.variant))
 			line.append(s)
 		if not line.is_empty():
 			_lines[p] = line
@@ -521,6 +522,7 @@ func rebuild(p: MapPlayer) -> void:
 		add_child(s)
 		s.global_position = _feet(p) + _huddle(i)
 		s.use_model(models_on)
+		s.grow(PetGrowth.stage_of(p.slot, s.variant))
 		line.append(s)
 	var held := holding(p)
 	for left: Array in keep.values():
@@ -533,6 +535,72 @@ func rebuild(p: MapPlayer) -> void:
 			s.queue_free()
 	if not line.is_empty():
 		_lines[p] = line
+
+
+## Pet `v` in `slot`'s line gained a level (PetGrowth.say), as the levels' line shows it (Followers.grew).
+func grew(slot: int, v: int, new_stage: bool) -> void:
+	for p: MapPlayer in _lines:
+		if not is_instance_valid(p) or p.slot != slot:
+			continue
+		for s: Sprout in _lines[p]:
+			if not is_instance_valid(s) or s.variant != v:
+				continue
+			s.grow(PetGrowth.stage_of(slot, v))
+			var at := s.global_position + Vector3(0, 0.5, 0)
+			Vfx.spawn("sparkle", at, -1, {scale = 1.3 if new_stage else 0.8})
+			if new_stage:
+				s.show_off()
+				Sfx.play(&"star", at, 1.2)
+				Vfx.spawn("firework_a", at + Vector3(0, 1.2, 0))
+			else:
+				Sfx.play(&"pop", at, 1.6)
+			return
+
+
+const SMELLS := ["secret_hat", "captive", "golden_sprout", "medal", "seed"]
+var _nose := {}   # slot -> seconds to its next sniff
+var _smelt := {}  # [slot, what] -> said already
+
+
+## A buddy with a nose for secrets, as in the levels (Followers._sniff). Only shows.
+func _sniff(p: MapPlayer, line: Array, delta: float) -> void:
+	_nose[p.slot] = float(_nose.get(p.slot, 1.0)) - delta
+	if float(_nose[p.slot]) > 0.0:
+		return
+	_nose[p.slot] = 1.1
+	var buddy: Sprout = null
+	for s: Sprout in line:
+		if is_instance_valid(s) and s.visible and s.variant == PetGrowth.buddy_of(p.slot):
+			buddy = s
+	var w := get_parent()
+	if buddy == null or w == null:
+		return
+	var best := Vector3.INF
+	var best_d := PetGrowth.sniff_reach(p.pet_rank) * MapPlayer.MAP_SCALE
+	var things: Variant = w.get(&"things")
+	if things is MapThings:
+		for th: Dictionary in (things as MapThings).things:
+			if str(th.type) in SMELLS and not th.on and p.global_position.distance_to(th.at) < best_d:
+				best = th.at
+				best_d = p.global_position.distance_to(th.at)
+	var chests: Variant = w.get(&"_chests")
+	if chests is Array:
+		for c: Dictionary in chests:
+			if not c.opened and p.global_position.distance_to(c.at) < best_d:
+				best = c.at
+				best_d = p.global_position.distance_to(c.at)
+	if best == Vector3.INF:
+		return
+	var from := buddy.global_position + Vector3(0, 0.7, 0)
+	Vfx.spawn("sparkle", from + (best - from).limit_length(1.2), -1, {scale = 0.7})
+	buddy.hop_once()
+	var key := [p.slot, Vector3i((best * 4.0).round())]
+	if not _smelt.has(key):
+		_smelt[key] = true
+		var hud: Variant = w.get(&"hud")
+		if hud is Hud:
+			(hud as Hud).flash("%s smells a secret nearby!" % Followers.NAMES[buddy.variant], 1.8, Hud.pet_icon(buddy.variant), Session.color_of(p.slot))
+		Sfx.play(&"pop", buddy.global_position, 1.8)
 
 
 ## Fast travel moved everyone: the sprouts hop straight into a huddle around
@@ -566,6 +634,8 @@ func _process(delta: float) -> void:
 		for s in _lines[p]:
 			s.visible = p.beam_k < 0.5  # beamed along with their leader
 		_pet_grab(p, delta)
+		if p.pet_perk == "sniff":
+			_sniff(p, _lines[p], delta)
 		var feet := _feet(p)
 		var line: Array = _lines[p]
 		if MapCave.current != null and p.beam_k < 0.5:  # (beamed into the island's cave, or back out: they come too)
@@ -1138,7 +1208,7 @@ func _pop_out(p: MapPlayer, delta: float) -> void:
 
 class Sprout extends Node3D:
 	## A golden sprout's trail of tiny gold sparkles (left behind in the world as it walks).
-	static func _glitter() -> CPUParticles3D:
+	static func _glitter(rainbow := false) -> CPUParticles3D:
 		var g := CPUParticles3D.new()
 		g.amount = 10
 		g.lifetime = 0.8
@@ -1164,6 +1234,11 @@ class Sprout extends Node3D:
 		var ramp := Gradient.new()
 		ramp.set_color(0, Color(1.0, 0.95, 0.6, 1.0))
 		ramp.set_color(1, Color(1.0, 0.75, 0.2, 0.0))
+		if rainbow:
+			g.color_initial_ramp = PetGrowth.rainbow_ramp()
+			ramp.set_color(0, Color.WHITE)
+			ramp.set_color(1, Color(1, 1, 1, 0.0))
+			g.amount = 16
 		g.color_ramp = ramp
 		return g
 
@@ -1202,6 +1277,76 @@ class Sprout extends Node3D:
 	var goal_ok := Vector3.INF    # ...and where it waits for it (the goal, or the nearest clear spot by it)
 	var detour := 0.0             # going round a thing it walked into: which side (MapFollowers._steer)...
 	var detour_t := 0.0           # ...for this much longer
+	var stage := 0       # how far it's grown up (PetGrowth.Stage)...
+	var grown := 1.0     # ...and how much bigger for it
+	var _size := Vector3.ONE  # its billboard's, at rest
+	var _still := 0.0    # how long it's stood about (s): time for a trick
+	var _trick := -1.0   # how far through one (0-1), -1 none
+	var _which := 0
+	var _tricks := 0
+	var _wait := 4.0
+	var _hop := 0.0
+	var _shine: CPUParticles3D
+
+	## Its size, its coat and its sparkles for how far it's grown.
+	func grow(to: int) -> void:
+		if to == stage:
+			return
+		stage = to
+		grown = PetGrowth.STAGE_SIZE[to]
+		_dress()
+		if _shine != null:
+			_shine.queue_free()
+			_shine = null
+		if to >= PetGrowth.Stage.GOLDEN:
+			_shine = _glitter(to >= PetGrowth.Stage.RAINBOW)
+			add_child(_shine)
+
+	func _dress() -> void:
+		sprite.scale = _size * grown
+		sprite.modulate = [Color.WHITE, Color.WHITE, Color.WHITE, Color(1.0, 0.82, 0.42), Color(0.95, 0.8, 1.0)][stage]
+		if model != null:
+			model.scale = Vector3.ONE * model.base_scale * grown
+			model.set_coat(stage)
+
+	func show_off() -> void:
+		_which = 1 if stage >= PetGrowth.Stage.GROWN else 0
+		_trick = 0.0
+
+	func hop_once() -> void:
+		_hop = 1.0
+
+	## Its tricks, on top of however it's posed (PetGrowth.trick).
+	func _perform(delta: float, moving: bool) -> void:
+		sprite.scale = _size * grown
+		var up := 0.0
+		if _hop > 0.0:
+			_hop = maxf(_hop - delta * 3.5, 0.0)
+			up = sin(_hop * PI) * 0.16
+		_still = 0.0 if moving else _still + delta
+		if _trick < 0.0 and stage >= PetGrowth.Stage.KID and _still > 1.0:
+			_wait -= delta
+			if _wait <= 0.0:
+				_which = _tricks % 2 if stage >= PetGrowth.Stage.GROWN else 0
+				_tricks += 1
+				_wait = PetGrowth.trick_wait(variant, _tricks)
+				_trick = 0.0
+		var k := Vector3.ZERO
+		if _trick >= 0.0:
+			_trick += delta / PetGrowth.TRICK_TIME
+			if _trick >= 1.0:
+				_trick = -1.0
+			else:
+				k = PetGrowth.trick(_which, _trick)
+		up += k.x * 0.4
+		sprite.position.y += up
+		if k.y != 0.0:
+			sprite.scale.x *= maxf(absf(cos(k.y)), 0.05)
+		if model != null:
+			model.position.y += up
+			if k != Vector3.ZERO:
+				model.turn_about(k.y, k.z)
+
 
 	## In its leader's arms: facing the way they face, legs tucked (its idle), kept with them.
 	## Leaning with the ground it sits on (MapPlayer.lean_toward), turned about where it touches it (its origin): a
@@ -1248,6 +1393,7 @@ class Sprout extends Node3D:
 			add_child(model)
 			model.face_now(Vector3(0.4, 0, 1))
 			sprite.layers = 0
+			_dress()
 		else:
 			model.queue_free()
 			model = null
@@ -1268,7 +1414,8 @@ class Sprout extends Node3D:
 		sprite.shaded = false
 		sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 		var big := Followers.GOLDEN_SCALE if Followers.golden(v) else 1.0  # (a golden sprout: bigger, and glittering)
-		sprite.scale = Vector3(1.0, STRETCH, 1.0) * big
+		_size = Vector3(1.0, STRETCH, 1.0) * big
+		sprite.scale = _size
 		sprite.offset = Vector2(0, Art.sprite_size(sheet).y * 0.5)  # feet on the node
 		sprite.play(&"idle")
 		add_child(sprite)
@@ -1331,3 +1478,4 @@ class Sprout extends Node3D:
 				period = float(count) / maxf(sf.get_animation_speed(anim), 0.01)
 				u = (float(sprite.frame) + sprite.frame_progress) / float(maxi(count, 1))
 			model.play(str(anim), delta, u, period)
+		_perform(delta, moving)

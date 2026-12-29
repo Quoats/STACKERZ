@@ -57,9 +57,11 @@ static func available(v: int) -> bool:
 	return DisplayServer.get_name() != "headless" and BossModel.has_model("pet_%d" % v)
 
 
-func show_pet(v: int, owned: bool) -> void:
+## (`stage`: how far it's grown up, for its coat: PetGrowth)
+func show_pet(v: int, owned: bool, stage := 0) -> void:
 	_owned = owned
 	if v == _shown and _model != null:
+		_model.set_coat(stage)
 		return
 	_shown = v
 	if _model != null:
@@ -68,6 +70,7 @@ func show_pet(v: int, owned: bool) -> void:
 	if not BossModel.has_model("pet_%d" % v):
 		return
 	_model = BossModel.new("pet_%d" % v)
+	_model.set_coat(stage)
 	_stage.add_child(_model)
 	_model.play("idle", 0.0)
 	_frame()

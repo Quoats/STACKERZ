@@ -58,6 +58,15 @@ var _preview_mats: Dictionary = {}  # looks() index -> its material (own and sav
 var _preview_trail: Trail  # the trail under the cursor, behind the try-on figure
 var _pet_3d: PetFigure  # ...on an island or in a level's 3D part: its live 3D model instead
 var _pet_view: TextureRect  # the Pets tab: the sprout under the cursor, instead of the figure
+var _grow_box: Control        # ...and under it how far it's grown (PetGrowth): stage and level, XP, what it does...
+var _grow_level: Label
+var _grow_bar: ProgressBar
+var _grow_xp: Label
+var _treat_button: PanelContainer  # ...a treat for it, and making it the buddy
+var _treat_label: Label
+var _buddy_button: PanelContainer
+var _buddy_label: Label
+var _grow_shown := Vector2i(-1, 0)  # (pet, level) shown last: a level gained pops
 var _cells: Dictionary = {}  # tab -> [{box, style, star}] (trails: also {trail, icon})
 var _fav_button: PanelContainer  # under the try-on figure: star / unstar what the cursor's on
 var _fav_star: TextureRect
@@ -211,6 +220,7 @@ func _build_preview() -> Control:
 	_preview_name.custom_minimum_size = Vector2(CROP.size.x * PREVIEW, 0)
 	_preview_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(_preview_name)
+	v.add_child(_build_growth())
 	# The star button: what the cursor's on in (or out of) your favourites, for a mouse or a finger.
 	var holder := CenterContainer.new()
 	v.add_child(holder)
@@ -234,6 +244,81 @@ func _build_preview() -> Control:
 	row.add_child(_fav_label)
 	_on_tap(_fav_button, _tap_fav)
 	return v
+
+
+## The Pets tab: how grown the pet under the cursor is, and what can be done about it.
+func _build_growth() -> Control:
+	var g := VBoxContainer.new()
+	g.add_theme_constant_override("separation", 6)
+	g.visible = false
+	_grow_box = g
+	_grow_level = UiKit.text(24, Color.GOLD)
+	_grow_level.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	g.add_child(_grow_level)
+	_grow_bar = UiKit.bar(0, 1, Color("#7ae08a"), 16.0)
+	g.add_child(_grow_bar)
+	_grow_xp = UiKit.text(20, UiKit.SUB_COLOR)
+	_grow_xp.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	g.add_child(_grow_xp)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 8)
+	g.add_child(row)
+	for k in 2:
+		var b := PanelContainer.new()
+		b.add_theme_stylebox_override("panel", UiKit.box(UiKit.TILE, Color("#ffb070") if k == 0 else Color("#ff8ab8"), 2, 12, 8))
+		var l := UiKit.text(20, Color("#ffd8b0") if k == 0 else Color("#ffc8dc"))
+		l.mouse_filter = MOUSE_FILTER_IGNORE
+		b.add_child(l)
+		row.add_child(b)
+		_on_tap(b, _tap_button.bind(InputFrame.POUND if k == 0 else InputFrame.CROUCH))
+		if k == 0:
+			_treat_button = b
+			_treat_label = l
+		else:
+			_buddy_button = b
+			_buddy_label = l
+	return g
+
+
+func _refresh_growth(v: int) -> void:
+	var slot: int = menu.slot
+	var l := PetGrowth.level_of(slot, v)
+	var at := PetGrowth.progress(slot, v)
+	var full := l >= PetGrowth.MAX_LEVEL
+	_grow_level.text = "%s  -  level %d" % [PetGrowth.STAGE_NAMES[PetGrowth.stage_at(l)], l]
+	_grow_bar.max_value = at.y
+	_grow_bar.value = at.x
+	_grow_xp.text = "All grown up!" if full else "%d / %d XP" % [at.x, at.y]
+	_treat_label.text = "Treat  x%d" % PetGrowth.treats_of(slot)
+	_treat_button.modulate.a = 1.0 if PetGrowth.treats_of(slot) > 0 and not full else 0.45
+	_buddy_label.text = "Your buddy!" if PetGrowth.buddy_of(slot) == v else "Make buddy"
+	if _grow_shown.x == v and l > _grow_shown.y:
+		_grow_level.pivot_offset = _grow_level.size * 0.5
+		_pop(_grow_level)
+	_grow_shown = Vector2i(v, l)
+
+
+## A pet's level in its box's corner: pink for the buddy.
+func _level_badge(cell: Dictionary, v: int) -> void:
+	var owned: bool = menu.owns_pet(v)
+	if not cell.has("level"):
+		if not owned:
+			return
+		var l := UiKit.text(16)
+		l.mouse_filter = MOUSE_FILTER_IGNORE
+		l.set_anchors_and_offsets_preset(PRESET_BOTTOM_LEFT)
+		l.grow_vertical = GROW_DIRECTION_BEGIN
+		l.offset_left = -2
+		l.offset_bottom = 5
+		(cell.icon as Control).add_child(l)
+		cell.level = l
+	var label: Label = cell.level
+	label.visible = owned
+	if owned:
+		label.text = str(PetGrowth.level_of(menu.slot, v))
+		label.modulate = Color("#ff9ac8") if PetGrowth.buddy_of(menu.slot) == v else Color.WHITE
+		(cell.icon as Control).material = PetGrowth.coat(PetGrowth.stage_of(menu.slot, v))
 
 
 func _build_powers() -> Control:
@@ -666,8 +751,11 @@ func _refresh_pets() -> void:
 	for k in cells.size():
 		_mark(cells[k], k == menu.sel, on.has(k), not menu.owns_pet(k))
 		(cells[k].icon as Control).modulate = Color.WHITE if menu.owns_pet(k) else UNMET  # not met yet: just its shape
+		_level_badge(cells[k], k)
 	var v: int = clampi(menu.sel, 0, cells.size() - 1)
 	_preview_name.text = menu.pet_name(v)
+	if menu.owns_pet(v):
+		_refresh_growth(v)
 	if not menu.owns_pet(v):
 		_info.text = ("Only sold in the shop: %d seeds of its island" % Session.SHOP_PET_SEEDS) if Followers.shop_only(v) \
 			else Followers.how_to_meet(v)
@@ -675,6 +763,7 @@ func _refresh_pets() -> void:
 		_info.text = "%s  -  %d / %d following you%s" % ["Following you" if on.has(v) else "Resting at home",
 			on.size(), Followers.MAX_PER_PLAYER, "  (from the shop)" if Followers.shop_only(v)
 			else ("  (yours from the start)" if Followers.starter(v) else "")]
+		_info.text += "\nAs your buddy it %s, and learns the fastest" % PetGrowth.perk_words(v)
 	_refresh_hints(("Send home" if on.has(v) else "Bring along") if menu.owns_pet(v)
 		else ("Buy it in the shop" if Followers.shop_only(v) else "How to meet it"))
 
@@ -756,6 +845,11 @@ func _refresh_hints(use: String) -> void:
 		hints.append_array(["     ", _cap("spin"), "Drop out"])
 	if menu.tab == MapMenus.Inventory.Tab.PETS and _cap("spin") != "":
 		hints.append_array(["     ", _cap("spin"), "All home"])
+	if menu.tab == MapMenus.Inventory.Tab.PETS and menu.owns_pet(menu.sel):
+		if _cap("pound") != "":
+			hints.append_array(["     ", _cap("pound"), "Treat"])
+		if _cap("crouch") != "":
+			hints.append_array(["     ", _cap("crouch"), "Buddy"])
 	_set_hints(hints)
 
 
@@ -829,6 +923,10 @@ func _tap_fav() -> void:
 	_tap([Vector3(0, 0, InputFrame.RUN)] as Array[Vector3])
 
 
+func _tap_button(button: int) -> void:
+	_tap([Vector3(0, 0, button)] as Array[Vector3])
+
+
 func _tap_star_item(tab: int, k: int) -> void:
 	if int(menu.tab) != tab or k >= int(menu.count()):
 		return
@@ -866,7 +964,7 @@ func _tap_give(to: int) -> void:
 func _cap(action: String) -> String:
 	var device := int(menu.map._devices.get(menu.slot, -1000))
 	if device == -1000:  # not on this machine (online): the default pad names
-		return "[%s]" % {"jump": "A", "prev": "LB", "next": "RB", "run": "X"}.get(action, "B")
+		return "[%s]" % {"jump": "A", "prev": "LB", "next": "RB", "run": "X", "spin": "Y", "pound": "RT", "crouch": "LT"}.get(action, "B")
 	var b := Bindings.hint_bind(device, action, true)
 	return "[%s]" % Bindings.bind_name(device, b) if b >= 0 else ""
 
@@ -947,6 +1045,7 @@ func _show_pet() -> void:
 	var fav := _fav_under()
 	var on: bool = _preview_box.visible and (menu.tab == MapMenus.Inventory.Tab.PETS or Favourites.kind_of(fav) == "pet")
 	_preview.visible = not on
+	_grow_box.visible = on and menu.tab == MapMenus.Inventory.Tab.PETS and menu.owns_pet(clampi(menu.sel, 0, Followers.VARIANTS - 1))
 	var v: int = clampi(int(Favourites.id_of(fav)) if menu.tab == MapMenus.Inventory.Tab.FAVS else menu.sel, 0, Followers.VARIANTS - 1)
 	var model := on and _three_d() and PetFigure.available(v)
 	if _pet_3d != null:
@@ -960,7 +1059,7 @@ func _show_pet() -> void:
 				_pet_3d.custom_minimum_size = _preview.custom_minimum_size * Vector2(1.0, 0.7)
 				_preview.get_parent().add_child(_pet_3d)
 			_pet_3d.visible = true
-			_pet_3d.show_pet(v, menu.owns_pet(v))
+			_pet_3d.show_pet(v, menu.owns_pet(v), PetGrowth.stage_of(menu.slot, v))
 			_pet_3d.modulate = Color.WHITE if menu.owns_pet(v) else UNMET
 		return
 	if _pet_view == null:
@@ -977,6 +1076,7 @@ func _show_pet() -> void:
 	if sf.has_animation(anim):
 		_pet_view.texture = sf.get_frame_texture(anim, int(_anim_t * 6.0) % sf.get_frame_count(anim))
 	_pet_view.modulate = Color.WHITE if menu.owns_pet(v) else UNMET
+	_pet_view.material = PetGrowth.coat(PetGrowth.stage_of(menu.slot, v))
 
 
 ## The trail under the cursor, streaming out behind the try-on figure as it walks.
