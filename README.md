@@ -3044,3 +3044,10 @@ are saved in the progress file's "achievements" section.
 - The Pets tab counts the pets you've met, and how many are Golden or Rainbow.
 - The first round starts sooner: the HUD's pictures come ready painted.
 - Picking up coins on an island no longer writes the whole save each time.
+
+## v140 notes
+
+- **Islands load faster.** Each island's ground and shores, and the shapes of its flowers, mushrooms and level doorways, now come ready made with the game instead of being worked out on your device the first time you visit.
+- Joining an island's props together takes less work too.
+- Islands look and play exactly the same as before, and phones, browsers and PCs still play together.
+- The browser version's download is about 7 MB bigger for it.
