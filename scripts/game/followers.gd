@@ -12,15 +12,15 @@ class_name Followers extends Node2D
 
 const VARIANTS := 99
 ## Cages only ever hold the first CAGE_VARIANTS; the next SHOP_PETS are sold in the map's shop; the
-## last GOLDEN are the golden sprouts, one hidden in each world (never in a cage or the shop).
+## last HIDDEN are hidden, one in each world (never in a cage or the shop). Gold isn't a kind of pet: any of them turns
+## gold by growing up (PetGrowth).
 const CAGE_VARIANTS := 58
 const SHOP_PETS := 20
-const GOLDEN_FROM := CAGE_VARIANTS + SHOP_PETS
-const GOLDEN := 8
-const GOLDEN_SCALE := 1.25  # a golden sprout is a little bigger than the rest
+const HIDDEN_FROM := CAGE_VARIANTS + SHOP_PETS
+const HIDDEN := 8
 ## Pets everyone has from the start, free (Session.pets_of always includes them): Tiel the cockatiel.
-## Numbered after the golden ones - a save keeps pets by number, so new ones go on the end.
-const STARTERS: Array[int] = [GOLDEN_FROM + GOLDEN]
+## Numbered after the hidden ones - a save keeps pets by number, so new ones go on the end.
+const STARTERS: Array[int] = [HIDDEN_FROM + HIDDEN]
 ## Every sprout's name (tools/make_sprites.py SPROUTS draws them, in this order).
 const NAMES: Array[String] = ["Sprout", "Daisy", "Leafy", "Shroomy", "Acorn", "Bowie", "Prince", "Beanie",
 	"Starlet", "Berry", "Seedling", "Gem", "Uni", "Wizzy", "Bucky", "Snailey", "Plume", "Blossom",
@@ -30,7 +30,7 @@ const NAMES: Array[String] = ["Sprout", "Daisy", "Leafy", "Shroomy", "Acorn", "B
 	"Squeak", "Bandit", "Shelly", "Spike", "Bambi", "Puddle", "Fang", "Splash", "Pebbles", "Pinch",
 	"Blaze", "Tusk", "Lotl", "Capy", "Rusty", "Llamo", "Flossie", "Regal", "Moby", "Octo",
 	"Chomp", "Stripes", "Zigzag", "Trunky", "Polly", "Snooze", "Gryff", "Kitsu", "Midas", "Prism",
-	"Goldbloom", "Goldfrost", "Goldpumpkin", "Golddrake", "Goldtex", "Goldpearl", "Goldsand", "Goldzorb",
+	"Posy", "Flurry", "Pippin", "Cobalt", "Tex", "Pearl", "Sahara", "Nova",  # (one hidden in each world)
 	"Tiel",
 	# the bosses' pets (Session.BOSS_PETS)
 	"Clucky", "Gloopy", "Frostbite", "Wisp", "Rattles", "Ember", "Toro", "Patches", "Sphinxy", "Zorbo",
@@ -67,7 +67,7 @@ static func how_to_meet(v: int) -> String:
 		return "A secret pet: say its name in chat"
 	if boss_pet(v):
 		return "A boss's own pet: beat its boss to meet it"
-	return "A golden sprout: it's hidden somewhere in its world" if golden(v) else "Free this one from a cage to meet it"
+	return "It's hidden somewhere in %s: find it to meet it" % str(Session.WORLDS[v - HIDDEN_FROM].name) if hidden(v) else "Free this one from a cage to meet it"
 
 
 static func boss_pet(v: int) -> bool:
@@ -75,7 +75,7 @@ static func boss_pet(v: int) -> bool:
 
 
 static func shop_only(v: int) -> bool:
-	return v >= CAGE_VARIANTS and v < GOLDEN_FROM
+	return v >= CAGE_VARIANTS and v < HIDDEN_FROM
 
 
 static func starter(v: int) -> bool:
@@ -91,7 +91,7 @@ static func shop_pets() -> Array[int]:
 	return out
 
 
-## A golden sprout's trail: a few tiny gold sparkles drifting off behind it (left in the world, so
+## A golden pet's trail (PetGrowth.Stage.GOLDEN; a rainbow one's in every colour): a few tiny sparkles drifting off behind it (left in the world, so
 ## they trail as it moves).
 static func glitter(scale := 1.0, rainbow := false) -> CPUParticles2D:
 	var g := CPUParticles2D.new()
@@ -122,22 +122,55 @@ static func glitter(scale := 1.0, rainbow := false) -> CPUParticles2D:
 	return g
 
 
-static func golden(v: int) -> bool:
-	return v >= GOLDEN_FROM and v < GOLDEN_FROM + GOLDEN
+static func hidden(v: int) -> bool:
+	return v >= HIDDEN_FROM and v < HIDDEN_FROM + HIDDEN
 
 
-## The golden sprout hidden somewhere in world `w` (0-7).
-static func golden_of_world(w: int) -> int:
-	return GOLDEN_FROM + clampi(w, 0, GOLDEN - 1)
+## The pet hidden somewhere in world `w` (0-7).
+static func hidden_of_world(w: int) -> int:
+	return HIDDEN_FROM + clampi(w, 0, HIDDEN - 1)
 
 
-## The sprout a player's HUD card shows for their parade: a golden one if one's following them
-## (whatever else is), else the one that joined last (-1: none following).
-static func shown_of(parade: Array) -> int:
-	for v in parade:
-		if golden(int(v)):
-			return int(v)
-	return int(parade.back()) if not parade.is_empty() else -1
+## The pets `slot`'s HUD card takes turns through, of those following: the ones grown up to gold or rainbow if any are
+## (they've earned the spot), else all of them. Each kind once.
+static func on_card(slot: int, parade: Array) -> Array[int]:
+	var all: Array[int] = []
+	var grown_up: Array[int] = []
+	for v: Variant in parade:
+		if not all.has(int(v)):
+			all.append(int(v))
+			if PetGrowth.stage_of(slot, int(v)) >= PetGrowth.Stage.GOLDEN:
+				grown_up.append(int(v))
+	return all if grown_up.is_empty() else grown_up
+
+
+## A burst of paper bits in `colours` (a pet's own: PetGrowth.colours) round `at`: a trick, a cuddle, a level. Gone by itself.
+static func confetti(parent: Node, at: Vector2, colours: PackedColorArray, n := 14) -> void:
+	var g := CPUParticles2D.new()
+	g.name = "Confetti"
+	g.amount = n
+	g.lifetime = 0.9
+	g.one_shot = true
+	g.explosiveness = 0.95
+	g.local_coords = false
+	g.direction = Vector2(0, -1)
+	g.spread = 70.0
+	g.initial_velocity_min = 70.0
+	g.initial_velocity_max = 170.0
+	g.gravity = Vector2(0, 260)
+	g.angular_velocity_min = -400.0
+	g.angular_velocity_max = 400.0
+	g.scale_amount_min = 2.0
+	g.scale_amount_max = 4.5
+	g.color_initial_ramp = PetGrowth.steps_of(colours)
+	g.color_ramp = PetGrowth.fade_ramp()
+	g.position = at
+	g.z_index = 2
+	parent.add_child(g)
+	g.finished.connect(g.queue_free)
+	g.emitting = true
+
+
 const MAX_PER_PLAYER := 12
 const STEP := 6.0            # a trail point every this many px the leader moves sideways
 const GAP := 5               # trail points between two sprouts in a line (an even 30 px apart)
@@ -315,7 +348,7 @@ func _process(delta: float) -> void:
 				goal += Vector2(-p.facing * STEP * float(-k), 0)
 			if absf(goal.x - feet.x) < CLEAR * (i + 1) and absf(goal.y - feet.y) < 40.0:  # never inside their leader: behind them
 				goal.x = feet.x - p.facing * CLEAR * (i + 1)
-			var big := GOLDEN_SCALE if golden(s.variant) else 1.0
+			var big := 1.0
 			s.sprite.scale = Vector2(small, small) * big * s.grown
 			s.resting = rest
 			if rest and not p.in_water:  # (their leader's stood still: nobody hangs in the air where a jump went over)
@@ -334,9 +367,11 @@ func grew(slot: int, v: int, new_stage: bool) -> void:
 		Vfx.spawn("sparkle", s.global_position + Vector2(0, -16), -1, {scale = 1.2 if new_stage else 0.8})
 		if new_stage:
 			s.show_off()
+			confetti(self, s.position + Vector2(0, -18), PetGrowth.colours(v, PetGrowth.stage_of(slot, v)), 40)
 			Sfx.play(&"star", s.global_position, 1.2)
 			Vfx.spawn("firework_a", s.global_position + Vector2(0, -60))
 		else:
+			confetti(self, s.position + Vector2(0, -18), PetGrowth.colours(v, PetGrowth.stage_of(slot, v)))
 			Sfx.play(&"pop", s.global_position, 1.6)
 		return
 
@@ -479,7 +514,7 @@ class Sprout extends Node2D:
 			return
 		stage = to
 		grown = PetGrowth.STAGE_SIZE[to]
-		sprite.material = PetGrowth.coat(to)
+		sprite.material = PetGrowth.coat(to, variant)
 		if _shine != null:
 			_shine.queue_free()
 			_shine = null
@@ -520,6 +555,8 @@ class Sprout extends Node2D:
 			_tricks += 1
 			_wait = PetGrowth.trick_wait(variant, _tricks)
 			_trick = 0.0
+			if stage >= PetGrowth.Stage.GROWN and get_parent() != null:  # (a grown pet's tricks come with a little flourish)
+				Followers.confetti(get_parent(), position + Vector2(0, -18), PetGrowth.colours(variant, stage), 8)
 		_trick += delta / PetGrowth.TRICK_TIME
 		if _trick >= 1.0:
 			_trick = -1.0
@@ -539,10 +576,8 @@ class Sprout extends Node2D:
 		flier = kind in MapFollowers.FLY_KINDS
 		sea = kind in MapFollowers.SEA_KINDS
 		sprite = Art.sprite("sprout_v%d" % v, "happy")
-		sprite.scale = Vector2(0.9, 0.9) * (Followers.GOLDEN_SCALE if Followers.golden(v) else 1.0)
+		sprite.scale = Vector2(0.9, 0.9)
 		add_child(sprite)
-		if Followers.golden(v):
-			add_child(Followers.glitter())
 		_t = float(v) * 0.7  # so a line doesn't hop in lockstep
 
 	func follow(goal: Vector2, delta: float, cheering: bool) -> void:

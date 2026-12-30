@@ -759,10 +759,10 @@ func _world4_tests() -> void:
 	check(col_silver >= 0 and Session.crown_hats().has(col_silver) and not Session.crown_hats().has(Hats.index_of("crown_gold")),
 		"crowns: a silver crown found is a hat to wear (the gold one isn't, yet)")
 	check(Session.hats_for(0).has(col_silver), "...in the hats you can pick")
-	check(Followers.golden(Followers.golden_of_world(0)) and not Followers.shop_only(Followers.golden_of_world(0))
-		and Followers.NAMES.size() == Followers.VARIANTS, "golden sprouts: their own kind, never in the shop")
-	check(Followers.shown_of([3, Followers.golden_of_world(2), 7]) == Followers.golden_of_world(2) and Followers.shown_of([3, 7]) == 7,
-		"the HUD's sprout: a golden one whatever's following, else the newest")
+	check(Followers.hidden(Followers.hidden_of_world(0)) and not Followers.shop_only(Followers.hidden_of_world(0))
+		and Followers.NAMES.size() == Followers.VARIANTS, "the hidden pets: their own kind, never in the shop")
+	check(Followers.on_card(0, [3, Followers.hidden_of_world(2), 7, 3]) == [3, Followers.hidden_of_world(2), 7],
+		"the HUD's pets take turns: a hidden one's no different from the rest")
 	Session.stickers = []
 	var col_got := Session.award_sticker()
 	check(col_got != "" and Session.stickers == [col_got] and not Stickers.SPECIAL.has(col_got), "stickers: a new one, at random (not a special one)")

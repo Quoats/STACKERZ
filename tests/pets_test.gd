@@ -36,6 +36,7 @@ func _ready() -> void:
 	fox = _kind("fox")
 	_levels()
 	_earning()
+	_no_born_gold()
 	_treats()
 	_kept()
 	_fair()
@@ -100,6 +101,34 @@ func _earning() -> void:
 	_fresh(1, [])
 	Achievements.add("bosses")
 	check(PetGrowth.treats_of(0) == 3 and not Session.owned_of(0).has("pet_xp"), "nobody following: no XP, the treats all the same")
+
+
+## Gold only comes from growing up: the eight hidden pets start in their own colours, like any other.
+func _no_born_gold() -> void:
+	_fresh(1, [bee, seal, fox])
+	var posy := Followers.hidden_of_world(0)
+	var plain := true
+	for w in Followers.HIDDEN:
+		var v := Followers.hidden_of_world(w)
+		var s := Followers.Sprout.new(v)
+		plain = plain and str(PropModels.PETS[v][0]) != "#ffd23a" and s.sprite.material == null and s._shine == null \
+			and is_equal_approx(s.sprite.scale.x, 0.9) and not PropModels.pet(v).parts[0].has("metal")
+		s.grow(PetGrowth.Stage.GOLDEN)
+		plain = plain and s.sprite.material == PetGrowth.coat(PetGrowth.Stage.GOLDEN, v) and s._shine != null
+		s.free()
+	check(range(Followers.HIDDEN).all(func(w: int) -> bool:
+		return Followers.how_to_meet(Followers.hidden_of_world(w)).contains(str(Session.WORLDS[w].name))), "each hidden pet says which world it's in")
+	check(plain, "a hidden pet's its own colours and size, and turns gold by growing up like the rest")
+	check(Followers.on_card(0, [bee, posy, bee]) == [bee, posy], "the HUD card: all of them in turn")
+	Session.owned[0].pet_xp = {seal: PetGrowth._table()[34]}
+	check(Followers.on_card(0, [bee, seal, posy]) == [seal], "...or only those grown up to gold")
+	var type := "pet_%d" % bee
+	check(PetGrowth.coated(Color(str(PropModels.PETS[bee][0])), type) and not PetGrowth.coated(Color(str(PropModels.PETS[bee][1])), type)
+		and not PetGrowth.coated(Color("#3a2a2a"), type), "a coat's on the body, not the cheeks or the mouth")
+	check(PetGrowth.next_words(29) == "Golden in 6 levels" and PetGrowth.next_words(49) == "Rainbow in 1 level" and PetGrowth.next_words(50) == "",
+		"the Pets tab says how far off the next stage is")
+	Achievements.add("golden_sprouts")
+	check(PetGrowth.treats_of(0) == 5, "a hidden pet's found with 5 treats")
 
 
 func _treats() -> void:
@@ -168,7 +197,7 @@ func _in_2d() -> void:
 	check(p.pet_perk == "pull" and p.pet_pull == 5, "in a level the buddy's perk is on, as strong as it's grown")
 	var line: Array = w.followers._line(0)
 	check(line.size() == 3 and line[0].stage == 4 and line[1].stage == 3 and line[2].stage == 2, "the line's as grown as they are")
-	check(line[0].sprite.material == PetGrowth.coat(4) and line[1].sprite.material == PetGrowth.coat(3) and line[2].sprite.material == null,
+	check(line[0].sprite.material == PetGrowth.coat(4, bee) and line[1].sprite.material == PetGrowth.coat(3, seal) and line[2].sprite.material == null,
 		"...rainbow, golden, and its own colours")
 	check(line[0].grown == 1.25 and line[2].grown == 1.16, "...and bigger")
 	var coin := w.spawn("coin", p.position)
@@ -303,7 +332,7 @@ func _in_3d() -> void:
 	await get_tree().process_frame
 	check(view._grow_box.visible and "level" in view._grow_level.text and view._treat_label.text == "Treat  x0", "...all of it shown")
 	check("Pets met:" in view._info.text and "Rainbow: 1" in view._info.text, "...and how many are met and grown (%s)" % view._info.text)
-	check((_cell(view, bee).icon as Control).material == PetGrowth.coat(4), "...the rainbow one in its coat there too")
+	check((_cell(view, bee).icon as Control).material == PetGrowth.coat(4, bee), "...the rainbow one in its coat there too")
 	view.queue_free()
 	map.queue_free()
 	await get_tree().process_frame

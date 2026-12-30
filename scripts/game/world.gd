@@ -2565,7 +2565,7 @@ func section_got(kind: String, n: int, slot: int) -> String:
 			return ("%s met %s! (%d / %d)" % [Session.tag_of(slot), Followers.NAMES[v], rescued, rescue_total]) if met \
 				else "Rescued %s! (%d / %d)" % [Followers.NAMES[v], rescued, rescue_total]
 		"golden":
-			var v := Followers.golden_of_world(n)
+			var v := Followers.hidden_of_world(n)
 			var fresh := Session.find_for_all("pets", v, human_slots())
 			if not fresh:
 				PetGrowth.again(slot, v)
@@ -2573,7 +2573,7 @@ func section_got(kind: String, n: int, slot: int) -> String:
 				followers.add(p.position + Vector2(0, -6), v, p)
 			Achievements.add("golden_sprouts")
 			Session.award_sticker("gold_rush")
-			return ("A golden sprout! %s joins %s!" % [Followers.NAMES[v], Session.tag_of(slot)]) if fresh \
+			return ("You found %s! It joins %s, with 5 treats!" % [Followers.NAMES[v], Session.tag_of(slot)]) if fresh \
 				else "%s found %s again!" % [Session.tag_of(slot), Followers.NAMES[v]]
 	return ""
 
@@ -2614,12 +2614,12 @@ func _seed_bits_count() -> int:
 	return mini(n, seeds_total)
 
 
-## The world's golden sprout: it joins whoever found it straight away (and everyone playing has
+## The world's hidden pet: it joins whoever found it straight away (and everyone playing has
 ## met it: it's saved there and then, not at the goal).
 func collect_golden(e: Entity, p: Player) -> void:
 	if p != null:
 		SoulLight.lift(p.slot, SoulLight.FIND)
-	var v := Followers.golden_of_world(int(e.prop("world", maxi(Session.world_index_of(level_key), 0))))
+	var v := Followers.hidden_of_world(int(e.prop("world", maxi(Session.world_index_of(level_key), 0))))
 	var fresh := Session.find_for_all("pets", v, human_slots())
 	if not fresh and p != null:
 		PetGrowth.again(p.slot, v)
@@ -2629,7 +2629,7 @@ func collect_golden(e: Entity, p: Player) -> void:
 	Sfx.play(&"star", e.position)
 	Sfx.play(&"rescue", e.position, 1.2)
 	effect("sparkle", e.position)
-	hud.flash(("A golden sprout! %s joins %s!" % [Followers.NAMES[v], Session.tag_of(p.slot)]) if fresh
+	hud.flash(("You found %s! It joins %s, with 5 treats!" % [Followers.NAMES[v], Session.tag_of(p.slot)]) if fresh
 		else "%s found %s again!" % [Session.tag_of(p.slot), Followers.NAMES[v]], 2.4, Hud.pet_icon(v), Color(1.0, 0.85, 0.3))
 
 

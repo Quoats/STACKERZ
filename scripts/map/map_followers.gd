@@ -550,9 +550,11 @@ func grew(slot: int, v: int, new_stage: bool) -> void:
 			Vfx.spawn("sparkle", at, -1, {scale = 1.3 if new_stage else 0.8})
 			if new_stage:
 				s.show_off()
+				s.confetti(40)
 				Sfx.play(&"star", at, 1.2)
 				Vfx.spawn("firework_a", at + Vector3(0, 1.2, 0))
 			else:
+				s.confetti()
 				Sfx.play(&"pop", at, 1.6)
 			return
 
@@ -1233,7 +1235,7 @@ func _pop_out(p: MapPlayer, delta: float) -> void:
 
 
 class Sprout extends Node3D:
-	## A golden sprout's trail of tiny gold sparkles (left behind in the world as it walks).
+	## A golden pet's trail of tiny gold sparkles, a rainbow one's in every colour (left behind in the world as it walks).
 	static func _glitter(rainbow := false) -> CPUParticles3D:
 		var g := CPUParticles3D.new()
 		g.amount = 10
@@ -1267,6 +1269,29 @@ class Sprout extends Node3D:
 			g.amount = 16
 		g.color_ramp = ramp
 		return g
+
+	## A burst of paper bits in the pet's own colours (Followers.confetti's twin; the glitter's material, so no new shader).
+	func confetti(n := 14) -> void:
+		if get_parent() == null:
+			return
+		var g := _glitter()
+		g.name = "Confetti"
+		g.amount = n
+		g.lifetime = 0.9
+		g.one_shot = true
+		g.explosiveness = 0.95
+		g.spread = 65.0
+		g.initial_velocity_min = 1.2
+		g.initial_velocity_max = 2.6
+		g.gravity = Vector3(0, -4.5, 0)
+		g.scale_amount_min = 1.0
+		g.scale_amount_max = 2.0
+		g.color_initial_ramp = PetGrowth.steps_of(PetGrowth.colours(variant, stage))
+		g.color_ramp = PetGrowth.fade_ramp()
+		get_parent().add_child(g)
+		g.global_position = global_position + Vector3(0, 0.4, 0)
+		g.finished.connect(g.queue_free)
+		g.emitting = true
 
 	var sprite: AnimatedSprite3D
 	var shadow: MeshInstance3D
@@ -1449,14 +1474,11 @@ class Sprout extends Node3D:
 		sprite.pixel_size = PX
 		sprite.shaded = false
 		sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-		var big := Followers.GOLDEN_SCALE if Followers.golden(v) else 1.0  # (a golden sprout: bigger, and glittering)
-		_size = Vector3(1.0, STRETCH, 1.0) * big
+		_size = Vector3(1.0, STRETCH, 1.0)
 		sprite.scale = _size
 		sprite.offset = Vector2(0, Art.sprite_size(sheet).y * 0.5)  # feet on the node
 		sprite.play(&"idle")
 		add_child(sprite)
-		if Followers.golden(v):
-			add_child(_glitter())
 		shadow = MeshInstance3D.new()
 		var q := QuadMesh.new()
 		q.size = Vector2(0.4, 0.4)

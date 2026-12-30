@@ -942,8 +942,8 @@ func _card_compasses(on: bool, dt: float) -> void:
 			for i in split.groups.size():
 				if p in (split.groups[i] as Array):
 					cam = split.camera_of(i)
-		var r := chip.get_global_rect()
-		c.set_small(clampf(r.size.x - 16.0, 140.0, 320.0), CARD_COMPASS_H)
+		var r := Hud.card_rect(chip)
+		c.set_small(clampf(chip.get_global_rect().size.x - 16.0, 140.0, 320.0), CARD_COMPASS_H)
 		# flush on top of the card, its pins above it (flipped) - or in the top row of windows under it, pins below
 		var tall := c.high + c.lane
 		var x0 := r.get_center().x - c.wide * 0.5
@@ -970,7 +970,7 @@ func _rim_at(at: Vector2) -> Variant:
 
 ## How far over a bottom-row card its small compass reaches (splitscreen), so the tips sit over that too.
 func _card_compass_top(chip: Control) -> float:
-	var r := chip.get_global_rect()
+	var r := Hud.card_rect(chip)
 	for slot: int in _card_compass:
 		if hud._chips_by_slot.get(slot) == chip:
 			var c: MapCompass = _card_compass[slot]
@@ -3827,7 +3827,7 @@ func _card_menus() -> Array[Rect2]:
 			out.append((d.view as Control).get_rect())
 	for c: Variant in hud._chips_by_slot.values():
 		if c is Control and is_instance_valid(c) and (c as Control).is_visible_in_tree():
-			out.append((c as Control).get_global_rect())
+			out.append(Hud.card_rect(c))
 	return out
 
 
@@ -4244,6 +4244,8 @@ func _draw_map_menu() -> void:
 	if _menu_view != null:
 		_menu_view.call("refresh")
 	else:
+		if _menu.has_method(&"warm"):
+			_menu.call(&"warm")
 		var owner_slot: Variant = _menu.get("slot")
 		hud.panel_device = int(_devices.get(int(owner_slot), -100000)) if owner_slot != null else -100000
 		hud.show_panel(_menu.title(), _menu.lines(), _menu.selected(), 0, _menu.icons(), _menu.kept_rows() if _menu.has_method(&"kept_rows") else Vector2i.ZERO)

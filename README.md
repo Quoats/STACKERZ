@@ -488,7 +488,7 @@ the opener's colour, with their coins in the corner and six tabs (**LB / RB**):
   your Pets ("P1 met Pip!"); the shop's own twenty (`Followers.shop_pets`) say
   they're sold in the shop, and once bought, that they came from it. **Tiel the
   cockatiel** is everyone's from the start, free, on every save (`Followers.STARTERS`,
-  numbered after the golden sprouts so saves keep theirs).
+  numbered after the hidden pets so saves keep theirs).
   Pick up to 12 to follow you, in levels and on the map; a big hopping one previews
   the kind under the cursor.
 
@@ -976,20 +976,21 @@ seeds ("2/5") and the sprouts ("1/3") of the level you're in.
   - The art is in `tools/make_sprites.py` (`COIN_LOOKS`, `coin_sheets`) and `tools/ink_props.py` (`COIN_INK`).
     `python tools/make_coin_sheets.py` draws just these sheets. `python tools/place_coin_kinds.py` places the
     green coins and the blue sets again. Running it again replaces what it placed before.
-- **Golden sprouts:** one per world, hidden much harder (high in a middle level's bonus
-  room). A little bigger than the rest, with a trail of gold glitter, and it joins whoever
-  finds it (and everyone playing has met it). Followers.GOLDEN_FROM; they never come in
-  cages or the shop.
-- **The HUD card's sprout** shows the sprout that joined you last, or your golden sprout
-  whenever one's following you.
+- **Hidden pets** (`Followers.HIDDEN`): one per world, hidden much harder (high in a middle level's bonus
+  room), sparkling in every colour, and it joins whoever finds it (and everyone playing has
+  met it) with five treats. They never come in cages or the shop. In saves and levels they
+  keep their old name, `golden_sprout`. No pet starts out gold: that's a stage any of them
+  grows up to (below).
+- **The HUD card's sprout** takes turns through the ones following you, or only those grown up to gold
+  when any are.
 - **Stickers** (`scripts/game/stickers.gd`): die-cut pictures of the players, enemies,
   bosses, mounts, things and some silly moments, built from the game's own art. A new one
-  for every level cleared (plus Gold Rush for a golden sprout and Crown Collector for all
+  for every level cleared (plus Hide and Seek for a hidden pet and Crown Collector for all
   three crowns). They go straight onto the **lobby's wall** in a random free spot: behind
   everything, never over a menu or off the screen. The **Stickers** page (lobby menu and
   front page) shows them all: tick which are on the wall, **Shuffle** them, and drag them
   about with the mouse. Where each is stuck is saved.
-- `tools/place_collectibles.py` places the seeds and golden sprouts (run it again any
+- `tools/place_collectibles.py` places the seeds and hidden pets (run it again any
   time: it replaces its own).
 
 - **Getting hit (NSMBW rules):** a power-up is your extra hit. Hit with one,
@@ -1325,7 +1326,7 @@ its sky. (`tests/sky_shots.tscn` photographs them all.)
   maps full of them stay quick.
   The map's **friends and props** are 3D models in the same style too (`scripts/map/prop_models.gd`):
   **every pet** you can collect (all 87, each built from its sprite's colours and features - ears, horns,
-  wings, hats, shells, manes, tentacles, crests - round its round body; golden ones shine like metal), **the
+  wings, hats, shells, manes, tentacles, crests - round its round body), **the
   seven mounts** (lizard, yak, bat, horse, turtle, camel and the saucer with its pilot), the **guides** (each
   skin: the three wizards, the onion elder, the mole, the owl, the wisp and the knight), the **helper**, the
   caged sprout's **cage** (with its sprout inside) and **signs**. Pets follow their leaders as models
@@ -1495,7 +1496,7 @@ the finish line (`MapGame` "race"). Online rounds carry the Race switch (`info.r
 `tests/levels3d_test.gd` checks all of it. The level editor's **New 3D level** makes one
 (`Level.blank_3d`: a course from the Start up to a goal flag, a checkpoint half way) and opens it in the
 Island Editor. What happens in any 3D part of a level is the level's (`World.section_got`, `section_ko`):
-crowns, seeds, caged sprouts and golden sprouts found there count toward its totals and its save; its clock
+crowns, seeds, caged sprouts and hidden pets found there count toward its totals and its save; its clock
 runs on in there; its goal flag clears the level; with lives on, a knock-out or a fall into the sea costs
 a life (back at the last checkpoint), and everyone out is game over. The HUD in there counts the level's
 crowns, seeds and sprouts. `levels/clover_climb_3d.json` (`tools/build_3d_sample.py`) is a sample;
@@ -3057,3 +3058,13 @@ are saved in the progress file's "achievements" section.
 - **Tab and Esc work the same way every time.** One press opens the little inventory or pause menu; holding opens the full one. The "Mini pause" setting that could switch this off by accident is gone, and if yours was off, it's fixed by itself.
 - **No more freeze as an island begins.** The island got its ground ready a second time just as play started, over a second on a slow phone. Now it's done once, behind the loading screen.
 - **Joining a friend's game shows the far islands again**, on the horizon and on the full map.
+
+## v142 notes
+
+- **Gold is earned now.** No pet starts out gold any more. The eight that did are pets of their own, in their own colours: Posy, Flurry, Pippin, Cobalt, Tex, Pearl, Sahara and Nova, one hidden in each world. If you'd found some, they're still yours. Any pet turns gold at level 35 and rainbow at 50. Finding a hidden pet gives you five treats. Midas, from the shop, is emerald.
+- **Better gold and rainbow coats.** Only a pet's body changes, in 2D and 3D. Its flowers, scarf, horns and cheeks keep their own colours, so it still looks like itself.
+- **Growing up is a party.** A pet that levels up throws confetti in its own colours, more for a new stage. Grown-up pets do it with their tricks too.
+- **A clearer Pets tab.** Every stage has its own colour, a row of beads shows how far a pet has grown, and it says what's next, like "Golden in 6 levels".
+- **Your card shows off your best pets**: the ones you've grown to gold or rainbow come first, in their coats.
+- **Smoother houses and shop.** The Item House, Lucky Slots and the 1-UP House only redraw what moves, ease in as they open, and chests and cards lift smoothly under your cursor. The shop only works out the rows you can see.
+- **The button hints keep clear of the player cards' team colours**, as do the little compasses in splitscreen.

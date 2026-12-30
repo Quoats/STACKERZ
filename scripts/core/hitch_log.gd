@@ -9,6 +9,7 @@ extends Node
 
 const SLOW_MS := 45.0
 
+var _slowed := false
 var on := false
 var _last := 0
 var _vmem := 0.0
@@ -200,9 +201,11 @@ func _process(_delta: float) -> void:
 			var n: Dictionary = (scene.get("map") as MapData).node(door)
 			if not n.is_empty():
 				Engine.time_scale = 0.2
+				_slowed = true
 				scene.call(&"_start_door", n, scene.get("players")[0])
 			door = ""
-	if Engine.time_scale < 1.0 and sname != "map.tscn":
+	if _slowed and sname != "map.tscn":  # (only what it slowed itself: online the tempo sets this, and a step cut short puts the machines out of step)
+		_slowed = false
 		Engine.time_scale = 1.0
 	if _drop_at != Vector3.INF and sname == "map.tscn" and Input.is_key_pressed(KEY_F9) and not _f9:  # (F9: back up there)
 		(scene.get("players")[0] as Node3D).global_position = _drop_at

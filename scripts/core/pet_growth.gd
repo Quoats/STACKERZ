@@ -9,6 +9,7 @@ class_name PetGrowth extends RefCounted
 ##   the buddy's perk, a little stronger each stage: a flying pet pulls in coins near you, a sea pet swims you along
 ##   faster, any other sniffs out secrets. Off wherever players are up against each other or the clock (fair()).
 ##   a golden or rainbow buddy lends you a second perk too: that of the next pet in your line with another one.
+##   Gold and rainbow only ever come from growing up: no pet starts out that way (Followers.HIDDEN: the eight that did).
 ##   crouch still by your pets and the nearest gets a cuddle (Followers._cuddling): only shown, worth nothing.
 ## Nothing goes hungry, nothing is lost by staying away, and nothing here can be bought.
 ## Kept in Session.owned[slot]: "pet_xp" {pet: XP in quarters}, "buddy" (a pet), "treats" (how many).
@@ -30,7 +31,8 @@ const WORTH := {"coins": 1, "stomps": 3, "powerups": 3, "seeds": 15, "chests": 2
 	"golden_sprouts": 60, "clears": 60, "stack_clears": 20, "remix_clears": 20, "bosses": 150, "kindness": 10, "catches": 5,
 	"fireball_kos": 2, "party_games": 40, "runaways": 40, "daily": 40, "team_goals": 80}
 ## ...and in treats.
-const TREATS := {"chests": 1, "secrets": 1, "bosses": 3, "daily": 1, "team_goals": 3, "runaways": 2}
+const TREATS := {"chests": 1, "secrets": 1, "bosses": 3, "daily": 1, "team_goals": 3, "runaways": 2,
+	"golden_sprouts": 5}  # (a world's hidden pet: found with a bag of them)
 
 ## The perks' sizes, by how far the buddy's grown (rank 1 to 5).
 const PULL_REACH := 90.0        # px: coins this close come to you (the Coin Magnet: 260)...
@@ -301,7 +303,7 @@ static func say(hud: Hud, line: Node) -> void:
 
 
 static func _stage_words(stage: int) -> String:
-	return ["", "Bigger, and it learned a trick", "All grown, with a second trick", "Its coat turned to gold",
+	return ["", "Bigger, and it learned a trick", "All grown, with a second trick", "Its coat turned to gold: it lends you a second perk",
 		"All the colours of the rainbow"][stage]
 
 
@@ -377,47 +379,67 @@ static func keep_grown(was: Dictionary, now: Dictionary) -> void:
 
 # --- how it looks --------------------------------------------------------------
 
-## A 2D pet's coat, golden or rainbow (null: its own). Smooth: its own light and dark kept, so its face and lines read.
+## A 2D pet's coat, golden or rainbow (null: its own). Only its body turns: its flowers, scarf, horns and cheeks keep
+## their own colours (brighter for it), so a golden Daisy is still Daisy. Smooth: its own light and dark kept, so its face
+## and lines read. (`body`: its body's colour; the parts of the picture near that colour, in light or in shade, are body.)
 const COAT := """
 shader_type canvas_item;
 uniform float rainbow = 0.0;
+uniform vec3 body = vec3(-1.0);
 varying vec2 at;
 void vertex() { at = VERTEX; }
 vec3 hue(float h) { return clamp(abs(fract(h + vec3(0.0, 0.6667, 0.3333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0); }
 void fragment() {
 	vec4 c = COLOR;
 	float l = dot(c.rgb, vec3(0.3, 0.59, 0.11));
-	vec3 gold = mix(mix(vec3(0.32, 0.15, 0.03), vec3(0.95, 0.66, 0.14), smoothstep(0.08, 0.62, l)), vec3(1.0, 0.95, 0.7), smoothstep(0.6, 1.0, l));
-	vec3 bow = mix(vec3(0.95), hue(at.x * 0.008 + at.y * 0.014 - TIME * 0.18), 0.55) * (0.25 + 0.85 * l);
-	float shine = smoothstep(0.93, 1.0, sin((at.x + at.y) * 0.05 - TIME * 2.4)) * 0.28;
-	vec3 coat = mix(gold, bow, rainbow) + shine;
-	c.rgb = mix(c.rgb, coat, smoothstep(0.05, 0.2, l) * mix(0.88, 0.8, rainbow));
+	float is_body = body.r < 0.0 ? 1.0 : 1.0 - smoothstep(0.17, 0.27, distance(normalize(c.rgb + 0.02), normalize(body + 0.02)));
+	vec3 gold = mix(mix(vec3(0.42, 0.2, 0.03), vec3(1.0, 0.72, 0.12), smoothstep(0.08, 0.6, l)), vec3(1.0, 0.95, 0.62), smoothstep(0.62, 1.0, l));
+	vec3 bow = mix(vec3(0.98), hue(at.x * 0.012 + at.y * 0.018 - TIME * 0.2), 0.62) * (0.3 + 0.82 * l);
+	float shine = smoothstep(0.9, 1.0, sin((at.x + at.y) * 0.05 - TIME * 2.4)) * 0.34;
+	vec3 coat = mix(gold, bow, rainbow);
+	vec3 own = clamp(mix(vec3(l), c.rgb, 1.25) * 1.06, 0.0, 1.0);
+	c.rgb = mix(c.rgb, mix(own, coat, is_body * mix(0.92, 0.86, rainbow)) + shine, smoothstep(0.05, 0.2, l));
 	COLOR = c;
 }
 """
-static var _coats: Array = [null, null]
+static var _coats := {}  # Vector2i(golden 0 / rainbow 1, pet) -> its material
+static var _coat_shader: Shader
 
 
-static func coat(stage: int) -> ShaderMaterial:
+## Pet `v`'s coat at `stage` (-1: any picture, all of it).
+static func coat(stage: int, v := -1) -> ShaderMaterial:
 	if stage < Stage.GOLDEN:
 		return null
-	var i := 1 if stage >= Stage.RAINBOW else 0
-	if _coats[i] == null:
-		var sh: Shader = (_coats[1 - i] as ShaderMaterial).shader if _coats[1 - i] != null else Shader.new()
-		if _coats[1 - i] == null:
-			sh.code = COAT
+	var key := Vector2i(1 if stage >= Stage.RAINBOW else 0, v)
+	if not _coats.has(key):
+		if _coat_shader == null:
+			_coat_shader = Shader.new()
+			_coat_shader.code = COAT
 		var m := ShaderMaterial.new()
-		m.shader = sh
-		m.set_shader_parameter(&"rainbow", float(i))
-		_coats[i] = m
-	return _coats[i]
+		m.shader = _coat_shader
+		m.set_shader_parameter(&"rainbow", float(key.x))
+		if v >= 0 and v < PropModels.PETS.size():
+			var b := Color(str(PropModels.PETS[v][0]))
+			m.set_shader_parameter(&"body", Vector3(b.r, b.g, b.b))
+		_coats[key] = m
+	return _coats[key]
 
 
-## Does a 3D pet's coat cover a part this colour (BossModel.set_coat)? Not its face: its inky eyes and mouth, and its
-## cheeks.
+## Is a part this colour a 3D pet's body (BossModel.set_coat: what its coat covers)? As the 2D coat tells: near its
+## body's colour, in light or in shade. Not its face, its cheeks or the things it wears.
 static func coated(c: Color, type: String) -> bool:
 	var v := type.trim_prefix("pet_").to_int()
-	return c.get_luminance() > 0.2 and not (v < PropModels.PETS.size() and c.is_equal_approx(Color(str(PropModels.PETS[v][1]))))
+	if v < 0 or v >= PropModels.PETS.size() or c.get_luminance() <= 0.12:
+		return false
+	var b := Color(str(PropModels.PETS[v][0]))
+	var cheek := Color(str(PropModels.PETS[v][1]))
+	var p := Vector3(c.r + 0.02, c.g + 0.02, c.b + 0.02).normalized()
+	return not c.is_equal_approx(cheek) and p.distance_to(Vector3(b.r + 0.02, b.g + 0.02, b.b + 0.02).normalized()) < 0.2
+
+
+## A thing a grown-up pet wears: its own colour, a little livelier beside all that gold.
+static func livelier(c: Color) -> Color:
+	return Color.from_hsv(c.h, minf(c.s * 1.2, 1.0), minf(c.v * 1.08, 1.0), c.a)
 
 
 ## A colour in gold, as light or as dark as it was.
@@ -431,6 +453,49 @@ static func rainbow_ramp() -> Gradient:
 	g.offsets = PackedFloat32Array([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
 	g.colors = PackedColorArray([Color("#ff6a7a"), Color("#ffb04a"), Color("#fff06a"), Color("#6ae88a"), Color("#6ab8ff"), Color("#c88aff")])
 	return g
+
+
+## Each stage's own colour: the Pets tab's words, bar and boxes.
+const STAGE_COLOURS: Array[Color] = [Color("#9ad8ff"), Color("#8ae88a"), Color("#c8a0ff"), Color("#ffd23a"), Color("#ff8ad0")]
+
+
+## The colours of a pet's paper bits: its body's and its cheeks', with gold in once it's golden and every colour as a rainbow.
+static func colours(v: int, stage: int) -> PackedColorArray:
+	if stage >= Stage.RAINBOW:
+		return rainbow_ramp().colors
+	var row: Array = PropModels.PETS[clampi(v, 0, PropModels.PETS.size() - 1)]
+	var out: PackedColorArray = [Color(str(row[0])), Color(str(row[1])), Color.WHITE]
+	if stage >= Stage.GOLDEN:
+		out.append_array([Color("#ffd23a"), Color("#ffb02a")])
+	return out
+
+
+## One of `list` each, no blends between (a particle's first colour).
+static func steps_of(list: PackedColorArray) -> Gradient:
+	var g := Gradient.new()
+	g.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CONSTANT
+	var at: PackedFloat32Array = []
+	for i in list.size():
+		at.append(float(i) / list.size())
+	g.offsets = at
+	g.colors = list
+	return g
+
+
+static func fade_ramp() -> Gradient:
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.65, 1.0])
+	g.colors = PackedColorArray([Color.WHITE, Color.WHITE, Color(1, 1, 1, 0)])
+	return g
+
+
+## The next stage and how many levels off it is: "Golden in 6 levels" ("" for one all grown up).
+static func next_words(level: int) -> String:
+	var s := stage_at(level)
+	if s >= Stage.RAINBOW:
+		return ""
+	var left := STAGE_FROM[s + 1] - level
+	return "%s in %d level%s" % [STAGE_NAMES[s + 1], left, "" if left == 1 else "s"]
 
 
 ## A trick, `u` (0-1) of the way through: [how high (0-1), how far round it's spun, how far it's tumbled] in radians.

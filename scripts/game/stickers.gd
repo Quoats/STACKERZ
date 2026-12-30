@@ -55,7 +55,7 @@ const LIST := {
 	"cage": ["Set Me Free", [{sheet = "cage", scale = 1.1}]],
 	"flag": ["Made It!", [{sheet = "goal", scale = 0.9}, {player = 6, anim = "jump", at = Vector2(26, 4), scale = 0.8}]],
 	# special: given for something you did (not at random)
-	"gold_rush": ["Gold Rush", [{sheet = "sprout_v78", scale = 2.0}]],
+	"gold_rush": ["Hide and Seek", [{sheet = "sprout_v78", scale = 2.0}]],
 	"thanks_first": ["Thank You!", [{player = 6, anim = "dance_cheer", frame = 2}]],
 	"thanks_pop": ["Bubble Buddy", [{player = 2, anim = "jump", frame = 1, at = Vector2(-16, 8)}, {sheet = "sprout_v2", at = Vector2(26, -22), scale = 1.4}]],
 	"thanks_carry": ["I've Got You", [{player = 1, anim = "walk", at = Vector2(0, 26)}, {player = 4, anim = "idle", at = Vector2(0, -12)}]],

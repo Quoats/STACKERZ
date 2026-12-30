@@ -76,10 +76,10 @@ const LIST := [
 	["are_we_there", "Are We There Yet?", "Your bots warp to you 50 times.", "bot_warps", 50, "snail"],
 	["finders", "Finders Keepers", "Your bots open 10 chests.", "bot_chests", 10, "nest"],
 	["allowance", "Allowance", "Your bots collect 1,000 coins.", "bot_coins", 1000, "bucket"],
-	# (the collectibles: seeds and golden sprouts)
+	# (the collectibles: seeds and the hidden pets)
 	["seeds_25", "Green Thumb", "Find 25 seeds.", "seeds", 25, "flower_pot"],
-	["golden_1", "Gold Rush", "Find a golden sprout.", "golden_sprouts", 1, "trophy"],
-	["golden_8", "Midas Touch", "Find every world's golden sprout.", "golden_sprouts", 8, "laurel"],
+	["golden_1", "Hide and Seek", "Find a world's hidden pet.", "golden_sprouts", 1, "trophy"],
+	["golden_8", "Nobody Left Behind", "Find every world's hidden pet.", "golden_sprouts", 8, "laurel"],
 	# (costumes and trails to earn)
 	["clear_10", "Getting Around", "Clear 10 levels.", "clears", 10, "costume:explorer"],
 	["clear_50", "Trailblazer", "Clear 50 levels.", "clears", 50, "trail:comet"],
@@ -105,7 +105,7 @@ const LIST := [
 	["walljumps_300", "Shadow Step", "Wall jump 300 times.", "wall_jumps", 300, "costume:shadow"],
 	["fireballs_75", "Firestarter", "Knock out 75 enemies with fireballs.", "fireball_kos", 75, "trail:embers"],
 	["seeds_75", "Gardener", "Find 75 seeds.", "seeds", 75, "trail:flowers"],
-	["golden_4", "All That Glitters", "Find 4 golden sprouts.", "golden_sprouts", 4, "trail:glitter"],
+	["golden_4", "Sharp Eyes", "Find 4 hidden pets.", "golden_sprouts", 4, "trail:glitter"],
 	["party_8", "Block Party", "Play a level with 8 players.", "party", 8, "trail:confetti"],
 	["crew_3", "Robot Crew", "Play a level with 3 bots.", "bots_party", 3, "trail:binary"],
 	# (the day's challenges, the team's goals, kindness, Remix mode, Party Night and the islands' visitors)

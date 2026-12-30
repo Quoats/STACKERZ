@@ -158,10 +158,10 @@ func setup() -> void:
 		"golden_sprout":
 			position.y -= 6.0
 			size = Vector2(40, 40)
-			var v := Followers.golden_of_world(int(prop("world", maxi(Session.world_index_of(world.level_key), 0))))
+			var v := Followers.hidden_of_world(int(prop("world", maxi(Session.world_index_of(world.level_key), 0))))
 			set_sprite("sprout_v%d" % v, "idle")
-			sprite.scale = Vector2.ONE * Followers.GOLDEN_SCALE
-			sprite.add_child(Followers.glitter())
+			sprite.scale = Vector2.ONE * 1.25  # (a little bigger, and sparkling in every colour: something to spot)
+			sprite.add_child(Followers.glitter(1.0, true))
 			if Session.roster.any(func(e: Dictionary) -> bool: return Session.pets_of(int(e.slot)).has(v)):
 				sprite.modulate.a = 0.5  # (met already: it can still join you again)
 		"medal":

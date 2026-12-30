@@ -246,13 +246,48 @@ func _build_preview() -> Control:
 	return v
 
 
+## Growing up as a row of beads, one a stage, each in its colour once it's reached, the way to the next filling up.
+class GrowSteps extends Control:
+	var level := 0
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(240, 30)
+		mouse_filter = MOUSE_FILTER_IGNORE
+
+	func show_level(l: int) -> void:
+		if l != level:
+			level = l
+			queue_redraw()
+
+	func _draw() -> void:
+		var n := PetGrowth.STAGE_FROM.size()
+		var y := size.y * 0.5
+		var gap := (size.x - 40.0) / (n - 1)
+		for i in n - 1:
+			var a := Vector2(20.0 + gap * i, y)
+			var from := PetGrowth.STAGE_FROM[i]
+			var k := clampf(float(level - from) / (PetGrowth.STAGE_FROM[i + 1] - from), 0.0, 1.0)
+			draw_line(a, a + Vector2(gap, 0), Color(1, 1, 1, 0.16), 6.0, true)
+			if k > 0.0:
+				draw_line(a, a + Vector2(gap * k, 0), PetGrowth.STAGE_COLOURS[i], 6.0, true)
+		for i in n:
+			var at := Vector2(20.0 + gap * i, y)
+			var got := level >= PetGrowth.STAGE_FROM[i]
+			draw_circle(at, 12.0, Color("#1f1420"), true, -1.0, true)
+			draw_circle(at, 9.5, PetGrowth.STAGE_COLOURS[i] if got else Color(0.25, 0.27, 0.36), true, -1.0, true)
+			if got:
+				draw_circle(at + Vector2(-3, -3), 2.6, Color(1, 1, 1, 0.75), true, -1.0, true)
+
+
+var _grow_steps: GrowSteps
+
 ## The Pets tab: how grown the pet under the cursor is, and what can be done about it.
 func _build_growth() -> Control:
 	var g := VBoxContainer.new()
 	g.add_theme_constant_override("separation", 6)
 	g.visible = false
 	_grow_box = g
-	_grow_level = UiKit.text(24, Color.GOLD)
+	_grow_level = UiKit.text(24, Color.WHITE)
 	_grow_level.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	g.add_child(_grow_level)
 	_grow_bar = UiKit.bar(0, 1, Color("#7ae08a"), 16.0)
@@ -260,6 +295,8 @@ func _build_growth() -> Control:
 	_grow_xp = UiKit.text(20, UiKit.SUB_COLOR)
 	_grow_xp.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	g.add_child(_grow_xp)
+	_grow_steps = GrowSteps.new()
+	g.add_child(_grow_steps)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 8)
@@ -289,7 +326,11 @@ func _refresh_growth(v: int) -> void:
 	_grow_level.text = "%s  -  level %d" % [PetGrowth.STAGE_NAMES[PetGrowth.stage_at(l)], l]
 	_grow_bar.max_value = at.y
 	_grow_bar.value = at.x
-	_grow_xp.text = "All grown up!" if full else "%d / %d XP" % [at.x, at.y]
+	_grow_xp.text = "All grown up!" if full else "%d / %d XP   %s" % [at.x, at.y, PetGrowth.next_words(l)]
+	var tint := PetGrowth.STAGE_COLOURS[PetGrowth.stage_at(l)]
+	_grow_level.modulate = tint
+	_grow_bar.modulate = tint
+	_grow_steps.show_level(l)
 	_treat_label.text = "Treat  x%d" % PetGrowth.treats_of(slot)
 	_treat_button.modulate.a = 1.0 if PetGrowth.treats_of(slot) > 0 and not full else 0.45
 	_buddy_label.text = "Your buddy!" if PetGrowth.buddy_of(slot) == v else "Make buddy"
@@ -318,7 +359,13 @@ func _level_badge(cell: Dictionary, v: int) -> void:
 	if owned:
 		label.text = str(PetGrowth.level_of(menu.slot, v))
 		label.modulate = Color("#ff9ac8") if PetGrowth.buddy_of(menu.slot) == v else Color.WHITE
-		(cell.icon as Control).material = PetGrowth.coat(PetGrowth.stage_of(menu.slot, v))
+		var stage := PetGrowth.stage_of(menu.slot, v)
+		(cell.icon as Control).material = PetGrowth.coat(stage, v)
+		if stage > 0 and v != menu.sel:  # (its box in its stage's colour)
+			var st: StyleBoxFlat = cell.style
+			st.bg_color = PetGrowth.STAGE_COLOURS[stage].darkened(0.68)
+			if not menu.following().has(v):
+				st.border_color = Color(PetGrowth.STAGE_COLOURS[stage], 0.55)
 
 
 func _build_powers() -> Control:
@@ -1083,7 +1130,7 @@ func _show_pet() -> void:
 	if sf.has_animation(anim):
 		_pet_view.texture = sf.get_frame_texture(anim, int(_anim_t * 6.0) % sf.get_frame_count(anim))
 	_pet_view.modulate = Color.WHITE if menu.owns_pet(v) else UNMET
-	_pet_view.material = PetGrowth.coat(PetGrowth.stage_of(menu.slot, v))
+	_pet_view.material = PetGrowth.coat(PetGrowth.stage_of(menu.slot, v), v)
 
 
 ## The trail under the cursor, streaming out behind the try-on figure as it walks.

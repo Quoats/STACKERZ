@@ -1358,7 +1358,8 @@ func fade_with_distance() -> void:
 	_repaint()
 
 
-## A grown-up pet's coat (PetGrowth.Stage): all of it but its face in gold, or a rainbow moving through it.
+## A grown-up pet's coat (PetGrowth.Stage): its body in gold, or a rainbow moving through it; the things it wears keep
+## their own colours, livelier (PetGrowth.coated).
 var _coat := 0
 
 
@@ -1417,6 +1418,8 @@ func _repaint() -> void:
 				c = PetGrowth.gold(c)
 				look.accent = PetGrowth.gold(look.accent).lerp(Color("#a8580e"), 0.6)
 				metal = true
+		elif _coat >= PetGrowth.Stage.GOLDEN and not entry[3] and c.get_luminance() > 0.2:
+			c = PetGrowth.livelier(c)
 		var shared := material(c, metal, entry[3], _tone, look)
 		var fades := bool((entry[4] as Dictionary).get("fade", false)) and shared.next_pass != null
 		mi.material_override = _own_copy(mi, shared) if fades and _swap > 0.0 else shared

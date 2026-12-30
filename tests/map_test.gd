@@ -1133,6 +1133,13 @@ func _house_games() -> void:
 	var sl: MapMenus.Slots = map_node._menu
 	await ticks(7)
 	check(not sl.spinning(), "the slot machine waits for its lever")
+	var hv := map_node._menu_view as HouseView
+	await ticks(20)
+	var drew := hv.redrawn
+	var frames := Engine.get_process_frames()
+	await ticks(60)
+	var each := float(hv.redrawn - drew) / maxi(Engine.get_process_frames() - frames, 1)
+	check(hv._layers.size() >= 9 and each < 2.0, "...only its moving parts drawn again meanwhile (%.1f of %d layers a frame)" % [each, hv._layers.size()])
 	await _press(0, J)
 	await ticks(sl.PULL + 3)
 	check(sl.spinning() and sl.stopped.is_empty(), "...pulled, its reels run")
@@ -1825,6 +1832,13 @@ func _awards_tests() -> void:
 		for it: Array in shop._category_items[k].items:
 			sold = sold or not Achievements.gives(str(it[0]), str(it[1])).is_empty()
 	check(not sold, "...and the shop doesn't sell those")
+	var same := true
+	for c in shop._category_ids.size():
+		shop._category = c
+		for at in shop._current_items().size():
+			shop.sel = at
+			same = same and shop._window(shop._rows()) == shop._window(shop._current_items().map(func(it: Array) -> String: return shop._row(it)))
+	check(same, "...its rows on screen are the same worked out alone as with all the rest")
 	var keep := Achievements.done.duplicate()
 	Achievements.done.erase("clear_10")
 	var had := Session.owns_costume(0, "explorer")
@@ -6347,7 +6361,7 @@ func _prop_model_tests() -> void:
 	check(MapProps.mount_kind({"kind": ""}, "desert") == "camel" and MapProps.mount_kind({"kind": "bat"}, "desert") == "bat"
 		and MapProps.captive_variant({"sprout": 70}, Vector2i(1, 1)) == 70 and MapProps.captive_variant({}, Vector2i(2, 1)) < Followers.CAGE_VARIANTS,
 		"a mount is its world's kind unless it says, a caged sprout is its pick or one by where it is")
-	var sp := MapFollowers.Sprout.new(Followers.GOLDEN_FROM)
+	var sp := MapFollowers.Sprout.new(Followers.HIDDEN_FROM)
 	add_child(sp)
 	sp.use_model(true)
 	sp.follow(sp.global_position + Vector3(0.5, 0, 0), 0.1)
@@ -6703,6 +6717,25 @@ func _full_map_tests() -> void:
 			check(absf(travel.get_global_rect().end.y - hints.get_global_rect().end.y) < 2.0,
 				"the fast-travel tip sits level with the button hints (%.0f, %.0f)" % [travel.get_global_rect().end.y,
 				hints.get_global_rect().end.y])
+			var teams_were: Variant = Session.settings.get("teams", false)
+			var in_team := Session.roster.map(func(e: Dictionary) -> int: return int(e.get("team", 0)))
+			for e: Dictionary in Session.roster:
+				e.team = 1
+			for on: bool in [false, true]:
+				Session.settings["teams"] = on
+				await ticks(6)
+				var apart := true
+				var ringed := 0
+				for c: Hud.Chip in hud._chips_by_slot.values():
+					ringed += int(c._team_shown > 0)
+					var cr := c.get_global_rect().grow(Hud.Chip.RING * c.get_global_transform().get_scale().x if c._team_shown > 0 else 0.0)
+					apart = apart and (not c.is_visible_in_tree() or cr.get_center().y < view.y * 0.5
+						or maxf(travel.get_global_rect().end.y, hints.get_global_rect().end.y) <= cr.position.y - 4.0)
+				check(apart and (ringed > 0) == on, "the tips keep clear of the player cards%s" % (", their teams' rings too" if on else ""))
+			Session.settings["teams"] = teams_were
+			for i in Session.roster.size():
+				Session.roster[i].team = in_team[i]
+			await ticks(4)
 		cpos = (cp.get_meta(&"cache") as Control).position if cp.has_meta(&"cache") else cp.position
 		check(cpos.y <= hud.top_edge() + 8.0 and cp.wide >= MapCompass.SLIM,
 			"the compass keeps to the very top, narrower if it must (%.0f wide at y %.0f)" % [cp.wide, cpos.y])

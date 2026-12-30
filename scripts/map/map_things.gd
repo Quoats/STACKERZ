@@ -833,7 +833,7 @@ func _take(th: Dictionary, p: MapPlayer) -> void:
 			"golden_sprout":
 				Sfx.play(&"star", th.at)
 				var w := int(th.entity.get("world", maxi(Session.world_index_of(lw.level_key), 0)))
-				_tell(lw.section_got("golden", w, p.slot), Hud.pet_icon(Followers.golden_of_world(w)))
+				_tell(lw.section_got("golden", w, p.slot), Hud.pet_icon(Followers.hidden_of_world(w)))
 		return
 	match str(th.type):
 		"seed":  # out on an island: one more of that island's seeds (what its shop takes), for good

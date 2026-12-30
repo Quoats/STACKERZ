@@ -801,9 +801,20 @@ class Shop extends MapMenu:
 			return map.island_index()
 		return maxi(Session.island_of_map(str(map.map.path) if map.get("map") != null else "", str(map.map.name) if map.get("map") != null else ""), 0)
 
+	## This category's rows. Only those by the picked one are ever on screen, so only those are worked out (a hundred hats
+	## have a hundred prices); the panel asks for them several times over.
+	func _rows() -> Array:
+		var items := _current_items()
+		var out: Array = []
+		out.resize(items.size())
+		for i in items.size():
+			out[i] = _row(items[i]) if items.size() <= ROWS_SHOWN or absi(i - sel) <= ROWS_SHOWN or sel < ROWS_SHOWN and i <= ROWS_SHOWN \
+				or sel >= items.size() - ROWS_SHOWN and i >= items.size() - ROWS_SHOWN else ""
+		return out
+
 	func lines() -> Array:
 		var items := _current_items()
-		var rows: Array = items.map(func(it: Array) -> String: return _row(it))
+		var rows: Array = _rows()
 		if rows.is_empty():
 			rows.append("(Everything in this category is already yours.)")
 		var out: Array = [
@@ -820,18 +831,18 @@ class Shop extends MapMenu:
 		return out
 
 	func selected() -> int:
-		var rows: Array = _current_items().map(func(it: Array) -> String: return _row(it))
+		var rows := _rows()
 		return 3 + int(_window(rows)[1]) if not rows.is_empty() else -1
 
 	## The coins, tab and controls lines stay on top, and what a power-up does stays under the list.
 	func kept_rows() -> Vector2i:
-		var shown: int = _window(_current_items().map(func(it: Array) -> String: return _row(it)))[0].size()
+		var shown: int = _window(_rows())[0].size()
 		return Vector2i(3, maxi(lines().size() - 3 - maxi(shown, 1), 0))
 
 	## The rows on screen, by line of lines(): each item's picture (not on the "more" rows).
 	func icons() -> Dictionary:
 		var items := _current_items()
-		var shown: Array = _window(items.map(func(it: Array) -> String: return _row(it)))[0]
+		var shown: Array = _window(_rows())[0]
 		var first := 0 if items.size() <= ROWS_SHOWN else clampi(sel - ROWS_SHOWN / 2, 0, items.size() - ROWS_SHOWN)
 		var out := {}
 		for k in shown.size():
@@ -841,6 +852,20 @@ class Shop extends MapMenu:
 			if not icon.is_empty():
 				out[3 + k] = icon
 		return out
+
+	var _warm := 0
+
+	## The next thing on sale's picture read, one a tick while the shop's open: all of a tab's at once, as it's first turned
+	## to, was a stutter. Presentation only.
+	func warm() -> void:
+		var at := _warm
+		for k: String in _category_ids:
+			var items: Array = _category_items[k].items
+			if at < items.size():
+				item_icon(items[at])
+				_warm += 1
+				return
+			at -= items.size()
 
 	## What the full inventory shows for a shop item: the power-up, the trail's bit, the hat,
 	## you in the costume, the heart for a life.

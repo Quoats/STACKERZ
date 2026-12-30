@@ -1,6 +1,6 @@
 class_name MapVisitors extends RefCounted
 
-## The islands' visitors: some days a golden runaway is out on an island (a golden sprout that bolts when you come near:
+## The islands' visitors: some days a golden runaway is out on an island (a pet all in gold that bolts when you come near:
 ## run it down, together is easier, and everyone's paid), or the travelling shopkeeper has set up their cart somewhere with
 ## a few things at half price. Which islands and where comes from the day (Goals.day, the host's), so every machine has
 ## the same, somewhere new each day. Nothing's lost by missing one: they'll be round again.
@@ -256,7 +256,7 @@ func _caught(p: MapPlayer) -> void:
 	Sfx.play(&"secret", at)
 	Vfx.spawn("firework_a", at + Vector3(0, 1.0, 0))
 	Vfx.spawn("sparkle", at + Vector3(0, 0.6, 0), -1, {scale = 1.4})
-	world.hud.flash("%s caught the golden runaway!  %d coins for everyone" % [Session.tag_of(p.slot), PAY], 3.5, Hud.pet_icon(Followers.golden_of_world(island)), Hud.GOOD)
+	world.hud.flash("%s caught the golden runaway!  %d coins for everyone" % [Session.tag_of(p.slot), PAY], 3.5, Hud.pet_icon(Followers.hidden_of_world(island)), Hud.GOOD)
 	if _node != null:
 		_node.queue_free()
 		_node = null
@@ -265,7 +265,7 @@ func _caught(p: MapPlayer) -> void:
 # --- How they look (presentation only) ---------------------------------------------------
 
 func _make_runaway() -> void:
-	var v := Followers.golden_of_world(island)
+	var v := Followers.hidden_of_world(island)
 	_node = Node3D.new()
 	_node.name = "Runaway"
 	_node.position = runaway.at
@@ -274,8 +274,10 @@ func _make_runaway() -> void:
 		_model = BossModel.new("pet_%d" % v)
 		_model.scale *= MapFollowers.SIZE * 0.95
 		_node.add_child(_model)
+		_model.set_coat(PetGrowth.Stage.GOLDEN)
 	else:
 		_sprite = Sprite3D.new()
+		_sprite.modulate = Color(1.0, 0.82, 0.42)
 		_sprite.texture = Art.icon("sprout_v%d" % v)
 		_sprite.pixel_size = 0.026
 		_sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -402,7 +404,7 @@ func present(delta: float) -> void:
 		if not left.is_empty():
 			world.hud.flash("Today: " + ",  ".join(left), 6.0, Hud.coin_icon(), Color(1.0, 0.82, 0.3))
 		if not runaway.is_empty():
-			world.hud.flash("A golden runaway is loose on this island today. Run it down together!", 5.0, Hud.pet_icon(Followers.golden_of_world(island)), Color(1.0, 0.82, 0.3))
+			world.hud.flash("A golden runaway is loose on this island today. Run it down together!", 5.0, Hud.pet_icon(Followers.hidden_of_world(island)), Color(1.0, 0.82, 0.3))
 		if shop_at != Vector3.INF:
 			world.hud.flash("The travelling shopkeeper is on this island today!", 5.0, Hud.coin_icon(), Color(1.0, 0.82, 0.3))
 

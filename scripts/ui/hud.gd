@@ -1494,17 +1494,10 @@ class Chip extends PanelContainer:
 		_pal_icon.visible = n > 0
 		_pals.visible = n > 0
 		_pals.text = "%d" % n
-		# the icon takes turns through every pet following them - only the golden ones, if any are
+		# the icon takes turns through every pet following them - only those grown up to gold or rainbow, if any are
 		var parade: Array = Followers.live.kinds(_slot) if Followers.live != null and Followers.live.enabled \
 			else Session.parade.get(_slot, [])
-		var all: Array[int] = []
-		var gold: Array[int] = []
-		for k in parade:
-			if not all.has(int(k)):
-				all.append(int(k))
-				if Followers.golden(int(k)):
-					gold.append(int(k))
-		var list := gold if not gold.is_empty() else all
+		var list := Followers.on_card(_slot, parade)
 		if list != _pal_list:
 			_pal_list = list
 			var at := list.find(_pal_shown)
@@ -1521,6 +1514,9 @@ class Chip extends PanelContainer:
 		if v != _pal_shown:
 			_pal_shown = v
 			_pal_icon.texture = Hud.pet_icon(v)
+		var coat := PetGrowth.coat(PetGrowth.stage_of(_slot, v), v) if v >= 0 else null
+		if _pal_icon.material != coat:  # (in its gold or rainbow here too)
+			_pal_icon.material = coat
 
 	func _turn_pals(delta: float) -> void:
 		if _pal_list.size() < 2 or not _pal_icon.visible:
@@ -1532,6 +1528,7 @@ class Chip extends PanelContainer:
 			return
 		if _pal_next.modulate.a == 0.0:
 			_pal_next.texture = Hud.pet_icon(nxt)
+			_pal_next.material = PetGrowth.coat(PetGrowth.stage_of(_slot, nxt), nxt)
 		var f := clampf((_pal_t - PAL_HOLD) / PAL_FADE, 0.0, 1.0)
 		_pal_next.modulate.a = f
 		_pal_icon.self_modulate.a = 1.0 - f
@@ -1597,6 +1594,8 @@ class Chip extends PanelContainer:
 				_style.bg_color = Color(0.04, 0.05, 0.1, 0.78)
 				_lives.add_theme_color_override("font_color", Color.WHITE)
 
+	const RING := 9.0  # how far out of the card its team's ring reaches
+
 	## Teams on: a soft ring in the team's colour just outside the card (its own border keeps the
 	## player's colour).
 	func _draw() -> void:
@@ -1604,7 +1603,7 @@ class Chip extends PanelContainer:
 			return
 		var c := Session.team_color(_team_shown)
 		var dark := Session.team_edge(c) == Color.WHITE  # (a black team: a pale line outside it)
-		for ring: Array in [[9.0, 4, 0.3], [5.0, 3, 0.95]]:
+		for ring: Array in [[RING, 4, 0.3], [5.0, 3, 0.95]]:
 			var sb := StyleBoxFlat.new()
 			sb.draw_center = false
 			sb.anti_aliasing = true
@@ -2123,6 +2122,12 @@ func mini_anchor(slot: int) -> Rect2:
 		return Rect2(_root.size.x * 0.5 - 100.0, _root.size.y - 14.0, 200.0, 0.0)
 	var t := c.get_global_transform()
 	return Rect2(t.origin, c.size * t.get_scale())
+
+
+## A card on screen with all that's drawn of it, its team's ring too: what sits beside a card keeps clear of this.
+static func card_rect(card: Control) -> Rect2:
+	var r := card.get_global_rect()
+	return r.grow(Chip.RING * card.get_global_transform().get_scale().x) if card is Chip and (card as Chip)._team_shown > 0 else r
 
 
 ## How much smaller than full size `slot`'s card is drawn (the cards shrink to fit a big group).

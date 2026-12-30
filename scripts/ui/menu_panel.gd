@@ -39,6 +39,8 @@ var selected := -1
 var layouts := 0                      # times laid out (a test counts them)
 var _sig := 0
 var _rows: Array = []                 # what's shown, top to bottom (see _row)
+var _known := {}                       # a row as given -> what it parses to (_row)
+var _marks := {}
 var _icons: Array[TextureRect] = []   # (kept and reused: a picture per row that has one)
 
 
@@ -102,12 +104,20 @@ func _row(line: int, markup: String, base_size: int, colour: Color, note: bool, 
 		markup = markup.substr(RebindPage.RED_MARK.length())
 		colour = RED
 	var picked := line >= 0 and line == selected
-	var parsed: Array = UiText.parse(Hud.colourize(markup))
-	var words := UiText.plain_of(parsed)
+	var key := "%d %s" % [base_size, markup]
+	var known: Array = _known.get(key, [])
+	if known.is_empty():  # (its words, colours and width, kept: the same rows come round again as the cursor moves)
+		var p: Array = UiText.parse(Hud.colourize(markup))
+		known = [p, UiText.plain_of(p), UiText.line_width(p[0], font, base_size) if p.size() == 1 else -1.0]
+		if _known.size() > 400:
+			_known.clear()
+		_known[key] = known
+	var parsed: Array = known[0]
+	var words: String = known[1]
 	return {line = line, markup = markup, parsed = parsed, words = words, base = base_size, colour = colour,
 		note = note, red = red, picked = picked, icon = icon, icon_node = null,
 		text = ("> %s <" % words) if picked else words,
-		ref_w = UiText.line_width(parsed[0], font, base_size) if parsed.size() == 1 and not note else -1.0,
+		ref_w = float(known[2]) if not note else -1.0,
 		px = base_size, lines = parsed, widths = PackedFloat32Array(), w = 0.0, h = 0.0, rect = Rect2(), text_x = 0.0}
 
 
@@ -164,7 +174,10 @@ func _need(rows: Array, kk: float, exact: bool) -> Vector2:
 			_size_row(r, kk, wrap)
 			s = Vector2(r.w, r.h)
 		else:
-			s = _guess(r, kk, wrap)
+			if float(r.get("guess_k", 0.0)) != kk:  # (a long list asks for the same rows over and over as its window grows)
+				r.guess_k = kk
+				r.guess = _guess(r, kk, wrap)
+			s = r.guess
 		h += s.y
 		w = maxf(w, s.x)
 	return Vector2(w + margin * 2.0, h)
@@ -178,8 +191,16 @@ func _fits(n: Vector2) -> bool:
 ## be too small to read scrolls instead, a window round the picked row.
 func _fit(all: Array, notes: int, keep: Vector2i) -> void:
 	var kk := 1.0
-	while kk > min_scale and not _fits(_need(all, kk, false)):
-		kk -= 0.02
+	if not _fits(_need(all, kk, false)):  # (the biggest step down that fits, found by halving)
+		var lo := 0                        # (doesn't fit)
+		var hi := ceili((1.0 - min_scale) / 0.02)
+		while hi - lo > 1:
+			var mid := (lo + hi) / 2
+			if _fits(_need(all, 1.0 - 0.02 * mid, false)):
+				hi = mid
+			else:
+				lo = mid
+		kk = 1.0 - 0.02 * hi
 	scrolled = false
 	var count := all.size() - 1
 	var rows := all
@@ -250,7 +271,12 @@ func _wrap(words: String, px: int, width: float) -> Array:
 
 
 func _w(s: String, px: int) -> float:
-	return font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	if s.length() > 2:
+		return font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	var key := "%d %s" % [px, s]  # (the picked row's marks, asked for at every size tried)
+	if not _marks.has(key):
+		_marks[key] = font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	return _marks[key]
 
 
 ## The room a row's picture takes before its words, and the gap after it.

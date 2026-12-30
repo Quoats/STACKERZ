@@ -902,9 +902,9 @@ const PETS := [  # (body, cheek, kind) per pet (tools/make_sprites.py SPROUTS, g
 	["#6a5a8a", "#ff8ab0", "bat"], ["#a8c0d8", "#ff9ab0", "seal"], ["#a87a5a", "#ffa08a", "otter"], ["#ff8a5a", "#ffd0a0", "crab"], ["#ff6a3a", "#ffd23a", "phoenix"], ["#a8c8e8", "#ff9ab0", "narwhal"],
 	["#ffb0d0", "#ff7aa0", "axolotl"], ["#b8865a", "#ff9a8a", "capybara"], ["#d8642a", "#ffd0a0", "redpanda"], ["#f4ead8", "#ffa8b0", "llama"], ["#ff8ab8", "#ff5a8a", "flamingo"], ["#2a8aa8", "#ffd23a", "peacock"],
 	["#4a7ac8", "#a8d8ff", "whale"], ["#b07ad8", "#ff9ad8", "octopus"], ["#8a9ab0", "#ff9ab0", "shark"], ["#ff9a3a", "#ffd0a0", "tiger"], ["#f4f4f4", "#ffa0b8", "zebra"], ["#a8aab8", "#ff9ab0", "elephant"],
-	["#4ac85a", "#ffd23a", "parrot"], ["#c8aa8a", "#ff9a9a", "sloth"], ["#e8c87a", "#ff9a8a", "griffin"], ["#fff4ec", "#ff6a8a", "kitsune"], ["#ffd23a", "#ff8a3a", "goldragon"], ["#f4f0ff", "#ff9ad8", "prism"],
-	["#ffd23a", "#ff9a3a", "flower"], ["#ffd23a", "#ff9a3a", "snowman"], ["#ffd23a", "#ff9a3a", "pumpkin"], ["#ffd23a", "#ff9a3a", "dragon"], ["#ffd23a", "#ff9a3a", "hat"], ["#ffd23a", "#ff9a3a", "shell"],
-	["#ffd23a", "#ff9a3a", "cactus"], ["#ffd23a", "#ff9a3a", "alien"], ["#a8a5ab", "#ff8a2a", "cockatiel"],
+	["#4ac85a", "#ffd23a", "parrot"], ["#c8aa8a", "#ff9a9a", "sloth"], ["#e8c87a", "#ff9a8a", "griffin"], ["#fff4ec", "#ff6a8a", "kitsune"], ["#3ac89a", "#ffd23a", "goldragon"], ["#f4f0ff", "#ff9ad8", "prism"],
+	["#ff8ac8", "#ff4a8a", "flower"], ["#8ad0ff", "#ff9ac8", "snowman"], ["#b07aff", "#ffb0e0", "pumpkin"], ["#4a8aff", "#ffb04a", "dragon"], ["#e89a5a", "#ff6a5a", "hat"], ["#6ae0d0", "#ff9ab8", "shell"],
+	["#ff8a7a", "#ffe07a", "cactus"], ["#c0f04a", "#ff7ad8", "alien"], ["#a8a5ab", "#ff8a2a", "cockatiel"],
 	["#ffe066", "#ff9a5a", "kingchick"], ["#7ac85a", "#ffd23a", "slimeking"], ["#bfe8ff", "#ff9ab0", "frostling"], ["#e4dcff", "#c8a0ff", "phantling"], ["#efe6d2", "#ff9a9a", "boneling"], ["#e8484a", "#ffd0a0", "drakeling"], ["#8a5a3a", "#ffb0a0", "calf"], ["#e8c49a", "#ff9a8a", "piratepup"], ["#f0c860", "#ff9a6a", "sphinx"], ["#8af06a", "#c8ffb0", "zorbling"],
 	["#efdcb8", "#ffa8b0", "lazyllama"], ["#fff2c4", "#ff9ab8", "annabanana"],  # (the secret pets: Followers.CODE_PETS)
 ]
@@ -1038,13 +1038,10 @@ static func pet(v: int) -> Dictionary:
 	var cheek := str(row[1])
 	var kind := str(row[2])
 	var feats: Array = FEATURES.get(kind, [])
-	var golden := v >= Followers.GOLDEN_FROM and v < Followers.GOLDEN_FROM + Followers.GOLDEN
 	var dark := mix(body, SHADE, 0.45)
 	var b := {"name": "body", "shape": "sphere", "size": [BODY.x, BODY.y, BODY.z], "at": [0, BODY_Y, 0], "color": body,
 		"accent": mix(body, SHADE, 0.32), "pattern": "mottle", "cell": 2.4, "amount": 0.32}
-	if golden:  # (gold all over: it shines, with darker gold flecks)
-		b.merge({"metal": true, "accent": "#c8781a", "pattern": "speckle", "cell": 1.1, "amount": 0.4}, true)
-	elif kind == "prism":
+	if kind == "prism":
 		b.merge({"pattern": "facets", "cell": 2.2, "accent": "#9ab8f0", "amount": 0.55}, true)
 	elif kind in ["sheep", "llama", "lazyllama", "koala", "hamster", "lion", "bear", "mole"]:
 		b.merge({"pattern": "speckle", "cell": 0.9, "amount": 0.3}, true)  # (fur)
@@ -1105,7 +1102,7 @@ static func pet(v: int) -> Dictionary:
 	var happy: Array = idle.duplicate()
 	happy.append(["eye", "sy", -0.7, 0.0, 1.0, 0.0])
 	happy.append(["root", "rz", 0.0, 7.0, 2.5, 0.0])
-	var d := {"scale": PET_SCALE * (Followers.GOLDEN_SCALE if golden else 1.0), "ink": 0.55,
+	var d := {"scale": PET_SCALE, "ink": 0.55,
 		"eyes": [{"parent": "body", "at": _v(eye_at), "size": 0.95, "white": INK, "pupil": false}],
 		"parts": parts, "anims": {"idle": idle, "hop": hop, "happy": happy}}
 	_pets[v] = d

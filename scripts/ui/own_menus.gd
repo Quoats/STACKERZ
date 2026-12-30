@@ -197,10 +197,34 @@ class PanelView extends Control:
 			size = r.size
 			queue_redraw()
 
+	const EVERY := 10         # ticks between looks at a menu nobody's touching (its coins, a picture just drawn)
+	var _since := EVERY
+	var _picked := -1
+	var _room := Vector2.ZERO
+
+	## Its rows are only worked out again when its player does something, or now and then.
 	func refresh() -> void:
+		_since += 1
+		if menu.has_method(&"warm"):
+			menu.call(&"warm")
+		var p := _player()
+		if _since < EVERY and menu.sel == _picked and size == _room and (p == null or not _busy(p.input)):
+			return
+		_since = 0
+		_picked = menu.sel
+		_room = size
 		panel.room = Vector2(size.x * 0.94, maxf(size.y - 2.0 * minf(size.y * 0.13, 130.0), 160.0))
 		panel.show_menu(menu.title(), menu.lines(), menu.selected(), 0, menu.icons(), menu.kept_rows())
 		panel.position = ((size - panel.size) * 0.5).max(Vector2.ZERO).round()
+
+	func _player() -> Node:
+		for q in host.players:
+			if int(q.slot) == menu.owner_slot():
+				return q
+		return null
+
+	static func _busy(f: InputFrame) -> bool:
+		return f != null and (f.held != 0 or f.pressed != 0 or f.move_x != 0.0 or f.move_y != 0.0)
 
 	func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.01, 0.06, 0.4))

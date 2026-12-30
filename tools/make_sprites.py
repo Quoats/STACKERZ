@@ -1011,26 +1011,25 @@ SPROUTS = [  # (body, cheek, top) for each rescued-friend variant
     ("#8ad87a", "#ffb08a", "turtle"), ("#d8b08a", "#ff9a9a", "hedgehog"), ("#d8a06a", "#ff9a9a", "fawn"),
     ("#fff4a0", "#ffa070", "duckling"), ("#6a5a8a", "#ff8ab0", "bat"), ("#a8c0d8", "#ff9ab0", "seal"),
     ("#a87a5a", "#ffa08a", "otter"), ("#ff8a5a", "#ffd0a0", "crab"),
-    # the shop's own pets: twenty fancier ones, never in a cage (Followers.SHOP_PETS) -- then the golden ones
+    # the shop's own pets: twenty fancier ones, never in a cage (Followers.SHOP_PETS) -- then the hidden ones
     ("#ff6a3a", "#ffd23a", "phoenix"), ("#a8c8e8", "#ff9ab0", "narwhal"), ("#ffb0d0", "#ff7aa0", "axolotl"),
     ("#b8865a", "#ff9a8a", "capybara"), ("#d8642a", "#ffd0a0", "redpanda"), ("#f4ead8", "#ffa8b0", "llama"),
     ("#ff8ab8", "#ff5a8a", "flamingo"), ("#2a8aa8", "#ffd23a", "peacock"), ("#4a7ac8", "#a8d8ff", "whale"),
     ("#b07ad8", "#ff9ad8", "octopus"), ("#8a9ab0", "#ff9ab0", "shark"), ("#ff9a3a", "#ffd0a0", "tiger"),
     ("#f4f4f4", "#ffa0b8", "zebra"), ("#a8aab8", "#ff9ab0", "elephant"), ("#4ac85a", "#ffd23a", "parrot"),
     ("#c8aa8a", "#ff9a9a", "sloth"), ("#e8c87a", "#ff9a8a", "griffin"), ("#fff4ec", "#ff6a8a", "kitsune"),
-    ("#ffd23a", "#ff8a3a", "goldragon"), ("#f4f0ff", "#ff9ad8", "prism"),
-    # the golden sprouts: one hidden in each world, much harder to find (Followers.GOLDEN_FROM), in world order
-    ("#ffd23a", "#ff9a3a", "flower"), ("#ffd23a", "#ff9a3a", "snowman"), ("#ffd23a", "#ff9a3a", "pumpkin"),
-    ("#ffd23a", "#ff9a3a", "dragon"), ("#ffd23a", "#ff9a3a", "hat"), ("#ffd23a", "#ff9a3a", "shell"),
-    ("#ffd23a", "#ff9a3a", "cactus"), ("#ffd23a", "#ff9a3a", "alien"),
-    # pets everyone has from the start, after the golden ones (Followers.STARTERS: a save keeps pets by number)
+    ("#3ac89a", "#ffd23a", "goldragon"), ("#f4f0ff", "#ff9ad8", "prism"),
+    # one hidden in each world, much harder to find (Followers.HIDDEN_FROM), in world order
+    ("#ff8ac8", "#ff4a8a", "flower"), ("#8ad0ff", "#ff9ac8", "snowman"), ("#b07aff", "#ffb0e0", "pumpkin"),
+    ("#4a8aff", "#ffb04a", "dragon"), ("#e89a5a", "#ff6a5a", "hat"), ("#6ae0d0", "#ff9ab8", "shell"),
+    ("#ff8a7a", "#ffe07a", "cactus"), ("#c0f04a", "#ff7ad8", "alien"),
+    # pets everyone has from the start, after the hidden ones (Followers.STARTERS: a save keeps pets by number)
     ("#a8a5ab", "#ff8a2a", "cockatiel"),
     # the bosses' own pets, one for beating each (Session.BOSS_PETS, in that order)
     ("#ffe066", "#ff9a5a", "kingchick"), ("#7ac85a", "#ffd23a", "slimeking"), ("#bfe8ff", "#ff9ab0", "frostling"), ("#e4dcff", "#c8a0ff", "phantling"), ("#efe6d2", "#ff9a9a", "boneling"), ("#e8484a", "#ffd0a0", "drakeling"), ("#8a5a3a", "#ffb0a0", "calf"), ("#e8c49a", "#ff9a8a", "piratepup"), ("#f0c860", "#ff9a6a", "sphinx"), ("#8af06a", "#c8ffb0", "zorbling"),
     # the secret pets: say their name in chat (Followers.CODE_PETS)
     ("#efdcb8", "#ffa8b0", "lazyllama"), ("#fff2c4", "#ff9ab8", "annabanana"),
 ]
-GOLDEN_FROM = 78  # (the first golden sprout's index)
 
 # crowns (they replaced the medals: the sheets keep the medal names): gold, silver, bronze
 CROWN_TIERS = [("#f2b632", "#ffe9a0", "#9a6410"), ("#c8d2e0", "#ffffff", "#5a6478"), ("#c8804a", "#f4c098", "#6a3a1a"),
