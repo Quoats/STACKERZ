@@ -1760,6 +1760,10 @@ Settings).
   win, routes are remembered per nav (`BotNav`), and a band's signature is only hashed again once a cell changed
   (`Level.rev`). `tests/bot_equiv.tscn` proves it changes nothing: 23 bots of every trait and skill on six
   levels, every input every tick into a digest - the same before and after (`-- --prof` times each lookup).
+- **Islands made ahead**: `tools/bake_islands.gd` (run by every export, into `assets/gen/islands`, not in git) makes
+  each island's ground, collision and shores, and the flowers', mushrooms' and level doorways' shapes; `IslandBake`
+  reads them in an exported build. Each island's file has the key of what it was made from, so one that's changed
+  since is built live. `map_test` checks they're the same to the bit as built live.
 - **Measuring**: `tests/perf_probe.tscn` (headless: each tick's parts, `World.laps`), `tests/process_profile.tscn`
   (in a window with `--rendering-method gl_compatibility`, the browser's renderer: frame time, each script group's
   share, each layer's, `--census` for the 3D meshes and their passes, `--web-like` for the browser's trims) and

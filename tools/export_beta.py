@@ -20,6 +20,7 @@ packed in, the "Windows Desktop (tests)" preset) and runs net_test and net_soak 
 it: host and guest are the exported release binary, so a desync that only shows up
 in exported builds (script compilation, missing files) fails here. Not for sharing.
 """
+import concurrent.futures
 import argparse
 import datetime
 import hashlib
@@ -94,6 +95,22 @@ def verify(test_exe):
     return all_ok
 
 
+def bake_islands():
+    """The islands' ground, shores and prop shapes, made ahead of time (tools/bake_islands.gd: into assets/gen/islands),
+    an island each side by side. One that fails is only built on the player's machine instead, as it used to be."""
+    out = os.path.join(ROOT, "assets", "gen", "islands")
+    shutil.rmtree(out, ignore_errors=True)  # (all made again: nothing left of an island that's gone)
+    maps = [n[:-5] for n in sorted(os.listdir(os.path.join(ROOT, "maps"))) if n.endswith(".json")]
+    def one(arg):
+        p = subprocess.run([GODOT, "--headless", "--path", ROOT, "res://tools/bake_islands.tscn", "--", arg],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
+        done = [l for l in (p.stdout + p.stderr).splitlines() if l.startswith("baked") or "SCRIPT ERROR" in l]
+        return done or ["NOTE: nothing baked for %s" % arg]
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        for lines in pool.map(one, ["--map=" + m for m in maps] + ["--props"]):
+            print("    " + "; ".join(lines))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--version", default="beta " + datetime.date.today().isoformat())
@@ -115,6 +132,7 @@ def main():
     subprocess.run([GODOT, "--headless", "--path", ROOT, "res://tools/far_heights.tscn"], capture_output=True)
     # (and their trails, planned ahead the same way)
     subprocess.run([GODOT, "--headless", "--path", ROOT, "res://tools/bake_trails.tscn"], capture_output=True)
+    bake_islands()
     bid = build_id()
     exe = os.path.join(DIST, "STACKERZ.exe")
     test_exe = os.path.join(DIST, "verify", "STACKERZ_tests.exe")

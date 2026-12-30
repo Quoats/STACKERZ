@@ -37,6 +37,8 @@ static func clear_cache() -> void:
 static func instance(theme: String, course: bool, boss: bool, state: int) -> MeshInstance3D:
 	var key := "%s|%d|%d|%d" % [theme, int(course), int(boss), state]
 	if not _cache.has(key):
+		IslandBake.props()
+	if not _cache.has(key):
 		_cache[key] = _build(theme, course, boss, state, hash(key))
 	var made: Array = _cache[key]
 	var mat := TreeModels.material()  # (a locked one is greyed by the builder: LockedLook)

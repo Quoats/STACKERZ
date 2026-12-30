@@ -16,3 +16,5 @@ tools/island_preview/
 .idea/
 export_credentials.cfg
 secrets.json
+# made by every export (tools/bake_islands.gd)
+assets/gen/islands/

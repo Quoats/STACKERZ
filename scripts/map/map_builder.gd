@@ -676,12 +676,14 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 	FlowerModels.disk_write()  # (what was built for the first time: kept for the next visit)
 	if MERGE_STATICS or bool(state.get("merge", false)):
 		HitchLog.mark("  build: props placed")
+		decoding(true)
 		merge_static(statics)
 		HitchLog.mark("    merge_static done")
 		var holds: Array[Node3D] = []  # (the loose ones too, while they lie where they grew: LooseMerge)
 		for h in loose.get_children():
 			holds.append(h as Node3D)
 		LooseMerge.build(loose, holds)
+		decoding(false)
 		HitchLog.mark("  build: props merged")
 	for entity_index in m.entities.size():
 		var entity: Dictionary = m.entities[entity_index]
@@ -1718,7 +1720,7 @@ const MERGE_REGION := 24.0
 ## merge's space, coloured as `mat` draws it (TreeModels: per vertex; no `mat`, no colours: BossModel's tint is a uniform). The sums are on whole arrays - the engine's - but
 ## for the indices' offset (and the rare prop scaled unevenly, its normals evened one by one): an island merges ~1M.
 static func bake_surface(into: Array, mesh: Mesh, surf: int, t: Transform3D, mat: StandardMaterial3D) -> void:
-	var arr := mesh.surface_get_arrays(surf)
+	var arr := _arrays_of(mesh, surf)
 	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 	var verts: PackedVector3Array = into[0]
 	var norms: PackedVector3Array = into[1]
@@ -1776,6 +1778,28 @@ static var _merged := {}
 static var _mesh_keys := {}  # a mesh's instance id -> its content's hash (props' meshes never change once made)
 
 
+static var _decoded := {}  # while a merge is made: [mesh's instance id, surface] -> its arrays
+static var _decoding := false
+
+
+## A surface's arrays: unpacked once a merge, though it's asked for twice (what the merge is made of, then making it).
+static func _arrays_of(mesh: Mesh, surf: int) -> Array:
+	if not _decoding:
+		return mesh.surface_get_arrays(surf)
+	var id := Vector2i(mesh.get_instance_id() & 0x7fffffff, surf)
+	var known: Variant = _decoded.get(id)
+	if known != null and known[0] == mesh:
+		return known[1]
+	var arr := mesh.surface_get_arrays(surf)
+	_decoded[id] = [mesh, arr]
+	return arr
+
+
+static func decoding(on: bool) -> void:
+	_decoding = on
+	_decoded.clear()
+
+
 ## What a mesh holds, as a number: the same shape made afresh (a fence's box, a world tree's crown) gives the same.
 static func _content_key(mesh: Mesh) -> int:
 	var id := mesh.get_instance_id()
@@ -1783,7 +1807,7 @@ static func _content_key(mesh: Mesh) -> int:
 		return _mesh_keys[id]
 	var all: Array = [mesh.get_class()]
 	for s in mesh.get_surface_count():
-		all.append(mesh.surface_get_arrays(s))
+		all.append(_arrays_of(mesh, s))
 	var h := hash(all)
 	if _mesh_keys.size() > 20000:
 		_mesh_keys.clear()
@@ -2585,6 +2609,8 @@ static func terrain(m: MapData, with_body := true, rect := Rect2i(), fresh := tr
 	var whole_key := 0
 	if not rect.has_area() and fresh:  # (the whole island, as built before this session: again at once - _whole)
 		whole_key = whole_key_of(m, [with_body, shores])
+		if not _whole.has(whole_key):
+			IslandBake.ground(m, whole_key)
 		var hit: Dictionary = _whole.get(whole_key, {})
 		if not hit.is_empty():
 			if m._kstore.is_empty():  # (and the cells' corners, worked out from the same: kept with it)
@@ -2729,10 +2755,8 @@ static func terrain(m: MapData, with_body := true, rect := Rect2i(), fresh := tr
 		cs.shape = whole.create_trimesh_shape()
 		body.add_child(cs)
 	if whole_key != 0:
-		if _whole.size() >= 8:
-			_whole.clear()
-		_whole[whole_key] = {"mesh": mesh, "blend": _chunk_sea[2] if has_blend else null, "k": m._kstore, "v": m._vval,
-			"shape": (body.get_child(0) as CollisionShape3D).shape if body != null else null}
+		keep_whole(whole_key, {"mesh": mesh, "blend": _chunk_sea[2] if has_blend else null, "k": m._kstore, "v": m._vval,
+			"shape": (body.get_child(0) as CollisionShape3D).shape if body != null else null})
 	return {"mesh": mi, "body": body}
 
 
@@ -2740,6 +2764,12 @@ static func terrain(m: MapData, with_body := true, rect := Rect2i(), fresh := tr
 ## builds it all again, and the ground's mesh and its collision shape - the same as last time unless the island
 ## changed - were a big part of the wait. {mesh, blend: its blended ground's material or null, shape}.
 static var _whole := {}
+
+
+static func keep_whole(key: int, made: Dictionary) -> void:
+	if _whole.size() >= 8:
+		_whole.clear()
+	_whole[key] = made
 
 
 ## A key for everything an island's ground is built from (and `more`): any change to it, a different key.

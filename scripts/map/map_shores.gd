@@ -43,6 +43,18 @@ static func banks(m: MapData) -> Dictionary:
 	return _banks[key]
 
 
+static func _keep(key: int, mesh: ArrayMesh) -> void:
+	if _made.size() >= 8:
+		_made.clear()
+	_made[key] = mesh
+
+
+## Both, made ahead of time (IslandBake).
+static func keep(m: MapData, atlas: bool, mesh: ArrayMesh, bank: Dictionary) -> void:
+	_keep(MapBuilder.whole_key_of(m, ["shores", atlas]), mesh)
+	_keep_banks(MapBuilder.whole_key_of(m, ["banks"]), bank)
+
+
 static func _keep_banks(key: int, made: Dictionary) -> void:
 	if _banks.size() >= 8:
 		_banks.clear()
@@ -61,9 +73,7 @@ static func build(m: MapData, blend_mat: Material) -> MeshInstance3D:
 		if not b.empty:
 			b.st.generate_normals()
 			mesh = b.st.commit()
-		if _made.size() >= 8:
-			_made.clear()
-		_made[key] = mesh
+		_keep(key, mesh)
 	if _made[key] == null:
 		return null
 	var mi := MeshInstance3D.new()

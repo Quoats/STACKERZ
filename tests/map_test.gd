@@ -12,6 +12,76 @@ var cur: Dictionary = {}
 var map_node
 
 
+## The islands' pieces made ahead of time (IslandBake): read back, they're what building them live gives, to the bit -
+## the ground players stand on is one of them, and a phone and a PC in the same game may each have got theirs differently.
+func _bake_tests() -> void:
+	var tool: GDScript = load("res://tools/bake_islands.gd")
+	var was := [IslandBake.dir, IslandBake.on]
+	IslandBake.dir = "user://bake_test"
+	var fresh := func(p: String) -> MapData:
+		MapBuilder._whole.clear()
+		MapShores._made.clear()
+		MapShores._banks.clear()
+		IslandBake._asked.clear()
+		var m := MapData.load_file(p)
+		m.ensure_ground()
+		return m
+	for id: String in ["world_1", "wild_west"]:
+		var path := "res://maps/%s.json" % id
+		var parts := func(m: MapData) -> Array:
+			var made := MapBuilder.terrain(m, true, Rect2i(), true, MapBuilder.SHORES)
+			var shore := MapShores.build(m, MapBuilder._chunk_sea[2])
+			var mesh: ArrayMesh = made.mesh.mesh
+			var out: Array = [(made.body.get_child(0) as CollisionShape3D).shape.get_faces(), m._kstore, m._vval, MapShores.banks(m),
+				shore.mesh.surface_get_arrays(0), mesh.get_surface_count(), mesh.surface_get_material(1) != null]
+			for i in mesh.get_surface_count():
+				out.append(mesh.surface_get_arrays(i))
+			for n: Node in [made.mesh, made.body, shore]:
+				n.free()
+			return out
+		IslandBake.on = false
+		var live: Array = parts.call(fresh.call(path))
+		fresh.call(path)
+		tool.call(&"_island", id)
+		var m: MapData = fresh.call(path)
+		m.refresh_shape()
+		IslandBake.on = true
+		var found := IslandBake.ground(m, MapBuilder.whole_key_of(m, [true, MapBuilder.SHORES]))
+		IslandBake._asked.clear()
+		m = fresh.call(path)
+		var read: Array = parts.call(m)
+		check(found and read == live, "%s's ground, collision and shores made ahead are what's built live" % id)
+		m = fresh.call(path)
+		m.heights[m.heights.size() / 2][m.width / 2] += 1
+		check(not IslandBake.ground(m, MapBuilder.whole_key_of(m, [true, MapBuilder.SHORES])), "...and an island changed since is built live")
+	var shapes := {}
+	FlowerModels.clear_cache()
+	EntranceModels.clear_cache()
+	var d: Dictionary = tool.call(&"props_of", PackedStringArray(["world_1.json"]))
+	for k: Vector3i in FlowerModels._cache:
+		shapes[k] = (FlowerModels._cache[k] as ArrayMesh).surface_get_arrays(0)
+	for k: String in EntranceModels._cache:
+		shapes[k] = [(EntranceModels._cache[k][0] as ArrayMesh).surface_get_arrays(0), (EntranceModels._cache[k][1] as ArrayMesh).surface_get_arrays(0), EntranceModels._cache[k][2]]
+	IslandBake.write("props", d)
+	FlowerModels.clear_cache()
+	EntranceModels.clear_cache()
+	IslandBake._asked.clear()
+	IslandBake.props()
+	var same := shapes.size() > 100 and not EntranceModels._cache.is_empty()
+	for k: Variant in shapes:
+		if k is Vector3i:
+			same = same and FlowerModels._cache.has(k) and (FlowerModels._cache[k] as ArrayMesh).surface_get_arrays(0) == shapes[k]
+		else:
+			var e: Array = EntranceModels._cache.get(k, [])
+			same = same and e.size() == 3 and (e[0] as ArrayMesh).surface_get_arrays(0) == shapes[k][0] and (e[1] as ArrayMesh).surface_get_arrays(0) == shapes[k][1] and e[2] == shapes[k][2]
+	check(same, "%d flowers and doorways made ahead are what's built live" % shapes.size())
+	for f in DirAccess.get_files_at(IslandBake.dir):
+		DirAccess.remove_absolute(IslandBake.dir + "/" + f)
+	IslandBake.dir = was[0]
+	IslandBake.on = was[1]
+	IslandBake._asked.clear()
+
+
 func check(ok: bool, what: String) -> void:
 	print("  %s  %s" % ["PASS" if ok else "FAIL", what])
 	if not ok:
@@ -83,6 +153,7 @@ func _ready() -> void:
 	_underwater_tests()
 	await _course_ground_tests()
 	_region_split_tests()
+	_bake_tests()
 	await _ladder_tests()
 
 	map_node.players[1].global_position += Vector3(0, 0, 3.0)  # out of the way

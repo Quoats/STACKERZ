@@ -56,6 +56,7 @@ static func _disk_on() -> bool:
 
 ## Reads what an earlier visit kept (once a run).
 static func disk_read() -> void:
+	IslandBake.props()
 	if _disk_read or not _disk_on():
 		return
 	_disk_read = true
@@ -154,7 +155,7 @@ static func _build(kind: int, colour: int, v: int) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(Vector3i(kind, colour, v * 31 + 7))
+	rng.seed = hash(Vector3i(kind, 5, v * 31 + 7))  # (the same shapes in every colour: they pack together small - IslandBake)
 	var col := Color(FLOWER_COLOURS[colour])
 	var name: String = FLOWER_KINDS[kind]
 	var stems: int = [1, 1, 2, 3][v]
