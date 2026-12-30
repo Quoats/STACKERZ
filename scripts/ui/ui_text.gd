@@ -41,6 +41,8 @@ var _need := Vector2.ZERO
 func _init(p_size := 24, p_color := Color.WHITE, p_font: Font = null) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	font = p_font if p_font != null else Hud.toast_font()
+	if p_font == null:
+		Hud.sharp(self)
 	font_size = p_size
 	color = p_color
 

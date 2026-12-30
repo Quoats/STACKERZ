@@ -219,6 +219,7 @@ func _in_3d() -> void:
 	check(p.pet_perk == "pull" and p.pet_rank == 5, "on an island too")
 	var line: Array = map.followers._lines[p]
 	check(line[0].stage == 4 and line[1].stage == 3 and line[2].stage == 1, "...the line's as grown")
+	_same_coins(map, p)
 	map.followers.set_models(true)
 	await get_tree().physics_frame
 	var m: BossModel = line[0].model
@@ -262,6 +263,41 @@ func _in_3d() -> void:
 	view.queue_free()
 	map.queue_free()
 	await get_tree().process_frame
+
+
+## A tick only looks at the coins near someone (WorldMap's pull_cells): the ones a flying buddy draws in, and where they
+## go, are just as they'd be with every coin asked.
+func _same_coins(map: Node, p: MapPlayer) -> void:
+	var keep: Array = map._coins
+	var some: Array[Dictionary] = []
+	var want: Array[Vector3] = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var reach := PetGrowth.pull_reach(p.pet_rank) * MapPlayer.MAP_SCALE
+	var moved := 0
+	for i in 300:
+		var off := Vector3(rng.randf_range(-6, 6), rng.randf_range(-2, 2), rng.randf_range(-6, 6))
+		if off.length() < 1.4:  # (not near enough to be picked up)
+			off = off.normalized() * 1.4 if off.length() > 0.01 else Vector3(1.4, 0, 0)
+		var n := Sprite3D.new()
+		map.add_child(n)
+		n.position = p.global_position + off
+		some.append({"node": n, "key": "", "cell": Vector2i(floori(n.position.x / 2.0), floori(n.position.z / 2.0))})
+		var near: bool = p.global_position.distance_to(n.position) < reach
+		want.append(n.position.move_toward(p.global_position, PetGrowth.PULL_SPEED * MapPlayer.MAP_SCALE / 60.0) if near else n.position)
+		moved += int(near)
+	map._coins = some
+	var others: Array = map.players.duplicate()
+	map.players.assign([p])
+	map._blocks_and_coins(1.0 / 60.0)
+	map.players.assign(others)
+	var same := some.size() == 300
+	for i in some.size():
+		same = same and (some[i].node as Node3D).position.is_equal_approx(want[i])
+	check(same and moved > 5 and moved < 295, "on an island a flying buddy draws in just the coins in its reach (%d of 300)" % moved)
+	for c in some:
+		(c.node as Node).queue_free()
+	map._coins = keep
 
 
 func _cell(view: InventoryView, v: int) -> Dictionary:

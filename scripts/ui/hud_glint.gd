@@ -18,8 +18,16 @@ vec3 hsv_rgb(vec3 c) {
 	return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
 }
 
+//SHARP
+varying vec4 tint;
+
+void vertex() {
+	tint = COLOR;
+}
+
 void fragment() {
-	vec4 t = texture(TEXTURE, UV);
+	vec2 px = UV / TEXTURE_PIXEL_SIZE;
+	vec4 t = textureGrad(TEXTURE, sharp_px(px, fwidth(px)) * TEXTURE_PIXEL_SIZE, dFdx(UV), dFdy(UV));  // (Hud.SHARP_FN)
 	vec3 c = t.rgb;
 	if (rainbow > 0.5) {
 		float v = max(c.r, max(c.g, c.b));
@@ -30,7 +38,7 @@ void fragment() {
 	float band = exp(-d * d / 0.003) * shine;
 	float lit = max(max(c.r, c.g), c.b);
 	c += vec3(band * 0.8 * smoothstep(0.08, 0.3, lit));       // (the ink outline stays dark)
-	COLOR = vec4(c, t.a) * COLOR;
+	COLOR = vec4(c, t.a) * t * tint;
 }
 """
 
@@ -42,14 +50,18 @@ uniform float shine = 1.0;
 uniform float period = 3.2;
 uniform float phase = 0.0;
 uniform vec2 box = vec2(100.0, 30.0);
+//SHARP
 varying vec2 at;
+varying vec4 tint;
 
 void vertex() {
 	at = VERTEX / max(box, vec2(1.0));
+	tint = COLOR;
 }
 
 void fragment() {
-	vec4 c = COLOR;
+	vec2 px = UV / TEXTURE_PIXEL_SIZE;
+	vec4 c = tint * textureGrad(TEXTURE, sharp_px(px, fwidth(px)) * TEXTURE_PIXEL_SIZE, dFdx(UV), dFdy(UV));  // (Hud.SHARP_FN)
 	float pos = fract((TIME + phase) / period) * 2.6 - 0.8;
 	float d = (at.x + at.y) * 0.5 - pos;
 	float band = exp(-d * d / 0.006) * shine;
@@ -189,7 +201,7 @@ static func make(hud: Hud, px: Vector2) -> HudGlint:
 static func shine_material(rainbow: bool, phase := 0.0, shine := 1.0) -> ShaderMaterial:
 	if _shine == null:
 		_shine = Shader.new()
-		_shine.code = SHINE_GLSL
+		_shine.code = SHINE_GLSL.replace("//SHARP", Hud.SHARP_FN)
 	var m := ShaderMaterial.new()
 	m.shader = _shine
 	m.set_shader_parameter("rainbow", 1.0 if rainbow else 0.0)
@@ -283,7 +295,7 @@ static var _text_mats := {}  # how tall a count is (px) -> its shimmer, shared
 static func _text_shader() -> Shader:
 	if _text == null:
 		_text = Shader.new()
-		_text.code = TEXT_GLSL
+		_text.code = TEXT_GLSL.replace("//SHARP", Hud.SHARP_FN)
 	return _text
 
 

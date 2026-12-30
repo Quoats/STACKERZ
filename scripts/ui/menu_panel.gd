@@ -45,6 +45,7 @@ var _icons: Array[TextureRect] = []   # (kept and reused: a picture per row that
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	font = Hud.toast_font()
+	Hud.sharp(self)
 	style = StyleBoxFlat.new()
 	style.bg_color = Color(0.05, 0.06, 0.12, 0.88)
 	style.set_corner_radius_all(18)

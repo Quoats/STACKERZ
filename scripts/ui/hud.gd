@@ -475,6 +475,41 @@ static func draw_bot_badge(ci: CanvasItem, left: float, mid_y: float, height := 
 	return w
 
 
+## Small pixel art drawn at any size in between (a card at 1.6x, a window that isn't 1080 high): plain nearest makes
+## some of its pixels wider than others and plain linear blurs them all. This keeps every pixel's own colour right up
+## to its edge, and blends only the one screen pixel the edge falls in. Shown smaller than it's drawn, it's plain linear.
+const SHARP_GLSL := """shader_type canvas_item;
+varying vec4 tint;
+void vertex() {
+	tint = COLOR;
+}
+void fragment() {
+	vec2 px = UV / TEXTURE_PIXEL_SIZE;
+	COLOR = tint * textureGrad(TEXTURE, sharp_px(px, fwidth(px)) * TEXTURE_PIXEL_SIZE, dFdx(UV), dFdy(UV));
+}
+"""
+## Where to look in the picture for it, in its pixels (HudGlint's shaders use it too). `wide`: how many one screen pixel covers.
+const SHARP_FN := """
+vec2 sharp_px(vec2 px, vec2 wide) {
+	vec2 seam = floor(px + 0.5);
+	return seam + clamp((px - seam) / clamp(wide, vec2(0.0001), vec2(1.0)), vec2(-0.5), vec2(0.5));
+}
+"""
+static var _sharp: ShaderMaterial
+
+
+## Draws `c`'s pixel font or pixel art sharp at whatever size it ends up (SHARP_GLSL): one material for all of them, so
+## they still draw together.
+static func sharp(c: CanvasItem) -> void:
+	if _sharp == null:
+		var sh := Shader.new()
+		sh.code = SHARP_GLSL.replace("varying vec4 tint;", SHARP_FN + "varying vec4 tint;")
+		_sharp = ShaderMaterial.new()
+		_sharp.shader = sh
+	c.material = _sharp
+	c.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+
+
 ## A HUD label in the pixel font (its outline is baked in). The size snaps to a
 ## multiple of 12, the font's line, so the pixels stay square.
 static func pixel_label(size: int, color := Color.WHITE) -> Label:
@@ -483,6 +518,7 @@ static func pixel_label(size: int, color := Color.WHITE) -> Label:
 	l.add_theme_font_size_override("font_size", maxi(roundi(size / 12.0), 2) * 12)
 	l.add_theme_color_override("font_color", color)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sharp(l)
 	return l
 
 
@@ -772,6 +808,7 @@ class Toast extends Control:
 		l.text = Hud.plain(msg)
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		l.add_theme_font_override("font", Hud.toast_font())
+		Hud.sharp(l)
 		l.add_theme_font_size_override("font_size", Hud.TOAST_FONT)
 		l.add_theme_color_override("font_color", Color.WHITE)
 		l.add_theme_constant_override("line_spacing", 4)
@@ -1287,7 +1324,6 @@ class Chip extends PanelContainer:
 		# power-ups and mount (a section shows only while it has something in it: _fit_seps)
 		var who := _section(row)
 		_face = Hud._icon(Hud.portrait(color, slot), 46)
-		_face.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		_face.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		who.add_child(_face)
 		_name = Hud.number_label(22, _color.lightened(0.25))
@@ -1870,6 +1906,7 @@ static func _icon(tex: Texture2D, px: float) -> TextureRect:
 	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sharp(t)
 	return t
 
 

@@ -3024,3 +3024,4 @@ are saved in the progress file's "achievements" section.
 - Treats give a pet of your choice extra XP. Find them in chests and secrets, or earn them from bosses, daily challenges, team goals and golden runaways. Nothing is for sale.
 - Freeing a pet you already have now gives that pet XP.
 - The Pets tab shows each pet's level, stage and XP bar, with Treat and Buddy buttons.
+- The player cards, the top bars and the menus are sharp at every window size: no more blurry letters and icons.

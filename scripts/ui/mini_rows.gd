@@ -21,6 +21,7 @@ var layouts := 0
 func _init(p_px := 24) -> void:
 	px = p_px
 	font = Hud.toast_font()
+	Hud.sharp(self)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 

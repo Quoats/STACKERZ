@@ -113,7 +113,7 @@ def main():
             [GODOT, "--headless", "--max-fps", "60", "--path", ROOT, "res://tests/net_soak.tscn", "--"]
         host = subprocess.Popen(run + [
                                  "--relay=ws://127.0.0.1:%d/relay" % relay_port, "--external-guest=" + room,
-                                 "--only=" + a.only, "--ticks=%d" % a.ticks, "--players=%d" % a.players],
+                                 "--only=" + a.only, "--ticks=%d" % a.ticks, "--stage-limit=%d" % (120 if a.desktop else 240), "--players=%d" % a.players],
                                 stdout=hf, stderr=subprocess.STDOUT)
         for _ in range(600):
             if os.path.isfile(room) and open(room).read().strip():

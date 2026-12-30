@@ -32,6 +32,7 @@ var players_wanted := 3
 var passed := 0
 var failed := 0
 var ticks := 900
+var stage_limit := 120.0  # s a stage may take (--stage-limit=: a slow phone plays along slower than real time)
 var only: PackedStringArray = []
 var _guest_pid := -1
 var _guest_log := ""
@@ -66,6 +67,8 @@ func _ready() -> void:
 			_set_players(int(arg.get_slice("=", 1)))
 		if arg.begins_with("--ticks="):
 			ticks = int(arg.get_slice("=", 1))
+		elif arg.begins_with("--stage-limit="):
+			stage_limit = float(arg.get_slice("=", 1))
 		elif arg.begins_with("--only="):
 			only = arg.get_slice("=", 1).split(",")
 		elif arg.begins_with("--relay="):
@@ -368,7 +371,7 @@ func _host_main() -> void:
 				seen[1] = true
 		var ran := await until(func() -> bool:
 			watch.call()
-			return ended.call() or _round_scene(id)[1] >= want, 120.0)
+			return ended.call() or _round_scene(id)[1] >= want, stage_limit)
 		var tick: int = _round_scene(id)[1]
 		var best := 0.0
 		var w := world()

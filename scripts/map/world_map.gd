@@ -2593,12 +2593,18 @@ func _blocks_and_coins(dt: float) -> void:
 				if not reach_cells.has(key):
 					reach_cells[key] = []
 				(reach_cells[key] as Array).append(p)
+	var pull_cells := {}  # (and the cells a Coin Magnet or a flying buddy could draw a coin from)
+	for p in magnets:
+		var pp := p.global_position
+		var r := (Tuning.MAGNET_REACH if p.has_power("magnet") else PetGrowth.pull_reach(p.pet_rank)) * MapPlayer.MAP_SCALE
+		for cz in range(floori((pp.z - r) / 2.0), floori((pp.z + r) / 2.0) + 1):
+			for cx in range(floori((pp.x - r) / 2.0), floori((pp.x + r) / 2.0) + 1):
+				pull_cells[Vector2i(cx, cz)] = true
 	for i in range(_coins.size() - 1, -1, -1):
 		var c := _coins[i]
-		if magnets.is_empty():  # (a coin at rest keeps its cell: with nobody in it there's nothing more to ask)
-			var cell: Variant = c.get("cell")
-			if cell != null and not reach_cells.has(cell):
-				continue
+		var cell: Variant = c.get("cell")  # (a coin at rest keeps its cell: with nobody near it there's nothing more to ask)
+		if cell != null and not reach_cells.has(cell) and not pull_cells.has(cell):
+			continue
 		var sp: Sprite3D = c.node
 		var kind := str(c.get("kind", ""))
 		var kind_c := kind if c.has("kind") else "coin"
