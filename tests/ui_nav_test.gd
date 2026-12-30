@@ -605,7 +605,7 @@ func _roster() -> void:
 func _level() -> void:
 	_roster()
 	Session.level_index = 0
-	Session.settings["mini_pause"] = true
+	MiniPause.big_only = false
 	get_tree().change_scene_to_file("res://scenes/world.tscn")
 	await get_tree().process_frame
 	await get_tree().process_frame

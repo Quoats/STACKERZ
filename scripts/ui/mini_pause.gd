@@ -40,8 +40,13 @@ func _init(p_host: Node) -> void:
 ## there your Pause and Inventory are the small ones and everyone else plays on. Every machine runs every
 ## player's menu off the same inputs (so who's stopped matches everywhere), but each shows only its own
 ## players', and what's only this machine's - Settings, Controls - changes only here.
+## (There was a switch for it in Settings, among the rows this very menu shows: one stray press there and Pause and
+## Inventory opened only the full menus from then on, with nothing to say why. It's gone; a save's old one is ignored.)
+static var big_only := false  # tests only: straight to the full menus
+
+
 func enabled() -> bool:
-	return host.lockstep != null or bool(Session.settings.get("mini_pause", true))
+	return host.lockstep != null or not big_only
 
 
 ## Offline, every person playing (bots aside) has one open: nobody's left playing, so the level waits (no

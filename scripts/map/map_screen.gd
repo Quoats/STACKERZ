@@ -153,8 +153,8 @@ func _exit_tree() -> void:
 
 
 static func _island(p: String) -> MapData:  # (loaded once: the horizon and this map share them)
-	if not _maps.has(p):
-		_maps[p] = MapData.load_file(p)
+	if _maps.get(p) == null:  # (a host only sends the islands its own leads to: the rest are this machine's)
+		_maps[p] = MapData.load_file(p, not Content.exists(p) and FileAccess.file_exists(p))
 	return _maps[p]
 
 

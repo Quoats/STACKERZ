@@ -24,7 +24,7 @@ func _ready() -> void:
 	Session.persist = false
 	Session.skip_intros = true
 	Session.settings = Session.DEFAULT_SETTINGS.duplicate()
-	Session.settings["mini_pause"] = false
+	MiniPause.big_only = true
 	Session.roster.clear()
 	for i in 3:
 		Session.roster.append({slot = i, device = 100 + i, color = i * 3})

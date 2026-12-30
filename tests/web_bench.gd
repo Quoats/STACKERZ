@@ -30,7 +30,7 @@ func _ready() -> void:
 	Session.skip_intros = true
 	Session.settings = Session.DEFAULT_SETTINGS.duplicate()
 	Session.settings["lives"] = false
-	Session.settings["mini_pause"] = false
+	MiniPause.big_only = true
 	Session.settings["models"] = "3d"
 	var cases := [["island", "map"], ["3d level", "res://levels/clover_climb_3d.json"], ["3d arena", "res://levels/chicken_3d.json"],
 		["2d level", "res://levels/w1_1.json"]]

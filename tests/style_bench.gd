@@ -25,7 +25,7 @@ func _ready() -> void:
 	Session.skip_intros = true
 	Session.settings = Session.DEFAULT_SETTINGS.duplicate()
 	Session.settings["lives"] = false
-	Session.settings["mini_pause"] = false
+	MiniPause.big_only = true
 	Session.settings["models"] = "3d"  # (Auto could turn 3D off mid-run when it's slow: not here)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0

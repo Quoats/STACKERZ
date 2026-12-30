@@ -1962,12 +1962,12 @@ func _mini_menus() -> void:
 	check(menu0.sel == 1 and still.size() == pictured.size(), "...and they stay as the cursor moves")
 	world._mini._picked(menu0.lines.find("Close"), 0)  # (found by name: favourites add rows above it)
 	await ticks(3)
-	Session.settings.mini_pause = false
+	MiniPause.big_only = true
 	press(0, InputFrame.PAUSE)
 	await ticks(2)
 	press(0, 0)
 	check(world.state == World.State.PAUSED, "with Mini pause off, Pause is the full menu as before")
-	Session.settings.mini_pause = true
+	MiniPause.big_only = false
 	Session.owned = owned_before
 	world._resume()
 	await ticks(3)

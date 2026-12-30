@@ -6,7 +6,7 @@ class_name SettingsRows
 ## Two pages: everyday Settings (this machine: sound, screen, controls) and Game rules (how the game
 ## plays: PvP, teams...). `group` says which page lines() / count() / change() work on.
 const SETTING_KEYS: Array[String] = ["volume", "music", "sfx", "ambience", "read_aloud", "ui_size",
-	"mini_pause", "touch_controls", "touch_size", "touch_alpha", "stick_pound", "stick_jump", "double_tap_sprint", "wii_tilt", "separate_keyboards", "cam_p1", "cam_p2", "cam_p3", "cam_p4", "auto_update"]
+	"touch_controls", "touch_size", "touch_alpha", "stick_pound", "stick_jump", "double_tap_sprint", "wii_tilt", "separate_keyboards", "cam_p1", "cam_p2", "cam_p3", "cam_p4", "auto_update"]
 ## Graphics: the screen and the look - Quality sets every part's style at once (Styles), each part can then
 ## be set on its own, and Performance mode draws far things in a lighter style (3D near, ink, pixel far).
 const GRAPHICS_KEYS: Array[String] = ["quality", "players_style", "hats_style", "pets_style", "enemies_style", "items_style", "hud_style", "art_style",
@@ -14,7 +14,7 @@ const GRAPHICS_KEYS: Array[String] = ["quality", "players_style", "hats_style", 
 const RULE_KEYS: Array[String] = ["pvp", "teams", "coin_drop", "player_collision", "lives", "spin_kills", "enemies_follow", "offscreen_ko", "infinite_lives", "idle_dances", "any_start", "anti_grav", "experimental"]
 ## Both, in page order (the lobby's panel shows them all).
 const KEYS: Array[String] = ["volume", "music", "sfx", "ambience", "read_aloud", "ui_size",
-	"mini_pause", "touch_controls", "touch_size", "touch_alpha", "stick_pound", "stick_jump", "double_tap_sprint", "wii_tilt", "separate_keyboards", "cam_p1", "cam_p2", "cam_p3", "cam_p4", "auto_update",
+	"touch_controls", "touch_size", "touch_alpha", "stick_pound", "stick_jump", "double_tap_sprint", "wii_tilt", "separate_keyboards", "cam_p1", "cam_p2", "cam_p3", "cam_p4", "auto_update",
 	"quality", "players_style", "hats_style", "pets_style", "enemies_style", "items_style", "hud_style", "art_style",
 	"models", "performance", "render_scale", "lighting", "shadows", "cam_zoom", "shake", "rumble", "chat_bubbles", "fullscreen", "allow_portrait",
 	"pvp", "teams", "coin_drop", "player_collision", "lives", "spin_kills", "enemies_follow", "offscreen_ko", "infinite_lives", "idle_dances", "any_start", "anti_grav", "experimental"]
@@ -47,7 +47,6 @@ const LABELS := {"volume": "Volume (everything)", "music": "Music", "sfx": "Soun
 	"shake": "Screen shake", "rumble": "Controller rumble", "chat_bubbles": "Chat bubbles over players when they chat", "lighting": "Lighting effects (next level)",
 	"lives": "Lives + bubbles (next level)", "pvp": "PvP: players can hurt each other",
 	"teams": "Teams: pick a side (teammates can't hurt each other)",
-	"mini_pause": "Mini pause: a small pop-up from your card, the game keeps going",
 	"idle_dances": "Idle dances: stand still a while and everyone dances",
 	"touch_controls": "On-screen touch controls (Auto: on a phone, or once you touch the screen)",
 	"touch_size": "Touch controls size", "touch_alpha": "Touch controls opacity",
@@ -82,7 +81,7 @@ const SHORT := {"volume": "Volume", "music": "Music", "sfx": "Sound", "ambience"
 	"rumble": "Rumble", "lighting": "Lighting", "models": "3D models", "hats_3d": "3D hats", "art_style": "Everything else",
 	"quality": "Quality", "players_style": "Players", "hats_style": "Hats", "pets_style": "Pets", "enemies_style": "Enemies", "items_style": "Items", "hud_style": "HUD",
 	"performance": "Performance", "shadows": "Shadows", "lives": "Lives", "pvp": "PvP", "teams": "Teams",
-	"coin_drop": "Coin drop", "player_collision": "Collision", "mini_pause": "Mini pause", "touch_controls": "Touch", "touch_size": "Touch size", "touch_alpha": "Touch opacity", "idle_dances": "Dances", "stick_pound": "Stick pound", "stick_jump": "Stick jump", "double_tap_sprint": "Tap sprint", "wii_tilt": "Wii tilt look", "separate_keyboards": "Keyboards", "cam_p1": "Camera P1",
+	"coin_drop": "Coin drop", "player_collision": "Collision", "touch_controls": "Touch", "touch_size": "Touch size", "touch_alpha": "Touch opacity", "idle_dances": "Dances", "stick_pound": "Stick pound", "stick_jump": "Stick jump", "double_tap_sprint": "Tap sprint", "wii_tilt": "Wii tilt look", "separate_keyboards": "Keyboards", "cam_p1": "Camera P1",
 	"cam_p2": "Camera P2", "cam_p3": "Camera P3", "cam_p4": "Camera P4", "auto_update": "Auto-update", "fullscreen": "Fullscreen", "allow_portrait": "Portrait", "any_start": "Anyone starts", "spin_kills": "Spin kills", "enemies_follow": "Enemies follow", "offscreen_ko": "Offscreen Kill Tick", "infinite_lives": "Infinite lives", "anti_grav": "AntiGrav", "experimental": "Experimental"}
 ## Settings with named choices (left / right steps through them).
 const CHOICES := {"models": ["auto", "3d", "pixel"], "art_style": ["3d", "ink", "pixel"],

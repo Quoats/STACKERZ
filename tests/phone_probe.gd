@@ -40,7 +40,7 @@ func _ready() -> void:
 	Session.skip_intros = true
 	Session.settings = Session.DEFAULT_SETTINGS.duplicate()
 	Session.settings["lives"] = false
-	Session.settings["mini_pause"] = false
+	MiniPause.big_only = true
 	for k in Session.PHONE_DEFAULTS:
 		Session.settings[k] = Session.PHONE_DEFAULTS[k]
 	Session.set_setting("quality", "high")

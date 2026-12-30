@@ -107,7 +107,7 @@ func _ready() -> void:
 	Session.persist = false
 	Session.settings = Session.DEFAULT_SETTINGS.duplicate()  # (not whatever this machine's player last chose)
 	Session.settings["experimental"] = true  # (the Day and Night, Light and Dark update's own checks too)
-	Session.settings.mini_pause = false  # (the little menus have their own tests)
+	MiniPause.big_only = true  # (the little menus have their own tests)
 	Session.skip_intros = true
 	Session.stats.clear()
 	Session.map_taken.clear()
@@ -4340,7 +4340,8 @@ func _thing(type: String, at: Vector3, entity := {}) -> Dictionary:
 ## The Catalog's other things, working on the map.
 func _thing_tests() -> void:
 	print("== the mini menus and the cameras")
-	Session.settings.mini_pause = true
+	MiniPause.big_only = false
+	Session.settings["mini_pause"] = false  # (an old save's "Mini pause: off", a switch that's gone: Pause and Inventory still pop up)
 	var who: Array[int] = map_node.cam_slots()
 	check(who == [0], "by default P1 alone steers the camera (%s)" % str(who))
 	Session.settings.cam_p2 = true
@@ -4417,7 +4418,13 @@ func _thing_tests() -> void:
 	await ticks(3)
 	Session.owned = owned_before
 	map_node.on_cosmetics_changed(0)
-	Session.settings.mini_pause = false  # (the other tests want the big menus)
+	await _press(0, InputFrame.STORAGE)
+	check(map_node._mini.is_open(0) and not SettingsRows.KEYS.has("mini_pause") and not Session.DEFAULT_SETTINGS.has("mini_pause"),
+		"no setting can turn the little menus off")
+	map_node._mini.close(0)
+	await ticks(3)
+	Session.settings.erase("mini_pause")
+	MiniPause.big_only = true  # (the other tests want the big menus)
 	print("== the mouse camera")
 	var hero: MapPlayer = map_node.players[0]
 	var from: Vector3 = hero.global_position

@@ -78,8 +78,9 @@ var open_all := false  # (a level's 3D section: every node open, nothing to unlo
 var arrive_portal := false  # (...come into from a 2D level's portal: its Start is a portal too)
 
 
-static func load_file(p: String) -> MapData:
-	var d = Content.json(p)
+## `own`: this machine's copy, even in someone else's game (only for something to look at: an island far off).
+static func load_file(p: String, own := false) -> MapData:
+	var d = JSON.parse_string(FileAccess.get_file_as_string(p)) if own else Content.json(p)
 	if not d is Dictionary:
 		push_error("MapData: can't read %s" % p)
 		return null

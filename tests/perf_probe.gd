@@ -25,7 +25,7 @@ func _ready() -> void:
 	Session.skip_intros = true
 	Session.settings = Session.DEFAULT_SETTINGS.duplicate()
 	Session.settings["lives"] = false
-	Session.settings["mini_pause"] = false
+	MiniPause.big_only = true
 	var counts: Array = COUNTS
 	var levels: Array = LEVELS
 	var isle := true

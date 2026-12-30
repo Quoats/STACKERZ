@@ -1947,8 +1947,8 @@ pops up a little inventory in both places, with Colour, Hat, Costume and Trail
 changing on you live (on the map it also has Full inventory, and holding Storage
 opens that). When several players have one open, they slide sideways so none covers
 another, and shrink together if there's still no room. They scale with the HUD cards
-(and stay readable in a group of twelve). It's off online and in minigames, and **Mini pause** in Settings turns
-it off for the full menu every time.
+(and stay readable in a group of twelve). It's off in minigames. (There's no setting to turn it off: one
+stray press on the old one took both little menus away for good.)
 
 **24 players** can play one online game, each with a colour of their own (24 presets,
 plus anyone's own look): up to 23 guests, and the lobby's cards shrink to fit all of them
