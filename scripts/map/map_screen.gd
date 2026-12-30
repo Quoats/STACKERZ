@@ -167,6 +167,8 @@ const SUB := 5
 
 
 static func _picture(m: MapData) -> ImageTexture:
+	if m.ready_made.has("picture"):  # (made ahead: IslandBake)
+		return ImageTexture.create_from_image(Image.create_from_data(m.width, m.depth, false, Image.FORMAT_RGBA8, m.ready_made.picture))
 	var job := _new_job(m)
 	_job_rows(job, Time.get_ticks_usec() + (1 << 40))
 	return job.tex

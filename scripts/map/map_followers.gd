@@ -382,7 +382,7 @@ func _look_round(s: Sprout, col: MapCollide, frame: int) -> void:
 	if s.near_at != Vector3.INF and (frame + s.get_instance_id()) % NEAR_EVERY != 0 \
 			and Vector2(at.x - s.near_at.x, at.z - s.near_at.z).length() < NEAR_MOVE and absf(at.y - s.near_at.y) < 1.0:
 		return
-	s.near = col.solids_near(at.x, at.z, NEAR_R, at.y - 2.0, at.y + 4.0)
+	s.near = col.solids_near(at.x, at.z, NEAR_R, at.y - 2.0, at.y + 4.0, false)  # (a boss arena's walls: they walk through, after their leader)
 	s.near_at = at
 
 
@@ -398,10 +398,10 @@ func _clear_goal(s: Sprout, col: MapCollide, frame: int) -> Vector3:
 	var near := s.near  # (its own list covers a goal near it; one further off is looked at alone)
 	var off := Vector2(goal.x - s.near_at.x, goal.z - s.near_at.z).length() if s.near_at != Vector3.INF else INF
 	if off > NEAR_R - BODY_R - 0.1 or absf(goal.y - s.near_at.y) > 1.5:
-		near = col.solids_near(goal.x, goal.z, BODY_R + 0.1, goal.y - 1.0, goal.y + 3.0)
+		near = col.solids_near(goal.x, goal.z, BODY_R + 0.1, goal.y - 1.0, goal.y + 3.0, false)
 	if not _in_solid(near, goal):
 		return goal
-	near = col.solids_near(goal.x, goal.z, GOAL_RINGS[GOAL_RINGS.size() - 1] + BODY_R + 0.1, goal.y - 1.0, goal.y + 3.0)
+	near = col.solids_near(goal.x, goal.z, GOAL_RINGS[GOAL_RINGS.size() - 1] + BODY_R + 0.1, goal.y - 1.0, goal.y + 3.0, false)
 	var me := s.global_position
 	var land := map != null and map.has_land(map.cell_of(goal).x, map.cell_of(goal).y)
 	for r: float in GOAL_RINGS:
@@ -1078,7 +1078,7 @@ func _seed_trail(p: MapPlayer, base: Vector3, count: int) -> PackedVector3Array:
 	var stopped := false
 	for j in range(n - 1, -1, -1):  # (out from the leader: once it runs into something solid - a stump, a rock -
 		var at := on_ground(base - f * STEP * float(n - 1 - j), base, face)  # the rest wait at the last clear spot)
-		if stopped or (collide is MapCollide and not (collide as MapCollide).clear_at(at.x, at.y + 0.05, at.z, 0.6)):
+		if stopped or (collide is MapCollide and not (collide as MapCollide).clear_at(at.x, at.y + 0.05, at.z, 0.6, false)):
 			stopped = true
 			at = last
 		last = at
@@ -1190,7 +1190,7 @@ func _safe_spot(want: Vector3, feet: Vector3, avoid: Vector3, i: int) -> Vector3
 			var c := map.cell_of(at)
 			if not map.has_land(c.x, c.y) or absf(at.y - feet.y) > STEP_MAX:
 				continue
-		if collide is MapCollide and not (collide as MapCollide).clear_at(at.x, at.y + 0.05, at.z, 0.6):
+		if collide is MapCollide and not (collide as MapCollide).clear_at(at.x, at.y + 0.05, at.z, 0.6, false):
 			continue
 		return at
 	return feet

@@ -1211,7 +1211,7 @@ static func _rounded_box() -> ArrayMesh:
 			st.add_index(w)
 			st.add_index(w + 1)
 	st.generate_normals()
-	return st.commit()
+	return MapBuilder.keep_arrays(st.commit_to_arrays())
 
 
 ## A flat shape (points in the x-y plane) given `depth` along z, with flat sides.
@@ -1238,7 +1238,7 @@ static func _prism(pts: PackedVector2Array, depth: float) -> ArrayMesh:
 		var b1 := Vector3(b.x, b.y, -hz)
 		_tri(st, a0, b0, b1, out)
 		_tri(st, a0, b1, a1, out)
-	return st.commit()
+	return MapBuilder.keep_arrays(st.commit_to_arrays())
 
 
 ## One triangle facing `n` (Godot's front faces wind clockwise).

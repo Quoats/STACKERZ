@@ -709,7 +709,7 @@ static func climb_mesh(theme: String, c: Vector2i) -> MeshInstance3D:
 				(cols[1] as Color) if kind == "ember" else top.lightened(0.12), rng, 0.2)
 	var mi := MeshInstance3D.new()
 	mi.name = "Climb"
-	mi.mesh = st.commit()
+	mi.mesh = MapBuilder.keep_arrays(st.commit_to_arrays())
 	mi.material_override = MapBuilder.vcolor_material()
 	return mi
 
@@ -895,7 +895,7 @@ static func grown(theme: String, giant: bool, c: Vector2i) -> Node3D:
 		root.add_child(lights)
 	var crown := MeshInstance3D.new()
 	crown.name = "Crown"
-	crown.mesh = st.commit()
+	crown.mesh = MapBuilder.keep_arrays(st.commit_to_arrays())
 	crown.material_override = MapBuilder.vcolor_material()  # (both sides drawn: fronds and cone tiers are thin)
 	root.add_child(crown)
 	if glows:

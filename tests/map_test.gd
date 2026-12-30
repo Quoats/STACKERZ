@@ -31,12 +31,13 @@ func _bake_tests() -> void:
 		var parts := func(m: MapData) -> Array:
 			var made := MapBuilder.terrain(m, true, Rect2i(), true, MapBuilder.SHORES)
 			var shore := MapShores.build(m, MapBuilder._chunk_sea[2])
-			var mesh: ArrayMesh = made.mesh.mesh
+			var land := MapBuilder.land_regions(made)
 			var out: Array = [(made.body.get_child(0) as CollisionShape3D).shape.get_faces(), m._kstore, m._vval, MapShores.banks(m),
-				shore.mesh.surface_get_arrays(0), mesh.get_surface_count(), mesh.surface_get_material(1) != null]
-			for i in mesh.get_surface_count():
-				out.append(mesh.surface_get_arrays(i))
-			for n: Node in [made.mesh, made.body, shore]:
+				shore.mesh.surface_get_arrays(0)]
+			for r: MeshInstance3D in land.get_children():
+				for i in r.mesh.get_surface_count():
+					out.append([r.name, r.mesh.surface_get_arrays(i), r.mesh.surface_get_material(i) is ShaderMaterial])
+			for n: Node in [land, made.body, shore]:
 				n.free()
 			return out
 		IslandBake.on = false
@@ -50,6 +51,12 @@ func _bake_tests() -> void:
 		IslandBake._asked.clear()
 		m = fresh.call(path)
 		var read: Array = parts.call(m)
+		var plain: MapData = fresh.call(path)
+		var job := MapScreen._new_job(plain)
+		MapScreen._job_rows(job, 1 << 62)
+		check(m.ready_made.get("picture") == (job.img as Image).get_data() and plain.ready_made.is_empty()
+			and m.ready_made.get("field") == MapBuilder.blend_bytes(plain, MapBuilder.blend_layers(plain)), "...its picture and its grounds' blend too")
+		check(_same_free_cells(plain), "...and its landmarks go on the free cells a plain search finds, in the same order")
 		check(found and read == live, "%s's ground, collision and shores made ahead are what's built live" % id)
 		m.keep_shape()
 		var kept: Array = []
@@ -82,12 +89,22 @@ func _bake_tests() -> void:
 	EntranceModels.clear_cache()
 	IslandBake._asked.clear()
 	IslandBake.props()
-	var same := shapes.size() > 100 and not EntranceModels._cache.is_empty()
+	var same := shapes.size() > 100 and not EntranceModels.ready.is_empty() and FlowerModels._cache.is_empty()
+	var state_of := func(k: String) -> Array:
+		var w := k.split("|")
+		EntranceModels.instance(w[0], w[1] == "1", w[2] == "1", int(w[3])).free()
+		return EntranceModels._cache[k]
 	for k: Variant in shapes:
 		if k is Vector3i:
-			same = same and FlowerModels._cache.has(k) and (FlowerModels._cache[k] as ArrayMesh).surface_get_arrays(0) == shapes[k]
+			same = same and FlowerModels.ready_colours.has(k) and [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_COLOR, Mesh.ARRAY_INDEX].all(func(slot: int) -> bool:
+				return MapBuilder._read_arrays(FlowerModels.mesh_of(k), 0)[slot] == shapes[k][slot])
+			var drawn: Array = FlowerModels.mesh_of(k).surface_get_arrays(0)
+			same = same and drawn[Mesh.ARRAY_VERTEX] == shapes[k][Mesh.ARRAY_VERTEX] and drawn[Mesh.ARRAY_COLOR] == shapes[k][Mesh.ARRAY_COLOR] \
+				and drawn[Mesh.ARRAY_INDEX] == shapes[k][Mesh.ARRAY_INDEX]
+			for i in (drawn[Mesh.ARRAY_NORMAL] as PackedVector3Array).size():  # (packed a second time: the same but for the last digit)
+				same = same and drawn[Mesh.ARRAY_NORMAL][i].dot(shapes[k][Mesh.ARRAY_NORMAL][i]) > 0.9999
 		else:
-			var e: Array = EntranceModels._cache.get(k, [])
+			var e: Array = state_of.call(k) if EntranceModels.ready.has(k) else []
 			same = same and e.size() == 3 and (e[0] as ArrayMesh).surface_get_arrays(0) == shapes[k][0] and (e[1] as ArrayMesh).surface_get_arrays(0) == shapes[k][1] and e[2] == shapes[k][2]
 	check(same, "%d flowers and doorways made ahead are what's built live" % shapes.size())
 	for f in DirAccess.get_files_at(IslandBake.dir):
@@ -95,6 +112,29 @@ func _bake_tests() -> void:
 	IslandBake.dir = was[0]
 	IslandBake.on = was[1]
 	IslandBake._asked.clear()
+
+
+## MapFaith._free_cells against looking at every cell round each one.
+func _same_free_cells(m: MapData) -> bool:
+	var used := {}
+	for p: Dictionary in m.props + m.entity_props() + m.nodes + m.entities:
+		used[m.node_cell(p)] = true
+	var hill := MapBuilder.hilltop(m)
+	var want: Array = []
+	for z in range(2, m.depth - 2):
+		for x in range(2, m.width - 2):
+			var free := absi(x - hill.x) > 3 or absi(z - hill.y) > 3
+			for i in 25:
+				var c := Vector2i(x + i % 5 - 2, z + i / 5 - 2)
+				free = free and m.has_land(c.x, c.y) and not used.has(c)
+			var k := Array(m.corners(x, z))
+			if free and k.max() - k.min() <= 0.4:
+				want.append([hash("%s|%d|%d" % [m.path, x, z]), z, x])
+	want.sort()
+	var faith := MapFaith.new(self, m)
+	var got := faith._free_cells()
+	faith.free()
+	return want.size() > 5 and Array(got) == want.map(func(a: Array) -> Vector2i: return Vector2i(a[2], a[1]))
 
 
 func check(ok: bool, what: String) -> void:
@@ -3188,6 +3228,17 @@ func _ladder_tests() -> void:
 ## vertex as it was (so no crack or seam where regions meet), each region small enough to be culled.
 func _region_split_tests() -> void:
 	print("== island meshes cut into regions")
+	check(MapBuilder._cyl(0.1, 0.2, 1.0) == MapBuilder._cyl(0.1, 0.2, 1.0) and MapBuilder._cyl(0.1, 0.2, 1.0) != MapBuilder._cyl(0.1, 0.2, 1.1),
+		"props' plain shapes of the same size are one mesh, shared")
+	var yard := Node3D.new()
+	for i in 3:
+		MapBuilder.cactus(yard, Vector3(i, 0, 0))
+		MapBuilder.fence(yard, Vector3(i, 0, 2), i == 1)
+	var kinds := {}
+	for mi: MeshInstance3D in yard.get_children():
+		kinds[mi.mesh] = true
+	check(yard.get_child_count() == 6 and kinds.size() == 3, "a cactus or a fence is one mesh, the same for each")
+	yard.free()
 	var m := MapData.load_file("res://maps/world_1.json")
 	var whole: MeshInstance3D = MapBuilder.terrain(m, false).mesh
 	var before := _mesh_sums(whole.mesh)
@@ -3576,6 +3627,23 @@ func _pet_rock_tests(q: MapPlayer) -> void:
 		t_where.append("%d:%s" % [i, ((line[i] as Node3D).global_position - lead).snapped(Vector3.ONE * 0.01)])
 	check(t_far < 2.0, "...and catch up with their leader past it (the furthest %.2f past its place in line; trunk at %s; %s)" % [t_far, (mid - lead).snapped(Vector3.ONE * 0.01), t_where])
 	trunk.queue_free()
+	await ticks(2)
+	# A boss arena shuts with their leader inside and them outside: they come in through its wall.
+	var gate := {"rect": Rect2(pr_at.x + 3.0, pr_at.z - 4.0, 8.0, 8.0), "bodies": []}
+	map_node.arenas._build_walls(gate)
+	await ticks(2)
+	var left_out := line.filter(func(s: Node3D) -> bool: return s.global_position.x < pr_at.x + 3.0).size()
+	check(left_out >= 3 and not col.clear_at(pr_at.x + 3.0, y0 + 0.05, pr_at.z, 0.6), "an arena's wall shuts players in, %d of the pets outside" % left_out)
+	var gz := 0.0
+	for to_z: float in [-1.25, 1.25, -1.25, 1.25, 0.0]:
+		while gz != to_z:
+			gz = move_toward(gz, to_z, speed)
+			put.call(4.0, gz)
+			await ticks(1)
+	var still_out := line.filter(func(s: Node3D) -> bool: return s.global_position.x < pr_at.x + 3.0).size()
+	check(still_out == 0, "...and the pets follow their leader through it (%d left outside)" % still_out)
+	for n: Node in gate.bodies + [gate.walls]:
+		n.queue_free()
 	await ticks(2)
 	Session.map_powers = keep_got[0]
 	Session.map_taken = keep_got[1]

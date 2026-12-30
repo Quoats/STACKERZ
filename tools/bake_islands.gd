@@ -24,19 +24,22 @@ static func _island(id: String) -> void:
 	var made := MapBuilder.terrain(m, true, Rect2i(), true, MapBuilder.SHORES)
 	var key: int = MapBuilder.whole_key_of(m, [true, MapBuilder.SHORES])
 	var hit: Dictionary = MapBuilder._whole[key]
+	var land := MapBuilder.land_regions(made)
 	var shore := MapShores.build(m, MapBuilder._chunk_sea[2])
-	var size := IslandBake.write(id, {"key": key, "mesh": IslandBake.pack(hit.mesh), "blend": hit.blend != null, "k": hit.k, "v": hit.v,
+	var job := MapScreen._new_job(m)
+	MapScreen._job_rows(job, 1 << 62)
+	var size := IslandBake.write(id, {"key": key, "picture": (job.img as Image).get_data(), "field": MapBuilder.blend_bytes(m, MapBuilder.blend_layers(m)), "regions": hit.regions.map(func(r: Array) -> Array: return [r[0], IslandBake.pack(r[1]), r[2]]), "blend": hit.blend != null, "k": hit.k, "v": hit.v,
 		"faces": (hit.shape as ConcavePolygonShape3D).get_faces(), "shores": IslandBake.pack(shore.mesh if shore != null else null),
 		"banks": MapShores.banks(m)})
 	print("baked %s: %d KB" % [id, size / 1024])
-	for n: Variant in [made.mesh, made.body, shore]:
+	for n: Variant in [land, made.body, shore]:
 		if n != null:
 			(n as Node).free()
 
 
 func _props() -> void:
 	var d := props_of(DirAccess.get_files_at("res://maps"))
-	print("baked props: %d shapes and %d doorways, %d KB" % [d.flowers.size() + d.meshes.size(), d.doors.size(), IslandBake.write("props", d) / 1024])
+	print("baked props: %d shapes and %d doorways, %d KB" % [d.colours.size() + d.meshes.size(), d.doors.size(), IslandBake.write("props", d) / 1024])
 
 
 static func props_of(maps: PackedStringArray) -> Dictionary:
@@ -60,11 +63,19 @@ static func props_of(maps: PackedStringArray) -> Dictionary:
 				for state in [EntranceModels.LOCKED, EntranceModels.OPEN, EntranceModels.CLEARED]:
 					root.add_child(EntranceModels.instance(m.theme, not MapBuilder.has_tiles(str(n.get("level", ""))), bool(n.get("boss", false)), state))
 	root.free()
-	var d := {"flowers": {}, "meshes": {}, "doors": {}}
+	var d := {"shapes": {}, "colours": {}, "meshes": {}, "doors": {}}
 	var keys: Array = FlowerModels._cache.keys()
 	keys.sort_custom(func(a: Vector3i, b: Vector3i) -> bool: return [a.x, a.z, a.y] < [b.x, b.z, b.y])  # (each shape's colours together)
 	for k: Vector3i in keys:
-		d.flowers[k] = IslandBake.pack(FlowerModels._cache[k])
+		var a := (FlowerModels._cache[k] as ArrayMesh).surface_get_arrays(0)
+		var shape := [a[Mesh.ARRAY_VERTEX], a[Mesh.ARRAY_NORMAL], a[Mesh.ARRAY_INDEX]]
+		var of := Vector2i(k.x, k.z)
+		if not d.shapes.has(of):
+			d.shapes[of] = shape
+		elif d.shapes[of] != shape:  # (the same in every colour, so kept once: one that isn't is built on the player's machine)
+			printerr("baked props: flower %s has its own shape" % k)
+			continue
+		d.colours[k] = a[Mesh.ARRAY_COLOR]
 	for k: String in FlowerModels.meshes:
 		d.meshes[k] = IslandBake.pack(FlowerModels.meshes[k])
 	for k: String in EntranceModels._cache:

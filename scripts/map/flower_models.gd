@@ -31,7 +31,14 @@ static var _icons := {}
 static var meshes := {}  # (other little props' meshes, kept here to be dropped with ours: MapBuilder.mushroom)
 
 
+## Made ahead (IslandBake): each kind and shape's [corners, normals, triangles], and each flower's colours over them.
+static var ready_shapes := {}   # Vector2i(kind, shape) -> its arrays (every colour's the same)
+static var ready_colours := {}  # a flower's key -> PackedColorArray
+
+
 static func clear_cache() -> void:
+	ready_shapes.clear()
+	ready_colours.clear()
 	_cache.clear()
 	_icons.clear()
 	meshes.clear()
@@ -139,16 +146,30 @@ static func instance(c: Vector2i) -> MeshInstance3D:
 	var kc := pick(c)
 	var v := absi(hash(c * 7 + Vector2i(1, 9))) % VARIANTS
 	var key := Vector3i(kc.x, kc.y, v)
-	if not _cache.has(key):
-		disk_read()
-	if not _cache.has(key):
-		_cache[key] = _build(kc.x, kc.y, v)
-		built_new()
 	var mi := MeshInstance3D.new()
-	mi.mesh = _cache[key]
+	mi.mesh = mesh_of(key)
 	mi.material_override = TreeModels.material()
 	mi.rotation.y = float(absi(hash(c * 5 + Vector2i(2, 3))) % 628) / 100.0
 	return mi
+
+
+## The mesh of flower `key` (kind, colour, shape), made the first time it's asked for.
+static func mesh_of(key: Vector3i) -> ArrayMesh:
+	if not _cache.has(key):
+		disk_read()
+	if not _cache.has(key) and ready_colours.has(key):
+		var shape: Array = ready_shapes[Vector2i(key.x, key.z)]
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = shape[0]
+		arrays[Mesh.ARRAY_NORMAL] = shape[1]
+		arrays[Mesh.ARRAY_COLOR] = ready_colours[key]
+		arrays[Mesh.ARRAY_INDEX] = shape[2]
+		_cache[key] = MapBuilder.keep_arrays(arrays)
+	if not _cache.has(key):
+		_cache[key] = _build(key.x, key.y, key.z)
+		built_new()
+	return _cache[key]
 
 
 static func _build(kind: int, colour: int, v: int) -> ArrayMesh:

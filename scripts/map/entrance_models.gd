@@ -29,7 +29,11 @@ const CLEARED := 2
 static var _cache := {}
 
 
+static var ready := {}  # (made ahead, packed: IslandBake) a doorway's key -> [its mesh, its door's, where that hangs]
+
+
 static func clear_cache() -> void:
+	ready.clear()
 	_cache.clear()
 
 
@@ -38,6 +42,9 @@ static func instance(theme: String, course: bool, boss: bool, state: int) -> Mes
 	var key := "%s|%d|%d|%d" % [theme, int(course), int(boss), state]
 	if not _cache.has(key):
 		IslandBake.props()
+		if ready.has(key):
+			var door: Array = ready[key]
+			_cache[key] = [IslandBake.unpack(door[0]), IslandBake.unpack(door[1]), door[2]]
 	if not _cache.has(key):
 		_cache[key] = _build(theme, course, boss, state, hash(key))
 	var made: Array = _cache[key]

@@ -266,6 +266,7 @@ func _build_walls(a: Dictionary) -> void:
 		var at: Vector3 = s[0]
 		var size: Vector3 = s[1]
 		var body := StaticBody3D.new()
+		body.set_meta(&"gate", true)  # (pets go through: MapCollide.solids_near)
 		body.collision_layer = 1
 		body.collision_mask = 0
 		var shape := CollisionShape3D.new()

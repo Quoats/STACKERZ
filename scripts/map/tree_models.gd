@@ -187,7 +187,7 @@ static func _tree(theme: String, v: int, rng: RandomNumberGenerator) -> ArrayMes
 		var a := rng.randf() * TAU
 		var at := top + Vector3(cos(a) * size * 0.9, size * rng.randf_range(0.1, 0.9), sin(a) * size * 0.9)
 		_blob(st, at, Vector3.ONE * size * rng.randf_range(0.35, 0.5), greens[rng.randi() % greens.size()], rng, 0.3)
-	return st.commit()
+	return MapBuilder.keep_arrays(st.commit_to_arrays())
 
 
 ## A pine: a straight trunk and four or five jagged cone tiers, narrowing up; snow on each tier's top in the snow.
@@ -228,7 +228,7 @@ static func _pine(theme: String, v: int, rng: RandomNumberGenerator) -> ArrayMes
 				st.add_vertex(p)
 		y += hgt * 0.55
 		r *= 0.74
-	return st.commit()
+	return MapBuilder.keep_arrays(st.commit_to_arrays())
 
 
 ## A palm: a curving trunk of stacked rings and a crown of drooping fronds, each a long strip with a fold.
@@ -272,7 +272,7 @@ static func _palm(v: int, rng: RandomNumberGenerator) -> ArrayMesh:
 	for i in 3:  # coconuts
 		var a := TAU * i / 3.0
 		_blob(st, top + Vector3(cos(a) * 0.12, -0.12, sin(a) * 0.12), Vector3.ONE * 0.09, Color(0.45, 0.3, 0.15), rng, 0.1)
-	return st.commit()
+	return MapBuilder.keep_arrays(st.commit_to_arrays())
 
 
 ## A bush: three to five leaf clusters hugging the ground, now and then dotted with berries or blossoms.
@@ -293,7 +293,7 @@ static func _bush(theme: String, v: int, rng: RandomNumberGenerator) -> ArrayMes
 			var e := rng.randf_range(0.2, 0.9)
 			var at := Vector3(cos(a) * 0.4 * (1.0 - e * 0.4), 0.3 + e * 0.35, sin(a) * 0.4 * (1.0 - e * 0.4))
 			_blob(st, at, Vector3.ONE * 0.05, dot, rng, 0.05)
-	return st.commit()
+	return MapBuilder.keep_arrays(st.commit_to_arrays())
 
 
 ## A boulder: one big lumpy stone (two or three on shape 2, a little pile), the theme's rock colour, mossy on top
@@ -314,4 +314,4 @@ static func _rock(theme: String, v: int, rng: RandomNumberGenerator) -> ArrayMes
 		if theme in ["meadow", "pirate", "haunt"]:  # (a cap of moss)
 			var at: Vector3 = sdef[0] + Vector3(0, (sdef[1] as Vector3).y * 0.62, 0)
 			_blob(st, at, Vector3(sdef[1].x * 0.7, sdef[1].y * 0.32, sdef[1].z * 0.7), Color(0.34, 0.56, 0.22), rng, 0.3)
-	return st.commit()
+	return MapBuilder.keep_arrays(st.commit_to_arrays())

@@ -235,27 +235,37 @@ func _free_cells() -> Array[Vector2i]:
 	for e: Dictionary in map.entities:
 		used[map.node_cell(e)] = true
 	var hill := MapBuilder.hilltop(map)
-	var out: Array[Vector2i] = []
-	for z in range(2, map.depth - 2):
-		for x in range(2, map.width - 2):
-			if not map.has_land(x, z):
+	# (free: land, with nothing on any of the 5 x 5 cells round it. How far each run of such cells reaches along its row
+	# up to each cell, then how many rows down it's five wide: every cell looked at once, not twenty-five times)
+	var w := map.width
+	var run := PackedInt32Array()
+	run.resize(w * map.depth)
+	for z in map.depth:
+		var n := 0
+		for x in w:
+			n = 0 if used.has(Vector2i(x, z)) or not map.has_land(x, z) else n + 1
+			run[z * w + x] = n
+	var rows := PackedInt32Array()
+	rows.resize(w)
+	var order := PackedInt64Array()  # (each free cell's hash, then its place: sorted in one go)
+	var key := map.path
+	for low in map.depth:  # (the lowest row of the five)
+		for x in range(2, w - 2):
+			rows[x] = rows[x] + 1 if run[low * w + x + 2] >= 5 else 0
+			if rows[x] < 5:
 				continue
-			var near := false
-			for dz in range(-2, 3):
-				for dx in range(-2, 3):
-					if used.has(Vector2i(x + dx, z + dz)) or not map.has_land(x + dx, z + dz):
-						near = true
-			if near or (absi(x - hill.x) <= 3 and absi(z - hill.y) <= 3):
+			var z := low - 2
+			if absi(x - hill.x) <= 3 and absi(z - hill.y) <= 3:
 				continue
 			var k := map.corners(x, z)
 			if maxf(maxf(k[0], k[1]), maxf(k[2], k[3])) - minf(minf(k[0], k[1]), minf(k[2], k[3])) > 0.4:
 				continue
-			out.append(Vector2i(x, z))
-	var key := map.path
-	out.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-		var ha := hash("%s|%d|%d" % [key, a.x, a.y])
-		var hb := hash("%s|%d|%d" % [key, b.x, b.y])
-		return ha < hb or (ha == hb and (a.y < b.y or (a.y == b.y and a.x < b.x))))
+			order.append((hash("%s|%d|%d" % [key, x, z]) << 24) | (z * w + x))
+	order.sort()
+	var out: Array[Vector2i] = []
+	for o in order:
+		var i := o & 0xffffff
+		out.append(Vector2i(i % w, i / w))
 	return out
 
 
@@ -1101,7 +1111,8 @@ static var _merged_glow: ShaderMaterial
 ## two draw calls (its ink line too), and the throne alone had 130 of them. `skip`: nodes whose parts move (a door, the
 ## scales' beam): left as they are. Parts with a texture, see-through or a material of their own stay too. The look
 ## is the same: each part's colour goes into its vertices, toon-lit, ink-lined. Presentation only.
-static func merge_parts(root: Node3D, skip: Array, shadows := false) -> void:
+## `more`: pieces that were never made into nodes at all, [mesh, transform, colour, glowing?] each.
+static func merge_parts(root: Node3D, skip: Array, shadows := false, more: Array = []) -> void:
 	var plain := [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()]
 	var glow := [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()]
 	var done: Array[MeshInstance3D] = []
@@ -1125,8 +1136,14 @@ static func merge_parts(root: Node3D, skip: Array, shadows := false) -> void:
 		for s in mi.mesh.get_surface_count():
 			MapBuilder.bake_surface(glow if mat.emission_enabled else plain, mi.mesh, s, t, mat)
 		done.append(mi)
-	if done.size() < 2:
+	if done.size() < 2 and more.is_empty():
 		return
+	if not more.is_empty():
+		var paint := StandardMaterial3D.new()
+		for piece: Array in more:
+			paint.albedo_color = piece[2]
+			for s in (piece[0] as Mesh).get_surface_count():
+				MapBuilder.bake_surface(glow if piece[3] else plain, piece[0], s, piece[1], paint)
 	for mi in done:
 		mi.get_parent().remove_child(mi)
 		mi.queue_free()

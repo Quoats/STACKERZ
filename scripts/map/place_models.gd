@@ -121,6 +121,7 @@ class Kit:
 	var n_bulbs := 0
 	var n_signs := 0
 	var keepers: Array[Node] = []
+	var pieces: Array = []  # (its parts, joined at the end: MapFaith.merge_parts)
 
 	func _init(p_root: Node3D, seed_: int) -> void:
 		root = p_root
@@ -133,7 +134,7 @@ class Kit:
 		var c := col
 		if not glow:
 			c.v = minf(c.v, 1.0) * lerpf(0.88, 0.72, c.v * (1.0 - c.s))
-		MapBuilder._part(root, mesh, at, c, rot, glow)
+		pieces.append([mesh, Transform3D(Basis.from_euler(rot), at), c, glow])
 
 	func slab(size: Vector3, at: Vector3, col: Color, rot := Vector3.ZERO, glow := false) -> void:
 		part(MapBuilder._slab(size), at, col, rot, glow)
@@ -142,21 +143,23 @@ class Kit:
 		part(MapBuilder._cyl(r0, r1, h, seg), at, col, rot, glow)
 
 	func ball(r: float, at: Vector3, col: Color, tall := 1.0, glow := false) -> void:
-		var m := SphereMesh.new()
-		m.radius = r
-		m.height = r * 2.0 * tall
-		m.radial_segments = 14
-		m.rings = 7
-		part(m, at, col, Vector3.ZERO, glow)
+		part(MapBuilder._shape([3, r, tall], func() -> SphereMesh:
+			var m := SphereMesh.new()
+			m.radius = r
+			m.height = r * 2.0 * tall
+			m.radial_segments = 14
+			m.rings = 7
+			return m), at, col, Vector3.ZERO, glow)
 
 	## A ring lying flat (`rot` to stand it up).
 	func ring(r: float, thick: float, at: Vector3, col: Color, rot := Vector3.ZERO, glow := false) -> void:
-		var m := TorusMesh.new()
-		m.inner_radius = r - thick
-		m.outer_radius = r + thick
-		m.rings = 20
-		m.ring_segments = 6
-		part(m, at, col, rot, glow)
+		part(MapBuilder._shape([4, r, thick], func() -> TorusMesh:
+			var m := TorusMesh.new()
+			m.inner_radius = r - thick
+			m.outer_radius = r + thick
+			m.rings = 20
+			m.ring_segments = 6
+			return m), at, col, rot, glow)
 
 	## A light: `i` is its place in the chase.
 	func bulb(at: Vector3, i: int, r := 0.032, col := Color(1.0, 0.85, 0.4)) -> void:
@@ -260,7 +263,7 @@ class Kit:
 		keepers.append(k)
 
 	func finish() -> void:
-		MapFaith.merge_parts(root, keepers, true)
+		MapFaith.merge_parts(root, keepers, true, pieces)
 		if n_bulbs > 0:
 			var mi := MeshInstance3D.new()
 			mi.name = "Bulbs"

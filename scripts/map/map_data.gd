@@ -927,6 +927,7 @@ const K_CORNER := [2, 3, 1, 0]
 # The cell pairs round a grid corner: the four sharing an edge, then the two diagonals.
 const K_PAIRS := [[0, 1], [2, 3], [0, 2], [1, 3], [0, 3], [1, 2]]
 
+var ready_made := {}  # (what IslandBake made ahead for this very island: its picture, its grounds' blend)
 var _vval := PackedFloat32Array()  # the rounded corners: 4 per grid corner, by position (_solve_corners)
 
 

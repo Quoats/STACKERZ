@@ -65,34 +65,33 @@ static func ground(m: MapData, key: int) -> bool:
 	var d := _read(m.path.get_file().get_basename())
 	if d.is_empty() or int(d.key) != key:
 		return false
-	var mesh := unpack(d.mesh)
-	if mesh == null:
-		return false
+	var regions: Array = []
+	for r: Array in d.regions:
+		regions.append([r[0], unpack(r[1]), r[2]])
 	var shape := ConcavePolygonShape3D.new()
 	shape.set_faces(d.faces)
 	m._kstore = (d.k as Array).duplicate()
 	m._vval = d.v
+	m.ready_made = {"picture": d.picture, "field": d.field}
 	var blend: ShaderMaterial = null
 	if bool(d.blend):
 		blend = MapBuilder.terrain_material(m, MapBuilder.blend_layers(m))
-		mesh.surface_set_material(mesh.get_surface_count() - 1, blend)
-	MapBuilder.keep_whole(key, {"mesh": mesh, "blend": blend, "k": d.k, "v": d.v, "shape": shape})
+	MapBuilder.keep_whole(key, {"mesh": null, "regions": regions, "blend": blend, "k": d.k, "v": d.v, "shape": shape, "ready": m.ready_made})
 	MapShores.keep(m, blend == null, unpack(d.shores), d.banks)
 	HitchLog.mark("    ground: ready made")
 	return true
 
 
-## The little props' shapes (FlowerModels) and the levels' doorways (EntranceModels), once a run.
+## The little props' shapes (FlowerModels) and the levels' doorways (EntranceModels), once a run. Every island's are in the
+## one file: each is only made into a mesh when something asks for it.
 static func props() -> void:
 	var d := _read("props")
-	for part: String in ["flowers", "meshes"]:
-		var into: Dictionary = FlowerModels._cache if part == "flowers" else FlowerModels.meshes
-		for key: Variant in d.get(part, {}):
-			if not into.has(key):
-				into[key] = unpack(d[part][key])
-	for key: String in d.get("doors", {}):
-		if not EntranceModels._cache.has(key):
-			var door: Array = d.doors[key]
-			EntranceModels._cache[key] = [unpack(door[0]), unpack(door[1]), door[2]]
-	if not d.is_empty():
-		HitchLog.mark("    props: ready made")
+	if d.is_empty():
+		return
+	FlowerModels.ready_shapes = d.shapes
+	FlowerModels.ready_colours = d.colours
+	EntranceModels.ready = d.doors
+	for key: String in d.meshes:
+		if not FlowerModels.meshes.has(key):
+			FlowerModels.meshes[key] = unpack(d.meshes[key])
+	HitchLog.mark("    props: ready made")

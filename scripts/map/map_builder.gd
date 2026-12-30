@@ -52,6 +52,9 @@ static func clear_cache() -> void:
 	_atlas_ao = null
 	_atlas_ao_of = null
 	_vcolor_mat = null
+	_shapes.clear()
+	_pieced.clear()
+	_pieced_mat = null
 	_terrain_shader = null
 	TreeModels.clear_cache()
 	MapTrails.clear_cache()
@@ -359,7 +362,7 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 	var t := {"mesh": terrain_chunks(m), "body": null} if chunked else terrain(m, collide, Rect2i(), true, SHORES)
 	HitchLog.mark("  build: terrain()")
 	if not chunked and SPLIT_LAND:  # (drawn in regions, so what's off screen is culled; its collision stays whole)
-		t.mesh = split_regions(t.mesh as MeshInstance3D)
+		t.mesh = land_regions(t)
 		(t.mesh as Node3D).name = "TerrainMesh"
 	HitchLog.mark("  build: split_regions")
 	always_drawn(t.mesh)
@@ -1738,10 +1741,8 @@ static func bake_surface(into: Array, mesh: Mesh, surf: int, t: Transform3D, mat
 		norms.append_array(up)
 	elif absf(s.x - s.y) < 1e-4 and absf(s.y - s.z) < 1e-4:  # (scaled evenly: turned, and still unit length)
 		norms.append_array(Transform3D(t.basis.orthonormalized(), Vector3.ZERO) * (nn as PackedVector3Array))
-	else:
-		var basis_n := t.basis.inverse().transposed()
-		for n: Vector3 in (nn as PackedVector3Array):
-			norms.append((basis_n * n).normalized())
+	else:  # (their lengths don't matter: a mesh keeps only which way they point)
+		norms.append_array(Transform3D(t.basis.inverse().transposed(), Vector3.ZERO) * (nn as PackedVector3Array))
 	var vc: Variant = arr[Mesh.ARRAY_COLOR] if mat != null and mat.vertex_color_use_as_albedo else null
 	if mat == null:
 		pass
@@ -1763,13 +1764,21 @@ static func bake_surface(into: Array, mesh: Mesh, surf: int, t: Transform3D, mat
 		for k in range(from, idx.size()):
 			idx[k] += base
 	else:
-		idx.resize(from + v.size())
-		for k in v.size():
-			idx[from + k] = base + k
+		idx.append_array(_in_order(base, v.size()))
 	into[0] = verts  # (packed arrays are values: put back)
 	into[1] = norms
 	into[2] = cols
 	into[3] = idx
+
+
+static var _order := PackedInt32Array()
+
+
+## `n` numbers in order from `from`: a mesh's corners that aren't shared, as its triangles. (Copied from one list, not counted out.)
+static func _in_order(from: int, n: int) -> PackedInt32Array:
+	if _order.size() < from + n:
+		_order = PackedInt32Array(range(maxi(from + n, _order.size() * 2)))
+	return _order.slice(from, from + n)
 
 
 ## Merged props already made this session, by what they were made from (merge_static's sig): coming back to an
@@ -1785,13 +1794,35 @@ static var _decoding := false
 ## A surface's arrays: unpacked once a merge, though it's asked for twice (what the merge is made of, then making it).
 static func _arrays_of(mesh: Mesh, surf: int) -> Array:
 	if not _decoding:
-		return mesh.surface_get_arrays(surf)
+		return _read_arrays(mesh, surf)
 	var id := Vector2i(mesh.get_instance_id() & 0x7fffffff, surf)
 	var known: Variant = _decoded.get(id)
 	if known != null and known[0] == mesh:
 		return known[1]
-	var arr := mesh.surface_get_arrays(surf)
+	var arr := _read_arrays(mesh, surf)
 	_decoded[id] = [mesh, arr]
+	return arr
+
+
+## A one-surface mesh that remembers its arrays, to be joined into another from them (_read_arrays).
+static func keep_arrays(arrays: Array) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	if arrays[Mesh.ARRAY_VERTEX] != null and not (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).is_empty():
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		mesh.set_meta(&"arrays", arrays)
+	return mesh
+
+
+## (Asked of the mesh itself, a browser fetches them back from the graphics card, and waits for it each time: so from what
+## it remembers - keep_arrays - or, a plain shape's, worked out again.)
+static func _read_arrays(mesh: Mesh, surf: int) -> Array:
+	if mesh.has_meta(&"arrays"):
+		return mesh.get_meta(&"arrays")
+	if not mesh is PrimitiveMesh:
+		return mesh.surface_get_arrays(surf)
+	var arr := (mesh as PrimitiveMesh).get_mesh_arrays()
+	if mesh.has_meta(&"shared"):  # (_shape's: never changed)
+		mesh.set_meta(&"arrays", arr)
 	return arr
 
 
@@ -1855,7 +1886,8 @@ static func merge_static(root: Node3D) -> void:
 			arrays[Mesh.ARRAY_VERTEX] = part[0]
 			arrays[Mesh.ARRAY_NORMAL] = part[1]
 			arrays[Mesh.ARRAY_COLOR] = part[2]
-			arrays[Mesh.ARRAY_INDEX] = part[3]
+			if part[3] != _in_order(0, (part[0] as PackedVector3Array).size()):  # (no corner shared: no list needed)
+				arrays[Mesh.ARRAY_INDEX] = part[3]
 			var built := ArrayMesh.new()
 			built.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 			made[region] = built
@@ -1890,8 +1922,10 @@ static func split_regions(mi: MeshInstance3D) -> Node3D:
 		mi.free()
 		return root
 	var cuts := {}  # region -> {surface -> [arrays, old index -> new]}
+	var sources := []
 	for surf in mesh.get_surface_count():
 		var arr := mesh.surface_get_arrays(surf)
+		sources.append(arr)
 		var plain := true
 		for kind in [Mesh.ARRAY_CUSTOM0, Mesh.ARRAY_CUSTOM1, Mesh.ARRAY_CUSTOM2, Mesh.ARRAY_CUSTOM3, Mesh.ARRAY_BONES, Mesh.ARRAY_WEIGHTS]:
 			plain = plain and arr[kind] == null
@@ -1929,9 +1963,6 @@ static func split_regions(mi: MeshInstance3D) -> Node3D:
 			cut[2] = new_idx
 	var regions := cuts.keys()
 	regions.sort()
-	var sources := []
-	for surf in mesh.get_surface_count():
-		sources.append(mesh.surface_get_arrays(surf))
 	for region: Vector2i in regions:
 		var by_surf: Dictionary = cuts[region]
 		var part := ArrayMesh.new()
@@ -2203,7 +2234,56 @@ static func _part(parent: Node3D, mesh: Mesh, at: Vector3, col: Color, rot := Ve
 	return mi
 
 
+## The little props' plain shapes (a post, a cactus's arm), each size made once and shared: an island has thousands of
+## them and a few dozen different ones. Never changed once made.
+static var _shapes := {}
+
+
+static func _shape(key: Array, make: Callable) -> PrimitiveMesh:
+	var m: PrimitiveMesh = _shapes.get(key)
+	if m == null:
+		m = make.call()
+		m.set_meta(&"shared", true)
+		_shapes[key] = m
+	return m
+
+
+## A little prop made of plain shapes, as one mesh (built once, shared): `pieces` gives its [shape, transform, colour] each.
+static var _pieced := {}
+static var _pieced_mat: StandardMaterial3D
+
+
+static func _of_pieces(parent: Node3D, key: String, at: Vector3, pieces: Callable) -> void:
+	if not _pieced.has(key):
+		var into: Array = [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()]
+		var paint := StandardMaterial3D.new()
+		for piece: Array in pieces.call():
+			paint.albedo_color = piece[2]
+			bake_surface(into, piece[0], 0, piece[1], paint)
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = into[0]
+		arrays[Mesh.ARRAY_NORMAL] = into[1]
+		arrays[Mesh.ARRAY_COLOR] = into[2]
+		arrays[Mesh.ARRAY_INDEX] = into[3]
+		_pieced[key] = keep_arrays(arrays)
+	if _pieced_mat == null:
+		_pieced_mat = flat(Color.WHITE)
+		_pieced_mat.vertex_color_use_as_albedo = true
+		_pieced_mat.vertex_color_is_srgb = VCOL_SRGB
+	_pieced_mat.next_pass = InkLines.hull()  # (as the style is now)
+	var mi := MeshInstance3D.new()
+	mi.mesh = _pieced[key]
+	mi.material_override = _pieced_mat
+	mi.position = at
+	parent.add_child(mi)
+
+
 static func _cyl(top_r: float, bottom_r: float, h: float, seg := 7) -> CylinderMesh:
+	return _shape([0, top_r, bottom_r, h, seg], _make_cyl.bind(top_r, bottom_r, h, seg)) as CylinderMesh
+
+
+static func _make_cyl(top_r: float, bottom_r: float, h: float, seg: int) -> CylinderMesh:
 	var cm := CylinderMesh.new()
 	cm.top_radius = top_r
 	cm.bottom_radius = bottom_r
@@ -2214,6 +2294,10 @@ static func _cyl(top_r: float, bottom_r: float, h: float, seg := 7) -> CylinderM
 
 
 static func _ball(r: float, h: float, hemi := false) -> SphereMesh:
+	return _shape([1, r, h, hemi], _make_ball.bind(r, h, hemi)) as SphereMesh
+
+
+static func _make_ball(r: float, h: float, hemi: bool) -> SphereMesh:
 	var sm := SphereMesh.new()
 	sm.radius = r
 	sm.height = h
@@ -2224,6 +2308,10 @@ static func _ball(r: float, h: float, hemi := false) -> SphereMesh:
 
 
 static func _slab(size: Vector3) -> BoxMesh:
+	return _shape([2, size], _make_slab.bind(size)) as BoxMesh
+
+
+static func _make_slab(size: Vector3) -> BoxMesh:
 	var bm := BoxMesh.new()
 	bm.size = size
 	return bm
@@ -2242,14 +2330,16 @@ static func palm(parent: Node3D, at: Vector3, c := Vector2i.ZERO) -> void:
 
 
 static func cactus(parent: Node3D, at: Vector3) -> void:
-	var g := Color(0.33, 0.62, 0.34)
-	_part(parent, _cyl(0.18, 0.2, 1.1), at + Vector3(0, 0.55, 0), g)
-	_part(parent, _ball(0.18, 0.36), at + Vector3(0, 1.1, 0), g)
-	for side: float in [-1.0, 1.0]:
-		var y := 0.5 if side < 0.0 else 0.72
-		_part(parent, _cyl(0.09, 0.09, 0.3), at + Vector3(side * 0.3, y, 0), g, Vector3(0, 0, PI * 0.5))
-		_part(parent, _cyl(0.09, 0.09, 0.34), at + Vector3(side * 0.42, y + 0.17, 0), g)
-		_part(parent, _ball(0.09, 0.18), at + Vector3(side * 0.42, y + 0.34, 0), g)
+	_of_pieces(parent, "cactus", at, func() -> Array:
+		var g := Color(0.33, 0.62, 0.34)
+		var out: Array = [[_cyl(0.18, 0.2, 1.1), Transform3D(Basis.IDENTITY, Vector3(0, 0.55, 0)), g],
+			[_ball(0.18, 0.36), Transform3D(Basis.IDENTITY, Vector3(0, 1.1, 0)), g]]
+		for side: float in [-1.0, 1.0]:
+			var y := 0.5 if side < 0.0 else 0.72
+			out.append([_cyl(0.09, 0.09, 0.3), Transform3D(Basis.from_euler(Vector3(0, 0, PI * 0.5)), Vector3(side * 0.3, y, 0)), g])
+			out.append([_cyl(0.09, 0.09, 0.34), Transform3D(Basis.IDENTITY, Vector3(side * 0.42, y + 0.17, 0)), g])
+			out.append([_ball(0.09, 0.18), Transform3D(Basis.IDENTITY, Vector3(side * 0.42, y + 0.34, 0)), g])
+		return out)
 
 
 ## A mushroom's cap: red, or (every other cell) purple. The 2D levels' island mushrooms match (IslandProp).
@@ -2281,7 +2371,7 @@ static func mushroom(parent: Node3D, at: Vector3, c: Vector2i) -> void:
 				Vector3(DetMath.cos(a) * 0.36, 0, DetMath.sin(a) * 0.36))
 			_mushroom_into(st, baby, cap, rng, 4)
 		st.index()
-		cache[key] = st.commit()
+		cache[key] = keep_arrays(st.commit_to_arrays())
 	var mi := MeshInstance3D.new()
 	mi.mesh = cache[key]
 	mi.material_override = TreeModels.material()
@@ -2415,13 +2505,16 @@ static func crystal(parent: Node3D, at: Vector3, c: Vector2i) -> void:
 
 
 static func fence(parent: Node3D, at: Vector3, across: bool) -> void:
-	var wood := Color(0.62, 0.44, 0.26)
-	var axis := Vector3(0, 0, 1) if across else Vector3(1, 0, 0)
-	for k: float in [-0.85, 0.0, 0.85]:
-		_part(parent, _slab(Vector3(0.12, 0.7, 0.12)), at + axis * k + Vector3(0, 0.35, 0), wood.darkened(0.1))
-	var rail := Vector3(0.06, 0.08, 1.9) if across else Vector3(1.9, 0.08, 0.06)
-	for y: float in [0.28, 0.55]:
-		_part(parent, _slab(rail), at + Vector3(0, y, 0), wood)
+	_of_pieces(parent, "fence|%s" % across, at, func() -> Array:
+		var wood := Color(0.62, 0.44, 0.26)
+		var axis := Vector3(0, 0, 1) if across else Vector3(1, 0, 0)
+		var out: Array = []
+		for k: float in [-0.85, 0.0, 0.85]:
+			out.append([_slab(Vector3(0.12, 0.7, 0.12)), Transform3D(Basis.IDENTITY, axis * k + Vector3(0, 0.35, 0)), wood.darkened(0.1)])
+		var rail := Vector3(0.06, 0.08, 1.9) if across else Vector3(1.9, 0.08, 0.06)
+		for y: float in [0.28, 0.55]:
+			out.append([_slab(rail), Transform3D(Basis.IDENTITY, Vector3(0, y, 0)), wood])
+		return out)
 
 
 static func lamp(parent: Node3D, at: Vector3) -> void:
@@ -2616,6 +2709,7 @@ static func terrain(m: MapData, with_body := true, rect := Rect2i(), fresh := tr
 			if m._kstore.is_empty():  # (and the cells' corners, worked out from the same: kept with it)
 				m._kstore = (hit.k as Array).duplicate()
 				m._vval = hit.v
+			m.ready_made = hit.get("ready", {})
 			return _from_whole(hit)
 	var sea_bottom: float = _chunk_sea[1]
 	var st := SurfaceTool.new()
@@ -2757,7 +2851,7 @@ static func terrain(m: MapData, with_body := true, rect := Rect2i(), fresh := tr
 	if whole_key != 0:
 		keep_whole(whole_key, {"mesh": mesh, "blend": _chunk_sea[2] if has_blend else null, "k": m._kstore, "v": m._vval,
 			"shape": (body.get_child(0) as CollisionShape3D).shape if body != null else null})
-	return {"mesh": mi, "body": body}
+	return {"mesh": mi, "body": body, "whole": _whole.get(whole_key, {})}
 
 
 ## Whole islands' terrain already built this session (key: whole_key_of): coming back to an island from a level
@@ -2777,18 +2871,47 @@ static func whole_key_of(m: MapData, more: Array) -> int:
 	return hash([m.path, m.theme, m.width, m.depth, m.heights, m.relief, m.ground, m.nodes, m.props, m.extra, Art.map_path(), more])
 
 
+## terrain()'s ground cut into regions (split_regions): as made ahead (IslandBake) or on an earlier visit, or cut now and kept.
+static func land_regions(t: Dictionary) -> Node3D:
+	var hit: Dictionary = t.get("whole", {})
+	if not hit.has("regions"):
+		var cut := split_regions(t.mesh as MeshInstance3D)
+		if not hit.is_empty():
+			hit.regions = []
+			for r: MeshInstance3D in cut.get_children():
+				var blended: Array[bool] = []  # (each surface: the blended ground, or the plain?)
+				for s in r.mesh.get_surface_count():
+					blended.append(hit.blend != null and r.mesh.surface_get_material(s) == hit.blend)
+				hit.regions.append([String(r.name), r.mesh, blended])
+		return cut
+	(t.mesh as Node).free()
+	var root := Node3D.new()
+	for of: Array in hit.regions:
+		var r := MeshInstance3D.new()
+		r.name = of[0]
+		var mesh: ArrayMesh = of[1]
+		if hit.blend == null:
+			r.material_override = atlas_ao_material()
+		else:
+			for s in mesh.get_surface_count():
+				mesh.surface_set_material(s, hit.blend if of[2][s] else atlas_ao_material())
+		r.mesh = mesh
+		root.add_child(r)
+	return root
+
+
 static func _from_whole(hit: Dictionary) -> Dictionary:
 	var mi := MeshInstance3D.new()
 	var mesh: ArrayMesh = hit.mesh
-	if mesh != null:
-		var blend: ShaderMaterial = hit.blend
-		if blend != null:  # (the materials as they'd be made now: the style may have changed since)
-			if mesh.get_surface_count() > 1:
-				mesh.surface_set_material(0, atlas_ao_material())
-			restyle_terrain_material(blend)
-			_chunk_sea[2] = blend
-		else:
+	var blend: ShaderMaterial = hit.blend
+	if blend != null:  # (the materials as they'd be made now: the style may have changed since)
+		restyle_terrain_material(blend)
+		_chunk_sea[2] = blend
+	if mesh != null:  # (made ahead, it's only in its regions: land_regions)
+		if blend == null:
 			mi.material_override = atlas_ao_material()
+		elif mesh.get_surface_count() > 1:
+			mesh.surface_set_material(0, atlas_ao_material())
 		mi.mesh = mesh
 	var body: StaticBody3D = null
 	if hit.shape != null:
@@ -2796,7 +2919,7 @@ static func _from_whole(hit: Dictionary) -> Dictionary:
 		var cs := CollisionShape3D.new()
 		cs.shape = hit.shape
 		body.add_child(cs)
-	return {"mesh": mi, "body": body}
+	return {"mesh": mi, "body": body, "whole": hit}
 
 
 ## Baked ambient occlusion (the islands' "baked lighting": a runtime-built terrain can't take a lightmap, so its shade
@@ -3031,6 +3154,18 @@ const FIELD_RES := 4
 
 
 static func blend_field(m: MapData, layers: Dictionary) -> Array[ImageTexture]:
+	var out: Array[ImageTexture] = []
+	for bytes: PackedByteArray in (m.ready_made.field if m.ready_made.has("field") else blend_bytes(m, layers)):
+		var img := Image.create_from_data(m.width + 2, m.depth + 2, false, Image.FORMAT_RGBA8, bytes)
+		img.resize((m.width + 2) * FIELD_RES, (m.depth + 2) * FIELD_RES, Image.INTERPOLATE_CUBIC)
+		out.append(ImageTexture.create_from_image(img))
+	return out
+
+
+## blend_field's two pictures a texel a cell, before they're scaled up.
+static func blend_bytes(m: MapData, layers: Dictionary) -> Array:
+	if layers.is_empty():
+		return []
 	var w := m.width + 2
 	var d := m.depth + 2
 	var lay := PackedInt32Array()
@@ -3078,12 +3213,7 @@ static func blend_field(m: MapData, layers: Dictionary) -> Array[ImageTexture]:
 			a[i * 4 + k] = int(clampf(vals[i * 7 + 1 + k], 0.0, 1.0) * 255.0)
 		b[i * 4] = int(clampf(vals[i * 7 + 5], 0.0, 1.0) * 255.0)
 		b[i * 4 + 1] = int(clampf(vals[i * 7 + 6], 0.0, 1.0) * 255.0)
-	var out: Array[ImageTexture] = []
-	for bytes in [a, b]:
-		var img := Image.create_from_data(w, d, false, Image.FORMAT_RGBA8, bytes)
-		img.resize(w * FIELD_RES, d * FIELD_RES, Image.INTERPOLATE_CUBIC)
-		out.append(ImageTexture.create_from_image(img))
-	return out
+	return [a, b]
 
 
 ## Relief: each top corner's normal, the average of the tops that meet there at that height (a step's two
@@ -3858,12 +3988,13 @@ static func grass(m: MapData, rect := Rect2i()) -> Node3D:
 				pads[c + Vector2i(dx, dz)] = true
 	var root := Node3D.new()
 	root.name = "Grass"
+	var rng := RandomNumberGenerator.new()
 	for cz in range(0, m.depth, GRASS_CHUNK):
 		for cx in range(0, m.width, GRASS_CHUNK):
 			if rect.has_area() and not rect.intersects(Rect2i(cx, cz, GRASS_CHUNK, GRASS_CHUNK)):
 				continue
-			var tufts: Array = []
-			var flowers: Array = []
+			var tufts := PackedFloat32Array()  # (as MultiMesh.buffer has them: transform's rows, colour, custom data)
+			var flowers := PackedFloat32Array()
 			for z in range(cz, mini(cz + GRASS_CHUNK, m.depth)):
 				for x in range(cx, mini(cx + GRASS_CHUNK, m.width)):
 					var g := m.ground_at(x, z)
@@ -3874,38 +4005,42 @@ static func grass(m: MapData, rect := Rect2i()) -> Node3D:
 					var k := m.corners(x, z)
 					if maxf(maxf(k[0], k[1]), maxf(k[2], k[3])) - minf(minf(k[0], k[1]), minf(k[2], k[3])) > 3.0:
 						continue  # (a rock face)
-					var rng := RandomNumberGenerator.new()
 					rng.seed = hash(Vector2i(x, z)) ^ 0x5eed
 					for kind in 2:
 						var spec: Array = (TUFTS if kind == 0 else WILDFLOWERS).get(g, [0.0, []])
 						var count: float = float(spec[0]) * keep
 						var n := int(count) + (1 if rng.randf() < count - floorf(count) else 0)
 						for i in n:
-							var at := Vector3((x + rng.randf()) * CELL, 0.0, (z + rng.randf()) * CELL)
-							at.y = m.surface_y(at)
+							var u := rng.randf()
+							var v := rng.randf()
+							var y := ((k[0] + u * (k[1] - k[0]) + v * (k[2] - k[1])) if u >= v
+								else (k[0] + v * (k[3] - k[0]) + u * (k[2] - k[3]))) * STEP  # (MapData.surface_y)
 							var cols: Array = spec[1]
 							var col: Color = cols[rng.randi() % cols.size()]
 							if kind == 0:  # (a little lighter or darker each: scaled down here, back up in the shader - see _make_tuft)
 								col = col * ((0.85 + rng.randf() * 0.3) / TUFT_LIFT)
-							col = Color(clampf(col.r, 0.0, 1.0), clampf(col.g, 0.0, 1.0), clampf(col.b, 0.0, 1.0), 1.0)
 							var size := (1.1 + rng.randf() * 0.7) * (1.0 if kind == 0 else 1.3)
-							var t := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(size, size * (0.8 + rng.randf() * 0.5), size)), at)
-							(tufts if kind == 0 else flowers).append([t, col])
+							var a := rng.randf() * TAU
+							var ca := cos(a) * size
+							var sa := sin(a) * size
+							# (turned about its foot, and white: on its own the browser's renderer read the custom data - the tint - as nothing, black)
+							var one := PackedFloat32Array([ca, 0.0, sa, (x + u) * CELL, 0.0, size * (0.8 + rng.randf() * 0.5), 0.0, y, -sa, 0.0, ca, (z + v) * CELL,
+								1.0, 1.0, 1.0, 1.0, clampf(col.r, 0.0, 1.0), clampf(col.g, 0.0, 1.0), clampf(col.b, 0.0, 1.0), 1.0])
+							if kind == 0:
+								tufts.append_array(one)
+							else:
+								flowers.append_array(one)
 			for kind in 2:
-				var list: Array = tufts if kind == 0 else flowers
+				var list := tufts if kind == 0 else flowers
 				if list.is_empty():
 					continue
 				var mm := MultiMesh.new()
 				mm.transform_format = MultiMesh.TRANSFORM_3D
-				mm.use_colors = true  # (white: on its own the browser's renderer read the custom data - the tint - as nothing, black)
+				mm.use_colors = true
 				mm.use_custom_data = true
 				mm.mesh = _tuft_mesh if kind == 0 else _flower_mesh
-				mm.instance_count = list.size()
-				for i in list.size():
-					mm.set_instance_transform(i, list[i][0])
-					var c: Color = list[i][1]
-					mm.set_instance_custom_data(i, c)
-					mm.set_instance_color(i, Color.WHITE)
+				mm.instance_count = list.size() / 20
+				mm.buffer = list
 				var mi := MultiMeshInstance3D.new()
 				mi.name = "G_%d_%d_%d" % [cx / GRASS_CHUNK, cz / GRASS_CHUNK, kind]
 				mi.multimesh = mm

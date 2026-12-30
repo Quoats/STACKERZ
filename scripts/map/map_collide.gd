@@ -627,8 +627,11 @@ func _overlaps(b: Array, x: float, y: float, z: float, h: float) -> bool:
 
 ## Room for a body `h` tall standing at x, y, z: nothing solid there (the ground, a prop, a stump). For placing things
 ## that don't move by physics (pets landing after a stump: MapFollowers._safe_spot).
-func clear_at(x: float, y: float, z: float, h: float) -> bool:
+## `gates` false: a boss arena's walls don't count (pets: they follow their leader through).
+func clear_at(x: float, y: float, z: float, h: float, gates := true) -> bool:
+	_gateless = not gates
 	var near := _boxes_in(x - R - 0.1, y - 0.1, z - R - 0.1, x + R + 0.1, y + h + 0.1, z + R + 0.1, 1)
+	_gateless = false
 	return not _blocked(near, x, y, z, h)
 
 
@@ -807,6 +810,8 @@ func _boxes_in(lx: float, ly: float, lz: float, hx: float, hy: float, hz: float,
 		var body := cs.get_parent() as CollisionObject3D
 		if body == null or body.process_mode == Node.PROCESS_MODE_DISABLED or body.collision_layer & mask == 0:
 			continue
+		if _gateless and body.has_meta(&"gate"):
+			continue
 		var bb: AABB
 		if cs.has_meta(&"still"):  # (one that never moves - a bridge's planks: its bounds worked out once)
 			if not _still.has(cs):
@@ -901,10 +906,16 @@ func _scan(node: Node, deep: bool) -> void:
 
 ## The solid boxes (props, rocks, stumps, walls, a box at rest: not the ground's columns, not one-way ledges)
 ## touching the square `r` round x, z between heights y0 and y1, as [x0, y0, z0, x1, y1, z1, 0]. For pets steering
-## round things (MapFollowers._look_round), which keep the list a few frames.
-func solids_near(x: float, z: float, r: float, y0: float, y1: float) -> Array:
+## round things (MapFollowers._look_round), which keep the list a few frames. `gates` false: without a boss arena's walls,
+## which shut round the players and would leave their pets outside.
+func solids_near(x: float, z: float, r: float, y0: float, y1: float, gates := true) -> Array:
 	var out: Array = []
+	_gateless = not gates
 	for b: Array in _boxes_in(x - r, y0, z - r, x + r, y1, z + r, 1):
 		if b[6] == 0:
 			out.append(b)
+	_gateless = false
 	return out
+
+
+var _gateless := false  # (while a pet's asking: _boxes_in leaves the arenas' walls out)
