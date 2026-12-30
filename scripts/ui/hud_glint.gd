@@ -326,8 +326,12 @@ static func new_coins(hud: Hud, px := 40.0) -> HudGlint:
 ## A coin bag, smooth: a round sack, cinched at the neck under a frilled top, a rope tie; lit from the top left,
 ## an ink edge (the new coins' icon).
 static func bag() -> Texture2D:
-	if _bag != null:
-		return _bag
+	if _bag == null:
+		_bag = HudArt.ready_made("bag", paint_bag)
+	return _bag
+
+
+static func paint_bag() -> Image:
 	var n := 128
 	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
 	var ink := Color(0.09, 0.07, 0.14)
@@ -370,14 +374,17 @@ static func bag() -> Texture2D:
 				edge = maxf(edge, clampf(line * 0.4 - absf(frill + line * 0.2), 0.0, 1.0) * float(p.y > 30.0))
 			img.set_pixel(x, y, Color(c.lerp(ink, edge), a))
 	img.generate_mipmaps()
-	_bag = ImageTexture.create_from_image(img)
-	return _bag
+	return img
 
 
 ## A bright green plus with an ink edge (more of something: the new coins).
 static func plus() -> Texture2D:
-	if _plus != null:
-		return _plus
+	if _plus == null:
+		_plus = HudArt.ready_made("plus", paint_plus)
+	return _plus
+
+
+static func paint_plus() -> Image:
 	var n := 96
 	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
 	var ink := Color(0.09, 0.07, 0.14)
@@ -396,8 +403,7 @@ static func plus() -> Texture2D:
 			var edge := clampf(d + 7.0 + 0.5, 0.0, 1.0)
 			img.set_pixel(x, y, Color(c.lerp(ink, edge), a))
 	img.generate_mipmaps()
-	_plus = ImageTexture.create_from_image(img)
-	return _plus
+	return img
 
 
 ## The crowns: gold, silver and bronze fading one into the next, shimmering.
@@ -440,8 +446,12 @@ static func coin(hud: Hud, sheet: String, px := 40.0) -> HudGlint:
 ## A player's outline, smooth (the team coins' icon): a round head over rounded shoulders, the arms down its
 ## front, an ink edge; lit from the top left. Greys only, so the rainbow tints it (SHINE_GLSL).
 static func person() -> Texture2D:
-	if _person != null:
-		return _person
+	if _person == null:
+		_person = HudArt.ready_made("person", paint_person)
+	return _person
+
+
+static func paint_person() -> Image:
 	var n := 128
 	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
 	var ink := Color(0.09, 0.07, 0.14)
@@ -476,8 +486,7 @@ static func person() -> Texture2D:
 				edge = maxf(edge, clampf(0.5 - da, 0.0, 1.0) * (1.0 if db < 0.0 else 0.0))
 			img.set_pixel(x, y, Color(c.lerp(ink, edge), a))
 	img.generate_mipmaps()
-	_person = ImageTexture.create_from_image(img)
-	return _person
+	return img
 
 
 ## Words that change many times a second (the level's clock), drawn live over their place in a plate: `label` keeps

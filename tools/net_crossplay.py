@@ -56,6 +56,7 @@ def main():
     ap.add_argument("--jitter", type=int, default=40)
     ap.add_argument("--spike", type=int, default=200)
     ap.add_argument("--spike-every", type=int, default=5000)
+    ap.add_argument("--hitch", action="store_true", help="the browser says what its long frames were (scripts/core/hitch_log.gd): see --keep")
     ap.add_argument("--keep", default="", help="copy the browser's console log here")
     ap.add_argument("--host", default="", help="host with this exported game (../dist/verify/STACKERZ_tests.exe: the same "
                     "build as --web, or it's turned away), not the project")
@@ -120,7 +121,7 @@ def main():
                 break
             time.sleep(0.1)
         code = open(room).read().strip()
-        url = "http://127.0.0.1:%d/?join=%s&relay=ws://127.0.0.1:%d/relay" % (PAGE_PORT, code, proxy_port)
+        url = "http://127.0.0.1:%d/?join=%s&relay=ws://127.0.0.1:%d/relay" % (PAGE_PORT, code, proxy_port) + ("&hitch" if a.hitch else "")
         print("room %s; the browser joins as a %s at cpu x%s, link %d ms + %d jitter" % (
             code, "desktop" if a.desktop else "phone", a.cpu, a.lag, a.jitter))
         guest = subprocess.Popen(["node", os.path.join(HERE, "web_guest.js"), url, browser_log, str(a.cpu),

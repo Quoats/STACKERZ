@@ -764,6 +764,13 @@ func _refresh_pets() -> void:
 			on.size(), Followers.MAX_PER_PLAYER, "  (from the shop)" if Followers.shop_only(v)
 			else ("  (yours from the start)" if Followers.starter(v) else "")]
 		_info.text += "\nAs your buddy it %s, and learns the fastest" % PetGrowth.perk_words(v)
+		var two := PetGrowth.helper_of(menu.slot) if PetGrowth.buddy_of(menu.slot) == v else -1
+		if two >= 0:
+			_info.text += "\n%s helps it: %s too" % [menu.pet_name(two), PetGrowth.perk_words(two)]
+	var met := PetGrowth.tally(menu.slot)
+	_info.text += "\nPets met: %d / %d" % [met.x, Followers.VARIANTS]
+	if met.y + met.z > 0:
+		_info.text += "   Golden: %d   Rainbow: %d" % [met.y, met.z]
 	_refresh_hints(("Send home" if on.has(v) else "Bring along") if menu.owns_pet(v)
 		else ("Buy it in the shop" if Followers.shop_only(v) else "How to meet it"))
 

@@ -89,6 +89,14 @@ func _earning() -> void:
 	check(PetGrowth.quarters_of(0, bee) == 250, "what isn't worth anything gives nothing")
 	PetGrowth.again(0, fox)
 	check(PetGrowth.quarters_of(0, fox) == 320, "freeing one you have: 80 XP for it")
+	Achievements.stats.erase("pet_level")
+	Achievements.done.erase("pet_kid")
+	Session.owned[0].pet_xp[bee] = PetGrowth._table()[9] - 4
+	Achievements.add("clears")
+	check(Achievements.done.has("pet_kid") and not Achievements.done.has("pet_golden") and Costumes.index_of("keeper") >= 0,
+		"grown to level 10: the Pet Keeper costume")
+	Session.owned[0].pet_xp = {bee: PetGrowth._table()[49], seal: PetGrowth._table()[34]}
+	check(PetGrowth.tally(0) == Vector3i(PetGrowth.tally(0).x, 1, 1) and PetGrowth.tally(0).x >= 3, "the collection's count: met, golden, rainbow")
 	_fresh(1, [])
 	Achievements.add("bosses")
 	check(PetGrowth.treats_of(0) == 3 and not Session.owned_of(0).has("pet_xp"), "nobody following: no XP, the treats all the same")
@@ -157,7 +165,7 @@ func _in_2d() -> void:
 	for i in 30:
 		await get_tree().physics_frame
 	var p := w.players[0]
-	check(p.pet_perk == "pull" and p.pet_rank == 5, "in a level the buddy's perk is on, as strong as it's grown")
+	check(p.pet_perk == "pull" and p.pet_pull == 5, "in a level the buddy's perk is on, as strong as it's grown")
 	var line: Array = w.followers._line(0)
 	check(line.size() == 3 and line[0].stage == 4 and line[1].stage == 3 and line[2].stage == 2, "the line's as grown as they are")
 	check(line[0].sprite.material == PetGrowth.coat(4) and line[1].sprite.material == PetGrowth.coat(3) and line[2].sprite.material == null,
@@ -175,15 +183,39 @@ func _in_2d() -> void:
 		check(coin.position == at, "...one far off stays put")
 	var dry := p.speed_mult()
 	p.in_water = true
+	var lent := p.speed_mult()
+	p.pet_swim = 0
 	var wet := p.speed_mult()
+	check(is_equal_approx(lent, wet * 1.24), "a rainbow bee lends the golden seal's swimming (%.3f, %.3f)" % [wet, lent])
 	PetGrowth.set_buddy(0, seal)
 	w.on_cosmetics_changed(0)
 	check(p.pet_perk == "swim" and is_equal_approx(p.speed_mult(), wet * 1.24), "a golden sea buddy: 24%% faster swimming (%.3f, %.3f)" % [wet, p.speed_mult()])
+	check(p.pet_pull == 5 and p.pet_sniff == 0, "...and golden, it lends the next pet's perk as well (the bee's pull), no third")
 	p.in_water = false
 	check(is_equal_approx(p.speed_mult(), dry), "...only in water")
 	PetGrowth.set_buddy(0, fox)
 	w.on_cosmetics_changed(0)
-	check(p.pet_perk == "sniff", "a fox sniffs")
+	check(p.pet_perk == "sniff" and p.pet_sniff == 3 and p.pet_pull == 0 and p.pet_swim == 0, "a fox sniffs; not golden yet, it lends nothing more")
+	# a cuddle: crouched still by them (pictures only: nobody's XP changes)
+	var had := str(Session.owned[0].pet_xp)
+	var hearts := 0
+	for c: Followers.Sprout in line:
+		hearts -= c._cuddles
+		c.position = p.global_position + Vector2(-40, 0)
+	p.mode = Player.Mode.CROUCH
+	p.grounded = true
+	p.velocity = Vector2.ZERO
+	w.followers._cuddling(p, line, 0.3)
+	var early := 0
+	for c: Followers.Sprout in line:
+		early += c._cuddles
+	w.followers._cuddling(p, line, 0.5)
+	for c: Followers.Sprout in line:
+		hearts += c._cuddles
+	check(early == 0 and hearts == 1 and str(Session.owned[0].pet_xp) == had, "crouched still by your pets, one gets a cuddle (%d, %d)" % [early, hearts])
+	p.mode = Player.Mode.NORMAL
+	w.followers._cuddling(p, line, 5.0)
+	check(not w.followers._cuddle.has(0), "...only while crouched")
 	w.followers._nose.clear()
 	w.followers._sniff(p, line, 2.0)
 	# tricks: they come round while standing about, and it's back as it was after
@@ -216,9 +248,20 @@ func _in_3d() -> void:
 	for i in 40:
 		await get_tree().physics_frame
 	var p: MapPlayer = map.players[0]
-	check(p.pet_perk == "pull" and p.pet_rank == 5, "on an island too")
+	check(p.pet_perk == "pull" and p.pet_pull == 5, "on an island too")
 	var line: Array = map.followers._lines[p]
 	check(line[0].stage == 4 and line[1].stage == 3 and line[2].stage == 1, "...the line's as grown")
+	check(p.pet_swim == 4 and p.pet_sniff == 0, "...the rainbow one lends the seal's swimming too")
+	var cuddles := 0
+	p.mode = MapPlayer.Mode.CROUCH
+	if p.grounded():
+		map.followers._cuddling(p, line, 0.8)
+		for c: MapFollowers.Sprout in line:
+			cuddles += c._cuddles
+		check(cuddles == 1, "...and a cuddle, crouched by them (%d)" % cuddles)
+	else:
+		check(false, "(stood on the ground for a cuddle)")
+	p.mode = MapPlayer.Mode.NORMAL
 	_same_coins(map, p)
 	map.followers.set_models(true)
 	await get_tree().physics_frame
@@ -259,6 +302,7 @@ func _in_3d() -> void:
 	view.refresh()
 	await get_tree().process_frame
 	check(view._grow_box.visible and "level" in view._grow_level.text and view._treat_label.text == "Treat  x0", "...all of it shown")
+	check("Pets met:" in view._info.text and "Rainbow: 1" in view._info.text, "...and how many are met and grown (%s)" % view._info.text)
 	check((_cell(view, bee).icon as Control).material == PetGrowth.coat(4), "...the rainbow one in its coat there too")
 	view.queue_free()
 	map.queue_free()
@@ -273,7 +317,7 @@ func _same_coins(map: Node, p: MapPlayer) -> void:
 	var want: Array[Vector3] = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
-	var reach := PetGrowth.pull_reach(p.pet_rank) * MapPlayer.MAP_SCALE
+	var reach := PetGrowth.pull_reach(p.pet_pull) * MapPlayer.MAP_SCALE
 	var moved := 0
 	for i in 300:
 		var off := Vector3(rng.randf_range(-6, 6), rng.randf_range(-2, 2), rng.randf_range(-6, 6))

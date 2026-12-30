@@ -557,6 +557,31 @@ func grew(slot: int, v: int, new_stage: bool) -> void:
 			return
 
 
+const CUDDLE_REACH := 2.6
+var _cuddle := {}  # slot -> seconds they've crouched still
+
+
+## Crouched still by their pets, as in the levels (Followers._cuddling). Only shows.
+func _cuddling(p: MapPlayer, line: Array, delta: float) -> void:
+	if p.mode != MapPlayer.Mode.CROUCH or not p.grounded() or holding(p) != null or float((_pace.get(p, [0, 0.0]) as Array)[1]) > 0.6:
+		_cuddle.erase(p.slot)
+		return
+	var t := float(_cuddle.get(p.slot, 0.0)) + delta
+	_cuddle[p.slot] = t
+	if t < PetGrowth.CUDDLE_AFTER:
+		return
+	_cuddle[p.slot] = t - PetGrowth.CUDDLE_EACH
+	var best: Sprout = null
+	for s: Sprout in line:
+		if is_instance_valid(s) and s.visible and not s.held and not s.flying and s.global_position.distance_to(p.global_position) < CUDDLE_REACH \
+				and (best == null or s.global_position.distance_to(p.global_position) < best.global_position.distance_to(p.global_position)):
+			best = s
+	if best != null:
+		best.cuddled()
+		Vfx.spawn("hearts", best.global_position + Vector3(0, 0.8, 0), -1, {scale = 0.6})
+		Sfx.play(&"pop", best.global_position, 1.7)
+
+
 const SMELLS := ["secret_hat", "captive", "golden_sprout", "medal", "seed"]
 var _nose := {}   # slot -> seconds to its next sniff
 var _smelt := {}  # [slot, what] -> said already
@@ -570,13 +595,13 @@ func _sniff(p: MapPlayer, line: Array, delta: float) -> void:
 	_nose[p.slot] = 1.1
 	var buddy: Sprout = null
 	for s: Sprout in line:
-		if is_instance_valid(s) and s.visible and s.variant == PetGrowth.buddy_of(p.slot):
+		if is_instance_valid(s) and s.visible and PetGrowth.perk_kind(s.variant) == "sniff" and s.variant in [PetGrowth.buddy_of(p.slot), PetGrowth.helper_of(p.slot)]:
 			buddy = s
 	var w := get_parent()
 	if buddy == null or w == null:
 		return
 	var best := Vector3.INF
-	var best_d := PetGrowth.sniff_reach(p.pet_rank) * MapPlayer.MAP_SCALE
+	var best_d := PetGrowth.sniff_reach(p.pet_sniff) * MapPlayer.MAP_SCALE
 	var things: Variant = w.get(&"things")
 	if things is MapThings:
 		for th: Dictionary in (things as MapThings).things:
@@ -634,8 +659,9 @@ func _process(delta: float) -> void:
 		for s in _lines[p]:
 			s.visible = p.beam_k < 0.5  # beamed along with their leader
 		_pet_grab(p, delta)
-		if p.pet_perk == "sniff":
+		if p.pet_sniff > 0:
 			_sniff(p, _lines[p], delta)
+		_cuddling(p, _lines[p], delta)
 		var feet := _feet(p)
 		var line: Array = _lines[p]
 		if MapCave.current != null and p.beam_k < 0.5:  # (beamed into the island's cave, or back out: they come too)
@@ -1315,6 +1341,16 @@ class Sprout extends Node3D:
 
 	func hop_once() -> void:
 		_hop = 1.0
+
+	var _cuddles := 0
+
+	## (as Followers.Sprout's)
+	func cuddled() -> void:
+		_cuddles += 1
+		if stage >= PetGrowth.Stage.KID and _cuddles % 3 == 0:
+			show_off()
+		else:
+			hop_once()
 
 	## Its tricks, on top of however it's posed (PetGrowth.trick).
 	func _perform(delta: float, moving: bool) -> void:

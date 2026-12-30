@@ -14,18 +14,18 @@ static var _heart: Texture2D
 
 static func coin() -> Texture2D:
 	if _coin == null:
-		_coin = _paint(_coin_at)
+		_coin = ready_made("coin", paint_coin)
 	return _coin
 
 
 static func heart() -> Texture2D:
 	if _heart == null:
-		_heart = _paint(_heart_at)
+		_heart = ready_made("heart", paint_heart)
 	return _heart
 
 
 ## Every pixel the average of SS x SS samples of `shade` (u, v in -1..1, y down -> Color).
-static func _paint(shade: Callable) -> Texture2D:
+static func _paint(shade: Callable) -> Image:
 	var img := Image.create(PX, PX, false, Image.FORMAT_RGBA8)
 	for y in PX:
 		for x in PX:
@@ -40,7 +40,37 @@ static func _paint(shade: Callable) -> Texture2D:
 			if acc.a > 0.0:
 				img.set_pixel(x, y, Color(acc.r / acc.a, acc.g / acc.a, acc.b / acc.a, acc.a))
 	img.generate_mipmaps()  # (shown small: drawn with mipmaps, see smooth())
-	return ImageTexture.create_from_image(img)
+	return img
+
+
+static func paint_coin() -> Image:
+	return _paint(_coin_at)
+
+
+static func paint_heart() -> Image:
+	return _paint(_heart_at)
+
+
+static func paint_tier(n: int) -> Image:
+	return _paint(_coin_tinted.bind(Color(0.8, 0.84, 0.92) if n == 2 else Color(0.84, 0.5, 0.24)))
+
+
+## Where these pictures are kept painted (tools/bake_hud_pics.tscn writes them, tests/sim_test checks they match).
+const BAKED := "res://assets/hud_pics/%s.res"
+
+
+## A picture painted in script, from its ready-painted file: painting them held a phone up for seconds as its first
+## round began. (No file: painted now.)
+static func ready_made(id: String, paint: Callable) -> Texture2D:
+	var path := BAKED % id
+	var img: Image = load(path) as Image if ResourceLoader.exists(path) else null
+	return ImageTexture.create_from_image(img if img != null else paint.call() as Image)
+
+
+## Every ready-painted picture: its name -> what paints it.
+static func all_painted() -> Dictionary:
+	return {"coin": paint_coin, "heart": paint_heart, "coin_2": paint_tier.bind(2), "coin_3": paint_tier.bind(3),
+		"bag": HudGlint.paint_bag, "plus": HudGlint.paint_plus, "person": HudGlint.paint_person}
 
 
 ## A HUD picture of these: filtered smooth (the game's default is nearest, for its pixel art).
@@ -55,7 +85,7 @@ static func coin_tier(n: int) -> Texture2D:
 	if n <= 1:
 		return coin()
 	if not _tiers.has(n):
-		_tiers[n] = _paint(_coin_tinted.bind(Color(0.8, 0.84, 0.92) if n == 2 else Color(0.84, 0.5, 0.24)))
+		_tiers[n] = ready_made("coin_%d" % n, paint_tier.bind(n))
 	return _tiers[n]
 
 

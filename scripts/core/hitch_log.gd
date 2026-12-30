@@ -12,6 +12,8 @@ const SLOW_MS := 45.0
 var on := false
 var _last := 0
 var _vmem := 0.0
+var _draw_from := 0  # (when the frame began drawing, and how long that took)
+var _draw_us := 0
 var _notes: Array = []   # [usec, what]: the last second's, told with a long frame
 var _scene := ""
 var _all: Array = []
@@ -46,6 +48,8 @@ func _ready() -> void:
 		on = on or (v != null and int(v) == 1)
 	set_process(on)
 	if on:
+		RenderingServer.frame_pre_draw.connect(func() -> void: _draw_from = Time.get_ticks_usec())
+		RenderingServer.frame_post_draw.connect(func() -> void: _draw_us = Time.get_ticks_usec() - _draw_from)
 		print("HITCH logging on (frames over %d ms)" % SLOW_MS)
 		if OS.has_feature("web"):  # (`&play=w1_1`: once on the island, into that level - a measuring run's way in)
 			var v: Variant = JavaScriptBridge.eval("(new URLSearchParams(location.search)).get('play') || ''", true)
@@ -241,13 +245,13 @@ func _process(_delta: float) -> void:
 			var code := (Performance.get_monitor(Performance.TIME_PROCESS) + Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0
 			var recent: Array[String] = []
 			for nt: Array in _notes:
-				if now - int(nt[0]) < 1000000:
+				if _last - int(nt[0]) < 1000000:  # (a second before the long frame, and all through it)
 					recent.append("%s (%.0f ms ago)" % [nt[1], (now - int(nt[0])) / 1000.0])
 			var where := _scene + (" [loading]" if Loading.busy() else "")
-			var line := "HITCH %4.0f ms  code %3.0f ms  new pictures %+.1f MB  in %s  after: %s" % [ms, code, vmem - _vmem, where,
+			var line := "HITCH %4.0f ms  code %3.0f ms  drawing %3.0f ms  new pictures %+.1f MB  in %s  after: %s" % [ms, code, _draw_us / 1000.0, vmem - _vmem, where,
 				", ".join(recent) if not recent.is_empty() else "-"]
 			print(line)
-			_all.append({ms = ms, code = code, vmem = vmem - _vmem, scene = where, notes = recent})
+			_all.append({ms = ms, code = code, draw = _draw_us / 1000.0, vmem = vmem - _vmem, scene = where, notes = recent})
 			if OS.has_feature("web"):
 				JavaScriptBridge.eval("window.__hitches = %s;" % JSON.stringify(_all), true)
 	_vmem = vmem

@@ -114,6 +114,10 @@ const EXTRAS := {
 	"chrome": [["sphere", UPPER, 0.08, 0.0, 0.0, [3.0, 2.6, 3.0], "#c8ccd8", "metal"]],
 	"frost": [["cone", UPPER, 0.1, 0.0, 2.6, [1.2, 4.0, 1.2], "#e8f8ff", "out metal"], ["cone", HEAD, 1.0, 0.0, 1.8, [0.8, 4.0, 0.8], "#e8f8ff", "mirror metal"]],
 	"magma": [["cone", UPPER, 0.1, 0.0, 2.6, [1.2, 3.4, 1.2], "#ff6a1a", "out glow"], ["cone", HEAD, 1.0, 0.0, 1.8, [0.8, 3.4, 0.8], "#ff6a1a", "mirror glow"]],
+	"keeper": [["box", CHEST, 0.2, -5.8, 0.0, [3.2, 8.0, 7.0], "#a88a58", ""], ["box", BELLY, 0.4, 0.0, 4.4, [3.0, 3.4, 1.8], "#6a4426", ""]],  # (a pack, and a pouch of treats)
+	"goldheart": [["cape", CHEST, 0.9, -5.0, 0.0, [11.0, 28.0, 0.0], "#7a2a3a", ""], ["sphere", CHEST, 0.5, 4.2, 0.9, [0.8, 1.6, 1.4], "#ffd23a", "mirror metal"],
+		["cone", CHEST, 0.32, 4.2, 0.0, [0.8, 2.6, 1.8], "#ffd23a", "down metal"]],
+	"rainbowpal": [["cape", CHEST, 0.9, -5.0, 0.0, [11.0, 28.0, 0.0], "#c88aff", ""], ["sphere", UPPER, 0.08, 0.0, 0.0, [3.0, 2.6, 3.0], "#fff06a", ""]],
 }
 
 const LIST := [
@@ -238,6 +242,14 @@ const LIST := [
 		["foot", "#7ac84a"], ["head", "#ffcf4a", "belt", "#7ac84a", "0.12"]]],
 	["traveller", "Far Traveller", 400, [["top", "#3a7a7a"], ["chest", "#3a7a7a", "front", "#e8c878", "0.3"], ["fore", "#e8c878", "stripes", "#3a7a7a", "3"],
 		["belly", "#3a7a7a", "belt", "#a8442a", "0.5"], ["pants", "#7a5a3a", "zigzag", "#a8844a", "4"], ["tall_boots", "#4a2e1a"], ["neck", "#a8442a", "stripes", "#e8c878", "3"]]],
+	# (growing pets up: PetGrowth)
+	["keeper", "Pet Keeper", 300, [["top", "#6a8a4a"], ["chest", "#6a8a4a", "front", "#e8dcb8", "0.35"], ["fore", "#6a8a4a", "cuff", "#e8dcb8", "0.25"],
+		["belly", "#6a8a4a", "belt", "#6a4426", "0.4"], ["shorts", "#a88a58"], ["shin", "#e8dcb8", "stripes", "#6a8a4a", "4"], ["boots", "#5a3a1a"], ["neck", "look"]]],
+	["goldheart", "Heart of Gold", 450, [["top", "#7a2a3a"], ["chest", "#7a2a3a", "front", "#ffd23a", "metal 0.35"], ["fore", "#7a2a3a", "cuff", "#ffd23a", "metal 0.35"],
+		["belly", "#7a2a3a", "belt", "#ffd23a", "metal 0.4"], ["pants", "#4a1a2a", "stripes", "#ffd23a", "metal 6"], ["boots", "#ffd23a", "solid", "look", "metal"], ["neck", "#fff0c0"]]],
+	["rainbowpal", "Rainbow Friend", 500, [["chest", "#ff6a7a", "fade", "#ffb04a"], ["belly", "#ffb04a", "fade", "#fff06a"], ["hips", "#fff06a", "fade", "#6ae88a"],
+		["thigh", "#6ae88a", "fade", "#6ab8ff"], ["shin", "#6ab8ff", "fade", "#c88aff"], ["upper", "#ff6a7a", "fade", "#fff06a"], ["fore", "#6ae88a", "fade", "#6ab8ff"],
+		["neck", "#ffffff"], ["gloves", "#ffffff"], ["boots", "#ffffff", "base", "#c88aff", "0.4"]]],
 ]
 
 

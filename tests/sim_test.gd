@@ -2262,8 +2262,15 @@ func _costume_and_name_tests(sandbox: int) -> void:
 		for e: Array in c[3]:
 			if not Costumes.GROUPS.has(str(e[0])) or (e.size() > 2 and not Costumes.PATTERNS.has(str(e[2]))):
 				bad.append("%s: %s" % [c[0], str(e)])
-	check(Costumes.count() == 62 and bad.is_empty() and Costumes.ids().size() == 62,
-		"50 costumes, every part group and pattern known (%s)" % str(bad))
+	var stale: Array[String] = []  # (painted ready in assets/hud_pics: the same as painting them now)
+	for id: String in HudArt.all_painted():
+		var kept: Image = load(HudArt.BAKED % id) as Image if ResourceLoader.exists(HudArt.BAKED % id) else null
+		var now: Image = (HudArt.all_painted()[id] as Callable).call()
+		if kept == null or kept.get_data() != now.get_data():
+			stale.append(id)
+	check(stale.is_empty(), "the HUD's ready-painted pictures are up to date (else run tools/bake_hud_pics.tscn): %s" % str(stale))
+	check(Costumes.count() == 65 and bad.is_empty() and Costumes.ids().size() == 65,
+		"65 costumes, every part group and pattern known (%s)" % str(bad))
 	check(str(Art.atlas().get("chars2d", {}).get("parts", "")) != "" and str(Art.atlas().get("mapchars", {}).get("parts", "")) != "",
 		"the figures have parts sheets for costumes")
 	var pieces := 0

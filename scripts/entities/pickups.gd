@@ -317,9 +317,9 @@ func _pet_pull(dt: float) -> void:
 	var best: Player = null
 	var best_d := INF
 	for p in world.players:
-		if p.pet_perk == "pull" and not p.is_dead():
+		if p.pet_pull > 0 and not p.is_dead():
 			var d := (p.position + Vector2(0, -20)).distance_to(position)
-			if d < best_d and d < PetGrowth.pull_reach(p.pet_rank):
+			if d < best_d and d < PetGrowth.pull_reach(p.pet_pull):
 				best = p
 				best_d = d
 	if best != null:

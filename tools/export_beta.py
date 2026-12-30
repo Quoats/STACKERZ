@@ -270,6 +270,8 @@ def fresh_updates(web_dir):
     import shutil
     shutil.copy(SHADERS, os.path.join(web_dir, "web_shaders.json"))
     js += "<script>" + open(os.path.join(ROOT, "tools", "web_shaders.js"), encoding="utf-8").read() + "</script>"
+    # ...and the ones it never draws with made light (tools/web_lean.js: after the above, which sees their text too)
+    js += "<script>" + open(os.path.join(ROOT, "tools", "web_lean.js"), encoding="utf-8").read() + "</script>"
     if shader_print() != open(SHADERS + ".print").read().strip():
         print("    NOTE: shaders changed since tools/web_shaders.json was made: run tools/record_shaders.js again (see its top)")
     assert "</head>" in h

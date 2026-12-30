@@ -1816,6 +1816,11 @@ hungry or loses anything while you're away.
   cursor (Ground pound, or the Treat button). Freeing a pet you already have gives it 80 XP.
 - **The buddy's perk**, stronger each stage: a flying pet pulls in coins near you, a sea pet swims you along faster, any other
   sniffs out secrets (only shown: a sparkle that way). Off in party games, Race, Speedrun and with PvP on (`PetGrowth.fair`).
+- **A golden or rainbow buddy lends a second perk**: that of the next pet in the line with another kind (`helper_of`;
+  `give_perk` leaves each perk's strength on the player: `pet_pull`, `pet_swim`, `pet_sniff`, 0 for off).
+- **Cuddles**: crouch still by your pets and the nearest one hops for joy, hearts and all (`Followers._cuddling`, the
+  islands' `MapFollowers._cuddling`). Only shown: no XP, so there's nothing to farm.
+- Achievements for a pet's level 10, 35 and 50 (`pet_level`), each with a costume; the Pets tab counts pets met, golden, rainbow.
 - Kept in `Session.owned[slot]` (`pet_xp` in quarters, `buddy`, `treats`), so it travels with each online round. A guest's own
   pets learn on the guest's own save too, and a guest's lobby can't make XP up (`PetGrowth.keep_grown`).
 - Tests: `tests/pets_test.gd`. To look at every stage: `python tools/web_bench.py --scene=res://tests/pets_look.tscn`.

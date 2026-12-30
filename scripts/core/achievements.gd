@@ -121,6 +121,9 @@ const LIST := [
 	["night_10", "Party Legend", "Win 10 Party Nights.", "night_wins", 10, "costume:champion"],
 	["runaway_3", "Golden Chase", "Catch 3 golden runaways on the islands.", "runaways", 3, "costume:gilded"],
 	["wares_3", "Well Travelled", "Buy 3 things from the travelling shopkeeper.", "wares", 3, "costume:traveller"],
+	["pet_kid", "Growing Up", "Grow a pet up to level 10.", "pet_level", 10, "costume:keeper"],
+	["pet_golden", "Heart of Gold", "Grow a pet up to Golden, level 35.", "pet_level", 35, "costume:goldheart"],
+	["pet_rainbow", "Every Colour", "Grow a pet up to Rainbow, level 50.", "pet_level", 50, "costume:rainbowpal"],
 	["buddies_10", "Buddy System", "Clear 10 levels with a bot along.", "bot_clears", 10, "costume:robot"],
 ]
 const POPUP_TIME := 4.0

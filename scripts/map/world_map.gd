@@ -2579,7 +2579,7 @@ func _blocks_and_coins(dt: float) -> void:
 			PetGrowth.give_perk(p, p.slot, game != null)
 	var magnets: Array[MapPlayer] = []  # (who has the Coin Magnet, or a flying buddy: asked once a tick, not once a coin)
 	for p in players:
-		if p.has_power("magnet") or p.pet_perk == "pull":
+		if p.has_power("magnet") or p.pet_pull > 0:
 			magnets.append(p)
 	_coin_spin_due = true  # (the coins turn once a frame, in _process: presentation)
 	# Who could reach a coin in each 2x2 cell (0.85 either way of them): a coin asks only its own cell's players,
@@ -2596,7 +2596,7 @@ func _blocks_and_coins(dt: float) -> void:
 	var pull_cells := {}  # (and the cells a Coin Magnet or a flying buddy could draw a coin from)
 	for p in magnets:
 		var pp := p.global_position
-		var r := (Tuning.MAGNET_REACH if p.has_power("magnet") else PetGrowth.pull_reach(p.pet_rank)) * MapPlayer.MAP_SCALE
+		var r := (Tuning.MAGNET_REACH if p.has_power("magnet") else PetGrowth.pull_reach(p.pet_pull)) * MapPlayer.MAP_SCALE
 		for cz in range(floori((pp.z - r) / 2.0), floori((pp.z + r) / 2.0) + 1):
 			for cx in range(floori((pp.x - r) / 2.0), floori((pp.x + r) / 2.0) + 1):
 				pull_cells[Vector2i(cx, cz)] = true
@@ -2625,7 +2625,7 @@ func _blocks_and_coins(dt: float) -> void:
 			var best := INF
 			for p in magnets:
 				var off := p.global_position.distance_to(sp.position)
-				if off < best and off < (Tuning.MAGNET_REACH if p.has_power("magnet") else PetGrowth.pull_reach(p.pet_rank)) * MapPlayer.MAP_SCALE:
+				if off < best and off < (Tuning.MAGNET_REACH if p.has_power("magnet") else PetGrowth.pull_reach(p.pet_pull)) * MapPlayer.MAP_SCALE:
 					to_p = p
 					best = off
 			if to_p != null:
@@ -2674,7 +2674,7 @@ func _blocks_and_coins(dt: float) -> void:
 					var look := str(c.get("look", "coin"))
 					Session.add_coins(p.slot, CoinKinds.value(look))  # (a red coin: five)
 					Achievements.add("coins", CoinKinds.value(look))
-					Session.save_economy()
+					Session.save_economy_soon()
 					Sfx.play(&"coin", sp.position, CoinKinds.pitch(look))
 					if look == CoinKinds.RED:
 						Vfx.spawn("sparkle", sp.position, -1, {scale = 1.1})
@@ -4854,7 +4854,7 @@ func _take_special_coin(c: Dictionary, p: MapPlayer) -> void:
 			CrownGet.start_3d_green(self, p, at, MapPlayer.CHEER_TIME)
 		"blue":
 			Session.add_coins(p.slot, 1)
-			Session.save_economy()
+			Session.save_economy_soon()
 			Sfx.play(&"coin", at, CoinKinds.pitch(CoinKinds.BLUE))
 			if blue_left(int(c.set)).is_empty():  # the whole set in time: a 1-UP
 				for th in things.things:

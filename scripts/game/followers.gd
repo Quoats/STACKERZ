@@ -275,8 +275,9 @@ func _process(delta: float) -> void:
 		var line := _line(p.slot)
 		if line.is_empty():
 			continue
-		if p.pet_perk == "sniff" and not p.dead:
+		if p.pet_sniff > 0 and not p.dead:
 			_sniff(p, line, delta)
+		_cuddling(p, line, delta)
 		if p.dead or p.is_warping():  # your sprouts are yours alone: gone with you, back when you are
 			for s: Sprout in line:
 				if s.visible:
@@ -340,6 +341,31 @@ func grew(slot: int, v: int, new_stage: bool) -> void:
 		return
 
 
+const CUDDLE_REACH := 130.0
+var _cuddle: Dictionary = {}  # slot -> seconds they've crouched still
+
+
+## Crouched still by their pets: the nearest one gets a cuddle, hearts and all. Only shows.
+func _cuddling(p: Player, line: Array, delta: float) -> void:
+	if p.mode != Player.Mode.CROUCH or p.dead or not p.grounded or absf(p.velocity.x) > 10.0 or p.carried != null:
+		_cuddle.erase(p.slot)
+		return
+	var t := float(_cuddle.get(p.slot, 0.0)) + delta
+	_cuddle[p.slot] = t
+	if t < PetGrowth.CUDDLE_AFTER:
+		return
+	_cuddle[p.slot] = t - PetGrowth.CUDDLE_EACH
+	var best: Sprout = null
+	for s: Sprout in line:
+		if is_instance_valid(s) and s.visible and s.global_position.distance_to(p.global_position) < CUDDLE_REACH \
+				and (best == null or s.global_position.distance_to(p.global_position) < best.global_position.distance_to(p.global_position)):
+			best = s
+	if best != null:
+		best.cuddled()
+		Vfx.spawn("hearts", best.global_position + Vector2(0, -26), -1, {scale = 0.6})
+		Sfx.play(&"pop", best.global_position, 1.7)
+
+
 const SMELLS := ["secret_hat", "chest", "captive", "golden_sprout", "medal", "seed"]
 var _nose: Dictionary = {}  # slot -> seconds to its next sniff
 var _smelt: Dictionary = {}  # [slot, entity id] -> said already
@@ -354,12 +380,12 @@ func _sniff(p: Player, line: Array, delta: float) -> void:
 	_nose[p.slot] = 1.1
 	var buddy: Sprout = null
 	for s: Sprout in line:
-		if is_instance_valid(s) and s.visible and s.variant == PetGrowth.buddy_of(p.slot):
+		if is_instance_valid(s) and s.visible and PetGrowth.perk_kind(s.variant) == "sniff" and s.variant in [PetGrowth.buddy_of(p.slot), PetGrowth.helper_of(p.slot)]:
 			buddy = s
 	if buddy == null:
 		return
 	var best: Entity = null
-	var best_d := PetGrowth.sniff_reach(p.pet_rank)
+	var best_d := PetGrowth.sniff_reach(p.pet_sniff)
 	for e in world.entities:
 		if e.alive and e.type in SMELLS and e.get(&"opened") != true:
 			var d := e.position.distance_to(p.position)
@@ -467,6 +493,16 @@ class Sprout extends Node2D:
 
 	func hop_once() -> void:
 		_hop = 1.0
+
+	var _cuddles := 0
+
+	## A happy hop; every third one, a trick if it knows any.
+	func cuddled() -> void:
+		_cuddles += 1
+		if stage >= PetGrowth.Stage.KID and _cuddles % 3 == 0:
+			show_off()
+		else:
+			hop_once()
 
 	## Its tricks, on top of however it's sat, afloat or flying (PetGrowth.trick).
 	func _perform(delta: float, cheering: bool, moving: bool) -> void:

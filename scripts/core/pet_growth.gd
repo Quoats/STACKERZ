@@ -8,6 +8,8 @@ class_name PetGrowth extends RefCounted
 ##   Rainbow (50). A pet at level 1 is the size it always was; growing only ever adds.
 ##   the buddy's perk, a little stronger each stage: a flying pet pulls in coins near you, a sea pet swims you along
 ##   faster, any other sniffs out secrets. Off wherever players are up against each other or the clock (fair()).
+##   a golden or rainbow buddy lends you a second perk too: that of the next pet in your line with another one.
+##   crouch still by your pets and the nearest gets a cuddle (Followers._cuddling): only shown, worth nothing.
 ## Nothing goes hungry, nothing is lost by staying away, and nothing here can be bought.
 ## Kept in Session.owned[slot]: "pet_xp" {pet: XP in quarters}, "buddy" (a pet), "treats" (how many).
 
@@ -163,6 +165,7 @@ static func _add(o: Dictionary, v: int, quarters: int, slot: int) -> void:
 	var l := level_at(now)
 	if slot >= 0 and l > level_at(had):
 		_grew.append([slot, v, l])
+		Achievements.reach("pet_level", l)
 
 
 ## The collections on a guest's own save of the players on this machine ([] unless playing someone else's game).
@@ -230,8 +233,37 @@ static func fair(in_game: bool) -> bool:
 ## gained half way through counts from the next place they go.
 static func give_perk(p: Node, slot: int, in_game: bool) -> void:
 	var b := buddy_of(slot) if fair(in_game) else -1
+	var ranks := {"": 0, "pull": 0, "swim": 0, "sniff": 0}
 	p.set(&"pet_perk", perk_kind(b) if b >= 0 else "")
-	p.set(&"pet_rank", stage_of(slot, b) + 1 if b >= 0 else 0)
+	if b >= 0:
+		ranks[perk_kind(b)] = stage_of(slot, b) + 1
+		var two := helper_of(slot)
+		if two >= 0:
+			ranks[perk_kind(two)] = stage_of(slot, two) + 1
+	p.set(&"pet_pull", ranks.pull)
+	p.set(&"pet_swim", ranks.swim)
+	p.set(&"pet_sniff", ranks.sniff)
+
+
+## The pet whose perk a golden or rainbow buddy lends as well: the next in the line with another kind (-1: none).
+static func helper_of(slot: int) -> int:
+	var b := buddy_of(slot)
+	if b < 0 or stage_of(slot, b) < Stage.GOLDEN:
+		return -1
+	for v: Variant in Session.owned_of(slot).get("pets_on", []):
+		if perk_kind(int(v)) != perk_kind(b):
+			return int(v)
+	return -1
+
+
+## [pets met, golden ones, rainbow ones] in `slot`'s collection (the Pets tab).
+static func tally(slot: int) -> Vector3i:
+	var n := Vector3i.ZERO
+	for v in Followers.VARIANTS:
+		if Session.pets_of(slot).has(v):
+			var s := stage_of(slot, v)
+			n += Vector3i(1, int(s == Stage.GOLDEN), int(s == Stage.RAINBOW))
+	return n
 
 
 static func pull_reach(rank: int) -> float:
@@ -282,6 +314,11 @@ static func round_starts() -> void:
 
 ## Written every so often while playing (Achievements._process), and wherever the economy is.
 static func tick_save(delta: float) -> void:
+	if Session.economy_due:
+		_coins_since += delta
+		if _coins_since >= 2.0:
+			_coins_since = 0.0
+			Session.save_economy()
 	if not _dirty:
 		return
 	_since += delta
@@ -289,8 +326,13 @@ static func tick_save(delta: float) -> void:
 		flush()
 
 
+static var _coins_since := 0.0
+
+
 static func flush() -> void:
 	_since = 0.0
+	if Session.economy_due:
+		Session.save_economy()
 	if not _dirty:
 		return
 	_dirty = false
@@ -400,6 +442,8 @@ static func trick(which: int, u: float) -> Vector3:
 
 
 const TRICK_TIME := 0.8
+const CUDDLE_AFTER := 0.7   # seconds crouched still by a pet before it's cuddled...
+const CUDDLE_EACH := 0.9    # ...and between one heart and the next
 
 
 ## Tricks while its leader stands about: the next one's this long off (s), different for each pet.

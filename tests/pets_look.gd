@@ -20,6 +20,9 @@ func _ready() -> void:
 	Session.skip_intros = true
 	Session.settings = Session.DEFAULT_SETTINGS.duplicate()
 	Session.roster.assign([{slot = 0, device = -1, color = 0}])
+	for i in 3:  # (beside them, the outfits growing pets up gives)
+		Session.roster.append({slot = i + 1, device = 20 + i, color = i + 3})
+		Session.owned[i + 1] = {"hats": [], "trails": [], "trail": "", "pets": [], "pets_on": [], "costumes": [], "costume": ["keeper", "goldheart", "rainbowpal"][i]}
 	var line: Array = [22, 24, 27, 30, 36, 20]
 	var xp := {}
 	for i in 5:

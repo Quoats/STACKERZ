@@ -26,11 +26,23 @@ function hook() {
   const at = new WeakMap(); let last = '', now = null;
   before('linkProgram', p => { const k = JSON.stringify(of(p)); if (!seen.has(k)) { seen.set(k, window.__rec.length); window.__rec.push(k); } at.set(p, seen.get(k)); });
   window.__uses = {};  // (which ones each island and level draws with: its loading screen waits for those)
+  // (a light stand-in - tools/web_lean.js - must never be drawn with: the ones that are, and where)
+  window.__drawn = {}; window.__draws = 0; window.__with = 0; window.__stood = 0; let using = null;
+  const lean = new WeakSet(), stood = new WeakSet();
+  before('shaderSource', function (s, t) { if (window.__leanText === t) lean.add(s); });
+  before('attachShader', (p, s) => { if (lean.has(s) && !stood.has(p)) { stood.add(p); window.__stood++; } });
+  before('useProgram', p => { using = p; });
+  for (const n of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements'])
+    before(n, () => { window.__draws++; if (using && at.has(using)) window.__with++; if (using && stood.has(using)) window.__drawn[at.get(using)] = window.__stop || 'start'; });
   before('useProgram', p => { if (!p || !window.__stop) return;
     if (last !== window.__stop) { last = window.__stop; now = window.__uses[last] = window.__uses[last] || {}; } now[at.get(p)] = 1; });
   const get = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (t, o) { if (t === 'webgl2' && o) window.__ctx = JSON.stringify(o); return get.call(this, t, o); };
 }
+
+// (as the published page does, and which text came out changed)
+const LEAN = fs.readFileSync(path.join(__dirname, 'web_lean.js'), 'utf8') + `
+(() => { const f = window.__szLean; window.__szLean = t => { const u = f(t); window.__leanText = u !== t ? u : null; return u; }; })();`;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json' };
@@ -65,13 +77,14 @@ async function tour(set, port) {
       }
     });
     await send('Runtime.enable'); await send('Page.enable');
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: '(' + hook + ')()' });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: '(' + hook + ')();\n' + LEAN });
     await send('Page.navigate', { url: `http://127.0.0.1:${port}/index.html?set=${set}` });
     await send('Emulation.setFocusEmulationEnabled', { enabled: true });
     const from = Date.now();
     while (!done && Date.now() - from < LIMIT) await sleep(500);
-    const r = await send('Runtime.evaluate', { returnByValue: true, expression: '[window.__ctx, JSON.stringify(window.__ext), "[" + window.__rec.join(",") + "]", window.__early || 0, JSON.stringify(window.__uses)]' });
-    const [ctx, ext, progs, early, uses] = r.result.value;
+    const r = await send('Runtime.evaluate', { returnByValue: true, expression: '[window.__ctx, JSON.stringify(window.__ext), "[" + window.__rec.join(",") + "]", window.__early || 0, JSON.stringify(window.__uses), JSON.stringify(window.__drawn), window.__draws, window.__with, window.__stood]' });
+    const [ctx, ext, progs, early, uses, drawn, draws, known, stood] = r.result.value;
+    console.log(`${set}: ${draws} draws (${known} with a known shader), ${stood} light stand-ins made, drawn with: ${drawn}`);
     return { done, ctx: JSON.parse(ctx), ext: JSON.parse(ext), progs: JSON.parse(progs), early, uses: JSON.parse(uses) };
   } finally {
     spawnSync('taskkill', ['/PID', String(chrome.pid), '/T', '/F']);

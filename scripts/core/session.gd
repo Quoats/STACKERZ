@@ -1139,6 +1139,8 @@ func free_mouse() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and not OS.has_feature("web"):
 		free_mouse()  # (Alt+Tab, a click on another window)
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED] and economy_due:
+		save_economy()  # (a phone's tab may not come back)
 
 
 func _unstick_text_cursor(event: InputEvent) -> void:
@@ -1452,6 +1454,7 @@ func restore_own_economy() -> void:
 
 
 func save_economy() -> void:
+	economy_due = false
 	if not persist or host_stats != null or _own_economy != null:
 		return  # (tests; online guests play the host's game)
 	var cfg := ConfigFile.new()
@@ -1461,6 +1464,15 @@ func save_economy() -> void:
 	cfg.set_value("economy", "owned", owned)
 	if save_ok:
 		write_save(cfg)
+
+
+## The same within a couple of seconds (PetGrowth.tick_save; before a switch of save and on leaving, at once): for
+## coins picked up one after another - the whole save read and written again for each held a phone up.
+var economy_due := false
+
+
+func save_economy_soon() -> void:
+	economy_due = true
 
 
 ## A fresh run from the lobby: everyone starts with full lives.

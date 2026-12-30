@@ -176,7 +176,14 @@ static func reveal(batches: Array) -> bool:
 	_pace = 1 if now - _last_ms > SLOW_MS else mini(_pace * 2, MOST)
 	_last_ms = now
 	for i in mini(_pace, batches.size()):
-		for g: Variant in batches.pop_front():
+		var batch: Array = batches.pop_front()
+		if HitchLog.on:
+			var names := {}
+			for g: Variant in batch:
+				if is_instance_valid(g):
+					names["%s/%s" % [(g as Node).get_parent().name, (g as Node).name]] = true
+			HitchLog.note("shown " + " ".join(names.keys().slice(0, 4)))
+		for g: Variant in batch:
 			if is_instance_valid(g):
 				(g as Node3D).visible = true
 	return batches.is_empty()

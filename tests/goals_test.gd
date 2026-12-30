@@ -127,6 +127,18 @@ func _saved() -> void:
 	Goals._blank()
 	Goals.load_save()
 	check(Goals.state() == s and Goals.met == [4] and int(Goals.team[1][1]) == 7, "...and what's done is still there after loading it again (%s)" % str(Goals.state()))
+	var purse := Session.wallets
+	Session.wallets = {0: 7}  # (coins picked up one after another: written once, a moment later)
+	Session.save_economy_soon()
+	var cfg := ConfigFile.new()
+	Session.load_cfg(cfg, Session.save_path)
+	var early: Dictionary = cfg.get_value("economy", "wallets", {})
+	PetGrowth.tick_save(1.0)
+	PetGrowth.tick_save(1.1)
+	cfg = ConfigFile.new()
+	Session.load_cfg(cfg, Session.save_path)
+	check(int(early.get(0, 0)) != 7 and int(cfg.get_value("economy", "wallets", {}).get(0, 0)) == 7 and not Session.economy_due, "coins are saved within a couple of seconds")
+	Session.wallets = purse
 	DirAccess.remove_absolute("user://goals_test.cfg")
 	Session.persist = false
 	Session.save_path = keep
