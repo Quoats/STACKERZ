@@ -3016,3 +3016,11 @@ are saved in the progress file's "achievements" section.
 - The title screen in a browser shows a plain sky until its video plays, instead of loading real islands behind it.
 - Ctrl with the mouse wheel no longer zooms the web page by accident while you play.
 - The Christmas verse and blessings on the title screen no longer run into the buttons.
+
+## v138 notes
+- Pets grow up. Pets following you earn XP from what everyone playing does together: coins, enemies, chests, levels, bosses, kind acts and party games.
+- There are 50 levels and five stages: Baby, Kid at 10, Grown at 20, Golden at 35 and Rainbow at 50. Pets get bigger, learn a twirl and a somersault, then earn a gold coat and a moving rainbow coat.
+- Make one pet your buddy. It gets full XP, the others get a quarter each, and it helps you: flying pets pull in nearby coins, sea pets help you swim faster, and all the others sniff out secrets. Buddy help is off in party games, Race, Battle and Speedrun, and whenever players can hurt each other.
+- Treats give a pet of your choice extra XP. Find them in chests and secrets, or earn them from bosses, daily challenges, team goals and golden runaways. Nothing is for sale.
+- Freeing a pet you already have now gives that pet XP.
+- The Pets tab shows each pet's level, stage and XP bar, with Treat and Buddy buttons.
