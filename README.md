@@ -3051,3 +3051,9 @@ are saved in the progress file's "achievements" section.
 - Joining an island's props together takes less work too.
 - Islands look and play exactly the same as before, and phones, browsers and PCs still play together.
 - The browser version's download is about 7 MB bigger for it.
+
+## v141 notes
+
+- **Tab and Esc work the same way every time.** One press opens the little inventory or pause menu; holding opens the full one. The "Mini pause" setting that could switch this off by accident is gone, and if yours was off, it's fixed by itself.
+- **No more freeze as an island begins.** The island got its ground ready a second time just as play started, over a second on a slow phone. Now it's done once, behind the loading screen.
+- **Joining a friend's game shows the far islands again**, on the horizon and on the full map.

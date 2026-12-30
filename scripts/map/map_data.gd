@@ -751,6 +751,17 @@ func refresh_shape() -> void:
 		_sharp[node_cell(n)] = true
 
 
+## The same, but the corners already worked out stay if nothing they come from has changed since: whatever changes the
+## ground clears them itself (set_ground, set_height...), so only the nodes' cells are left to compare. (An island's
+## collision threw away what building its ground had just worked out: over a second on a phone, as play began.)
+func keep_shape() -> void:
+	var sharp := {}
+	for n in nodes:
+		sharp[node_cell(n)] = true
+	if _kstore.is_empty() or sharp != _sharp:
+		refresh_shape()
+
+
 ## Can this cell's corners round off with its neighbours'?
 func _rounds(x: int, z: int) -> bool:
 	return has_land(x, z) and shape_at(x, z) == SHAPE_AUTO and not _sharp.has(Vector2i(x, z))

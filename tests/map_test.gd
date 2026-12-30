@@ -51,6 +51,21 @@ func _bake_tests() -> void:
 		m = fresh.call(path)
 		var read: Array = parts.call(m)
 		check(found and read == live, "%s's ground, collision and shores made ahead are what's built live" % id)
+		m.keep_shape()
+		var kept: Array = []
+		for z in m.depth:
+			for x in m.width:
+				kept.append(m.corners(x, z))
+		var held := not m._kstore.is_empty()
+		m.refresh_shape()
+		var anew: Array = []
+		for z in m.depth:
+			for x in m.width:
+				anew.append(m.corners(x, z))
+		check(held and var_to_bytes(kept) == var_to_bytes(anew), "...and the corners its collision keeps are what working them out again gives")
+		m.nodes.append({"type": "house", "x": 3, "z": 3})
+		m.keep_shape()
+		check(m._sharp.has(m.node_cell(m.nodes[-1])), "...a place put on it since: worked out again")
 		m = fresh.call(path)
 		m.heights[m.heights.size() / 2][m.width / 2] += 1
 		check(not IslandBake.ground(m, MapBuilder.whole_key_of(m, [true, MapBuilder.SHORES])), "...and an island changed since is built live")

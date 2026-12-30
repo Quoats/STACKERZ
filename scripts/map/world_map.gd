@@ -300,6 +300,8 @@ func _ready() -> void:
 	else:
 		_start_opening()  # (online nothing ticks until every machine has loaded: at once, the same tick everywhere)
 	Music.play(Music.island_track(map.theme), 1.0)
+	if collide == null:  # (still behind the loading screen, before anyone's round starts: not in its first tick)
+		collide = MapCollide.new(self, null, true)
 	Net.mark("map built")
 	var read := Preload.world(Session.map_path)  # (every stage it leads to, read ahead: still behind the loading screen)
 	Net.mark("%d stages read ahead" % read)

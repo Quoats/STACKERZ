@@ -52,7 +52,7 @@ func _init(p_map: Node, p_blocks: MapBlocks, p_terrain: bool) -> void:
 	terrain = p_terrain
 	if terrain:
 		var md: MapData = map.map
-		md.refresh_shape()
+		md.keep_shape()
 		_relief = md.has_relief()
 		_can_cling = _relief and map.game == null
 		_clings = _can_cling and bool(Session.rule("anti_grav"))
