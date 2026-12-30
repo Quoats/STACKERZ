@@ -3068,3 +3068,8 @@ are saved in the progress file's "achievements" section.
 - **Your card shows off your best pets**: the ones you've grown to gold or rainbow come first, in their coats.
 - **Smoother houses and shop.** The Item House, Lucky Slots and the 1-UP House only redraw what moves, ease in as they open, and chests and cards lift smoothly under your cursor. The shop only works out the rows you can see.
 - **The button hints keep clear of the player cards' team colours**, as do the little compasses in splitscreen.
+
+## v143 notes
+
+- **Pets follow you into boss arenas.** When a fight started, the arena's walls shut your pets out and they piled up against them. Now they walk straight through after you, in and out, on the islands and in 3D levels. The walls still hold players and bosses.
+- **Islands load faster in the browser.** Each island's trees, rocks, fences and flowers are put together with much less work, and more of it is done before you download the game. Wild West gains the most. The islands look just the same.
