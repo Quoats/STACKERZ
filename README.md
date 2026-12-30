@@ -3030,3 +3030,13 @@ are saved in the progress file's "achievements" section.
 - Freeing a pet you already have now gives that pet XP.
 - The Pets tab shows each pet's level, stage and XP bar, with Treat and Buddy buttons.
 - The player cards, the top bars and the menus are sharp at every window size: no more blurry letters and icons.
+
+## v139 notes
+
+- 3D loads far quicker in every browser, phones most of all: the engine built a heavy version of every 3D material that nothing was ever drawn with, and now that one's built light. On a slowed-down phone the longest freeze went from 8.7 s to 1.9 s, and it plays almost twice as fast.
+- Cuddles: crouch still by your pets and the nearest one hops for joy, hearts and all.
+- A Golden or Rainbow buddy lends you a second perk, from the next pet in line with a different one.
+- Three outfits to earn by growing pets up: Pet Keeper (level 10), Heart of Gold (level 35), Rainbow Friend (level 50).
+- The Pets tab counts the pets you've met, and how many are Golden or Rainbow.
+- The first round starts sooner: the HUD's pictures come ready painted.
+- Picking up coins on an island no longer writes the whole save each time.
