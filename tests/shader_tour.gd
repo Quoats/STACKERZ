@@ -20,6 +20,8 @@ func _ready() -> void:
 	Session.persist = false
 	Session.skip_intros = true
 	Session.settings = Session.DEFAULT_SETTINGS.duplicate()
+	if Session.phone_web():  # (record_shaders.js --phone)
+		Session.settings.merge(Session.PHONE_DEFAULTS, true)
 	var which := int(str(JavaScriptBridge.eval("(new URLSearchParams(location.search)).get('set') || '0'", true)))
 	var stops: Array[String] = []
 	for m in ["world_1", "world_2", "world_3", "dragon_roost", "wild_west", "pirate_cove", "sunscorch_desert", "planet_zorb"]:

@@ -139,7 +139,8 @@ static func step(holder: Node3D) -> bool:
 
 ## A phone's warming stops after this long, the rest of the scene coming into view a few looks a frame during play:
 ## a long loading screen of it (minutes, on an iPhone: Safari builds shaders slowly) was worse than a few stutters.
-const PHONE_MS := 6000
+## (6 seconds till the never-drawn ones were left out - tools/web_lean.js: this gets as far as those did.)
+const PHONE_MS := 4500
 
 
 ## A phone warms lighter: only what the player's camera sees, as it sees it (far things as their sprites), with

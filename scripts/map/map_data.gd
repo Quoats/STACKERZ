@@ -138,9 +138,9 @@ func load_dict(d: Dictionary) -> void:
 		relief.resize((width + 1) * (depth + 1))
 		relief.fill(0.0)
 		for z in mini(depth + 1, r_rows.size()):
-			var vals := str(r_rows[z]).split(" ", false)
+			var vals := str(r_rows[z]).split_floats(" ", false)  # (whole numbers: read by the engine, many times quicker)
 			for x in mini(width + 1, vals.size()):
-				relief[z * (width + 1) + x] = int(vals[x]) / RELIEF_UNITS
+				relief[z * (width + 1) + x] = vals[x] / RELIEF_UNITS
 	nodes = (d.get("nodes", []) as Array).duplicate(true)
 	paths = (d.get("paths", []) as Array).duplicate(true)
 	props = (d.get("props", []) as Array).duplicate(true)

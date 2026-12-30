@@ -9,6 +9,7 @@ const fs = require('fs'), os = require('os'), path = require('path'), http = req
 const ROOT = path.dirname(__dirname), WEB = path.join(ROOT, '..', 'dist', 'web_bench'), OUT = path.join(__dirname, 'web_shaders.json');
 const CHROME = process.env.CHROME || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const SETS = 4, LIMIT = 540000;
+const PHONE = process.argv.includes('--phone');  // (as a phone, nothing written: just that none of the light stand-ins is drawn with)
 
 // In the page, before anything else: each different program linked, with all that decides what's built.
 function hook() {
@@ -78,6 +79,11 @@ async function tour(set, port) {
     });
     await send('Runtime.enable'); await send('Page.enable');
     await send('Page.addScriptToEvaluateOnNewDocument', { source: '(' + hook + ')();\n' + LEAN });
+    if (PHONE) {
+      await send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36' });
+      await send('Emulation.setDeviceMetricsOverride', { width: 915, height: 412, deviceScaleFactor: 2.625, mobile: true });
+      await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    }
     await send('Page.navigate', { url: `http://127.0.0.1:${port}/index.html?set=${set}` });
     await send('Emulation.setFocusEmulationEnabled', { enabled: true });
     const from = Date.now();
@@ -96,6 +102,7 @@ async function tour(set, port) {
   const port = server.address().port, got = [];
   for (let i = 0; i < SETS; i += 2) got.push(...await Promise.all([i, i + 1].map(s => tour(s, port))));
   server.close();
+  if (PHONE) { console.log(got.every(g => g.done) ? 'phone tours done' : 'NOT every phone tour finished'); process.exit(got.every(g => g.done) ? 0 : 1); }
   const where = new Map(), lines = new Map(), progs = [], seen = new Set();
   const pack = t => t.split('\n').map(l => { if (!lines.has(l)) lines.set(l, lines.size); return lines.get(l); });
   const first = new Set(got.flatMap(g => g.progs.slice(0, g.early).map(p => JSON.stringify(p))));  // (the engine's start, the title, the lobby)
