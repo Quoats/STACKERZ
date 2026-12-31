@@ -129,8 +129,9 @@ static func step(holder: Node3D) -> bool:
 	if holder == null or not is_instance_valid(holder):
 		return true
 	var batches: Array = holder.get_meta(&"batches", [])
-	if phone() and Time.get_ticks_msec() - int(holder.get_meta(&"started", 0)) > PHONE_MS and not batches.is_empty():
+	if phone() and Time.get_ticks_msec() - int(holder.get_meta(&"started", 0)) > phone_ms() and not batches.is_empty():
 		var tail := Tail.new()  # (the rest come into view while playing, a few a frame, not all at once)
+		tail.name = "ShaderTail"
 		tail.batches = batches.duplicate()
 		holder.get_parent().add_child(tail)
 		batches.clear()
@@ -141,6 +142,12 @@ static func step(holder: Node3D) -> bool:
 ## a long loading screen of it (minutes, on an iPhone: Safari builds shaders slowly) was worse than a few stutters.
 ## (6 seconds till the never-drawn ones were left out - tools/web_lean.js: this gets as far as those did.)
 const PHONE_MS := 4500
+
+
+## ...and with an island's film about to cover the first seconds (ArrivalMovie), it's all left for behind that. Not
+## online: there everyone's game waits on a phone that's busy.
+static func phone_ms() -> int:
+	return 0 if Net.lockstep == null and ArrivalMovie.ready_for(Session.map_path) else PHONE_MS
 
 
 ## A phone warms lighter: only what the player's camera sees, as it sees it (far things as their sprites), with

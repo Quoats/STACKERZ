@@ -104,8 +104,13 @@ const STEP_CLIMB := 7.0     # a step up is climbed this fast (units a second), n
 const PLAYER_R := 0.3       # a player's body, for pushing (MapPlayer's capsule)
 
 
+const FAR_FLAT := 45.0    # further than this from the camera (flat), a foe's picture is turned to it...
+const FAR_EVERY := 4      # ...one frame in this many
+
+
 class Foe:
 	var type := ""
+	var far_off := false     # (present: FAR_FLAT)
 	var ai := AI.WALK
 	var key := ""             # (a boss: stays beaten)
 	var at := Vector3.ZERO    # feet
@@ -777,13 +782,18 @@ func present(delta := 1.0 / 60.0) -> void:
 	var cam: Camera3D = vp.get_camera_3d() if vp != null else null
 	if cam == null:
 		return
+	var turn := Engine.get_process_frames()
 	for f in foes:
 		var n := f.node
+		turn += 1
 		if not is_instance_valid(n) or not n.visible:
 			continue
+		if turn % FAR_EVERY != 0 and f.far_off:
+			continue  # (a speck in the distance: turned to the camera a few frames in turn)
 		var to := MapSplit.near_camera(cam, n.global_position).global_position - n.global_position
 		_tier(n, Styles.ink("enemies") and not Styles.pixel_far(to.length()))
 		var flat := Vector2(to.x, to.z).length()
+		f.far_off = flat > FAR_FLAT
 		var down := clampf(atan2(to.y, maxf(flat, 0.001)), 0.0, deg_to_rad(85.0))  # how far the camera looks down at it
 		var lean := down * LEAN
 		var stretch := minf(1.0 / maxf(cos(down - lean), 0.01), MAX_STRETCH)

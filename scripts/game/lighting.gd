@@ -374,6 +374,7 @@ static func vignette_layer(strength: float) -> CanvasLayer:
 		_vignette = Shader.new()
 		_vignette.code = VIGNETTE
 	var layer := CanvasLayer.new()
+	layer.name = "Vignette"
 	layer.layer = 8  # over the stage and its front particles, under the HUD (10)
 	var rect := ColorRect.new()
 	rect.set_anchors_preset(Control.PRESET_FULL_RECT)

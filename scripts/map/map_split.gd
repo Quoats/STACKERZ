@@ -69,7 +69,7 @@ static func windows(people: Array[MapPlayer]) -> Array:
 ## zooming never moves it.
 func _zoom_of(key: int, dt: float) -> float:
 	var want := StageCamera.extra_zoom(key)
-	var z := lerpf(float(_zk.get(key, want)), want, 1.0 - exp(-3.0 * dt))
+	var z := lerpf(float(_zk.get(key, want)), want, 1.0 - exp(-StageCamera.zoom_rate() * dt))
 	_zk[key] = z
 	return z
 

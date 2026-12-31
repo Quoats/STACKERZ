@@ -1071,10 +1071,15 @@ const ISLES_WARM_USEC := 1500
 
 func _process(delta: float) -> void:
 	_portal_present(delta)
+	if ArrivalMovie.on():
+		ArrivalMovie.step(_opening_wait or _opening_t > 0.35 or Loading.busy(), get_node_or_null("ShaderTail") == null)
 	if visitors != null and _opening_t <= 0.0 and not _opening_wait and not Loading.busy():
 		visitors.present(delta)
 	if not _isles_warm and _opening_t <= 0.0 and not _leaving:
-		_isles_warm = MapScreen.warm(ISLES_WARM_USEC)
+		if not Session.phone_web():
+			_isles_warm = MapScreen.warm(ISLES_WARM_USEC)
+		elif Engine.get_process_frames() % 3 == 0:  # (a phone has no time to spare each frame: a row now and then)
+			_isles_warm = MapScreen.warm(0)
 	_area_title(delta)
 	_place_hints()
 	if compass != null and camera != null:  # (an island's compass: not in a level's part, a party game, a cinematic, nor over a menu)
@@ -1403,6 +1408,7 @@ func _lockstep_ready() -> bool:
 
 
 func _exit_tree() -> void:
+	ArrivalMovie.stop()
 	Styles.swap_eyes = PackedVector3Array()
 	UiDodge.more.clear()
 	UiDodge.calm = Vector2.INF
@@ -2703,8 +2709,7 @@ func _start_opening() -> void:
 		return
 	if _start_unlock():
 		return
-	if Session.map_test or Session.skip_intros or Session.seen_maps.has("opening") or not Session.stats.is_empty() \
-			or Session.map_path != "res://maps/world_1.json":
+	if Session.map_test or Session.skip_intros or not ArrivalMovie.first_look():
 		return
 	Session.seen_maps["opening"] = true
 	Session.save_progress()
@@ -2727,14 +2732,38 @@ func _start_arrival() -> void:
 	_arrival = true
 	Session.seen_maps["opening"] = true
 	_opening_t = OPENING_TIME
-	var w := Session.world_number_of_map(str(map.path))
-	var town := ""
-	var areas: Variant = map.extra.get("areas")
-	if areas is Array and not (areas as Array).is_empty():
-		town = str((areas as Array)[0][0])
-	hud.boss_intro(map.name if town == "" else "%s  -  %s" % [map.name, town], "World %d" % w if w > 0 else "", OPENING_TIME - 0.3)
+	var banner := _arrival_banner()
+	hud.boss_intro(banner[0], banner[1], OPENING_TIME - 0.3)
 	Sfx.play(&"secret")
 	_update_camera(0.0, true)
+
+
+## The banner of the opening about to play here (Loading starts a phone's film of it as the loading screen lifts:
+## ArrivalMovie); [] when there's none.
+func opening_banner() -> Array:
+	if in_section() or game != null or Session.map_test or Session.skip_intros or not _pop_pending.is_empty() or not _unlock.is_empty():
+		return []
+	if _cine_pending or _arrival:
+		return _arrival_banner()
+	if _opening_t > 0.0 or (_fresh.is_empty() and ArrivalMovie.first_look()):
+		return [Session.world_name(0), "World 1"]
+	return []
+
+
+func _arrival_banner() -> Array:
+	var w := Session.world_number_of_map(str(map.path))
+	var areas: Variant = map.extra.get("areas")
+	var town := str((areas as Array)[0][0]) if areas is Array and not (areas as Array).is_empty() else ""
+	return [map.name if town == "" else "%s  -  %s" % [map.name, town], "World %d" % w if w > 0 else ""]
+
+
+## A phone's own opening shot (under the film, or without one): from a little way off, gliding in behind everyone.
+## The view over the whole island is more than a phone draws smoothly.
+static var phone_opening := -1
+
+
+static func _short_opening() -> bool:
+	return Session.phone_web() if phone_opening < 0 else phone_opening == 1
 
 
 ## The fast travel the full map asks for (MapScreen, through Net's travel event online so it starts on the same tick
@@ -2746,6 +2775,7 @@ func map_travel(to: String) -> void:
 	if w < 0 or not open_worlds().has(w):
 		return
 	_beam_world = to
+	ArrivalMovie.fetch(to)
 	Achievements.add("travels")
 	hud.flash("Off to %s!" % str(Session.WORLDS[w].name), 1.4, null, Color.GOLD)
 	_beam = Beam.UP
@@ -3076,7 +3106,7 @@ func _update_camera(dt: float, snap: bool) -> void:
 	# (the camera zoom setting; it steps aside while a cinematic plays - the opening, a fast-travel
 	# beam - so the shot frames what it's meant to, and eases back in after)
 	var want_k := 1.0 if _opening_t > 0.0 or _beam != Beam.NONE else StageCamera.extra_zoom()
-	_zoom_k = want_k if snap else lerpf(_zoom_k, want_k, 1.0 - DetMath.exp(-3.0 * dt))
+	_zoom_k = want_k if snap else lerpf(_zoom_k, want_k, 1.0 - DetMath.exp(-StageCamera.zoom_rate() * dt))
 	var d := _cam_dist / _zoom_k * HitchLog.far
 	var yaw := cam_yaw
 	var show_view: Array = _unlock_view(float(_unlock.len) - _opening_t, dt) if not _unlock.is_empty() and _opening_t > 0.0 else []
@@ -3084,6 +3114,10 @@ func _update_camera(dt: float, snap: bool) -> void:
 		at = show_view[0]
 		d = show_view[1]
 		yaw = show_view[2]
+	elif _opening_t > 0.0 and _short_opening():
+		var in_ := 0.0 if ArrivalMovie.on() else 1.0 - smoothstep(0.0, 1.0, clampf((1.0 - _opening_t / OPENING_TIME) / 0.8, 0.0, 1.0))
+		d = _cam_dist * (1.0 + 0.7 * in_)
+		yaw = cam_yaw + in_ * 0.55
 	elif _opening_t > 0.0 and _arrival:
 		# an island's arrival: high over the sea, circling the whole island (its mountains, its woods), then gliding
 		# in low over the land and settling behind everyone on the spawn platform
@@ -3111,6 +3145,8 @@ func _update_camera(dt: float, snap: bool) -> void:
 	var look_up := 0.0
 	if not show_view.is_empty():
 		pitch = show_view[3]
+	elif _opening_t > 0.0 and _short_opening():
+		pass
 	elif _opening_t > 0.0 and _arrival:  # (looking down on the whole island, then tipping to the usual view)
 		var u2 := clampf(1.0 - _opening_t / OPENING_TIME, 0.0, 1.0)
 		var s2 := smoothstep(0.0, 1.0, clampf((u2 - 0.42) / 0.5, 0.0, 1.0))
@@ -3122,7 +3158,7 @@ func _update_camera(dt: float, snap: bool) -> void:
 	_cam_up = Vector3.UP if snap or game != null or _opening_t > 0.0 or _beam != Beam.NONE else view_up(framed, _cam_up, dt)
 	var stand := MapPlayer.frame_of(_cam_up)  # (on a steep face the view turns with them: the face is its flat ground)
 	var cam_at := at + stand * (Basis(Vector3.UP, yaw) * (Vector3(0, DetMath.sin(pitch), DetMath.cos(pitch)) * d))
-	if (_opening_t <= 0.0 or not show_view.is_empty()) and (game == null or game.open):  # (over hills and cliffs, the group never behind the ground)
+	if (_opening_t <= 0.0 or not show_view.is_empty() or _short_opening()) and (game == null or game.open):  # (over hills and cliffs, the group never behind the ground)
 		cam_at = _clear_of_ground(at + _cam_up * 0.5, cam_at, _cam_up)
 	camera.global_position = cam_at
 	camera.look_at(at + _cam_up * (0.5 + look_up), _cam_up)

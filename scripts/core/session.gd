@@ -807,6 +807,8 @@ func _display_tick(dt: float) -> void:
 	var mode := str(settings.get("render_scale", "res_auto"))
 	if RES_SCALES.has(mode):
 		_set_res(RES_SCALES[mode])
+		if phone_web():  # (the sharp picture kept, whatever: a phone too slow for it gets the steady 30, below)
+			_steady_phone(dt)
 		return
 	if not phone_web():
 		# (a PC, and a computer's browser too: always sharp. Lowering it there looked much worse
@@ -875,7 +877,7 @@ func _phone_cap(fps: float) -> bool:
 		_capped_secs = 0
 		_slow_secs = 0
 		return false
-	if fps < 50.0 and _res_scale <= 0.55:
+	if fps < 50.0 and (_res_scale <= 0.55 or RES_SCALES.has(str(settings.get("render_scale", "res_auto")))):
 		_slow_secs += 1
 		if _slow_secs >= 3:
 			Engine.max_fps = PHONE_CAP_FPS
@@ -885,6 +887,21 @@ func _phone_cap(fps: float) -> bool:
 	else:
 		_slow_secs = 0
 	return false
+
+
+## Once a second, a scene's first few aside (it's still loading and building its shaders): too slow for 60?
+func _steady_phone(dt: float) -> void:
+	var scene := get_tree().current_scene
+	var sid := scene.get_instance_id() if scene != null else 0
+	if sid != _scene_id or Loading.busy() or ArrivalMovie.on() or (scene != null and scene.has_node(^"ShaderTail")):
+		_scene_id = sid
+		_calm_until = Time.get_ticks_msec() + 3000
+	_perf_t += dt
+	if _perf_t < 1.0:
+		return
+	_perf_t = 0.0
+	if Time.get_ticks_msec() >= _calm_until:
+		_phone_cap(Engine.get_frames_per_second())
 
 
 func _set_res(v: float) -> void:
@@ -2648,6 +2665,18 @@ func zoom_of(slot := -1) -> float:
 	if slot >= 0:
 		v = (settings.get("cam_zoom_by", {}) as Dictionary).get(str(slot), v)
 	return clampf(float(v), -1.0, 1.0)
+
+
+## The same while it's still being pinched (TouchPad): shown at once, saved when the fingers lift (set_zoom).
+func zoom_live(slot: int, v: float) -> void:
+	var by: Dictionary = settings.get("cam_zoom_by", {})
+	if not by.has(str(slot)):
+		by = by.duplicate()
+		for e in roster:
+			by[str(int(e.slot))] = zoom_of(int(e.slot))
+	by[str(slot)] = v
+	settings["cam_zoom_by"] = by
+	settings["cam_zoom"] = v
 
 
 ## Sets `slot`'s zoom (-1: just the shared one). The shared one follows the last change made here, and everyone

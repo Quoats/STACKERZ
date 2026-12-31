@@ -36,12 +36,24 @@ func _ready() -> void:
 	r.material = m
 	_mat = m
 	add_child(r)
+	if Session.phone_web():
+		_by_page = _tell_page(0.0)
+		r.visible = not _by_page
 
 
 var _mat: ShaderMaterial
+var _by_page := false  # a phone: the page puts the colours in as it copies the finished frame over, a pass and a whole
+                       # copy of the screen less (tools/web_lean.js)
+
+
+func _tell_page(see_through: float) -> bool:
+	var ok: Variant = JavaScriptBridge.eval("window.__szGrade ? __szGrade(%f, %f) : 0" % [SATURATION, see_through], true)
+	return ok != null and int(ok) == 1
 
 
 ## The browser title's video under the canvas: the frame's own alpha goes through (else always opaque).
 func set_see_through(on: bool) -> void:
+	if _by_page:
+		_tell_page(1.0 if on else 0.0)
 	if _mat != null:
 		_mat.set_shader_parameter("see_through", 1.0 if on else 0.0)

@@ -6,6 +6,7 @@ class_name TouchPad extends CanvasLayer
 ##   playing ... a floating stick on the left (it starts where your thumb lands); on the right Jump (big),
 ##               Run, Spin, Grab, Roll (LT) and Pound (RT); Pause top right, Items beside it on the islands.
 ##               On the islands and in 3D, a drag anywhere else on the right turns the camera (the right stick).
+##               Two fingers there pinch the picture bigger or smaller: that player's camera zoom.
 ##   menus ..... A (choose), B (back), Start, the tab buttons (LB / RB) and a small D-pad; rows can be tapped too.
 ## Settings: touch_controls (auto: on a phone, or once the screen is touched / on / off), touch_size, touch_alpha.
 ## Each control has a Control under it that stops the click the browser makes out of the tap, so a press on a
@@ -162,7 +163,10 @@ func _process(_dt: float) -> void:
 		mode = want
 		_lay_out(view)
 	visible = mode != Mode.HIDDEN and not InputHub.map_open  # (the full map has its own buttons, and takes the drags)
-	_canvas.queue_redraw()
+	var look := _look()
+	if look != _drawn:  # (its rings and words are ~50 shapes to build: only when one changes, not every frame)
+		_drawn = look
+		_canvas.queue_redraw()
 	var fade := 0.0 if mode != Mode.HIDDEN else 1.0  # (a pad's button hints: not what a phone player has)
 	for n in get_tree().get_nodes_in_group(&"pad_hints"):
 		(n as CanvasItem).modulate.a = fade
@@ -350,8 +354,91 @@ func _input(event: InputEvent) -> void:
 			_pad_used = true
 
 
+## Two fingers off the buttons: the picture's zoomed by how far apart they go, as photos are (_pinch_with).
+const PINCH_MS := 180        # ...a finger on each side of the screen: only when they land together, and
+const PINCH_NEAR := 0.5      # this close (screen heights), or both well away from
+							 # the stick's place - else it's the stick and the camera, a thumb each
+const PINCH_CLEAR := 2.2     # (that far from it: stick radii)
+
+var _pinch := {}             # {a, b: the fingers, from: how far apart they were, k: the zoom then, v: now}
+
+
+static func pinching() -> bool:
+	return instance != null and not instance._pinch.is_empty()
+
+
+## The finger that makes a pinch with a new one at `at` (-1: none does).
+func _pinch_with(at: Vector2, kind: String) -> int:
+	if not _pinch.is_empty() or _player_slot() < 0:
+		return -1
+	for i: int in _fingers:
+		var f: Dictionary = _fingers[i]
+		if not str(f.kind) in ["stick", "cam"]:
+			continue
+		var near: bool = at.distance_to(f.at) < PINCH_NEAR * DisplayLayout.viewport_size(_canvas).y
+		if f.kind == kind and (kind == "cam" or near) or ((near or _clear_of_stick(at, f.at))
+				and Time.get_ticks_msec() - int(f.ms) < PINCH_MS):
+			return i
+	return -1
+
+
+func _clear_of_stick(a: Vector2, b: Vector2) -> bool:
+	var r := _stick_r() * PINCH_CLEAR
+	return a.distance_to(_stick_home) > r and b.distance_to(_stick_home) > r
+
+
+func _start_pinch(a: int, b: int, at: Vector2) -> void:
+	var from: Vector2 = _fingers[a].at
+	_release(a)  # (the stick or the camera lets go)
+	for i in [a, b]:
+		_fingers[i] = {"kind": "pinch", "at": from if i == a else at}
+	_pinch = {"a": a, "b": b, "from": maxf(from.distance_to(at), 40.0), "k": StageCamera.extra_zoom(_player_slot()), "v": NAN}
+
+
+func _drag_pinch() -> void:
+	var slot := _player_slot()
+	if slot < 0:
+		return
+	var apart: float = maxf((_fingers[_pinch.a].at as Vector2).distance_to(_fingers[_pinch.b].at), 40.0)
+	var v := StageCamera.setting_for(float(_pinch.k) * apart / float(_pinch.from))
+	if absf(v) < 0.04:
+		v = 0.0  # (easy to get back to exactly none)
+	if is_equal_approx(v, float(_pinch.v)):
+		return
+	_pinch.v = v
+	Session.zoom_live(slot, v)
+	StageCamera._zoom_note(self, v, slot)
+
+
+func _end_pinch() -> void:
+	if _pinch.is_empty():
+		return
+	var v := float(_pinch.v)
+	for i: int in [_pinch.a, _pinch.b]:  # (the finger still down does nothing more till it's lifted)
+		if _fingers.has(i):
+			_fingers[i] = {"kind": "tap"}
+	_pinch = {}
+	if not is_nan(v) and _player_slot() >= 0:
+		Session.set_zoom(_player_slot(), snappedf(v, 0.01))  # (kept)
+
+
+## The touch player's slot in the scene being played (-1: none).
+var test_slot := -1
+
+
+func _player_slot() -> int:
+	if test_slot >= 0:
+		return test_slot
+	var p := _my_player() if mode == Mode.PLAY else null
+	return int(p.get("slot")) if p != null else -1
+
+
 func _press(index: int, at: Vector2) -> void:
 	if mode == Mode.HIDDEN:
+		return
+	if ArrivalMovie.on():  # (the film's over the buttons: a tap anywhere is Jump, which skips it)
+		_fingers[index] = {"kind": "button", "id": JOY_BUTTON_A, "from": at}
+		_set_button(JOY_BUTTON_A, true)
 		return
 	for b in _buttons:
 		if at.distance_to(b.at) <= float(b.r) * 1.15:  # (a little over the drawn edge: thumbs are blunt)
@@ -363,15 +450,20 @@ func _press(index: int, at: Vector2) -> void:
 			_set_button(int(b.id), true)
 			_vibrate()
 			return
-	if _stick_zone.has_point(at):
-		_fingers[index] = {"kind": "stick"}
+	var kind := "stick" if _stick_zone.has_point(at) else ("cam" if _cam_zone.has_point(at) else "")
+	var other := _pinch_with(at, kind) if kind != "" else -1
+	if other >= 0:
+		_start_pinch(other, index, at)
+		return
+	if kind == "stick":
+		_fingers[index] = {"kind": "stick", "at": at, "ms": Time.get_ticks_msec()}
 		var k := DisplayLayout.viewport_size(_canvas).y / 1080.0 * size_k()
 		var sr := STICK_R * k
 		_stick_at = Vector2(maxf(at.x, sr * 0.6), at.y)
 		_stick_knob = Vector2.ZERO
 		_stick_axes()
-	elif _cam_zone.has_point(at) and InputHub.in_map:
-		_fingers[index] = {"kind": "cam"}
+	elif kind == "cam":
+		_fingers[index] = {"kind": "cam", "at": at, "ms": Time.get_ticks_msec()}
 		_cam_from = at
 
 
@@ -379,14 +471,18 @@ func _drag(index: int, at: Vector2) -> void:
 	var f: Variant = _fingers.get(index)
 	if f == null:
 		return
+	if f.has("at"):
+		f.at = at
 	match str(f.kind):
+		"pinch":
+			_drag_pinch()
 		"stick":
 			var sr := _stick_r()
 			_stick_knob = (at - _stick_at).limit_length(sr)
 			if (at - _stick_at).length() > sr * 1.6:  # (the base follows a thumb that wanders far off)
 				_stick_at = at - (at - _stick_at).normalized() * sr
 			_stick_axes()
-		"cam":
+		"cam" when InputHub.in_map:
 			var v := ((at - _cam_from) / (CAM_R * DisplayLayout.viewport_size(_canvas).y / 1080.0)).limit_length(1.0)
 			_axes[JOY_AXIS_RIGHT_X] = v.x
 			_axes[JOY_AXIS_RIGHT_Y] = v.y
@@ -414,6 +510,8 @@ func _release(index: int) -> void:
 		return
 	_fingers.erase(index)
 	match str(f.kind):
+		"pinch":
+			_end_pinch()
 		"stick":
 			_stick_knob = Vector2.ZERO
 			_stick_at = _stick_home
@@ -493,6 +591,21 @@ func _vibrate() -> void:
 
 
 # --- drawing ------------------------------------------------------------------------------------------------
+
+## Everything the pad's picture depends on (_draw_pad): the same as last time, and it isn't drawn again.
+var _drawn: Array = []
+
+
+func _look() -> Array:
+	var out: Array = [mode, float(Session.settings.get("touch_alpha", 0.5)), _canvas.size]
+	if mode == Mode.HIDDEN:
+		return out
+	if mode == Mode.PLAY:
+		out.append_array([_stick_r(), _stick_at, _stick_knob, _fingers.values().any(func(f: Dictionary) -> bool: return f.kind == "stick")])
+	for b in _buttons:
+		out.append_array([b.at, b.r, _is_down(int(b.id)), _live_label(str(b.label))])
+	return out
+
 
 func _draw_pad() -> void:
 	if mode == Mode.HIDDEN:

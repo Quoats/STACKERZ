@@ -301,6 +301,12 @@ var _pgrid := {}  # Vector2i square -> the players' indices in it, this tick
 func _near(at: Vector3, r: float) -> Array[MapPlayer]:
 	var out: Array[MapPlayer] = []
 	var rr := r + NEAR_SLACK
+	if world.players.size() <= 4:  # (a few players: asking each is quicker than looking in the squares)
+		for p: MapPlayer in world.players:
+			var pp := p.global_position
+			if absf(pp.x - at.x) <= rr and absf(pp.z - at.z) <= rr:
+				out.append(p)
+		return out
 	var idx: Array = []
 	for cz in range(floori((at.z - rr) / NEAR_CELL), floori((at.z + rr) / NEAR_CELL) + 1):
 		for cx in range(floori((at.x - rr) / NEAR_CELL), floori((at.x + rr) / NEAR_CELL) + 1):

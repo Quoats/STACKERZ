@@ -73,9 +73,11 @@ def export(preset, exe):
     out = (p.stdout + p.stderr).splitlines()
     problems = [l for l in out if re.search(r"ERROR|No export template|SCRIPT ERROR", l)]
     ok = p.returncode == 0 and os.path.exists(exe) and os.path.getmtime(exe) > before
-    video = os.path.join(ROOT, "assets", "video", "title.mp4")
-    if ok and preset == "Web" and os.path.exists(video):  # (the title's backdrop: the page plays it, under the game)
-        shutil.copy2(video, os.path.join(os.path.dirname(exe), "title.mp4"))
+    video = os.path.join(ROOT, "assets", "video")
+    if ok and preset == "Web":  # (the title's backdrop and a phone's island arrivals: the page plays them)
+        for f in os.listdir(video):
+            if f.endswith(".mp4"):
+                shutil.copy2(os.path.join(video, f), os.path.join(os.path.dirname(exe), f))
     return ok, problems if problems or ok else out[-20:]
 
 

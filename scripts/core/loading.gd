@@ -106,6 +106,8 @@ func go(path: String) -> void:
 		return
 	_path = path
 	build_ahead("")
+	if path.ends_with("map.tscn") and (Session.map_arrive.ends_with("#cine") or Session.map_arrive == "" and ArrivalMovie.first_look()):
+		ArrivalMovie.fetch(Session.map_path)
 	HitchLog.note("loading " + path.get_file())
 	if OS.has_feature("web"):  # (a browser: the last scene's sprite sheets let go, not kept for later - a phone's
 		Art._frames.clear()     # video memory filled up with every stage's sheets: "WebGL context lost")
@@ -171,6 +173,8 @@ func _process(delta: float) -> void:
 			if _frames >= HOLD_FRAMES and not _told:
 				_told = _loaded_once()
 			if _frames >= HOLD_FRAMES and not Net.waiting_to_start():
+				if not _film_up():
+					return
 				_phase = 4
 				_fade = 0.0
 			elif _frames > HOLD_FRAMES + 20:
@@ -183,6 +187,8 @@ func _process(delta: float) -> void:
 				_phase = 0
 				if _path.get_file() in ["lobby.tscn", "title.tscn"]:
 					build_ahead(Session.map_path)
+					if _path.ends_with("lobby.tscn"):
+						ArrivalMovie.fetch(Session.map_path)
 				HitchLog.note("screen off")
 				HitchLog.mark("loading screen off")
 
@@ -220,6 +226,18 @@ func _shaders_coming() -> bool:
 		return false
 	var left: Variant = JavaScriptBridge.eval("__szLeft()" if _held_3d else "__szMore()", true)
 	return left != null and int(left) > 0
+
+
+## A phone, arriving on an island: its film starts before the loading screen goes, so nothing shows in between
+## (ArrivalMovie). True once it's playing, or there's none.
+func _film_up() -> bool:
+	if ArrivalMovie.on():
+		return ArrivalMovie.state() != 3
+	var scene := get_tree().current_scene
+	if not ArrivalMovie.ready_for(Session.map_path) or scene == null or not scene.has_method(&"opening_banner"):
+		return true
+	var banner: Array = scene.call(&"opening_banner")
+	return banner.is_empty() or not ArrivalMovie.play(Session.map_path, banner, get_viewport().get_visible_rect().size)
 
 
 ## Online: this machine's round is in and drawn - tell the host (it says go once everyone's is).

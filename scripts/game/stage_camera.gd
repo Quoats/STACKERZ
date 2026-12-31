@@ -68,6 +68,16 @@ static func extra_zoom(slot := -1) -> float:
 	return 1.0 + v if v >= 0.0 else 1.0 / (1.0 - 3.0 * v)
 
 
+## The setting that shows `k` times the picture (extra_zoom, the other way round).
+static func setting_for(k: float) -> float:
+	return clampf(k - 1.0 if k >= 1.0 else (1.0 - 1.0 / maxf(k, 0.01)) / 3.0, ZOOM_LOW, 1.0)
+
+
+## How quickly the picture follows the zoom: gently, or right with two fingers that are pinching it (TouchPad).
+static func zoom_rate() -> float:
+	return 16.0 if TouchPad.pinching() else 3.0
+
+
 const ZOOM_LOW := -1.0  # (the setting's lowest: -100%)
 
 
@@ -134,9 +144,13 @@ static func _zoom_note(where: Node, v: float, slot := -1) -> void:
 		tree.root.add_child(layer)
 	var l := layer.get_node("Label") as Label
 	var who := (Session.tag_of(slot) + " ") if slot >= 0 and Session.roster.size() > 1 else ""
-	l.text = who + ("Zoom %d%%   (- / +, mouse wheel)" % roundi(v * 100.0) if not is_zero_approx(v) else "Zoom off   (- / +, mouse wheel)")
+	var how := "" if TouchPad.active() else "   (- / +, mouse wheel)"
+	l.text = who + ("Zoom %d%%" % roundi(v * 100.0) if roundi(v * 100.0) != 0 else "Zoom off") + how
 	l.modulate.a = 1.0
+	if l.has_meta(&"fade") and (l.get_meta(&"fade") as Tween).is_valid():
+		(l.get_meta(&"fade") as Tween).kill()  # (a pinch asks many times over: one fade, from the last)
 	var tw := l.create_tween()
+	l.set_meta(&"fade", tw)
 	tw.tween_interval(1.0)
 	tw.tween_property(l, "modulate:a", 0.0, 0.4)
 
@@ -154,7 +168,7 @@ func _portrait_k() -> float:
 
 func _update_view(dt: float, snap: bool) -> void:
 	var target := 1.0 if cine or _locked else extra_zoom()  # (a boss arena frames the whole fight: zooming in would lose the boss)
-	_k = target if snap else lerpf(_k, target, 1.0 - DetMath.exp(-3.0 * dt))
+	_k = target if snap else lerpf(_k, target, 1.0 - DetMath.exp(-zoom_rate() * dt))
 	var k := _k * _portrait_k()
 	var want := Vector2.ZERO
 	if k > 1.001 and not mine.is_empty():

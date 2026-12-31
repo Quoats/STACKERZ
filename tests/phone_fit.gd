@@ -78,6 +78,7 @@ func _touch_pad() -> void:
 				"PHONEFIT touch: a button names what it does (%s)" % words)
 			check(not words.begins_with("$"), "PHONEFIT touch: a live label resolves (%s)" % words)
 	check(pad._live_label("$GRAB") == "GRAB" and pad._live_label("$READY") in ["JOIN", "READY"], "PHONEFIT touch: live labels")
+	_pinching(pad)
 	pad.queue_free()
 	# held upright with Allow portrait off: the touch controls hide under the turn-sideways cover
 	Session.upright_covered = true
@@ -490,3 +491,64 @@ func _try(win: Vector2i, ui: float, label: String) -> void:
 	check(small * ui >= 15.0, "%s: Course Clear text readable (%.1f px)" % [label, small * ui])
 	hud.queue_free()
 	await get_tree().process_frame
+
+
+## Two fingers off the buttons zoom that player's camera, and let go of the stick and the camera meanwhile; a thumb on
+## each side of the screen is still walking and looking.
+func _pinching(pad: TouchPad) -> void:
+	var keep := [Session.roster.duplicate(true), Session.settings.duplicate(true), InputHub.in_map, Session.persist, TouchPad.instance]
+	Session.persist = false
+	Session.roster.assign([{slot = 0, device = 100, color = 0}, {slot = 1, device = TouchPad.DEVICE, color = 1}])
+	Session.settings.erase("cam_zoom_by")
+	Session.settings["cam_zoom"] = 0.3
+	InputHub.in_map = true
+	TouchPad.instance = pad
+	pad.mode = TouchPad.Mode.PLAY
+	pad._lay_out(Vector2(1920, 1080))
+	pad.test_slot = 1
+	var k := StageCamera.extra_zoom(1)
+	pad._press(0, Vector2(900, 500))
+	pad._drag(0, Vector2(960, 500))
+	check(TouchPad.axis(JOY_AXIS_RIGHT_X) > 0.2 and not TouchPad.pinching(), "PHONEFIT pinch: one finger still turns the camera")
+	pad._press(1, Vector2(1160, 500))
+	check(TouchPad.pinching() and is_zero_approx(TouchPad.axis(JOY_AXIS_RIGHT_X)), "PHONEFIT pinch: a second makes it a pinch, the camera let go")
+	pad._drag(1, Vector2(1260, 500))
+	check(is_equal_approx(StageCamera.extra_zoom(1), minf(k * 1.5, 2.0)), "PHONEFIT pinch: apart zooms in as far as they go (%s)" % StageCamera.extra_zoom(1))
+	pad._drag(1, Vector2(1060, 500))
+	check(is_equal_approx(StageCamera.extra_zoom(1), k * 0.5), "PHONEFIT pinch: together zooms out (%s)" % StageCamera.extra_zoom(1))
+	check(is_equal_approx(StageCamera.extra_zoom(0), k), "PHONEFIT pinch: the other player's zoom stays")
+	pad._release(1)
+	check(not TouchPad.pinching() and absf(StageCamera.extra_zoom(1) - k * 0.5) < 0.02, "PHONEFIT pinch: lifted, it stays so")
+	pad._drag(0, Vector2(800, 500))
+	check(is_zero_approx(TouchPad.axis(JOY_AXIS_RIGHT_X)), "PHONEFIT pinch: the finger left behind turns nothing")
+	pad._release(0)
+	pad._press(0, Vector2(250, 800))
+	pad._drag(0, Vector2(350, 800))
+	pad._press(1, Vector2(1000, 500))
+	pad._drag(1, Vector2(1100, 500))
+	check(not TouchPad.pinching() and TouchPad.axis(JOY_AXIS_LEFT_X) > 0.5 and TouchPad.axis(JOY_AXIS_RIGHT_X) > 0.2,
+		"PHONEFIT pinch: a thumb on each side walks and looks")
+	pad._let_go_all()
+	pad._press(0, Vector2(700, 420))
+	pad._press(1, Vector2(1450, 420))
+	check(TouchPad.pinching(), "PHONEFIT pinch: two fingers landing wide apart, up from the stick, zoom out")
+	pad._let_go_all()
+	pad._press(0, pad._stick_home + Vector2(40, -30))
+	pad._press(1, Vector2(1450, 420))
+	check(not TouchPad.pinching(), "PHONEFIT pinch: both thumbs down at once still walk and look")
+	pad._let_go_all()
+	for v: float in [-1.0, -0.4, 0.0, 0.3, 1.0]:
+		Session.settings["cam_zoom"] = v
+		check(absf(StageCamera.setting_for(StageCamera.extra_zoom()) - v) < 0.001, "PHONEFIT pinch: the setting for a zoom, and back (%s)" % v)
+	check(ArrivalMovie.picture("World 1", Color.WHITE).get_used_rect().size.x > 25, "PHONEFIT film: its banner's words are drawn")
+	ArrivalMovie._on = true
+	pad._press(0, Vector2(900, 300))
+	check(TouchPad.button(JOY_BUTTON_A), "PHONEFIT film: a tap anywhere is Jump while it plays (skips it)")
+	ArrivalMovie._on = false
+	pad._let_go_all()
+	pad.test_slot = -1
+	Session.roster.assign(keep[0])
+	Session.settings = keep[1]
+	InputHub.in_map = keep[2]
+	Session.persist = keep[3]
+	TouchPad.instance = keep[4]
