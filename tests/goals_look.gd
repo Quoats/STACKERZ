@@ -128,7 +128,7 @@ func _podium(path: String) -> void:
 		await get_tree().process_frame
 	var hud: Hud = w.section.get("hud") if w.section != null else w.hud
 	var tag := "3d" if w.section != null else "2d"
-	hud.show_panel("RESULTS", w.minigame_result_lines())
+	hud.show_clear(w.minigame_results())
 	w._results_t = 1e6
 	if w.section != null:
 		w.section.set("_game_results_t", 1e6)

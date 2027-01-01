@@ -413,7 +413,7 @@ func _cuddling(p: Player, line: Array, delta: float) -> void:
 		Sfx.play(&"pop", best.global_position, 1.7)
 
 
-const SMELLS := ["secret_hat", "chest", "captive", "golden_sprout", "medal", "seed", "scroll"]
+const SMELLS := ["secret_hat", "chest", "captive", "golden_sprout", "medal", "scroll"]
 var _nose: Dictionary = {}  # slot -> seconds to its next sniff
 var _smelt: Dictionary = {}  # [slot, entity id] -> said already
 

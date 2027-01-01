@@ -35,8 +35,7 @@ const FAST_TRAVEL_DONE := 480   # ...and everyone has come down from it
 const OWN_INV_AT := 400         # round 5: P2 holds Inventory from here (the small one, then its ring fills: the full one)...
 const OWN_INV_CHECK := 485      # ...which is open, theirs alone, by here; Back closes it just after
 const FINDS_CHECK := FAST_TRAVEL_AT - 10  # round 5: P2 and P3 have walked over the map's seed and crown (at the east end of their walks) by here
-const ISLE_SEED := "isle:" + NET_MAP + "#entity#0"   # (Session.ISLE + the map's things' keys: MapBuilder's)
-const ISLE_CROWN := "isle:" + NET_MAP + "#entity#1"
+const ISLE_CROWN := "isle:" + NET_MAP + "#entity#1"  # (Session.ISLE + the map's thing's key: MapBuilder's)
 
 var guest := false
 var passed := 0
@@ -202,7 +201,7 @@ func _check_finds(m: Node, was: Dictionary, who: String) -> void:
 	for th: Dictionary in m.things.things:
 		gone += int(str(th.key) in [NET_MAP + "#entity#0", NET_MAP + "#entity#1"] and bool(th.on))
 	var now := _finds(m)
-	check(gone == 2 and Session.progress().has(ISLE_SEED) and Session.progress().has(ISLE_CROWN),
+	check(gone == 2 and Session.progress().has(ISLE_CROWN),
 		who + "P2 and P3 (the guest's) walked over the map's seed and crown: taken, in the shared game's progress (%d taken)" % gone)
 	check(was.seed_hud == "%d" % int(was.seeds) and now.seeds == int(was.seeds) + 1 and now.seed_hud == "%d" % now.seeds,
 		who + "the HUD's seed counter counts the guest's find (%s -> %s)" % [was.seed_hud, now.seed_hud])
@@ -496,7 +495,7 @@ func _guest_main() -> void:
 	var finds_was := _finds(map_scene())
 	check(await at_map_tick(5, FINDS_CHECK, 60.0), "guest: round 5 reached the finds check")
 	_check_finds(map_scene(), finds_was, "guest: ")
-	check(Session.stats.has(ISLE_SEED) and Session.stats.has(ISLE_CROWN) and int(Session.stats[ISLE_CROWN].medals) == 1,
+	check(Session.seeds_total() > 0 and Session.stats.has(ISLE_CROWN) and int(Session.stats[ISLE_CROWN].medals) == 1,
 		"guest: ...and the seed and crown its P2 and P3 found are in its own save too (they count when it plays alone)")
 	check(await at_map_tick(5, FAST_TRAVEL_AT - 5, 60.0) and absf(map_scene().cam_yaw) > 3.0 and _cam_on(map_scene(), [1, 2]),
 		"guest: its map camera is turned right round and follows P2 and P3, not P1")

@@ -749,12 +749,26 @@ func _world4_tests() -> void:
 	var col_stickers: Array = Session.stickers.duplicate()
 	Session.stats = {"res://levels/w1_1.json": {"medals": 2, "seeds": 31, "rescued": 0, "best": 0.0},
 		"res://levels/w1_2.json": {"medals": 0, "seeds": 31, "rescued": 0, "best": 0.0}}
-	Session.seeds_hatched = 0
-	check(Session.seeds_total() == 10 and Session.has_seed("res://levels/w1_1.json", 5), "seeds: saved per level, and they add up")
+	var col_purse := [Session.seeds_got, Session.seeds_spent]
+	Session.seeds_spent = {}
+	Session._old_seeds()
+	check(Session.seeds_total() == 10 and Session.island_seeds(0) == 10 and Session.seeds_hatched == 0,
+		"seeds: an old save's, found once each, are all in the purse")
+	for i in 15:
+		Session.add_seed(0)
+	Session.add_seed(3)
+	check(Session.island_seeds(0) == 25 and Session.island_seeds(3) == 1 and Session.seed_words(0, 25) == "Acorn!  x 25", "...and every one picked up adds to its world's")
+	check(Session.world_index_of("res://levels/golem_3d.json") == 1 and Session.seed_sheet("res://levels/golem_3d.json") == "seed_pinecone"
+		and Session.world_index_of("res://nope.json") == -1, "...a 3D level's too: its own island's kind")
+	Session.use_host_seeds({"0": 4}, {"0": 1})
+	Session.add_seed(0)
+	check(Session.island_seeds(0) == 4 and Session.seeds_got["0"] == 26, "online a guest's counter is the host's, and its own save keeps the seed too")
+	Session.restore_own_seeds()
+	check(Session.island_seeds(0) == 26, "...its own again afterwards")
 	var col_hatch := Session.hatch_seeds()
 	check(col_hatch.size() == 1 and Followers.shop_only(int(col_hatch[0])) and Session.pets_of(0).has(int(col_hatch[0])),
-		"...every 10 hatch a rare sprout for the players")
-	check(Session.hatch_seeds().is_empty(), "...and only once per 10")
+		"...every 25 hatch a rare sprout for the players")
+	check(Session.hatch_seeds().is_empty(), "...and only once per 25")
 	var col_silver := Hats.index_of("crown_silver")
 	check(col_silver >= 0 and Session.crown_hats().has(col_silver) and not Session.crown_hats().has(Hats.index_of("crown_gold")),
 		"crowns: a silver crown found is a hat to wear (the gold one isn't, yet)")
@@ -772,6 +786,8 @@ func _world4_tests() -> void:
 	col_st.free()
 	Session.stats = col_stats
 	Session.seeds_hatched = col_hatched
+	Session.seeds_got = col_purse[0]
+	Session.seeds_spent = col_purse[1]
 	Session.stickers = col_stickers
 
 	print("== Dodgeball")
@@ -3647,15 +3663,18 @@ func _section_tests() -> void:
 	cur[0] = Vector3.ZERO
 	await until(func() -> bool: return world.section != null, 300)
 	if world.section != null:
-		world.section.leave_section("", -1)
+		world.section.leave_section("")
 		await until(func() -> bool: return world.section == null, 90)
 		await ticks(2)
 		check(p(0).warp_portal or p(1).warp_portal, "...and back out of a 3D section, spun out of the portal's middle")
 		await until(func() -> bool: return not p(0).is_warping() and not p(1).is_warping(), 120)
+	p(0).give("twin")
+	p(0).give("twin")
 	var t0: int = world.tick_count
 	world._open_section_key("s1", "p1")
 	await ticks(10)
 	var sec: Node = world.section
+	check(sec != null and sec.twins.count(0) == 2 and world.twins.is_empty(), "Twin Berry copies go into a 3D part with you (%d)" % (sec.twins.count(0) if sec != null else -1))
 	check(sec != null and sec.players.size() == 2 and not world.level.visible,
 		"going in: the level is held still and hidden, the section has everyone in it")
 	check(Styles.level_style == "" and Styles.of("players") == str(Session.settings.get("players_style", "3d")),
@@ -3663,8 +3682,13 @@ func _section_tests() -> void:
 	check(sec != null and int(sec.tick) >= t0 + 9 and world.tick_count == t0, "...on the same ticks (the level's clock waits)")
 	if sec == null:
 		return
-	sec.leave_section("", -1)
+	var plates: Hud = sec.hud
+	var name_end: Vector2 = plates._info_plate.position + plates._info_plate.size
+	check(plates._info_plate.position == Hud.INFO_AT and (plates._under_title == null or plates._under_title.position.y >= name_end.y or plates._under_title.position.x >= name_end.x),
+		"a 3D level's name sits over its sprouts and green coins, as on the islands: %s, %s" % [plates._info_plate.position, plates._under_title])
+	sec.leave_section("")
 	await until(func() -> bool: return world.section == null, 90)
+	check(world.twins_of(p(0)).size() == 2, "...and come back out (%d)" % world.twins_of(p(0)).size())
 	check(world.section == null and world.level.visible and world.tick_count > t0 + 10,
 		"its exit brings everyone back to the level, which carries on from the section's tick")
 	check(Styles.level_style == world.level.play_style(), "...drawn in the level's own style again")
@@ -3672,9 +3696,9 @@ func _section_tests() -> void:
 	check(absf(p(0).position.x - portal.mouth().x) < 260.0 and not p(0).is_warping(), "...out of the portal they went in by")
 	world._open_section_key("s1", "p1")
 	await ticks(5)
-	world.section.leave_section("", 0)
-	await until(func() -> bool: return world.section == null, 90)
-	check(p(0).finished and p(1).finished, "a section's goal flag clears the level for everyone")
+	world.section.level_over(0)
+	await ticks(3)
+	check(p(0).finished and p(1).finished and world.section != null, "a section's goal flag clears the level for everyone, right there in 3D")
 	await ticks(10)
 	Session.settings["players_style"] = was_style
 
@@ -3938,12 +3962,17 @@ func _level3d_tests() -> void:
 	world.section_got("medal", 2, 0)
 	world.section_got("seed", 1, 1)
 	world.section_got("captive", 5, 0)
-	check(world.medals[1] and world.seeds_found & 1 != 0 and world.rescued == 1,
+	check(world.medals[1] and world.seeds_found == 1 and world.rescued == 1,
 		"a crown, a seed and a sprout found in 3D are the level's")
 	await ticks(60)
 	sec.reach_goal(sec.players[0])
-	await until(func() -> bool: return world.section == null, 120)
-	check(world.section == null and p(0).finished and p(1).finished, "its goal flag clears the level")
+	await ticks(3)
+	check(world.section == sec and p(0).finished and p(1).finished and world.state == World.State.RESULTS, "its goal flag clears the level")
+	var end_screen: ClearScreen = sec.hud.clear_screen
+	check(end_screen != null and world.hud.clear_screen == null and not world.level.visible and end_screen.text().contains("Course Clear!")
+		and end_screen.text().contains("Rescued"), "...its results over the 3D level itself, never back in an empty side-on one")
+	await ticks(45)
+	check((sec.players as Array).all(func(q: MapPlayer) -> bool: return q.cheer_t > 0.0), "...where everyone's cheering")
 	check(world.elapsed >= e0 + 0.9, "...on the level's clock, which ran on in 3D (%.1f s)" % (world.elapsed - e0))
 	# bubbles in a 3D level: a knock-out costs a life and floats you in a bubble; with none left you sit out
 	await boot(2)
@@ -3977,8 +4006,8 @@ func _level3d_tests() -> void:
 	world.section_ko(0)
 	check(p(0).lives == 0 and world.section != null, "with lives on, a knock-out in 3D costs a life")
 	world.section_ko(1)
-	await until(func() -> bool: return world.section == null, 120)
-	check(world.section == null and world._game_over, "...and everyone out is game over")
+	await ticks(3)
+	check(world.section != null and world._game_over and world.section.hud.clear_screen.text().contains("GAME OVER"), "...and everyone out is game over, in 3D")
 	world.lives_on = false
 	Session.lives.clear()
 	Session.play_path = ""
@@ -4248,7 +4277,7 @@ func _boss3d_tests() -> void:
 	await until(func() -> bool: return int(a.state) == MapArenas.DONE, 60)
 	check(int(a.state) == MapArenas.DONE and world.section != null, "...beaten, its walls come down and the level goes on")
 	sec.reach_goal(m0)
-	await until(func() -> bool: return world.section == null, 120)
+	await ticks(3)
 	check(p(0).finished and p(1).finished, "...and the goal past it clears the level")
 	Session.play_path = ""
 

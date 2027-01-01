@@ -484,7 +484,7 @@ static func on_back(f: MapEnemies.Foe, p: MapPlayer) -> bool:
 ## Who's riding it: on its back and standing.
 static func _riders(e: MapEnemies, f: MapEnemies.Foe) -> Array[MapPlayer]:
 	var out: Array[MapPlayer] = []
-	for p: MapPlayer in e.world.players:
+	for p: MapPlayer in e._who():
 		if on_back(f, p) and p.grounded():
 			out.append(p)
 	return out
@@ -520,7 +520,7 @@ static func _place_back(e: MapEnemies, f: MapEnemies.Foe) -> void:
 	f.back.position = Vector3(f.at.x, back_top(f) - 0.12, f.at.z)
 	f.back.rotation.y = -atan2(f.axis.z, f.axis.x)
 	var top := back_top(f)
-	for p: MapPlayer in e.world.players:
+	for p: MapPlayer in e._who():
 		if p.global_position.y - MapPlayer.FEET >= top - 0.1 and MapEnemies._flat(p.global_position - f.at) < f.reach * 1.2:
 			p.collision_mask |= BACK_LAYER
 		else:
@@ -529,7 +529,7 @@ static func _place_back(e: MapEnemies, f: MapEnemies.Foe) -> void:
 
 ## Throw everyone on (or by) its back off, fanning out.
 static func _buck(e: MapEnemies, f: MapEnemies.Foe, power: float) -> void:
-	for p: MapPlayer in e.world.players:
+	for p: MapPlayer in e._who():
 		if MapEnemies._flat(p.global_position - f.at) < f.reach + 0.5 and p.global_position.y > f.at.y + f.tall * 0.3:
 			p.pound = MapPlayer.Pound.NONE
 			p.bounce(power)
@@ -891,7 +891,7 @@ static func _ufo(e: MapEnemies, f: MapEnemies.Foe, p: MapPlayer, dt: float) -> v
 				var off := Vector3(to.x - f.home.x, 0.0, to.z - f.home.z)
 				if off.length() <= half:
 					f.at = f.at.move_toward(to, (40.0 + rage(f) * 12.0) * S * dt)
-			for q: MapPlayer in e.world.players:  # the tractor beam lifts whoever's under it
+			for q: MapPlayer in e._who():  # the tractor beam lifts whoever's under it
 				if q.carrier == null and MapEnemies._flat(q.global_position - f.at) < 70.0 * S + 0.3 and q.global_position.y < f.at.y:
 					q.velocity.y = minf(q.velocity.y + Tuning.FAN_LIFT * 1.2 * S * dt, 500.0 * S)
 			if f.timer <= 0.0:
@@ -1146,7 +1146,7 @@ static func _beaten(e: MapEnemies, f: MapEnemies.Foe) -> void:
 	if f.back != null:  # (nothing to stand on any more)
 		f.back.queue_free()
 		f.back = null
-		for p: MapPlayer in e.world.players:
+		for p: MapPlayer in e._who():
 			p.collision_mask &= ~BACK_LAYER
 	f.node.visible = true
 	if f.extra != null:

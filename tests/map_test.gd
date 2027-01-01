@@ -191,6 +191,7 @@ func _ready() -> void:
 	await _wall_tests(p0)
 	await _stacking_tests(p0, map_node.players[1])
 	await _enemy_tests()
+	await _twin_tests()
 	await _ai_tests()
 	await _boss_model_tests()
 	await _collision_tests()
@@ -938,20 +939,14 @@ func _economy_tests() -> void:
 	var first_pet: Array = shop._current_items()[0]
 	var coins_before := Session.coins_of(0)
 	var island: int = shop.island()  # (sprouts cost this island's seeds, not coins)
-	var lvl := str(Session.WORLDS[island].levels[0])
-	var prog := Session.progress()
-	var kept_stats: Dictionary = (prog.get(lvl, {}) as Dictionary).duplicate(true)
-	prog[lvl] = kept_stats.merged({"seeds": 31}, true)
-	var lvl2 := str(Session.WORLDS[island].levels[1])
-	var kept_stats2: Dictionary = (prog.get(lvl2, {}) as Dictionary).duplicate(true)
-	prog[lvl2] = kept_stats2.merged({"seeds": 31}, true)
+	var purse: Dictionary = Session.seeds_got.duplicate()
+	Session.seeds_got[str(island)] = 12
 	var seeds_before := Session.island_seeds(island)
 	await _press(0, J)
 	check(Session.pets_of(0).has(int(first_pet[1])) and Followers.shop_only(int(first_pet[1]))
 		and Session.coins_of(0) == coins_before and Session.island_seeds(island) == seeds_before - Session.SHOP_PET_SEEDS,
 		"buying one adds it to your pets for its price in the island's seeds (coins untouched) (%s %d->%d coins %d->%d island %d)" % [str(Session.pets_of(0).has(int(first_pet[1]))), seeds_before, Session.island_seeds(island), coins_before, Session.coins_of(0), island])
-	prog[lvl] = kept_stats
-	prog[lvl2] = kept_stats2
+	Session.seeds_got = purse
 	Session.seeds_spent.clear()
 	shop._category = 0
 	shop.sel = 0
@@ -1801,12 +1796,14 @@ func _inventory_tests() -> void:
 		if not fine:
 			print("  (no picture or words: %s)" % e.name)
 	check(named, "...each with its name, description and picture, found or not")
+	var amounts := {}
 	var seeds_right: bool = MapScreen.LAYOUT.size() == Session.WORLDS.size() + 1 and MapScreen.LAYOUT.keys()[-1] == MapScreen.SANCTUARY
 	for w in Session.WORLDS.size():
 		var isle: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(MapScreen.LAYOUT.keys()[w]))
 		var there := (isle.entities as Array).filter(func(e) -> bool: return e is Dictionary and str(e.get("type", "")) == "seed").size()
-		seeds_right = seeds_right and there == int(Collectables.ISLE_SEEDS.get(Session.WORLDS[w].name, Collectables.SEEDS_PER_PLACE))
-	check(seeds_right, "...and the seeds it counts are the ones on the islands")
+		seeds_right = seeds_right and there >= 12 and there <= 24
+		amounts[there] = true
+	check(seeds_right and amounts.size() >= 4, "every island has its own number of seeds, 12 to 24 (%s)" % str(amounts.keys()))
 	var fv: Array = MapFaith.FORGIVEN
 	var said := Voice.clips("Ann is forgiven. %s. %s" % [fv[1], fv[0]], ["Ann"])
 	var all_there := not said.is_empty()
@@ -2194,6 +2191,99 @@ func _foe(type: String, at: Vector3, entity := {}) -> MapEnemies.Foe:
 	var node := MapEnemies.make_sprite(type, map_node.map.theme)
 	map_node.add_child(node)
 	return map_node.enemies.spawn(type, at, node, entity, "test#%s" % type)
+
+
+## The Twin Berry in 3D (MapTwins): copies that do what you do, fight and collect for you, pop at a hit, and stand in for you.
+func _twin_tests() -> void:
+	print("== Twin Berry on the map")
+	var p: MapPlayer = map_node.players[0]
+	var tw: MapTwins = map_node.twins
+	var keep := [Session.map_powers.duplicate(true), Session.next_powers.duplicate(true), p.global_position]
+	var home := p.global_position
+	Session.map_powers = {}
+	Session.next_powers = {}
+	p.invuln = 0.0
+	p.bubble = false
+	await ticks(30)
+	_map_coin("powerup", p.global_position, {"power": "twin"})
+	await ticks(3)
+	check(tw.all.size() == 1 and not p.has_power("twin") and not Session.queued(0).has("twin"), "a Twin Berry makes a copy, not a held power-up (%d)" % tw.all.size())
+	if tw.all.is_empty():
+		return
+	var t := tw.all[0]
+	check(t.twin_of == p and t.tag.text == "" and t.global_position.distance_to(p.global_position) < 2.0 and not map_node.players.has(t),
+		"...beside you, without your name tag (%.2f away)" % t.global_position.distance_to(p.global_position))
+	await ticks(40)
+	var a := p.global_position
+	var b := t.global_position
+	cur[0] = Vector3(0, 1, 0)
+	await ticks(25)
+	cur[0] = Vector3.ZERO
+	var went := p.global_position - a
+	check(went.length() > 0.5 and (t.global_position - b - went).length() < 0.6, "it runs as you run (%s, %s)" % [went, t.global_position - b])
+	await ticks(20)
+	cur[0] = Vector3(0, 0, InputFrame.JUMP)
+	await ticks(4)
+	check(not p.grounded() and not t.grounded() and t.velocity.y > 0.0, "...jumps as you jump")
+	cur[0] = Vector3.ZERO
+	await ticks(70)
+	Session.queue_power(0, "speed")
+	await ticks(2)
+	check(t.has_power("speed"), "...and has your power-ups")
+	for i in 5:
+		Session.queue_power(0, "twin")
+	await ticks(2)
+	check(tw.of(p).size() == Tuning.MAX_TWINS, "up to %d copies (%d)" % [Tuning.MAX_TWINS, tw.of(p).size()])
+	Session.next_powers[0] = ["speed"]
+	await ticks(45)
+	var coins := Session.coins_of(0)
+	_map_coin("coin", t.global_position)
+	await ticks(2)
+	check(Session.coins_of(0) > coins, "a copy's coin goes in your wallet")
+	var w := _foe("walker", t.global_position + Vector3(0, -MapPlayer.FEET, 0))
+	t.global_position = w.at + Vector3(0, 2.4, 0)
+	t.velocity = Vector3.ZERO
+	t.invuln = 1.0
+	for i in 60:
+		await ticks(1)
+		if not w.alive or w.state == MapEnemies.State.DYING:
+			break
+	check(not w.alive or w.state == MapEnemies.State.DYING, "a copy stomps an enemy")
+	for f in map_node.enemies.foes:
+		f.node.queue_free()
+	map_node.enemies.foes.clear()
+	await ticks(40)
+	var n := tw.all.size()
+	t = tw.all[0]
+	t.invuln = 0.0
+	map_node.hurt_player(t, t.global_position + Vector3.RIGHT)
+	check(tw.all.size() == n - 1 and not tw.all.has(t) and not p.bubble and p.has_power("speed"), "a hit pops just that copy")
+	Session.map_powers = {}
+	Session.next_powers = {}
+	await ticks(2)
+	p.invuln = 0.0
+	n = tw.all.size()
+	map_node.hurt_player(p, p.global_position + Vector3.RIGHT)
+	check(not p.bubble and tw.all.size() == n - 1, "knocked out, a copy stands in for you (%d left)" % tw.all.size())
+	p.bonk_t = 0.0
+	await ticks(2)
+	n = tw.all.size()
+	p.global_position += Vector3(9, 0, 0)
+	await ticks(2)
+	check(n > 0 and tw.all.size() == n and tw.all.all(func(q: MapPlayer) -> bool: return q.global_position.distance_to(p.global_position) < 3.0), "taken somewhere, they come too")
+	tw.keep()
+	check((Session.map_powers.get(0, []) as Array).count("twin") == n, "...and along to the next level (%d)" % n)
+	Session.map_powers = {}
+	p.bubble = true
+	await ticks(2)
+	check(tw.all.is_empty(), "in a bubble, no copies")
+	p.bubble = false
+	p.global_position = home
+	p.velocity = Vector3.ZERO
+	p.invuln = 0.0
+	Session.map_powers = keep[0]
+	Session.next_powers = keep[1]
+	await ticks(20)
 
 
 ## The Catalog's enemies, alive on the map.
@@ -3911,15 +4001,15 @@ func _load_map(path: String) -> void:
 	await ticks(10)
 
 
-## A seed found out on a real island: one more of that island's seeds (the HUD's count, its shop's), no coins, and
-## saved (Session.add_island_seed), so it's still gone when the island is loaded again in a new session.
+## A seed picked up out on a real island: one more of that island's seeds (the HUD's count, its shop's), no coins, a word of
+## it and no show; and it's there again the next time you come.
 func _island_seed_tests() -> void:
 	print("== the islands' own seeds")
 	var keep := [Session.map_path, Session.map_arrive, Session.map_return, Session.map_taken.duplicate(true)]
 	await _load_map("res://maps/world_1.json")
 	var seed_th := {}
 	for th: Dictionary in map_node.things.things:
-		if str(th.type) == "seed" and str(th.key) != "" and not th.on and not Session.has_island_crown(str(th.key)) \
+		if str(th.type) == "seed" and str(th.key) != "" and not th.on \
 				and not map_node.things.things.any(func(o: Dictionary) -> bool:  # (one out in the open, not shut in a quake block)
 					return str(o.type) == "quake_block" and Vector2(o.at.x - th.at.x, o.at.z - th.at.z).length() < 2.0):
 			seed_th = th
@@ -3945,20 +4035,23 @@ func _island_seed_tests() -> void:
 		and label != null and label.text == "%d" % (count_was + 1),
 		"picking up an island's seed adds one to its seed count, and the HUD counter shows it (%d -> %d, HUD %s)"
 		% [count_was, Session.island_seeds(w), label.text if label != null else "-"])
+	check(p.cheer_t <= 0.0 and _toast_says("Acorn!  x %d" % (count_was + 1)), "...with a word of it, and nobody stops to hold it up")
 	check(map_node.team_coins() == coins_was, "...and pays no coins (%d -> %d)" % [coins_was, map_node.team_coins()])
-	Session.map_taken.erase(key)  # (a new session: the island's map_taken is gone, the save's seed is not)
 	await _load_map("res://maps/world_1.json")
 	var back := {}
 	for th: Dictionary in map_node.things.things:
 		if str(th.key) == key:
 			back = th
-	check(back.is_empty() and Session.island_seeds(w) == count_was + 1,
-		"...it stays gone when the island is loaded again, and still counts (%s, %d)" % [str(not back.is_empty()), Session.island_seeds(w)])
-	Session.stats.erase(Session.ISLE + key)
+	check(not back.is_empty() and Session.island_seeds(w) == count_was + 1,
+		"...it's there again when you come back, like a level's, and the count stays (%s, %d)" % [str(not back.is_empty()), Session.island_seeds(w)])
 	Session.map_path = keep[0]
 	Session.map_arrive = keep[1]
 	Session.map_return = keep[2]
 	Session.map_taken = keep[3]
+
+
+func _toast_says(text: String) -> bool:
+	return (map_node.hud as Hud)._toasts.get_children().any(func(t: Node) -> bool: return str(t.get(&"text")) == text)
 
 
 ## Light against darkness (MapFaith) on real islands: the chapel, scrolls, a dark deed's burden and repenting,
@@ -4734,29 +4827,20 @@ func _thing_tests() -> void:
 		p.use_rig(false)
 		clean.call()  # (back where the next thing is put down)
 		await ticks(10)
-	# a seed: held up overhead in the light, then into its finder (CrownGet.start_seed_3d); the coins count up
+	# a seed: money, like a coin - into the purse, a word and its own sound, no show
 	var coins_was: int = Session.coins_of(p.slot)
+	var isle: int = map_node.things._island()
+	var seeds_was := Session.island_seeds(isle)
+	p.cheer_t = 0.0
 	var seed_th := _thing("seed", at.call(Vector3.ZERO))
 	(seed_th.node as Node).set_meta(&"seed_kind", "pinecone")
 	await ticks(2)
-	var seed_show: Node = null
-	for s: Node in map_node.get_children():
-		if s is CrownGet.Show3D and bool(s.get("seed")):
-			seed_show = s
-	check(seed_show != null and Session.map_taken.has("test#seed") and not seed_th.node.visible and p.cheer_t > 0.0
-		and Session.coins_of(p.slot) == coins_was and Session.has_island_crown("test#seed"),
-		"a seed found: taken once and saved (no coins), its finder cheers and holds it up")
-	var held_model: bool = seed_show != null and (seed_show.get("crown") as Node).get_child_count() > 0 \
-		and (seed_show.get("crown") as Node).get_child(0) is BossModel \
-		and ((seed_show.get("crown") as Node).get_child(0) as BossModel).type == "seed_pinecone"
-	check(held_model or not Styles.models("items"), "...as its island's own seed's 3D model, in a holder the show moves")
-	var popped := [false]
-	var s2 := CrownGet.start_seed_3d(map_node, p, "acorn", at.call(Vector3.ZERO), 0.3, func() -> void: popped[0] = true)
-	await ticks(int(MapPlayer.CHEER_TIME * 60.0) + 4)
-	check(popped[0] and not is_instance_valid(s2) and (seed_show == null or not is_instance_valid(seed_show)),
-		"...then it shrinks into them and the show ends (its done called)")
-	Session.map_taken.erase("test#seed")
-	Session.stats.erase(Session.ISLE + "test#seed")
+	check(Session.island_seeds(isle) == seeds_was + 1 and not seed_th.node.visible and p.cheer_t <= 0.0 and Session.coins_of(p.slot) == coins_was
+		and not Session.map_taken.has("test#seed") and not Session.has_island_crown("test#seed")
+		and not map_node.get_children().any(func(s: Node) -> bool: return s is CrownGet.Show3D and s.crown != null and s.seed),
+		"a seed: one more in the purse, no coins, no show, and not gone for good")
+	check(Session.SEED_KINDS.all(func(k: String) -> bool: return Sfx.MIX.has("seed_" + k) and Sfx._streams.has("seed_" + k)),
+		"...every kind with its own sound")
 	clean.call()
 	var cp := _thing("checkpoint", at.call(Vector3.ZERO))
 	await ticks(2)
@@ -6459,7 +6543,7 @@ func _prop_model_tests() -> void:
 			if big and not part.has("pattern"):
 				seed_bad.append("%s.%s plain" % [key, part.name])
 		m.free()
-		var h := SeedModels.holder(str(kind), CrownGet.SEED_ACROSS)
+		var h := SeedModels.holder(str(kind), 0.55)
 		if h.get_child_count() != 1 or not (h.get_child(0) is BossModel):
 			seed_bad.append(key + " (no holder)")
 		h.free()

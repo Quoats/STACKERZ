@@ -266,6 +266,9 @@ func refresh() -> void:
 	_bar.max_value = maxi(pr.y, 1)
 	_bar.value = pr.x
 	_count.text = "%d / %d  (%d%%)" % [pr.x, pr.y, floori(100.0 * pr.x / maxf(pr.y, 1.0))]
+	_bar.visible = pr.y > 0
+	if pr.y <= 0:  # (the seeds: money, never done)
+		_count.text = "%d picked up in all" % Session.seeds_total()
 	var cols := menu.cols()
 	_goals.visible = cols == 1
 	_grid.visible = cols > 1
@@ -310,7 +313,7 @@ func refresh() -> void:
 		_icon.material = e.get("material")
 		_icon.modulate = e.get("tint", Color.WHITE) if got else GREY
 		var words := "earned" if e.has("gift") else "found"
-		_group.text = "%s  -  %s" % [e.group, words if int(e.have) >= int(e.need) else
+		_group.text = "%s  -  %s" % [e.group, ("%d to spend" % e.count) if e.has("count") else words if int(e.have) >= int(e.need) else
 			("%d / %d" % [e.have, e.need] if int(e.need) > 1 else "not %s yet" % words)]
 		_name.text = str(e.name)
 		_name.add_theme_color_override("font_color", Color.GOLD if got else Color(0.6, 0.62, 0.7))

@@ -1160,6 +1160,14 @@
     {"type": "green_coin", "cell": [61, 53], "n": 7},
     {"type": "green_coin", "cell": [92, 58], "n": 8},
     {"type": "green_coin", "cell": [55, 27], "n": 9},
-    {"type": "green_coin", "cell": [116, 53], "n": 10}
+    {"type": "green_coin", "cell": [116, 53], "n": 10},
+    {"type": "seed", "cell": [115, 78], "src": "seeds"},
+    {"type": "seed", "cell": [37, 72], "src": "seeds"},
+    {"type": "seed", "cell": [57, 84], "src": "seeds"},
+    {"type": "seed", "cell": [93, 53], "src": "seeds"},
+    {"type": "seed", "cell": [94, 53], "src": "seeds"},
+    {"type": "seed", "cell": [107, 38], "src": "seeds"},
+    {"type": "seed", "cell": [108, 38], "src": "seeds"},
+    {"type": "seed", "cell": [89, 66], "src": "seeds"}
   ]
 }

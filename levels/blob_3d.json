@@ -1176,6 +1176,54 @@
       27
      ],
      "n": 10
+    },
+    {
+     "type": "seed",
+     "cell": [
+      19,
+      11
+     ],
+     "src": "seeds"
+    },
+    {
+     "type": "seed",
+     "cell": [
+      28,
+      11
+     ],
+     "src": "seeds"
+    },
+    {
+     "type": "seed",
+     "cell": [
+      15,
+      28
+     ],
+     "src": "seeds"
+    },
+    {
+     "type": "seed",
+     "cell": [
+      16,
+      28
+     ],
+     "src": "seeds"
+    },
+    {
+     "type": "seed",
+     "cell": [
+      27,
+      21
+     ],
+     "src": "seeds"
+    },
+    {
+     "type": "seed",
+     "cell": [
+      28,
+      21
+     ],
+     "src": "seeds"
     }
    ],
    "shape": [

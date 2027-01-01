@@ -313,6 +313,7 @@ def build(name, keep_dir=MAPS):
     if old_map:  # (added since where nothing grows: the scenery's dice fall just as they did without it)
         old_map["nodes"] = [n for n in old_map["nodes"] if not n.get("added")]
         old_map["paths"] = [q for q in old_map["paths"] if all(any(n["id"] == e for n in old_map["nodes"]) for e in q[:2])]
+        old_map["entities"] = [e for e in old_map.get("entities", []) if e.get("src") != "seeds"]  # (spread_seeds.py)
     small = json.load(open(os.path.join(SRC, name + ".json"), encoding="utf-8"))
     theme = small.get("theme", "meadow")
     T = THEMES.get(theme, THEMES["meadow"])

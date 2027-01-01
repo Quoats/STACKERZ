@@ -339,6 +339,7 @@ func leave(reason := "") -> void:
 	Session.round_rules = null
 	Session.restore_own_economy()
 	Session.restore_own_greens()
+	Session.restore_own_seeds()
 	Session.use_host_remixes(null)
 	Session.restore_own_faith()
 	Content.reset()
@@ -1684,7 +1685,7 @@ func _start_round(roster: Array[Dictionary], info: Dictionary) -> void:
 			"lives": Session.lives,
 			"wallets": Session.wallets, "storage": Session.storage, "owned": Session.owned, "seen_maps": Session.seen_maps,
 			"coin_meter": Session.coin_meter, "retry": Session.retry, "rules": Session.rules(),
-			"parade": Session.parade, "seeds_spent": Session.seeds_spent, "greens": Session.greens, "faith": Session.faith, "remixes": Session.remixes,
+			"parade": Session.parade, "seeds_spent": Session.seeds_spent, "seeds_got": Session.seeds_got, "greens": Session.greens, "faith": Session.faith, "remixes": Session.remixes,
 			"achievements": {"stats": Achievements.stats, "done": Achievements.done}, "goals": Goals.state()}  # (the save's own: guests earn them on it)
 		if info.scene == "level" and str(info.get("play_path", "")) == "" and int(info.level_index) >= Session.LEVELS.size():
 			var k := int(info.level_index) - Session.LEVELS.size()  # (an island level past the campaign's: by name)
@@ -1731,7 +1732,7 @@ func _round_start(id: int, info: Dictionary, roster: Array) -> void:
 	Session.retry = pr.get("retry", {})
 	Session.host_rules = pr.get("rules", {})
 	Session.parade = pr.get("parade", {})
-	Session.seeds_spent = pr.get("seeds_spent", {})  # (the host's: the shop's sprouts cost the same everywhere)
+	Session.use_host_seeds(pr.get("seeds_got", {}), pr.get("seeds_spent", {}))  # (the host's: the shop's sprouts cost the same everywhere)
 	Session.use_host_greens(pr.get("greens", {}))  # (the host's green coins: the same ones out everywhere)
 	Session.use_host_faith(pr.get("faith", {}))  # (the host's: the armor and the burdens change the game)
 	var ach: Dictionary = pr.get("achievements", {})

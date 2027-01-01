@@ -357,28 +357,69 @@ func pop_coins(at: Vector3, n: int) -> void:
 ## The game's over: its results, as the 2D one shows them, and on after a few seconds (Jump skips).
 func _game_over() -> void:
 	_game_results_t = Tuning.RESULTS_TIME + 2.0
+	_game_results_skip = _game_results_t - 3.0
 	var lw: Node = section.get("world")
 	Music.stop(0.3)
 	Sfx.play(&"clear")
-	hud.show_panel(game.mg.title() + " - Results", lw.call(&"minigame_result_lines"))
+	hud.show_clear(lw.call(&"minigame_results"))
 	hud.doves()
 
 
-func _tick_game(dt: float) -> bool:
-	if _game_results_t >= 0.0:
-		_game_results_t -= dt
-		var skip := _game_results_t < Tuning.RESULTS_TIME - 1.0 and players.any(func(p: MapPlayer) -> bool:
-			return p.input.just(InputFrame.JUMP) and not BotBrain.is_bot(int(_devices.get(p.slot, 0))))
-		if _game_results_t <= 0.0 or skip:
-			var lw: Node = section.get("world")
-			if bool(lw.call(&"open_podium", hud)):
-				_game_results_t = NightPodium.TIME
-				return true
-			_game_results_t = 0.0
-			_leaving = true
-			lw.call(&"_leave_results")
+## The level's over, in here: its goal flag's been touched (by `goal_slot`), or nobody has a life left (-1). Its results
+## come up over this, at the end of the tick, and everyone stays where they are till they're read.
+func level_over(goal_slot: int) -> void:
+	if _level_end == NOT_OVER and _game_results_t < 0.0 and _section_exit.is_empty():
+		_level_end = goal_slot
+
+
+func _end_level() -> void:
+	var lw: World = section.get("world")
+	_menu = null
+	_close_menu_view()
+	_mini.close_all()
+	if _own != null:
+		_own.close_all()
+	lw.end_in_section(_level_end)
+	_game_results_t = lw._results_t
+	_game_results_skip = lw._results_skip
+	_level_end = NOT_OVER
+	_cheering = not lw._game_over
+
+
+const NOT_OVER := -2
+var _level_end := NOT_OVER
+var _cheering := false
+var _game_results_skip := 0.0
+
+
+## The results are up: read, and on after a few seconds (Jump goes on sooner). true: nothing else goes on.
+func _tick_results(dt: float) -> bool:
+	if _game_results_t < 0.0:
+		return false
+	_game_results_t -= dt
+	var skip := _game_results_t < _game_results_skip and players.any(func(p: MapPlayer) -> bool:
+		return p.input.just(InputFrame.JUMP) and not BotBrain.is_bot(int(_devices.get(p.slot, 0))))
+	for p in players:
+		p.input = InputFrame.empty()
+	if _game_results_t <= 0.0 or skip:
+		var lw: Node = section.get("world")
+		if bool(lw.call(&"open_podium", hud)):
+			_game_results_t = NightPodium.TIME
+			_game_results_skip = Tuning.RESULTS_TIME - 1.0
+			return true
+		_game_results_t = 0.0
+		_leaving = true
+		lw.call(&"_leave_results")
 		return true
-	return false
+	if _cheering:  # (a level cleared: everyone lands, and cheers)
+		for p in players:
+			if p.bubble or p.out:
+				continue
+			if p.cheer_t <= dt * 1.5:
+				p.cheer_t = MapPlayer.CHEER_TIME
+			p.step(dt, Vector3.ZERO)
+		MapStacking.sync(players, dt)
+	return true
 
 
 func _game_hud() -> void:
@@ -391,7 +432,7 @@ func _game_hud() -> void:
 ## lead back into the level, its goal flag clears the level, and the level's own round carries on.
 var section: Dictionary = {}
 var collide: MapCollide = null  # the players move by plain sums (no physics contacts): the same on every machine
-var _section_exit: Array = []  # [portal id, goal slot]: leaving, once the fade's done
+var _section_exit := ""  # leaving by this portal, once the fade's done (" ": the one they came in by)
 var _section_t := 0.0
 var _section_fade := 0.4
 const SECTION_FADE := 0.4
@@ -438,10 +479,10 @@ func _has_side_on() -> bool:
 
 
 ## Back to the level (simulation: every machine on the same tick), after a short fade.
-func leave_section(portal: String, goal_slot := -1, fade := SECTION_FADE) -> void:
+func leave_section(portal: String, fade := SECTION_FADE) -> void:
 	if not _section_exit.is_empty():
 		return
-	_section_exit = [portal, goal_slot]
+	_section_exit = portal if portal != "" else " "
 	_section_fade = fade
 	_section_t = fade
 	_leaving = true
@@ -464,7 +505,7 @@ func leave_by_portal(n: Dictionary) -> void:
 			_portal_pull = pt.get_meta("middle")
 	Sfx.play(&"tp_join")
 	Vfx.spawn("sparkle", _portal_pull)
-	leave_section(str(n.get("portal", "")), -1, PORTAL_FADE)
+	leave_section(str(n.get("portal", "")), PORTAL_FADE)
 
 
 # ============================================================================
@@ -588,6 +629,7 @@ func _build_world() -> void:
 	HitchLog.mark("  world: props")
 	mounts = MapMounts.new(self, map, props)
 	bubbles = MapBubbles.new(self)
+	twins = MapTwins.new(self)
 	MapPlayer.faith_speed = 1.0
 	MapFaith.shield_on = false
 	if MapFaith.wanted(self, map):
@@ -834,13 +876,13 @@ func _open_chests() -> void:
 	for c in _chests:
 		if c.opened:
 			continue
-		for p in players:
+		for p in bodies():
 			var d := Vector2(p.global_position.x - c.at.x, p.global_position.z - c.at.z).length()
 			if d > 1.6 or absf(p.global_position.y - MapPlayer.FEET - c.at.y) > 1.3:
 				continue
 			if p.spin_t > 0.0 or p.pound_impact_t > 0.0 or int(_grab_buf.get(p.slot, 0)) > 0:
 				_grab_buf[p.slot] = 0
-				_open_chest(c, p)
+				_open_chest(c, p.who())
 				break
 
 
@@ -1265,6 +1307,13 @@ func _props_models(on: bool) -> void:
 ## Someone changed their hat, trail or look (the inventory, the shop): show it.
 func on_cosmetics_changed(slot: int) -> void:
 	_perks_due = true
+	for t in twins.all:
+		if t.slot == slot:
+			t.set_hat(Session.hat_of(slot))
+			t.set_trail(Session.trail_of(slot))
+			if t.costume != Session.costume_of(slot):
+				t.set_costume(Session.costume_of(slot))
+			t.set_color(Session.color_index_of(slot))
 	for p in players:
 		if p.slot == slot:
 			p.set_hat(Session.hat_of(slot))
@@ -1333,12 +1382,14 @@ func _step(dt: float) -> void:
 		if tick % Net.CORR_EVERY == 0:
 			Net.correction_point(tick, _correction_values())
 		lockstep.simulated(tick, state_values)
+	if _level_end != NOT_OVER:
+		_end_level()
 	if not _section_exit.is_empty():
 		_section_t -= dt
 		if _section_t <= 0.0:
 			var w: Node = section.get("world")
 			if is_instance_valid(w):
-				w.end_section(str(_section_exit[0]), int(_section_exit[1]))  # (frees this map)
+				w.end_section(_section_exit)  # (frees this map)
 
 
 ## Online, as in a level (World._snap_bodies): the players onto a fine grid after every tick, and the
@@ -1363,7 +1414,7 @@ static func _trace() -> bool:
 
 func _snap_bodies() -> void:
 	var vs := SNAP / Net.TICK_HZ
-	for p in players:
+	for p in bodies():
 		p.global_position = (p.global_position * SNAP).round() / SNAP
 		p.velocity = (p.velocity * vs).round() / vs
 		p.last_safe = (p.last_safe * SNAP).round() / SNAP
@@ -1372,9 +1423,9 @@ func _snap_bodies() -> void:
 func _correction_values() -> PackedInt32Array:
 	var out := PackedInt32Array()
 	var vs := SNAP / Net.TICK_HZ
-	for p in players:
+	for p in bodies():
 		var at := p.global_position
-		out.append_array([p.slot, roundi(at.x * SNAP), roundi(at.y * SNAP), roundi(at.z * SNAP), roundi(p.velocity.x * vs),
+		out.append_array([p.body_key(), roundi(at.x * SNAP), roundi(at.y * SNAP), roundi(at.z * SNAP), roundi(p.velocity.x * vs),
 			roundi(p.velocity.y * vs), roundi(p.velocity.z * vs)])
 	out.append(-1)
 	return out
@@ -1402,8 +1453,8 @@ func _apply_correction(mine: PackedInt32Array, host: PackedInt32Array) -> void:
 		k += 7
 		if not any:
 			continue
-		for p in players:
-			if p.slot == slot:
+		for p in bodies():
+			if p.body_key() == slot:
 				p.global_position += Vector3(d[0], d[1], d[2]) / SNAP
 				p.velocity += Vector3(d[3], d[4], d[5]) / vs
 
@@ -1667,14 +1718,13 @@ func state_values() -> PackedFloat64Array:
 		used += int(blk.used)
 	var v := PackedFloat64Array([tick, int(_paused), _pause_by, _pause_sel, int(_leaving), used, _coins.size(), _opening_t, _travel_t,
 		Session.next_powers.size(), Session.map_powers.size(), Session.house_used.size(), _interactives.size(),
-		_section_exit.size(), _section_t])  # (a section's way out: when everyone leaves)
+		int(not _section_exit.is_empty()), _section_t, _game_results_t])  # (a section's way out: when everyone leaves)
 	if _own != null:
 		v.append_array(_own.state())
 	if arenas != null:
 		v.append_array(arenas.state())
 	if game != null:
 		v.append_array(game.state_values())
-		v.append(_game_results_t)
 		var mgv := PackedFloat64Array()
 		game.mg.state_values(mgv)
 		v.append_array(mgv)
@@ -1704,7 +1754,8 @@ func state_values() -> PackedFloat64Array:
 			p.wall_t, p.wall_lock, p.kicked_away.x, p.kicked_away.z, p.spin_age, p.roll_jump_t, p.pound_land_t,
 			int(p.pound_run), int(p.pound_jump_armed), p.bonk_t, int(p.spin_hold), int(p.stun_on_land), p.invuln,
 			p.last_safe.x, p.last_safe.y, p.last_safe.z, int(p.splashed), int(p.in_water), int(p.surfaced),
-			int(p.dashed), p.dash_t, p.dash_dir.x, p.dash_dir.z, p.jet_fuel, p.held_item, p.lift_t, p.catch_t, p.luck_n, p.skill_n, p.guard_t]))
+			int(p.dashed), p.dash_t, p.dash_dir.x, p.dash_dir.z, p.jet_fuel, p.held_item, p.lift_t, p.catch_t, p.luck_n, p.skill_n[0], p.skill_n[1], p.skill_n[2], p.skill_n[3], p.guard_t]))
+	v.append_array(twins.state_values())
 	v.append_array(enemies.state_values())
 	if faith != null:
 		v.append_array(faith.state_values())
@@ -1763,9 +1814,7 @@ func _tick(dt: float) -> void:
 	PowerWheel.sync(self, _wheels)
 	if _leaving:
 		return
-	if game != null and _tick_game(dt):
-		for p in players:
-			p.input = InputFrame.empty()
+	if _tick_results(dt):
 		return
 	if lockstep != null or (_menu == null and not _paused):
 		_own.step()  # (each player's own house game or shop, and online their full inventory: they stand still, everyone else plays on; first, so its presses are its own)
@@ -1778,7 +1827,11 @@ func _tick(dt: float) -> void:
 		return  # (offline, everyone's in a little menu: the island waits for them)
 	if _menu == null and not _paused and _opening_t <= 0.0:
 		BotBrain.map_signals(self, dt)
+	if game != null:
+		twins.none()
 	for p in players:
+		if _beam == Beam.NONE and _dive.is_empty() and _door.is_empty() and _pop.is_empty() and not _opening_wait:
+			twins.take(p)
 		if p.set_powers(Session.map_powers_for(p.slot)):
 			hud.refresh_roster_card(p.slot, p.powers)
 		_tick_star(p, dt)
@@ -1882,8 +1935,6 @@ func _tick(dt: float) -> void:
 		bubbles.tick(dt)  # (the bubbles fly and pop; the players in them don't walk)
 	if World.laps_on:
 		World._lap("menus, travel, arenas, bubbles")
-	var basis_fwd := Vector3(0, 0, -1)
-	var basis_right := Vector3(1, 0, 0)
 	if collide == null or game != null and collide.blocks == null:  # (an island, an arena, a level's section: MapCollide)
 		collide = MapCollide.new(self, game.blocks if game != null else null, game == null or map.has_relief())  # (an open arena: its hills too)
 	if collide != null:
@@ -1894,22 +1945,11 @@ func _tick(dt: float) -> void:
 		if p.bubble or p.out:
 			p.stand_up()
 			continue
-		var mv := Vector2(p.input.move_x, p.input.move_y)
-		var dir := basis_right * mv.x - basis_fwd * mv.y
-		if not BotBrain.is_bot(int(_devices.get(p.slot, 0))):
-			dir = DetMath.yaw(dir, p.input.yaw)  # (their camera's way round; bots steer by the map, not the camera)
-		if dir.length() > 1.0:
-			dir = dir.normalized()
-		p.step(dt, dir)
-		if cave != null and cave.contains(p.global_position):
-			continue  # (down in the island's cave: walled in, no sea or pond floor to fall past)
-		var under := map.cell_of(p.global_position)
-		if open_sea and not map.has_ground(under.x, under.y):
-			_sea_bounds(p)
-			continue
-		if p.global_position.y < ((map.floor_height(under.x, under.y) + map.cell_relief(under.x, under.y)) * MapData.STEP - 1.0 if map.is_pool(under.x, under.y) else _sea_y - 1.15):
+		p.step(dt, walk_dir(p, p.input))
+		if out_of_bounds(p):
 			_splash(p)  # (the sea; a pool only below its floor)
 	StackSync.after(players)
+	twins.step(dt)
 	if World.laps_on:
 		World._lap("players step")
 	if grounds != null:
@@ -1968,6 +2008,38 @@ func _tick(dt: float) -> void:
 	_update_camera(dt, false)
 	if World.laps_on:
 		World._lap("blocks, chests, card, camera")
+
+
+var twins: MapTwins  # the Twin Berry's copies of players
+
+
+## The players and their copies: everyone that fights, sets things off and picks things up.
+func bodies() -> Array[MapPlayer]:
+	if twins == null or twins.all.is_empty():
+		return players
+	var out: Array[MapPlayer] = []
+	out.append_array(players)
+	out.append_array(twins.all)
+	return out
+
+
+## The way `p` is steered by `f` (their camera's way round; bots steer by the map, not the camera).
+func walk_dir(p: MapPlayer, f: InputFrame) -> Vector3:
+	var dir := Vector3(f.move_x, 0.0, f.move_y)
+	if not BotBrain.is_bot(int(_devices.get(p.slot, 0))):
+		dir = DetMath.yaw(dir, f.yaw)
+	return dir.normalized() if dir.length() > 1.0 else dir
+
+
+## Gone into the sea or off the map (an open sea's for swimming: held in its bounds instead).
+func out_of_bounds(p: MapPlayer) -> bool:
+	if cave != null and cave.contains(p.global_position):
+		return false
+	var under := map.cell_of(p.global_position)
+	if open_sea and not map.has_ground(under.x, under.y):
+		_sea_bounds(p)
+		return false
+	return p.global_position.y < ((map.floor_height(under.x, under.y) + map.cell_relief(under.x, under.y)) * MapData.STEP - 1.0 if map.is_pool(under.x, under.y) else _sea_y - 1.15)
 
 
 func _node_under(p: MapPlayer) -> Dictionary:
@@ -2218,6 +2290,9 @@ func _tick_star(p: MapPlayer, dt: float) -> void:
 func hurt_player(p: MapPlayer, from: Vector3) -> void:
 	if p.invuln > 0.0 or p.carrier != null or p.bubble or p.out or p.has_star():  # (star power: unbeatable)
 		return
+	if p.twin_of != null:  # (a copy pops at the first hit)
+		twins.pop(p)
+		return
 	if game != null and game.on_hurt(p, from):
 		return
 	if faith != null:
@@ -2299,10 +2374,10 @@ func reach_goal(p: MapPlayer) -> void:
 		Achievements.add("stack_clears")
 		if in_section():
 			(section.get("world") as Node).set("stack_goal", true)
-	if in_section():  # a section's goal flag is the level's: back out, and everyone's cleared it
+	if in_section():  # a section's goal flag is the level's: everyone's cleared it, and the results come up here
 		Sfx.play(&"goal", p.global_position)
 		_show_card_text("%s reached the goal!" % Session.tag_of(p.slot))
-		leave_section("", p.slot)
+		level_over(p.slot)
 		return
 	Sfx.play(&"goal", p.global_position)
 	Session.add_coins(p.slot, GOAL_COINS)
@@ -2491,7 +2566,7 @@ func _map_entity_contacts(dt: float) -> void:
 				interactive.active = MAP_GEYSER_ACTIVE_TIME
 		if type in ["spring", "bumper"] and interactive.cooldown > 0.0:
 			continue
-		for p in players:
+		for p in bodies():
 			if p.carrier != null:
 				continue
 			var offset := p.global_position - at
@@ -2596,7 +2671,7 @@ func _blocks_and_coins(dt: float) -> void:
 		node.rotation.y = 0.0 if blk.used else DetMath.sin(_t * 1.5) * 0.2
 		if blk.used:
 			continue
-		for p in players:
+		for p in bodies():
 			var flat := Vector2(p.global_position.x - node.position.x, p.global_position.z - node.position.z)
 			if flat.length() >= 0.7:
 				continue
@@ -2624,14 +2699,14 @@ func _blocks_and_coins(dt: float) -> void:
 		for p in players:
 			PetGrowth.give_perk(p, p.slot, game != null)
 	var magnets: Array[MapPlayer] = []  # (who has the Coin Magnet, or a flying buddy: asked once a tick, not once a coin)
-	for p in players:
+	for p in bodies():
 		if p.has_power("magnet") or p.pet_pull > 0:
 			magnets.append(p)
 	_coin_spin_due = true  # (the coins turn once a frame, in _process: presentation)
 	# Who could reach a coin in each 2x2 cell (0.85 either way of them): a coin asks only its own cell's players,
 	# in the same order as before, instead of every player - hundreds of coins on an island.
 	var reach_cells := {}
-	for p in players:
+	for p in bodies():
 		var pp := p.global_position
 		for cz in range(floori((pp.z - 0.85) / 2.0), floori((pp.z + 0.85) / 2.0) + 1):
 			for cx in range(floori((pp.x - 0.85) / 2.0), floori((pp.x + 0.85) / 2.0) + 1):
@@ -2692,6 +2767,7 @@ func _blocks_and_coins(dt: float) -> void:
 			if absf(pp.x - at.x) >= 0.85 or absf(pp.z - at.z) >= 0.85 or absf(pp.y - at.y) >= 0.85:
 				continue  # (too far on one axis: too far, without the square root)
 			if pp.distance_to(at) < 0.85:
+				p = p.who()  # (a copy's find is its player's)
 				if kind in ["green", "green_crown", "blue"]:
 					sp.queue_free()
 					_coins.remove_at(i)
@@ -3614,7 +3690,7 @@ func _build_hud() -> void:
 		var under_plate := Hud._plate()
 		under_plate.name = "GreenCoins"
 		hud.set_under_title(under_plate)
-		hud.name_first = not in_section()
+		hud.name_first = true
 		under_plate.visible = game == null
 		var under_row := HBoxContainer.new()
 		under_row.add_theme_constant_override("separation", 8)
@@ -3664,7 +3740,7 @@ func _build_hud() -> void:
 			for got: Variant in level_w.get("medals"):
 				found += int(bool(got))
 			ml.text = "%d / 3" % found
-			sl.text = "%d / %d" % [int(level_w.call(&"_seed_bits_count")), int(level_w.get("seeds_total"))]
+			sl.text = "%d" % int(level_w.call(&"seed_purse"))
 			sp.text = "%d/%d" % [int(level_w.get("rescued")), int(level_w.get("rescue_total"))]
 		_level_tally.call()
 	hud.roster_cards(Session.roster)
@@ -4831,6 +4907,7 @@ func _fade_in() -> void:
 
 func _transition(scene: String) -> void:
 	_leaving = true
+	twins.keep()
 	hud.hide_panel()
 	var tw := create_tween()
 	tw.tween_property(_fade, "color:a", 1.0, 0.4)

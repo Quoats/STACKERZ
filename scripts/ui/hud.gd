@@ -73,6 +73,7 @@ var _total := 0                   # how many cards there are
 var _bottom_count := 0            # ...and how many of them (the first ones) are along the bottom
 var _chips_anchor: Control
 var _panel: MenuPanel
+var clear_screen: ClearScreen  # (the results, while they're up)
 var _panel_selected := -1         # its picked row (a tap measures from it)
 var _chips_by_slot: Dictionary = {}  # slot -> Chip
 var _root: Control
@@ -80,7 +81,7 @@ var _cache: UiCache               # everything but the menu drawn as one picture
 var _glints: Control             # the top bar's moving icons, drawn live over their slots (HudGlint)
 var _title_icon: HBoxContainer
 var _under_title: Control
-var name_first := false          # an island: its name over its sprouts and green coins (a level: under them)
+var name_first := false          # in 3D (an island, a 3D level): the name over the sprouts and green coins (a 2D level: under them)
 var _live: Control                # what stays drawn live over it: the menu (it takes taps) and its blur (reads the screen)
 var _coins: Label
 var _rescues: Label
@@ -575,7 +576,7 @@ func _process(delta: float) -> void:
 	var sig := "%s %s %d %d %s %s %d" % [str(_root.size), str(_top_span()), _chips.get_child_count(), _chips_top.get_child_count(),
 		str(_chips.get_combined_minimum_size()), str(_chips_top.get_combined_minimum_size()), roundi(_top_plates_bottom())]
 	_glide_cards(delta)
-	# the top left corner, downward: the sprouts and green coins, then the name, then the clock (an island's name first; a 2D level's sprouts
+	# the top left corner, downward: the sprouts and green coins, then the name, then the clock (in 3D the name first; a 2D level's sprouts
 	# and coins are in _info_plate, its name over its clock); one that isn't shown leaves no gap
 	var next := INFO_AT
 	var over: Control = null
@@ -1854,7 +1855,7 @@ func set_seeds(found: int, total: int, sheet: String) -> void:
 	_seed_icon.texture = Hud.sprite_icon(sheet)
 	var kind := Session.SEED_KINDS.find(sheet.trim_prefix("seed_"))
 	_seed_name.text = str(Session.SEED_NAMES[maxi(kind, 0)]) + "s"
-	_seeds.text = "%d / %d" % [found, total]
+	_seeds.text = "%d" % found
 	if found != _shown_seeds and _shown_seeds >= 0:
 		pop(_seed_icon, 0.5)
 	_shown_seeds = found
@@ -2219,7 +2220,17 @@ func add_cached(c: Control) -> void:
 	_cache.holder.move_child(c, _root.get_index())  # (under the HUD's own: its cards, notices and little menus stay on top)
 
 
+## The end of a level, a game or a last life (ClearScreen), over everything; `hide_panel` takes it away.
+func show_clear(data: Dictionary) -> void:
+	hide_panel()
+	clear_screen = ClearScreen.new(data)
+	_live.add_child(clear_screen)
+
+
 func hide_panel() -> void:
+	if clear_screen != null:
+		clear_screen.queue_free()
+		clear_screen = null
 	_panel.visible = false
 	_blur.visible = false
 

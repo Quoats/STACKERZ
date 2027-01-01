@@ -43,7 +43,7 @@ const AGAIN_XP := 80        # freeing a pet you already have: a lump of XP for i
 const TREATS_MAX := 999
 
 ## What a thing counted is worth in XP (each time)...
-const WORTH := {"coins": 1, "stomps": 3, "powerups": 3, "seeds": 15, "chests": 20, "secrets": 25, "sprouts": 25,
+const WORTH := {"coins": 1, "stomps": 3, "powerups": 3, "seeds": 4, "chests": 20, "secrets": 25, "sprouts": 25,
 	"golden_sprouts": 60, "clears": 60, "stack_clears": 20, "remix_clears": 20, "bosses": 150, "kindness": 10, "catches": 5,
 	"fireball_kos": 2, "party_games": 40, "runaways": 40, "daily": 40, "team_goals": 80, "digs": 20, "pet_play": 5}
 ## ...and in treats.
@@ -692,11 +692,13 @@ static func round_starts() -> void:
 
 ## Written every so often while playing (Achievements._process), and wherever the economy is.
 static func tick_save(delta: float) -> void:
-	if Session.economy_due:
+	if Session.economy_due or Session.seeds_due:
 		_coins_since += delta
 		if _coins_since >= 2.0:
 			_coins_since = 0.0
-			Session.save_economy()
+			Session.save_seeds()
+			if Session.economy_due:
+				Session.save_economy()
 	if not _dirty:
 		return
 	_since += delta
@@ -709,6 +711,7 @@ static var _coins_since := 0.0
 
 static func flush() -> void:
 	_since = 0.0
+	Session.save_seeds()
 	if Session.economy_due:
 		Session.save_economy()
 	if not _dirty:

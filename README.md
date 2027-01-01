@@ -937,10 +937,10 @@ earns its achievement (the `key` in `Session.WORLDS`). Dragon's Roost is
 Worlds 5-8 were first built by `tools/build_worlds.py` with the segment kit in
 `tools/level_kit.py`.
 
-Every level hides **3 crowns** (gold, silver and bronze) and **5 seeds**, and most have
+Every level hides **3 crowns** (gold, silver and bronze) and some **seeds**, and most have
 **trapped sprouts** to rescue. All are saved per level once it's cleared. The lobby shows
 the crown count for the selected level; the HUD's top-right tally shows the crowns, the
-seeds ("2/5") and the sprouts ("1/3") of the level you're in.
+world's seeds you have ("21") and the sprouts ("1/3") of the level you're in.
 
 ### Collectibles
 
@@ -952,11 +952,11 @@ seeds ("2/5") and the sprouts ("1/3") of the level you're in.
   crowns), off the paths: walk to it to find it, and everyone playing gets it to wear
   (`tools/place_world_crowns.py`; a `secret_hat` map entity with `hat = crown_<world>`).
   Crowns are found only: never in the shop or a chest.
-- **Seeds:** 5 per level, one kind per world (acorn, pinecone, pumpkin pip, ember seed,
-  cactus seed, coconut, date, glow spore: `Session.SEED_KINDS`). Every **10** found hatch a
-  rare sprout (one of the shop's own nobody playing has yet) for everyone playing, named on
-  the results screen. The map's tally shows the seeds found. Seeds found out on an island count too
-  (no coins: one more of that island's seeds, saved for good with `Session.add_island_seed`).
+- **Seeds:** money, one kind per world (acorn, pinecone, pumpkin pip, ember seed,
+  cactus seed, coconut, date, glow spore: `Session.SEED_KINDS`), spent in that world's shop. They're there again
+  every run of a level and every visit to an island, a different number in each (`tools/spread_seeds.py`), and go
+  straight into the team's purse (`Session.add_seed`, `seeds_got`). Every **25** picked up hatch a rare sprout (one
+  of the shop's own nobody playing has yet) for everyone playing, named on the results screen.
 - **Coin kinds** (`scripts/game/coin_kinds.gd`, the same in the levels, the 3D levels and on the islands):
   - Every ordinary coin shows **gold, silver or bronze**. It's only a look: each one is still worth 1. The look
     comes from a hash of the coin's cell, never from a random roll, so every machine online sees the same coins.
@@ -3103,6 +3103,17 @@ Mostly for phones, in the browser.
 - **Far fewer freezes on the islands.** The game used to stop for a moment each time something new came into view: a level's door, a lamp, an enemy. It now gets those ready while the film plays. Coming back from a level to see what you've unlocked, and a boss's entrance, are much smoother too.
 - **Less work for a phone's graphics.** Water, lamps, portals, the touch buttons and the colour settings are all drawn in lighter ways, with nothing made blurrier. Phones that can't keep up run at a steady 30 frames a second instead of a jumpy rate.
 - **Less to get ready in any browser.** The game skips building hundreds of effects it never uses.
+
+## v146 notes
+
+- **A new end screen.** Clearing a level brings up a card with your crowns, a picture for everything you collected, what's new, everyone in order with their own face, and a verse. Party games, speedruns and Game Over match.
+- **3D levels end in 3D.** The results come up over the level while everyone cheers, instead of jumping to an empty 2D one first.
+- **Seeds are money now.** Acorns, pinecones, pumpkin pips and the rest go straight into your purse like coins: a little message with how many you have, no stopping to hold one up, in 2D and 3D. Every kind has its own pickup sound.
+- **Seeds come back.** They're there again every time you play a level or return to an island, so you can collect as many as you like. Every place has a different number of them: 3 to 14 in a level, 12 to 24 on an island. All the seeds you'd already found are still yours. Every 25 seeds hatch a rare sprout.
+- **3D levels match the islands**: the level's name is on top in the corner, with the sprouts and green coins under it. 2D levels are unchanged.
+- **The Twin Berry works in 3D now.** On the islands and in 3D levels it makes real copies of you: they run, jump, spin, fight and collect with you, a hit pops one, and if you'd be knocked out a copy takes your place. They come along into levels and back out.
+- **3D levels pay the right seeds**: theirs used to count as World 1's acorns on every island. The ones you've found in them move to the right island.
+- **Smoother 2D levels:** hills, fans, lava, spikes, spiders and portals are only redrawn when something about them changes.
 
 ## v145 notes
 

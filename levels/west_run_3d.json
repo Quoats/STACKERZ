@@ -1218,6 +1218,30 @@
       3
      ],
      "n": 10
+    },
+    {
+     "type": "seed",
+     "cell": [
+      25,
+      52
+     ],
+     "src": "seeds"
+    },
+    {
+     "type": "seed",
+     "cell": [
+      24,
+      67
+     ],
+     "src": "seeds"
+    },
+    {
+     "type": "seed",
+     "cell": [
+      18,
+      13
+     ],
+     "src": "seeds"
     }
    ],
    "shape": [

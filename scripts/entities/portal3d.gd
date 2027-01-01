@@ -74,7 +74,8 @@ class Swirl extends Node2D:
 
 	func _process(delta: float) -> void:
 		_t += delta
-		queue_redraw()
+		if Entity.in_sight(self, 400.0):
+			queue_redraw()
 
 	func _draw() -> void:
 		if pipe:

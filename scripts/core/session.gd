@@ -439,6 +439,7 @@ func load_progress() -> void:
 	map_powers = {}
 	seeds_hatched = 0
 	seeds_spent = {}
+	seeds_got = {}
 	stickers = []
 	stickers_hidden = []
 	sticker_spots = {}
@@ -468,6 +469,10 @@ func load_progress() -> void:
 		speedrun_best = cfg.get_value("progress", "speedrun_best", {})
 		seeds_hatched = int(cfg.get_value("progress", "seeds_hatched", 0))
 		seeds_spent = cfg.get_value("progress", "seeds_spent", {})
+		if cfg.has_section_key("progress", "seeds_got"):
+			seeds_got = cfg.get_value("progress", "seeds_got", {})
+		else:
+			_old_seeds()
 		stickers = cfg.get_value("progress", "stickers", [])
 		stickers_hidden = cfg.get_value("progress", "stickers_hidden", [])
 		sticker_spots = cfg.get_value("progress", "sticker_spots", {})
@@ -491,8 +496,9 @@ func _dev_fill() -> void:
 	for k in keys:
 		var st: Dictionary = stats.get(k, {"medals": 0, "rescued": 0, "best": 0.0})
 		st.medals = 7  # (all three crowns)
-		st.seeds = 31  # (all five seeds)
 		stats[k] = st
+	for w in WORLDS.size():
+		seeds_got[str(w)] = maxi(int(seeds_got.get(str(w), 0)), 99)
 	seeds_hatched = seeds_total() / SEEDS_PER_HATCH  # (nothing left to hatch all at once)
 	seen_maps["opening"] = true
 	var hats: Array = []
@@ -1177,7 +1183,8 @@ func free_mouse() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and not OS.has_feature("web"):
 		free_mouse()  # (Alt+Tab, a click on another window)
-	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED] and economy_due:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED] and (economy_due or seeds_due):
+		save_seeds()
 		save_economy()  # (a phone's tab may not come back)
 
 
@@ -1865,11 +1872,15 @@ func world_name(i := -1) -> String:
 ## Seeds: each world has its own kind (in world order; their art is "seed_<kind>").
 const SEED_KINDS := ["acorn", "pinecone", "pip", "ember", "cactus", "coconut", "date", "spore"]
 const SEED_NAMES := ["Acorn", "Pinecone", "Pumpkin Pip", "Ember Seed", "Cactus Seed", "Coconut", "Date", "Glow Spore"]
-const SEEDS_PER_HATCH := 10  # every this many seeds found hatches a rare sprout
+const SEEDS_PER_HATCH := 25  # every this many seeds found hatches a rare sprout
 var seeds_hatched := 0       # how many times seeds have hatched on this save
 ## Seeds are each island's own currency: the shop's sprouts cost the seeds of the island the shop is on.
 ## island index (as a string) -> seeds spent there (the team's: seeds are found by everyone together).
 var seeds_spent: Dictionary = {}
+var seeds_got: Dictionary = {}   # ...and how many were ever picked up there (money: a level's are there again every run)
+var host_seeds = null            # an online guest: the host's (the shops and the counters go by them), its own kept in seeds_got
+var seeds_due := false           # picked up since the last save (save_seeds, with the coins': PetGrowth.tick_save)
+var _own_spent = null
 ## Each boss's own pet (Followers.BOSS_FROM on): beat the boss and everyone playing gets it.
 const BOSS_PETS := {"boss_chicken": 87, "boss_blob": 88, "boss_golem": 89, "boss_phantom": 90, "boss_skeleton": 91,
 	"boss_dragon": 92, "boss_bull": 93, "boss_captain": 94, "boss_pharaoh": 95, "boss_ufo": 96}
@@ -2021,7 +2032,9 @@ func world_index_of(key: String) -> int:
 	for w in WORLDS.size():
 		if (WORLDS[w].levels as Array).has(key):
 			return w
-	return -1
+	_read_islands()
+	var k := _three_d.find(key)  # (an island's other levels, the 3D ones: that island's world)
+	return _three_d_world[k] if k >= 0 else -1
 
 
 ## Which island (Session.WORLDS) a map is: by its file, else its name. -1 for one of your own.
@@ -2035,23 +2048,63 @@ func island_of_map(path: String, map_name := "") -> int:
 	return -1
 
 
-## An island's seeds to spend: found in its levels (by the team) less what's been spent there.
+## An island's seeds to spend: picked up there and in its levels (by the team) less what's been spent there.
 func island_seeds(w: int) -> int:
 	w = maxi(w, 0)
-	if w >= WORLDS.size():
-		return 0
-	var found := 0
-	var st := progress()
-	for key: Variant in WORLDS[w].levels:
-		var bits := int(st.get(str(key), {}).get("seeds", 0))
+	var got: Dictionary = host_seeds if host_seeds is Dictionary else seeds_got
+	return maxi(int(got.get(str(w), 0)) - int(seeds_spent.get(str(w), 0)), 0) if w < WORLDS.size() else 0
+
+
+## A seed picked up in world `w` (-1, one of your own maps: the first one's, as its shop's). Online every machine does it
+## on the same tick: into the host's purse, and into a guest's own save too.
+func add_seed(w: int) -> void:
+	var k := str(maxi(w, 0))
+	seeds_got[k] = int(seeds_got.get(k, 0)) + 1
+	if host_seeds is Dictionary:
+		host_seeds[k] = int(host_seeds.get(k, 0)) + 1
+	seeds_due = true
+	Achievements.add("seeds")
+
+
+func save_seeds() -> void:
+	if not seeds_due or not persist:
+		return
+	seeds_due = false
+	var cfg := ConfigFile.new()
+	var save_ok := open_save(cfg)  # (a file that won't read is never written over with just this part)
+	cfg.set_value("progress", "seeds_got", seeds_got)
+	cfg.set_value("progress", "seeds_hatched", seeds_hatched)
+	if save_ok:
+		write_save(cfg)
+
+
+## A save from when a level's seeds were found once each (bits in `stats`): all of them are in the purse.
+func _old_seeds() -> void:
+	seeds_got = {}
+	for key: Variant in stats:
+		if not stats[key] is Dictionary:
+			continue
+		var e: Dictionary = stats[key]
+		var w := maxi(int(e.get("island", 0)) if e.has("island") else world_index_of(str(key)), 0)
+		var bits := int(e.get("seeds", 0))
 		while bits != 0:
-			found += bits & 1
+			seeds_got[str(w)] = int(seeds_got.get(str(w), 0)) + (bits & 1)
 			bits >>= 1
-	for key: Variant in st:  # ...and out on the island itself (add_island_seed; your own maps' count as the first island's, as their shop does)
-		var e: Variant = st[key]
-		if str(key).begins_with(ISLE) and e is Dictionary and (e as Dictionary).has("island") and maxi(int((e as Dictionary).island), 0) == w:
-			found += mini(int((e as Dictionary).get("seeds", 0)), 1)
-	return maxi(found - int(seeds_spent.get(str(w), 0)), 0)
+	seeds_hatched = seeds_total() / SEEDS_PER_HATCH
+
+
+func use_host_seeds(got: Dictionary, spent: Dictionary) -> void:
+	if _own_spent == null:
+		_own_spent = seeds_spent
+	host_seeds = got.duplicate()
+	seeds_spent = spent.duplicate()
+
+
+func restore_own_seeds() -> void:
+	if _own_spent is Dictionary:
+		seeds_spent = _own_spent
+	_own_spent = null
+	host_seeds = null
 
 
 ## Spends `n` of island `w`'s seeds (false: not enough). Saved with the progress.
@@ -2074,23 +2127,15 @@ func seed_sheet(key: String) -> String:
 	return "seed_" + str(SEED_KINDS[maxi(world_index_of(key), 0)])
 
 
-func has_seed(key: String, n: int) -> bool:
-	return int(stats.get(key, {}).get("seeds", 0)) & (1 << (n - 1)) != 0
-
-
-func seed_count(key: String) -> int:
-	var bits := int(stats.get(key, {}).get("seeds", 0))
-	var n := 0
-	while bits != 0:
-		n += bits & 1
-		bits >>= 1
-	return n
+## What a seed picked up in world `w` says: "Acorn!  x 21" (`n`: the purse's, or what a playtest's found).
+func seed_words(w: int, n: int) -> String:
+	return "%s!  x %d" % [SEED_NAMES[clampi(w, 0, SEED_NAMES.size() - 1)], n]
 
 
 func seeds_total() -> int:
 	var n := 0
-	for k in stats:
-		n += seed_count(str(k))
+	for k in seeds_got:
+		n += int(seeds_got[k])
 	return n
 
 
@@ -2117,6 +2162,7 @@ func hatch_seeds() -> Array:
 		var cfg := ConfigFile.new()
 		var save_ok := open_save(cfg)  # (a file that won't read is never written over with just this part)
 		cfg.set_value("progress", "seeds_hatched", seeds_hatched)
+		cfg.set_value("progress", "seeds_got", seeds_got)
 		if save_ok:
 			write_save(cfg)
 	return out
@@ -2154,17 +2200,10 @@ func _add_isle(key: String, e: Dictionary) -> void:
 		write_save(cfg)
 
 
-## A seed found out on an island (`w`: Session.WORLDS' index, -1 one of your own maps), kept like an island's
-## crown in `stats` under "isle:<its thing key>" with "island": w, so the save's seed total (and so the hatching)
-## and that island's seeds to spend (its shop, the map's seed count) take it in, and it stays taken.
-func add_island_seed(key: String, w: int) -> void:
-	_add_isle(key, {"medals": 0, "seeds": 1, "island": w, "rescued": 0, "best": 0.0})
-
-
-## An island's crown, or seed (add_island_seed), found: taken for good. Online, by the host's progress only
+## An island's crown found: taken for good. Online, by the host's progress only
 ## (what's out on the map is the sim's: the same on every machine, whatever a guest's own save has found).
 func has_island_crown(key: String) -> bool:
-	return progress().has(ISLE + key)
+	return int((progress().get(ISLE + key, {}) as Dictionary).get("medals", 0)) > 0
 
 
 ## Every crown found: the levels' and the islands', and the green crowns. Online, a guest counts the host's
@@ -2494,7 +2533,7 @@ func medal_count(key: String) -> int:
 
 
 ## Record a finished run and unlock the next level.
-func complete_level(key: String, medals: Array, rescued: int, time: float, seeds := 0) -> void:
+func complete_level(key: String, medals: Array, rescued: int, time: float) -> void:
 	save_economy()
 	if key != "":
 		var s: Dictionary = stats.get(key, {"medals": 0, "rescued": 0, "best": 0.0})
@@ -2503,7 +2542,6 @@ func complete_level(key: String, medals: Array, rescued: int, time: float, seeds
 			if medals[i]:
 				bits |= 1 << i
 		s.medals = bits
-		s.seeds = int(s.get("seeds", 0)) | seeds
 		s.rescued = maxi(int(s.rescued), rescued)
 		s.best = time if float(s.best) <= 0.0 else minf(float(s.best), time)
 		stats[key] = s

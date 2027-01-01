@@ -120,9 +120,9 @@ func adopt() -> void:
 	if on != _clings:
 		_clings = on
 		if not on:
-			for p: MapPlayer in map.players:
+			for p: MapPlayer in (map.bodies() if map.has_method(&"bodies") else map.players):
 				p.stand_up()
-	for p: MapPlayer in map.players:
+	for p: MapPlayer in (map.bodies() if map.has_method(&"bodies") else map.players):
 		if p.box_world != self:
 			p.box_world = self
 			p.box_hits = 0

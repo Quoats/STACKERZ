@@ -10,6 +10,7 @@ const WARN := 0.45
 
 var w := 1
 var clock := 0.0
+var _shown := -1  # the state its sprites are in
 var _sprites: Array[Sprite2D] = []
 
 
@@ -62,6 +63,9 @@ func touch(p: Player) -> void:
 
 func _process(_delta: float) -> void:
 	var st := _state()
+	if st == _shown and st != 1:  # (still: nothing to move. Rattling, it moves every frame)
+		return
+	_shown = st
 	for i in _sprites.size():
 		var s := _sprites[i]
 		# (down: sunk into the floor, just the tips showing; warning: poking up, rattling)

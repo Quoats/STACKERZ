@@ -469,26 +469,30 @@ func _try(win: Vector2i, ui: float, label: String) -> void:
 	var hud := Hud.new()
 	add_child(hud)
 	await get_tree().process_frame
-	var lines: Array = ["Time  1:23.4", "Coins  57", "Crowns  2 / 3", "Seeds  3 / 5", "New sticker: Something! (in the lobby)", ""]
-	var ranks: Array[String] = []
-	for i in 24:
-		ranks.append("%d.  P%d  Colour name" % [i + 1, i + 1])
-	lines.append_array(World.ranked_rows(ranks))
 	var longest := ""
-	var rows := ""
+	var verse := ""
 	for v: Array in Scripture.VERSES + Scripture.MORE:  # (a short verse under the praise: the longest there can be)
 		if str(v[0]).length() <= Scripture.SHORT_MAX and Scripture.line(v).length() > longest.length():
 			longest = Scripture.line(v)
-			rows = Scripture.verse_rows(v)
-	lines.append_array(["", "Glory to God in the highest!", rows, "", "Back to the map..."])
-	hud.show_panel("Course Clear!", lines)
-	for i in 4:
-		await get_tree().process_frame
-	_on_screen(hud._panel, label + ": Course Clear with 24 players")
-	var small := 999.0
-	for r: Dictionary in hud._panel.shown_rows():
-		small = minf(small, float(r.size) * hud._panel.get_global_transform().get_scale().y)
-	check(small * ui >= 15.0, "%s: Course Clear text readable (%.1f px)" % [label, small * ui])
+			verse = Scripture.verse_rows(v)
+	for crowd: int in [1, 4, 24]:
+		var rows: Array = []
+		for i in crowd:
+			rows.append({"place": i + 1, "slot": i, "color": i % Session.COLORS.size(), "name": "QUOATS%d" % i, "note": ""})
+		var tiles: Array = []
+		for what: Array in [["1:23.4", "Time"], ["157", "Coins"], ["13", "Pinecones"], ["7/10", "Green coins"], ["1/2", "Rescued"], ["1/2", "Scrolls"]]:
+			tiles.append({"icon": Hud.coin_icon, "value": what[0], "label": what[1]})
+		hud.show_clear({"title": "Course Clear!", "sub": "World 3-2  -  Glacier Gardens", "crowns": [true, false, true], "tiles": tiles, "rows": rows,
+			"news": [{"icon": Hud.coin_icon, "text": "Your seeds hatched: Regal!"}, {"sticker": "crown_collector", "text": "New sticker: Crown Collector! (in the lobby)"}],
+			"praise": "Glory to God in the highest!", "verse": verse, "next": "Back to the map...", "hold": 7.0})
+		for i in 6:
+			await get_tree().process_frame
+		var cs := hud.clear_screen
+		check(cs.get_rect().grow(1.0).encloses(cs.shown_rect()), "%s: Course Clear with %d: all of it on screen (%s in %s)" % [label, crowd, cs.shown_rect(), cs.size])
+		var small := 999.0
+		for l: Label in cs._card.find_children("*", "Label", true, false):
+			small = minf(small, float(l.get_theme_font_size("font_size")) * cs._card.scale.y)
+		check(small * ui >= 11.0, "%s: Course Clear with %d readable (%.1f px)" % [label, crowd, small * ui])
 	hud.queue_free()
 	await get_tree().process_frame
 

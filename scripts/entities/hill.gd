@@ -6,6 +6,7 @@ extends Entity
 
 var lit := false
 var king: Player = null
+var _drawn := -1  # lit as last drawn
 
 
 func setup() -> void:
@@ -31,7 +32,9 @@ func snapshot(out: PackedFloat64Array) -> void:
 
 
 func _process(_delta: float) -> void:
-	queue_redraw()
+	if lit or _drawn != 0:  # (one that isn't lit never changes)
+		_drawn = int(lit)
+		queue_redraw()
 
 
 func _draw() -> void:

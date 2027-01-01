@@ -131,6 +131,7 @@ var _checkpoint_pos := Vector2.ZERO
 var _finish_order: Array[int] = []
 var _countdown := 0.0
 var _results_t := 0.0
+var _results_skip := 0.0   # Jump goes on once it's down to this (a moment to see it first)
 var stack_goal := false  # the first one at the goal was in a stack (Remix mode's "All in a stack")
 var _podium := false     # Party Night's last screen is up
 var _pause_by := -1
@@ -858,6 +859,20 @@ const TWIN_MARGIN := 320.0
 const TWIN_TELEPORT := 320.0  # a player's jump in one tick bigger than this: they were moved, not ran
 
 
+## `p`'s copies as berries, to take along somewhere else (they turn into copies again there).
+func _berries(p: Player) -> Array[String]:
+	var out: Array[String] = []
+	for t in twins_of(p):
+		if not t.dead:
+			out.append("twin")
+	for i in int(_section_copies.get(p.slot, 0)):  # (the level ended in 3D: the ones from in there)
+		out.append("twin")
+	return out
+
+
+var _section_copies := {}  # slot -> their copies as the section closed its books, and any berry not turned yet
+
+
 ## Copies that were hit, fell out, lost their player, or stayed off the screen: popped and gone.
 func _update_twins(dt: float) -> void:
 	if twins.is_empty():
@@ -1161,8 +1176,8 @@ func _tick(dt: float) -> void:
 			return
 		State.RESULTS:
 			_results_t -= dt
-			var skip := _results_t < Tuning.RESULTS_TIME - 1.0 and players.any(
-				func(p: Player) -> bool: return p.input.just(InputFrame.JUMP))
+			var skip := _results_t < _results_skip and players.any(
+				func(p: Player) -> bool: return p.input.just(InputFrame.JUMP) and not BotBrain.is_bot(int(_devices.get(p.slot, 0))))
 			if _results_t <= 0.0 or skip:
 				if open_podium(hud):
 					_results_t = NightPodium.TIME
@@ -1709,17 +1724,18 @@ func _after_wipe() -> void:
 	_change_scene("res://scenes/world.tscn", false)
 
 
-func _show_game_over() -> void:
+func _show_game_over(on: Hud = hud) -> void:
 	state = State.RESULTS
 	_game_over = true
 	_results_t = Tuning.GAME_OVER_TIME
+	_results_skip = _results_t - 1.0
 	Music.stop(0.3)
 	Sfx.play(&"game_over")
-	hud.show_panel("GAME OVER", ["Everyone is out of lives!", "",
-		("You'll wake in dark bubbles at the chapel - but the light is always greater." if _to_map() and Session.experimental()
-			else "Lives are back to %d - your progress is kept." % Tuning.START_LIVES), "",
-		"\"Though I fall, I will rise again.\"  - Micah 7:8", "",
-		"Back to the map..." if _to_map() else "Back to the lobby..."])
+	on.show_clear({"title": "GAME OVER", "tone": "over", "sub": "Everyone is out of lives!", "hold": _results_t,
+		"news": [{"icon": Hud.heart, "tint": Color(1.0, 0.36, 0.42), "text": "You'll wake in dark bubbles at the chapel - but the light is always greater." if _to_map() and Session.experimental()
+			else "Lives are back to %d - your progress is kept." % Tuning.START_LIVES}],
+		"verse": "\"Though I fall, I will rise again.\"  - Micah 7:8",
+		"next": "Back to the map..." if _to_map() else "Back to the lobby..."})
 
 
 ## Lives (and the coin meter) go back to the Session when the stage ends. revive:
@@ -2108,7 +2124,10 @@ func _open_section_key(key: String, from: String) -> void:
 	Session.map_taken = _section_taken
 	var powers := {}
 	for p in players:
-		powers[p.slot] = Array(p.powers.duplicate())
+		powers[p.slot] = Array(p.powers.duplicate()) + _berries(p)
+	for t in twins:  # (the copies go in with them: MapTwins)
+		t.queue_free()
+	twins.clear()
 	Session.map_powers = powers
 	Session.next_powers = {}
 	_section_ops.clear()
@@ -2132,14 +2151,72 @@ func section_op(op: Array) -> void:
 	_section_ops.append(op)
 
 
-## The section is over (on the same tick everywhere): back to this level at `exit_id`'s portal (else the
-## one they went in by). `goal_slot` >= 0: they touched the section's goal flag, and the level's cleared.
-func end_section(exit_id: String, goal_slot: int) -> void:
+## The level's clock ran on in the section, and what they picked up or spent in there, and whoever dropped in or out,
+## is the level's too.
+func _section_books() -> void:
+	if state == State.PLAYING:
+		elapsed += float(maxi(int(section.get("tick")) - _section_t0, 0)) / float(Net.TICK_HZ)
+	_section_t0 = int(section.get("tick"))
+	var after := {}
+	for p in players:
+		after[p.slot] = Session.map_powers_for(p.slot)
+	_section_taken = Session.map_taken
+	Session.map_taken = _section_saved.get("taken", {})
+	Session.map_powers = _section_saved.get("map_powers", {})
+	Session.next_powers = _section_saved.get("next_powers", {})
+	_section_saved = {}
+	# (in the same order; the roster as it ends keeps what the section set on it: names, bots)
+	if not _section_ops.is_empty():
+		var final := Session.roster.duplicate(true)
+		Session.roster.assign(_section_roster)
+		for op: Array in _section_ops:
+			if op[0] == "in":
+				drop_in(int(op[1]), int(op[2]), int(op[3]))
+			elif op[0] == "out":
+				drop_out(int(op[1]))
+		if final.size() == Session.roster.size():
+			Session.roster.assign(final)
+		for p in players:
+			on_cosmetics_changed(p.slot)
+	_section_ops.clear()
+	_section_roster.clear()
+	for p in players:
+		var mt: MapTwins = section.get("twins")
+		_section_copies[p.slot] = (mt.count(p.slot) if mt != null else 0) + (after.get(p.slot, []) as Array).count("twin")
+		var kept: Array[String] = []
+		for k: Variant in after.get(p.slot, p.powers):
+			if str(k) not in ["", "star", "twin"] and not kept.has(str(k)):
+				kept.append(str(k))
+		p.powers.assign(kept.slice(maxi(kept.size() - Tuning.MAX_POWERS, 0)))
+		if lives_on and p.lives <= 0 and not p.out:
+			p.sit_out()  # (ran out of lives in there: sitting out here too)
+
+
+## The level ends in its 3D section (on the same tick everywhere), and its results come up right there, over it
+## (WorldMap.level_over): `goal_slot` touched the goal flag, and everyone's cleared it; -1: nobody has a life left.
+func end_in_section(goal_slot: int) -> void:
+	_section_books()
+	var on: Hud = section.get("hud")
+	if goal_slot < 0:
+		_show_game_over(on)
+		return
+	var order: Array = [_player(goal_slot)] + Array(players)
+	for p: Player in order:
+		if p != null and not p.finished and not p.out:
+			p.finished = true
+			_finish_order.append(p.slot)
+	if not _finish_order.is_empty() and _player(_finish_order[0]).is_a_bot() and not from_editor:
+		Achievements.add("bot_firsts")
+	_show_results(on)
+
+
+## Out of the section by its portal or pipe (on the same tick everywhere): back to this level at `exit_id`'s portal
+## (else the one they went in by).
+func end_section(exit_id: String) -> void:
 	var m := section
 	if m == null:
 		return
-	if state == State.PLAYING:  # (the level's clock ran on in there)
-		elapsed += float(maxi(int(m.get("tick")) - _section_t0, 0)) / float(Net.TICK_HZ)
+	_section_books()
 	tick_count = int(m.get("tick"))
 	section = null
 	remove_child(m)
@@ -2156,39 +2233,6 @@ func end_section(exit_id: String, goal_slot: int) -> void:
 	for env: Node in _section_env:
 		add_child(env)
 	_section_env.clear()
-	# What they picked up or spent in there comes back with them.
-	var after := {}
-	for p in players:
-		after[p.slot] = Session.map_powers_for(p.slot)
-	_section_taken = Session.map_taken
-	Session.map_taken = _section_saved.get("taken", {})
-	Session.map_powers = _section_saved.get("map_powers", {})
-	Session.next_powers = _section_saved.get("next_powers", {})
-	_section_saved = {}
-	# Whoever dropped in or out in there does here too, in the same order (the roster as it ends keeps
-	# what the section set on it: names, bots).
-	if not _section_ops.is_empty():
-		var final := Session.roster.duplicate(true)
-		Session.roster.assign(_section_roster)
-		for op: Array in _section_ops:
-			if op[0] == "in":
-				drop_in(int(op[1]), int(op[2]), int(op[3]))
-			elif op[0] == "out":
-				drop_out(int(op[1]))
-		if final.size() == Session.roster.size():
-			Session.roster.assign(final)
-		for p in players:
-			on_cosmetics_changed(p.slot)
-	_section_ops.clear()
-	_section_roster.clear()
-	for p in players:
-		var kept: Array[String] = []
-		for k: Variant in after.get(p.slot, p.powers):
-			if str(k) != "" and str(k) != "star" and not kept.has(str(k)):
-				kept.append(str(k))
-		p.powers.assign(kept.slice(maxi(kept.size() - Tuning.MAX_POWERS, 0)))
-		if lives_on and p.lives <= 0 and not p.out:
-			p.sit_out()  # (ran out of lives in there: sitting out here too)
 	Vfx.layer_2d = _fx
 	Vfx.layer_3d = null
 	Net.set_up_jumps(true)
@@ -2213,15 +2257,10 @@ func end_section(exit_id: String, goal_slot: int) -> void:
 			p.enter_pipe(mouth)  # (dropped in meanwhile: they come out with everyone)
 			p.warp = Player.Warp.INSIDE
 	_come_out(mouth, 1.0 / Net.TICK_HZ, out if _is_portal(out) else null)
-	if goal_slot >= 0:
-		var first := _player(goal_slot)
-		if first != null:
-			finish_player(first)
-		for p in players:
-			finish_player(p)
-	elif _section_game_over:  # everyone ran out of lives in there
-		_section_game_over = false
-		_show_game_over()
+	for p in players:
+		for i in int(_section_copies.get(p.slot, 0)):
+			add_twin(p)
+	_section_copies.clear()
 
 
 func find_warp(id: String) -> Entity:
@@ -2520,17 +2559,16 @@ func _show_totals() -> void:
 	for p in players:
 		team += Session.coins_of(p.slot)
 	hud.set_totals(team, medals, rescued, rescue_total)
-	hud.set_seeds(_seed_bits_count(), seeds_total, Session.seed_sheet(level_key))
+	hud.set_seeds(seed_purse(), seeds_total, Session.seed_sheet(level_key))
 	hud.set_greens(green_found(), greens_total)
 	hud.set_scrolls(scrolls_found(), scrolls_total)
 
 
 const CROWN_NAMES := ["Gold", "Silver", "Bronze"]  # a level's three crowns (the save still calls them medals)
-var seeds_found := 0   # this run's seeds (bits, by n)
+var seeds_found := 0   # picked up this run
 var seeds_total := 0   # how many the level has
 
 
-## A seed (n = 1..5): found this run; it's kept once the level's cleared, like the crowns.
 # ============================================================================
 # 3D parts of a level (its sections, or the whole of a 3D level): what's found in them is the level's
 # ============================================================================
@@ -2583,12 +2621,7 @@ func section_got(kind: String, n: int, slot: int) -> String:
 			medals[clampi(n - 1, 0, 2)] = true
 			return "%s crown!" % CROWN_NAMES[clampi(n - 1, 0, 2)]
 		"seed":
-			n = clampi(n, 1, 8)
-			if seeds_found & (1 << (n - 1)) == 0:
-				seeds_found |= 1 << (n - 1)
-				Achievements.add("seeds")
-			var w := maxi(Session.world_index_of(level_key), 0)
-			return "%s!  (%d / %d)" % [Session.SEED_NAMES[w], _seed_bits_count(), seeds_total]
+			return _seed_got()
 		"captive":
 			rescued += 1
 			Achievements.add("sprouts")
@@ -2615,7 +2648,7 @@ func section_got(kind: String, n: int, slot: int) -> String:
 
 
 ## Knocked out in a 3D section (no power-up left, or into the sea): with lives on, it costs a life as in the
-## level; when everyone's out, the section ends and it's game over.
+## level; when everyone's out, it's game over, right there.
 func section_ko(slot: int) -> void:
 	if not lives_on or section == null:
 		return
@@ -2627,27 +2660,29 @@ func section_ko(slot: int) -> void:
 	SoulLight.lost_life(slot)
 	if players.all(func(q: Player) -> bool: return q.lives <= 0) and not _section_game_over:
 		_section_game_over = true
-		section.leave_section("", -1)  # (it goes at the end of its tick, on every machine alike)
+		section.level_over(-1)  # (it goes at the end of its tick, on every machine alike)
 
-func collect_seed(n: int, at: Vector2) -> void:
-	for p in players:
-		SoulLight.lift(p.slot, SoulLight.FIND)
-	if seeds_found & (1 << (n - 1)) == 0:
-		seeds_found |= 1 << (n - 1)
-		Achievements.add("seeds")
-	Sfx.play(&"coin", at, 1.45)
+## A seed picked up: straight into the purse, like a coin, with a word of it as a green coin has.
+func collect_seed(at: Vector2) -> void:
+	var text := _seed_got()
+	var sheet := Session.seed_sheet(level_key)
+	Sfx.play(StringName(sheet), at)
 	effect("sparkle", at)
-	var w := maxi(Session.world_index_of(level_key), 0)
-	hud.flash("%s!  (%d / %d)" % [Session.SEED_NAMES[w], _seed_bits_count(), seeds_total], 1.2, Art.icon(Session.seed_sheet(level_key)), Hud.GOOD)
+	hud.flash(text, 1.6, Art.icon(sheet), Hud.GOOD)
 	_show_totals()
 
 
-func _seed_bits_count() -> int:
-	var n := 0
-	for i in 8:
-		if seeds_found & (1 << i) != 0 or (level_key != "" and Session.has_seed(level_key, i + 1)):
-			n += 1
-	return mini(n, seeds_total)
+func _seed_got() -> String:
+	seeds_found += 1
+	var w := maxi(Session.world_index_of(level_key), 0)
+	if level_key != "":  # (a playtest's are only counted)
+		Session.add_seed(w)
+	return Session.seed_words(w, seed_purse())
+
+
+## This world's seeds to spend (a playtest: what it's found).
+func seed_purse() -> int:
+	return Session.island_seeds(Session.world_index_of(level_key)) if level_key != "" else seeds_found
 
 
 ## The world's hidden pet: it joins whoever found it straight away (and everyone playing has
@@ -3440,7 +3475,7 @@ func _carry_powers() -> void:
 		var carried := p.powers.duplicate()
 		if p.star_t > 0.0:
 			carried.append("star")
-		Session.map_powers[p.slot] = carried
+		Session.map_powers[p.slot] = carried + _berries(p)
 
 
 ## Back out of the hub door this level was entered by (false: it wasn't).
@@ -3818,14 +3853,16 @@ func _resume() -> void:
 	Sfx.play(&"ui_back")
 
 
-func _show_results() -> void:
+## The level's done: what everyone did and found, on `on` (the level's screen, or its 3D section's).
+func _show_results(on: Hud = hud) -> void:
 	state = State.RESULTS
 	_results_t = Tuning.RESULTS_TIME
+	_results_skip = _results_t - 1.0
 	hud.set_countdown(0.0)
 	var best_before := float((Session.progress().get(level_key, {}) as Dictionary).get("best", 0.0))
 	var first_time := level_key != "" and not from_editor and not Session.progress().has(level_key)
 	# (a twist's time isn't the level's best)
-	Session.complete_level(level_key, medals, rescued, best_before if Session.twist != "" and best_before > 0.0 else elapsed, seeds_found)
+	Session.complete_level(level_key, medals, rescued, best_before if Session.twist != "" and best_before > 0.0 else elapsed)
 	Session.fresh_clear = level_key if first_time else ""
 	if first_time and not Session.map_return.is_empty():
 		Session.map_return["first"] = true  # (the island shows what it opened: WorldMap._start_unlock)
@@ -3836,35 +3873,36 @@ func _show_results() -> void:
 			if got != "":
 				new_stickers.append(got)
 	if speedrun:
-		_speedrun_results(best_before)
+		_speedrun_results(best_before, on)
 		return
 	Music.stop(0.3)
 	Sfx.play(&"clear")
-	var lines: Array = ["Time  %s" % Hud.format_time(elapsed), "Coins  %d" % coins,
-		"Crowns  %d / 3" % medals.count(true)]
+	var world_i := maxi(Session.world_index_of(level_key), 0)
+	var pic := func(sheet: String) -> Callable: return func() -> Texture2D: return Hud.sprite_icon(sheet)
+	var record := best_before > 0.0 and elapsed < best_before and Session.twist == ""
+	var tiles: Array = [{"icon": "clock", "value": Hud.format_time(elapsed), "label": "New best!" if record else "Time", "done": record},
+		{"icon": Hud.coin_icon, "value": str(coins), "label": "Coins"}]
 	if seeds_total > 0:
-		lines.append("Seeds  %d / %d" % [_seed_bits_count(), seeds_total])
-	if Session.twist != "":
-		lines.append(_remix_result())
-	for v in hatched:
-		lines.append("Your seeds hatched: %s!" % Followers.NAMES[v])
-	for st in new_stickers:
-		lines.append("New sticker: %s! (in the lobby)" % Stickers.name_of(st))
+		tiles.append({"icon": pic.call(Session.seed_sheet(level_key)), "value": str(seeds_found), "label": str(Session.SEED_NAMES[world_i]) + "s"})
+	if greens_total > 0:
+		tiles.append({"icon": pic.call(CoinKinds.GREEN), "value": "%d/%d" % [green_found(), greens_total], "label": "Green coins", "done": green_found() >= greens_total})
 	if rescue_total > 0:
-		lines.append("Rescued  %d / %d" % [rescued, rescue_total])
-	lines.append("")
-	var ranks: Array[String] = []
-	for i in _finish_order.size():
-		ranks.append("%d.  %s  %s" % [i + 1, Session.tag_of(_finish_order[i]), Session.look_name(_player(_finish_order[i]).color)])
-	lines.append_array(ranked_rows(ranks))
-	var next := "Back to the lobby..." if Session.twist != "" else "Back to the editor..." if from_editor else ("Back to the map..." if _to_map() else ("Next level..." if Session.has_next_level() else "All levels clear!"))
-	lines.append("")
-	lines.append(Scripture.praise())
-	lines.append(Scripture.verse_rows(Scripture.short()))
-	lines.append("")
-	lines.append(next)
-	hud.show_panel("Course Clear!", lines)
-	hud.doves()
+		var v := int(rescue_kinds[0]) if not rescue_kinds.is_empty() else 0
+		tiles.append({"icon": func() -> Texture2D: return Hud.pet_icon_edged(v), "value": "%d/%d" % [rescued, rescue_total], "label": "Rescued", "done": rescued >= rescue_total})
+	if scrolls_total > 0:
+		tiles.append({"icon": pic.call("scroll"), "value": "%d/%d" % [scrolls_found(), scrolls_total], "label": "Scrolls", "done": scrolls_found() >= scrolls_total})
+	var news: Array = []
+	if Session.twist != "":
+		var badge := "remix_" + Session.twist
+		news.append({"icon": func() -> Texture2D: return Collectables._icon(badge), "text": _remix_result()})
+	for v: int in hatched:
+		news.append({"icon": func() -> Texture2D: return Hud.pet_icon(v), "text": "Your seeds hatched: %s!" % Followers.NAMES[v]})
+	for st in new_stickers:
+		news.append({"sticker": st, "text": "New sticker: %s! (in the lobby)" % Stickers.name_of(st)})
+	on.show_clear({"title": "Course Clear!", "sub": _place_name(), "crowns": medals.duplicate(), "tiles": tiles, "news": news, "rows": ranked(_finish_order), "hold": _results_t,
+		"praise": Scripture.praise(), "verse": Scripture.verse_rows(Scripture.short()),
+		"next": "Back to the lobby..." if Session.twist != "" else "Back to the editor..." if from_editor else ("Back to the map..." if _to_map() else ("Next level..." if Session.has_next_level() else "All levels clear!"))})
+	on.doves()
 
 
 ## What the twist does, on whichever HUD is up: the level's own or its 3D part's.
@@ -3887,19 +3925,25 @@ func _remix_result() -> String:
 	return "%s: %s  (%d coins each)" % ["New Remix badge" if fresh else "Remixed again", what, pay]
 
 
-## A results list of everyone in finishing order, one to a line up to 8 players, then two and
-## three to a line, so 24 of them still fit a phone's screen.
-static func ranked_rows(ranks: Array[String]) -> Array[String]:
-	var per := 1 if ranks.size() <= 8 else (2 if ranks.size() <= 16 else 3)
-	var rows: Array[String] = []
-	for i in range(0, ranks.size(), per):
-		rows.append("      ".join(ranks.slice(i, i + per)))
+## "3-2  -  Glacier Gardens" (a level that isn't in the game's list: its name).
+func _place_name() -> String:
+	var i := Session.index_of_path(level_key) if level_key != "" else -1
+	return "%s  -  %s" % [Session.level_label(i), level.title] if i >= 0 else level.title
+
+
+## Everyone in this order, for the results (ClearScreen's rows); `note`: slot -> what's said beside them.
+func ranked(order: Array, note := Callable()) -> Array:
+	var rows: Array = []
+	for i in order.size():
+		var p := _player(int(order[i]))
+		if p != null:
+			rows.append({"place": i + 1, "slot": p.slot, "color": p.color, "name": Session.tag_of(p.slot), "note": str(note.call(p.slot)) if note.is_valid() else ""})
 	return rows
 
 
 ## Speedrun mode's results: this level's time against the best (a new best
 ## saves P1's ghost), and at the end of the world every split and the total.
-func _speedrun_results(best_before: float) -> void:
+func _speedrun_results(best_before: float, on: Hud = hud) -> void:
 	Music.stop(0.3)
 	Sfx.play(&"clear")
 	var record := best_before <= 0.0 or elapsed < best_before
@@ -3910,28 +3954,26 @@ func _speedrun_results(best_before: float) -> void:
 		run = {"world": Session.world_of_level(Session.level_index), "splits": []}
 		Session.speedrun_run = run
 	(run.splits as Array).append(["%s  %s" % [Session.level_label(), level.title], elapsed])
-	var lines: Array = ["Time  %s%s" % [Hud.format_split(elapsed), "   NEW RECORD!" if record else ""],
-		"Best  %s" % Hud.format_split(elapsed if record else best_before)]
-	if _speedrun_next() < 0:  # the world's done: the whole run
+	var tiles: Array = [{"icon": "clock", "value": Hud.format_split(elapsed), "label": "NEW RECORD!" if record else "Time", "done": record},
+		{"icon": "clock", "value": Hud.format_split(elapsed if record else best_before), "label": "Best"}]
+	var notes: Array[String] = []
+	var ended := _speedrun_next() < 0
+	if ended:  # the world's done: the whole run
 		var total := 0.0
-		lines.append("")
 		for sp in run.splits:
-			lines.append("%s   %s" % [sp[0], Hud.format_split(float(sp[1]))])
+			notes.append("%s   %s" % [sp[0], Hud.format_split(float(sp[1]))])
 			total += float(sp[1])
 		var w := int(run.world)
 		var best_w := float(Session.speedrun_best.get(w, 0.0))
 		var whole := (run.splits as Array).size() == maxi(Session.world_run(w).size(), (Session.WORLDS[w].levels as Array).size())
-		if whole and (best_w <= 0.0 or total < best_w):
+		var world_record := whole and (best_w <= 0.0 or total < best_w)
+		if world_record:
 			Session.save_speedrun_best(w, total)
-			lines.append("WORLD TIME  %s   NEW WORLD RECORD!" % Hud.format_split(total))
-		else:
-			lines.append("World time  %s%s" % [Hud.format_split(total), ("   (best %s)" % Hud.format_split(best_w)) if best_w > 0.0 else ""])
-		lines.append("")
-		lines.append("Back to the lobby...")
-	else:
-		lines.append("")
-		lines.append("Next level...")
-	hud.show_panel("Speedrun", lines)
+		tiles.append({"icon": "clock", "value": Hud.format_split(total), "label": "NEW WORLD RECORD!" if world_record else "World time", "done": world_record})
+		if best_w > 0.0 and not world_record:
+			tiles.append({"icon": "clock", "value": Hud.format_split(best_w), "label": "Best world time"})
+	on.show_clear({"title": "Speedrun", "sub": _place_name(), "tiles": tiles, "notes": notes, "hold": _results_t,
+		"next": "Back to the lobby..." if ended else "Next level..."})
 
 
 ## The next level of this speedrun (-1: the world's finished).
@@ -3950,32 +3992,26 @@ func _speedrun_next() -> int:
 func _show_minigame_results() -> void:
 	state = State.RESULTS
 	_results_t = Tuning.RESULTS_TIME + 2.0
+	_results_skip = _results_t - 3.0
 	Music.stop(0.3)
 	Sfx.play(&"clear")
-	hud.show_panel(minigame.title() + " - Results", minigame_result_lines())
+	hud.show_clear(minigame_results())
 	hud.doves()
 
 
-## The results screen's lines (the ranking, who wins the star), and the prizes paid out: once, when it ends
+## The results screen's (ClearScreen): the ranking, who wins the star; and the prizes paid out: once, when it ends
 ## (the 3D versions show them in their section: MapGame).
-func minigame_result_lines() -> Array:
+func minigame_results() -> Dictionary:
 	state = State.RESULTS
-	var lines: Array = []
 	var order := minigame.ranking()
-	var ranks: Array[String] = []
-	for i in order.size():
-		var pl := _player(order[i])
-		ranks.append("%d.  %s  %s   %s" % [i + 1, Session.tag_of(pl.slot), Session.look_name(pl.color), minigame.result_text(pl.slot)])
-	lines.append_array(ranked_rows(ranks))
 	var win := minigame.winners()
-	lines.append("")
+	var out := {"title": minigame.title(), "tone": "party", "sub": "Results", "hold": Tuning.RESULTS_TIME + 2.0,
+		"rows": ranked(order, minigame.result_text)}
 	if win.is_empty():
-		lines.append("Nobody scored - and God loves you all the same!")
-	elif not Session.night.is_empty():
-		pass  # (points, not a star)
-	else:
-		var names := ", ".join(win.map(func(s: int) -> String: return Session.tag_of(s)))
-		lines.append("%s %s a star for the next level!" % [names, "takes" if win.size() == 1 else "take"])
+		out.praise = "Nobody scored - and God loves you all the same!"
+	elif Session.night.is_empty():  # (a Party Night: points, not a star)
+		out.news = [{"icon": func() -> Texture2D: return PowerLooks.icon("star"), "text": "%s %s a star for the next level!"
+			% [", ".join(win.map(func(s: int) -> String: return Session.tag_of(s))), "takes" if win.size() == 1 else "take"]}]
 	if not from_editor:
 		Achievements.add("party_games")
 		if Session.night.is_empty():
@@ -3998,29 +4034,21 @@ func minigame_result_lines() -> Array:
 				Session.add_coins(pl.slot, 10)
 		Session.save_economy()
 	if not Session.night.is_empty() and not from_editor:
-		return _night_lines(lines, order, win)
-	lines.append("")
-	lines.append(Scripture.verse_rows(Scripture.short()))
-	lines.append("Back to the editor..." if from_editor else ("Back to the hub..." if _in_hub() else ("Back to the map..." if _to_map() else "Back to the lobby...")))
-	return lines
+		_night_results(out, order, win)
+		return out
+	out.verse = Scripture.verse_rows(Scripture.short())
+	out.next = "Back to the editor..." if from_editor else ("Back to the hub..." if _in_hub() else ("Back to the map..." if _to_map() else "Back to the lobby..."))
+	return out
 
 
 ## Party Night: this game's points, how everyone stands, and what's next.
-func _night_lines(lines: Array, order: Array, win: Array) -> Array:
+func _night_results(out: Dictionary, order: Array, win: Array) -> void:
 	var got := Session.score_night(order, win)
 	var games: Array = Session.night.games
-	if not lines.is_empty() and str(lines.back()) != "":
-		lines.append("")
-	lines.append("PARTY NIGHT  -  game %d of %d" % [int(Session.night.at) + 1, games.size()])
-	var rows: Array[String] = []
-	var place := 0
-	for s in Session.night_order():
-		place += 1
-		rows.append("%d.  %s   %d points  (+%d)" % [place, Session.tag_of(s), int(Session.night.points.get(s, 0)), int(got.get(s, 0))])
-	lines.append_array(ranked_rows(rows))
-	lines.append("")
-	lines.append("Next game..." if int(Session.night.at) + 1 < games.size() else "And the winner is...")
-	return lines
+	out.sub = "PARTY NIGHT  -  game %d of %d" % [int(Session.night.at) + 1, games.size()]
+	out.rows_title = "%s won this one!" % ", ".join(win.map(func(s: int) -> String: return Session.tag_of(s))) if not win.is_empty() else "How everyone stands"
+	out.rows = ranked(Session.night_order(), func(s: int) -> String: return "%d points  (+%d)" % [int(Session.night.points.get(s, 0)), int(got.get(s, 0))])
+	out.next = "Next game..." if int(Session.night.at) + 1 < games.size() else "And the winner is..."
 
 
 ## The night's last results are read: its podium, on `on_hud` (true: it's up, wait for it). In a level or its 3D part alike.
@@ -4090,7 +4118,7 @@ func _change_scene(path: String, revive := true) -> void:
 				var carried_powers := p.powers.duplicate()
 				if p.star_t > 0.0:
 					carried_powers.append("star")
-				Session.map_powers[p.slot] = carried_powers
+				Session.map_powers[p.slot] = carried_powers + _berries(p)
 		if path == "res://scenes/lobby.tscn" or not Session.night.is_empty():  # (Party Night: every game starts even)
 			Session.map_powers.clear()
 	_save_lives(revive)
@@ -4228,7 +4256,7 @@ func state_values() -> PackedFloat64Array:
 			p.power_cd, p.dash_t, int(p.dashed), p.last_ground.x, p.last_ground.y, p.paddle_t,
 			p.knock_t, p.last_hit_by, p.last_hit_t, p.wall_dir, p.wall_side, p.wall_t, p.wall_lock, p.kicked_side, p.jet_fuel, int(p.jet_on),
 			p.roll_jump_t, p.pound_land_t, int(p.pound_run), int(p.pound_jump_armed), p.bonk_t, p.spin_age, int(p.spin_hold), int(p.stun_on_land),
-			p.stack_sync, p.sync_wait[0] + p.sync_wait[2] * 16 + int(p.sync_roll) * 256, p.luck_n, p.skill_n, p.guard_t]))
+			p.stack_sync, p.sync_wait[0] + p.sync_wait[2] * 16 + int(p.sync_roll) * 256, p.luck_n, p.skill_n[0], p.skill_n[1], p.skill_n[2], p.skill_n[3], p.guard_t]))
 	for e in entities:
 		e.snapshot(v)
 	for t in twins:

@@ -1302,6 +1302,46 @@
       29
      ],
      "n": 10
+    },
+    {
+     "type": "seed",
+     "cell": [
+      27,
+      28
+     ],
+     "src": "seeds"
+    },
+    {
+     "type": "seed",
+     "cell": [
+      28,
+      28
+     ],
+     "src": "seeds"
+    },
+    {
+     "type": "seed",
+     "cell": [
+      16,
+      21
+     ],
+     "src": "seeds"
+    },
+    {
+     "type": "seed",
+     "cell": [
+      17,
+      21
+     ],
+     "src": "seeds"
+    },
+    {
+     "type": "seed",
+     "cell": [
+      22,
+      23
+     ],
+     "src": "seeds"
     }
    ],
    "shape": [

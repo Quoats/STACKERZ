@@ -64,8 +64,12 @@ class Gusts extends Node2D:
 		fan = f
 		z_index = 4
 
+	var _blew := true
+
 	func _process(_d: float) -> void:
-		queue_redraw()
+		if fan.on != _blew or (_blew and Entity.in_sight(self, maxf(fan.w, fan.h) * 64.0 + 64.0)):
+			_blew = fan.on
+			queue_redraw()
 
 	func _draw() -> void:
 		if not fan.on:

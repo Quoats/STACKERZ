@@ -527,12 +527,17 @@ func _anyone_within(at: Vector3, reach: float) -> bool:
 	return false
 
 
+## Everyone there is, a Twin Berry's copies too (WorldMap.bodies).
+func _who() -> Array:
+	return world.bodies() if world.has_method(&"bodies") else world.players
+
+
 func _nearest_player(f: Foe, reach: float) -> MapPlayer:
 	var best: MapPlayer = null
 	var best_d := reach
 	var bubbled: MapPlayer = null  # (the nearest in a bubble: only if nobody else is there - a boss keeps up its pattern)
 	var bubbled_d := reach
-	for p: MapPlayer in world.players:
+	for p: MapPlayer in _who():
 		if p.out:
 			continue  # (out of lives: nobody to chase)
 		var d := _flat(p.global_position - f.at)
@@ -634,13 +639,13 @@ func fire(from: Vector3, at: Vector3, kind: String, vel := Vector3.ZERO, grav :=
 func tick(dt: float) -> void:
 	_cam_right = _camera_right()
 	_wake_grid.clear()  # (where everyone who could wake a foe is, by WAKE-sized square: asked once a foe)
-	for p: MapPlayer in world.players:
+	for p: MapPlayer in _who():
 		if not p.out:
 			var key := Vector2i(floori(p.global_position.x / WAKE), floori(p.global_position.z / WAKE))
 			if not _wake_grid.has(key):
 				_wake_grid[key] = []
 			(_wake_grid[key] as Array).append(p)
-	for p: MapPlayer in world.players:
+	for p: MapPlayer in _who():
 		if p.pound_land_t == Tuning.POUND_JUMP_WINDOW:  # (landed a ground pound this tick)
 			_pound_shock(p)
 			if p.mount != "":
@@ -681,7 +686,7 @@ func tick(dt: float) -> void:
 		_face(f, before)
 		var touch_r := maxf(f.reach, f.half_w) + SPIN_BOX * Tuning.CUTLASS_REACH + 1.0  # (past this nothing in _contact
 		touch_r *= touch_r                                                                 # or _push_player can happen)
-		for p: MapPlayer in world.players:
+		for p: MapPlayer in _who():
 			if p.bubble or p.out:
 				continue
 			var gp := p.global_position
@@ -730,8 +735,8 @@ func _tick_waves(dt: float) -> void:
 		var w: Dictionary = waves[i]
 		w.r = float(w.r) + float(w.speed) * dt
 		var at: Vector3 = w.at
-		for p: MapPlayer in world.players:
-			var bit := 1 << p.slot
+		for p: MapPlayer in _who():
+			var bit := 1 << (p.slot if p.twin_of == null else 24 + p.twin_id % 38)
 			if int(w.hit) & bit or p.invuln > 0.0 or p.carrier != null:
 				continue
 			var feet := p.global_position.y - MapPlayer.FEET
@@ -927,7 +932,7 @@ func _tick_shots(dt: float) -> void:
 		s.at += s.vel * dt
 		(s.node as Sprite3D).position = s.at
 		var gone: bool = s.t <= 0.0 or s.at.y < _ground(s.at)
-		for p: MapPlayer in world.players:
+		for p: MapPlayer in _who():
 			if p.global_position.distance_to(s.at) < SHOT_REACH + 0.3:
 				if p.spin_t > 0.0 or (MapFaith.shield_on and str(s.get("kind", "")) == "fire"):
 					gone = true  # a spin bats it away (and the Shield of Faith stops fire)
@@ -1103,7 +1108,7 @@ func _charge(f: Foe, dt: float) -> void:
 
 ## A player in front of the charger (within 60 degrees or so), close, about on its floor.
 func _spotted(f: Foe) -> MapPlayer:
-	for p: MapPlayer in world.players:
+	for p: MapPlayer in _who():
 		var to := Vector3(p.global_position.x - f.at.x, 0.0, p.global_position.z - f.at.z)
 		if to.length() < CHARGE_SIGHT and to.normalized().dot(f.dir) > 0.5 \
 				and absf(p.global_position.y - MapPlayer.FEET - f.at.y) < 40.0 * PX + 0.3:
@@ -1238,7 +1243,7 @@ func _plant_out(f: Foe) -> float:
 func _plant(f: Foe, dt: float) -> void:
 	var cycle := PLANT_HIDE + PLANT_RISE + PLANT_UP + PLANT_SINK
 	if f.cycle < PLANT_HIDE and f.cycle + dt >= PLANT_HIDE:
-		for p: MapPlayer in world.players:
+		for p: MapPlayer in _who():
 			if _flat(p.global_position - f.at) < 90.0 * PX + 0.3 and p.global_position.y - MapPlayer.FEET <= f.at.y + 0.1:
 				return  # someone's camping it: it stays down
 	f.cycle = fmod(f.cycle + dt, cycle)
@@ -1331,7 +1336,7 @@ func _blow(f: Foe) -> void:
 	for o in foes:
 		if o != f and o.alive and o.state != State.DYING and o.at.distance_to(f.at) < BLAST:
 			_down(o, Vector3.UP * 7.0)
-	for p: MapPlayer in world.players:
+	for p: MapPlayer in _who():
 		if p.global_position.distance_to(f.at) < BLAST:
 			world.hurt_player(p, f.at)
 	_down(f, Vector3.ZERO)

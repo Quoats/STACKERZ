@@ -450,8 +450,8 @@ func _play(lv: String) -> void:
 				game._out(q)
 	for i in 10:
 		await get_tree().physics_frame
-	check(game.over and float(sec.get("_game_results_t")) >= 0.0 and sec.hud._panel.visible
-		and sec.hud._panel.row_text(0).contains("1."), "%s: time's up: the results, ranked" % lv)
+	check(game.over and float(sec.get("_game_results_t")) >= 0.0 and sec.hud.clear_screen != null
+		and (sec.hud.clear_screen.data.rows as Array).size() == sec.players.size(), "%s: time's up: the results, ranked" % lv)
 	Session.play_path = ""
 	world.queue_free()
 	await get_tree().process_frame

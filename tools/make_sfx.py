@@ -879,6 +879,59 @@ def sync_loop():
     return y[:n]
 
 
+def _seed(a, b, ring, shape="triangle", duty=0.5, tap=0.0, fall=9.0):
+    """A seed picked up: two quick notes going up, as all of them, each world's own notes and voice; `tap` (Hz): a knock first."""
+    x = seq(tone(note(a), 0.045, shape, duty, 5), tone(note(b), ring, shape, duty, fall)) * 0.34
+    if tap > 0:
+        n = int(SR * 0.05)
+        x = mix(x, osc(sweep(tap * 1.6, tap, 0.05), "sine") * env(n, 0.001, 70) * 0.6)
+    return x
+
+
+def seed_acorn():  # (a woody tock)
+    return _seed("G5", "D6", 0.2, tap=420)
+
+
+def seed_pinecone():  # (crisp, an icy ring over it)
+    return mix(_seed("A5", "E6", 0.22, "sine"), seq(np.zeros(int(SR * 0.05)), tone(note("E7"), 0.2, "sine", 0.5, 14)) * 0.14)
+
+
+def seed_pip():  # (a soft plop)
+    n = int(SR * 0.07)
+    return mix(_seed("D5", "A5", 0.22, "sine"), osc(sweep(260, 780, 0.07), "sine") * env(n, 0.002, 26) * 0.34)
+
+
+def seed_ember():  # (a warm buzz and a spit of fire)
+    n = int(SR * 0.12)
+    return mix(_seed("E5", "B5", 0.22, "saw") * 0.55, (lowpass(noise(0.12), 5200.0) - lowpass(noise(0.12), 900.0)) * env(n, 0.004, 26) * 0.3)
+
+
+def seed_cactus():  # (a twang, bent up at the end)
+    t = secs(0.24)
+    twang = osc(note("C6") * (1 + 0.02 * np.exp(-9 * t) * np.sin(2 * np.pi * 17 * t)), "square", 0.2) * env(len(t), 0.002, 11) * 0.2
+    return seq(tone(note("F5"), 0.045, "square", 0.2, 5) * 0.2, twang)
+
+
+def seed_coconut():  # (two hollow knocks)
+    def knock(f):
+        n = int(SR * 0.09)
+        return osc(sweep(f * 1.25, f, 0.09), "sine") * env(n, 0.001, 34) * 0.62
+    return mix(seq(knock(520), knock(780)), _seed("C5", "G5", 0.2) * 0.4)
+
+
+def seed_date():  # (a plucked string, a grace note before it)
+    return seq(tone(note("A5"), 0.03, "saw", 0.5, 6) * 0.17, tone(note("A#5"), 0.03, "saw", 0.5, 6) * 0.17, lowpass(tone(note("D6"), 0.24, "saw", 0.5, 11), 4200.0) * 0.32)
+
+
+def seed_spore():  # (glassy, wobbling)
+    t = secs(0.28)
+    glow = osc(note("F#6") * (1 + 0.012 * np.sin(2 * np.pi * 14 * t)), "sine") * env(len(t), 0.004, 9) * 0.3
+    return seq(tone(note("B5"), 0.045, "sine", 0.5, 4) * 0.3, glow)
+
+
+SEED_SOUNDS = [seed_acorn, seed_pinecone, seed_pip, seed_ember, seed_cactus, seed_coconut, seed_date, seed_spore]
+
+
 MOUNT_SOUNDS = [mount_lizard_sprint, mount_lizard_pound, mount_yak_sprint, mount_yak_pound, mount_bat_sprint,
                 mount_bat_pound, mount_horse_sprint, mount_horse_pound, mount_turtle_sprint, mount_turtle_pound,
                 mount_camel_sprint, mount_camel_pound, mount_saucer_sprint, mount_saucer_pound]
@@ -891,7 +944,7 @@ SOUNDS = [jump, double_jump, land, land_hard, skid, spin, grab, throw, bounce, r
           boss_hit, boss_down, roar, talk, pipe, secret, bubble, pop, lens_open, lens_tick, lens_break, bubble_swoosh, bubble_bonk, one_up, lose, game_over,
           pound, mount, flutter, cheer, crumble, bumper, boom, snort, puff, beam_out, beam_in, tp_join, tp_leave,
           wall_slide, wall_jump, fireball, hammer, jet, coins_lost, boss_sting, pound_jump, roll_boost, bonk] + MOUNT_SOUNDS + [sprint_on, alarm, zap, stump_thwomp, twin_split,
-                                                                                                sync_start, sync_up, sync_full, sync_stop, sync_loop]  # (new ones at the end: the noise seed keeps the rest identical)
+                                                                                                sync_start, sync_up, sync_full, sync_stop, sync_loop] + SEED_SOUNDS  # (new ones at the end: the noise seed keeps the rest identical)
 
 
 def write(name, x):

@@ -1472,6 +1472,22 @@
     {"type": "green_coin", "cell": [95, 49], "n": 7},
     {"type": "green_coin", "cell": [40, 42], "n": 8},
     {"type": "green_coin", "cell": [33, 70], "n": 9},
-    {"type": "green_coin", "cell": [85, 85], "n": 10}
+    {"type": "green_coin", "cell": [85, 85], "n": 10},
+    {"type": "seed", "cell": [82, 50], "src": "seeds"},
+    {"type": "seed", "cell": [83, 50], "src": "seeds"},
+    {"type": "seed", "cell": [84, 50], "src": "seeds"},
+    {"type": "seed", "cell": [25, 48], "src": "seeds"},
+    {"type": "seed", "cell": [28, 17], "src": "seeds"},
+    {"type": "seed", "cell": [29, 17], "src": "seeds"},
+    {"type": "seed", "cell": [30, 17], "src": "seeds"},
+    {"type": "seed", "cell": [58, 40], "src": "seeds"},
+    {"type": "seed", "cell": [59, 40], "src": "seeds"},
+    {"type": "seed", "cell": [60, 40], "src": "seeds"},
+    {"type": "seed", "cell": [124, 35], "src": "seeds"},
+    {"type": "seed", "cell": [125, 35], "src": "seeds"},
+    {"type": "seed", "cell": [91, 77], "src": "seeds"},
+    {"type": "seed", "cell": [57, 53], "src": "seeds"},
+    {"type": "seed", "cell": [58, 53], "src": "seeds"},
+    {"type": "seed", "cell": [95, 29], "src": "seeds"}
   ]
 }

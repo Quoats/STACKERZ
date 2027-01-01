@@ -58,6 +58,8 @@ func knocked_out(p: MapPlayer) -> void:
 		return
 	if map.game != null and map.game.on_fall(p):
 		return  # (a party game in 3D: its own knock-outs)
+	if map.twins != null and map.twins.takes_over(p):
+		return  # (a Twin Berry's copy carries on as you)
 	if map.in_section():
 		var lw: Node = map.section.get("world")
 		if is_instance_valid(lw) and bool(lw.get("lives_on")):

@@ -323,12 +323,12 @@ const BUBBLE_MIN_TIME := 0.6    # a fresh bubble can't be popped this soon
 const BUBBLE_RADIUS := 42.0
 const BUBBLE_POP_HOP := -520.0
 const WIPE_TIME := 3.2          # the whole team down: "Too bad!" for this long, then retry or game over
-const GAME_OVER_TIME := 4.0
+const GAME_OVER_TIME := 5.0
 
 # --- Session ---
 const RESPAWN_INVULN := 1.5
 const GOAL_COUNTDOWN := 10.0
-const RESULTS_TIME := 4.0
+const RESULTS_TIME := 7.0
 const BOSS_INTRO := 3.2          # a boss arena's intro: everyone held while the boss shows off (Jump skips)
 const BOSS_INTRO_SKIP := 0.6     # ...skippable after this long
 const FALL_MARGIN := 200.0

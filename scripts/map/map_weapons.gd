@@ -63,7 +63,7 @@ func fire(p: MapPlayer) -> bool:
 	var w := weapon_of(p)
 	if w == "" or w == "cutlass" or p.carried != null or p.mount != "":  # (as Player._power_spin: not riding)
 		return false
-	if float(cooldown.get(p.slot, 0.0)) > 0.0:
+	if float(cooldown.get(p.body_key(), 0.0)) > 0.0:
 		return true
 	var fwd := Vector3(p.face_dir.x, 0.0, p.face_dir.z)
 	fwd = fwd.normalized() if fwd.length_squared() > 0.0001 else Vector3.RIGHT
@@ -71,11 +71,11 @@ func fire(p: MapPlayer) -> bool:
 	var from := p.global_position + p.ground_up * 0.25 + fwd * 0.45
 	var target := aim_target(p, fwd, from, pvp_on())
 	if target.has("foe"):  # (the next shot sticks to it: AIM_KEEP)
-		lock[p.slot] = {foe = target.foe}
+		lock[p.body_key()] = {foe = target.foe}
 	elif target.has("player"):
-		lock[p.slot] = {player = target.player}
+		lock[p.body_key()] = {player = target.player}
 	else:
-		lock.erase(p.slot)
+		lock.erase(p.body_key())
 	if not target.is_empty():  # (a little help: toward the enemy - or with PvP on, the player - you're facing)
 		var aim_at: Vector3 = target.mid
 		var to := Vector3(aim_at.x - from.x, 0.0, aim_at.z - from.z)
@@ -83,7 +83,7 @@ func fire(p: MapPlayer) -> bool:
 			fwd = to.normalized()
 	match w:
 		"lasso":
-			cooldown[p.slot] = Tuning.LASSO_COOLDOWN
+			cooldown[p.body_key()] = Tuning.LASSO_COOLDOWN
 			_lasso(p, fwd)
 		"sun_disc":
 			if _count(p, "sun_disc") == 0:
@@ -96,7 +96,7 @@ func fire(p: MapPlayer) -> bool:
 				p.throw_t = 0.24  # (presentation: the throw's follow-through)
 				Sfx.play(&"throw", from, 1.3)
 		"blaster":
-			cooldown[p.slot] = Tuning.BLASTER_COOLDOWN
+			cooldown[p.body_key()] = Tuning.BLASTER_COOLDOWN
 			var bolt := fwd
 			if not target.is_empty():  # (straight at it, up or down a slope too)
 				bolt = ((target.mid as Vector3) - from).normalized()
@@ -105,24 +105,24 @@ func fire(p: MapPlayer) -> bool:
 			Vfx.spawn("sparkle", from, -1, {"scale": 0.5})  # (presentation: the muzzle flash, as HeldBlaster's kick)
 		"bubbles":
 			if _count(p, "bubble") < Tuning.BUBBLE_MAX:
-				cooldown[p.slot] = Tuning.BUBBLE_COOLDOWN
+				cooldown[p.body_key()] = Tuning.BUBBLE_COOLDOWN
 				_add("bubble", p, from, fwd * Tuning.BUBBLE_SHOT_SPEED * S, Tuning.BUBBLE_LIFE)
 				Sfx.play(&"bubble", from, 1.2)
 		"fire_flower":
 			if _count(p, "fire") < Tuning.FIRE_MAX:
-				cooldown[p.slot] = Tuning.FIRE_COOLDOWN
+				cooldown[p.body_key()] = Tuning.FIRE_COOLDOWN
 				_add("fire", p, from, fwd * Tuning.FIRE_SPEED * S + Vector3.DOWN * Tuning.FIRE_DROP * S, Tuning.FIRE_LIFE)
 				Sfx.play(&"fireball", from)
 		"hammer":
 			if _count(p, "hammer") < Tuning.HAMMER_MAX:
-				cooldown[p.slot] = Tuning.HAMMER_COOLDOWN
+				cooldown[p.body_key()] = Tuning.HAMMER_COOLDOWN
 				var carry := Vector3(p.velocity.x, 0.0, p.velocity.z) * 0.3
 				_add("hammer", p, from + Vector3.UP * 0.3, fwd * Tuning.HAMMER_VX * S + carry + Vector3.UP * -Tuning.HAMMER_VY * S,
 					HAMMER_LIFE)
 				p.throw_t = 0.24
 				Sfx.play(&"hammer", from)
 		"bow":
-			cooldown[p.slot] = Tuning.BOW_COOLDOWN
+			cooldown[p.body_key()] = Tuning.BOW_COOLDOWN
 			var lift := Tuning.ARROW_LIFT_UP if p.input != null and p.input.move_y < -0.5 else Tuning.ARROW_LIFT
 			_add("arrow", p, from, fwd * Tuning.ARROW_SPEED * S + Vector3.UP * -lift * S, ARROW_LIFE)
 			Sfx.play(&"throw", from, 1.5)
@@ -220,7 +220,7 @@ func _player_aimable(p: MapPlayer, q: MapPlayer) -> bool:
 
 ## What `p`'s last shot locked onto, while it's still there, in reach and not too far off their facing ({} if not).
 func _held_lock(p: MapPlayer, fwd: Vector3, from: Vector3, players_too: bool, range: float) -> Dictionary:
-	var l: Dictionary = lock.get(p.slot, {})
+	var l: Dictionary = lock.get(p.body_key(), {})
 	if l.is_empty():
 		return {}
 	var at := Vector3.ZERO
@@ -249,7 +249,7 @@ func _held_lock(p: MapPlayer, fwd: Vector3, from: Vector3, players_too: bool, ra
 func _count(p: MapPlayer, kind: String) -> int:
 	var n := 0
 	for b in bolts:
-		if int(b.owner) == p.slot and b.kind == kind:
+		if int(b.body) == p.body_key() and b.kind == kind:
 			n += 1
 	return n
 
@@ -257,7 +257,7 @@ func _count(p: MapPlayer, kind: String) -> int:
 func _add(kind: String, p: MapPlayer, at: Vector3, vel: Vector3, life: float) -> void:
 	var node := _shot_node(kind, at, vel)
 	_parent.add_child(node)
-	bolts.append({"kind": kind, "owner": p.slot, "at": at, "vel": vel, "life": life, "t": 0.0, "back": false,
+	bolts.append({"kind": kind, "owner": p.slot, "body": p.body_key(), "at": at, "vel": vel, "life": life, "t": 0.0, "back": false,
 		"foe": null, "node": node, "bounces": Tuning.BUBBLE_BOUNCES if kind == "bubble" else 0})
 	if kind == "sun_disc":
 		p.set_meta(&"disc_out", true)  # (presentation: the disc leaves the hand - PowerLooks)
@@ -859,7 +859,7 @@ func _hits(b: Dictionary) -> bool:
 			b.life = Tuning.ARROW_STICK
 			return true
 	if b.kind == "bubble":  # an empty bubble: land on it and it bounces you (as bubble_shot.gd's touch)
-		for q: MapPlayer in world.players:
+		for q: MapPlayer in (world.bodies() if world.has_method(&"bodies") else world.players):
 			if q.out or q.bubble or q.carrier != null or q.velocity.y >= 0.0:
 				continue
 			var d: Vector3 = q.global_position - b.at

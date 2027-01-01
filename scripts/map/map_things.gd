@@ -12,7 +12,7 @@ const TYPES := ["saw", "firebar", "cannon", "mover", "falling", "gate", "plate",
 	"quake_block", "heart", "medal", "item_box", "checkpoint", "goal", "goal_interact", "secret_hat", "warp", "sign",
 	"guide", "captive", "seed", "golden_sprout", "scroll", "spike_trap", "ladder", "blue_switch"]
 const LEVEL_ONLY := ["room", "portal3d"]  # (a 3D portal opens a 3D part from a side-on level)
-const ONCE := ["heart", "medal", "secret_hat", "captive", "seed", "golden_sprout", "scroll"]  # gone for good once taken
+const ONCE := ["heart", "medal", "secret_hat", "captive", "seed", "golden_sprout", "scroll"]  # (a level's seed: for this run) gone for good once taken
 const ITEM_BOX := preload("res://scripts/entities/item_box.gd")
 const ITEM_POWERS := ["speed", "jump", "wings", "star", "fire_flower", "magnet"]
 
@@ -219,7 +219,7 @@ func _carry(th: Dictionary, was: Vector3) -> void:
 	if moved == Vector3.ZERO or th.shape == null:
 		return
 	var half: Vector3 = ((th.shape as CollisionShape3D).shape as BoxShape3D).size * 0.5
-	for p: MapPlayer in world.players:
+	for p: MapPlayer in _who():
 		var feet := p.global_position.y - MapPlayer.FEET
 		if p.grounded() and not p.bubble and not p.out and p.carrier == null and absf(feet - (was.y + 0.4)) < 0.12 				and absf(p.global_position.x - was.x) < half.x + MapCollide.R and absf(p.global_position.z - was.z) < half.z + MapCollide.R:
 			p.global_position += moved
@@ -297,13 +297,21 @@ const NEAR_SLACK := 0.5  # (room for a player a mover carries a little during th
 var _pgrid := {}  # Vector2i square -> the players' indices in it, this tick
 
 
+var _grid_who: Array = []  # everyone, as _pgrid numbers them
+
+
+## Everyone there is, a Twin Berry's copies too (WorldMap.bodies).
+func _who() -> Array:
+	return world.bodies() if world.has_method(&"bodies") else world.players
+
+
 ## The players who could be within `r` of `at` (flat), in the same order as world.players: any nearer is in a
 ## square this covers, so a test of each against `r` gives what testing every player would.
 func _near(at: Vector3, r: float) -> Array[MapPlayer]:
 	var out: Array[MapPlayer] = []
 	var rr := r + NEAR_SLACK
-	if world.players.size() <= 4:  # (a few players: asking each is quicker than looking in the squares)
-		for p: MapPlayer in world.players:
+	if _who().size() <= 4:  # (a few players: asking each is quicker than looking in the squares)
+		for p: MapPlayer in _who():
 			var pp := p.global_position
 			if absf(pp.x - at.x) <= rr and absf(pp.z - at.z) <= rr:
 				out.append(p)
@@ -317,7 +325,7 @@ func _near(at: Vector3, r: float) -> Array[MapPlayer]:
 	if idx.size() > 1:
 		idx.sort()
 	for i: int in idx:
-		out.append(world.players[i])
+		out.append(_grid_who[i])
 	return out
 
 
@@ -333,7 +341,7 @@ func _at(p: MapPlayer, th: Dictionary, reach := TOUCH) -> bool:
 
 
 func _spun(th: Dictionary) -> bool:
-	for p: MapPlayer in world.players:
+	for p: MapPlayer in _who():
 		if p.spin_t > 0.0 and _flat(p.global_position, th.at) < SPIN_REACH:
 			return true
 	return false
@@ -343,14 +351,14 @@ func _spun(th: Dictionary) -> bool:
 func _worked(th: Dictionary) -> bool:
 	if _spun(th):
 		return true
-	for p: MapPlayer in world.players:
+	for p: MapPlayer in _who():
 		if p.input.just(InputFrame.GRAB) and p.carrier == null and _flat(p.global_position, th.at) < SPIN_REACH:
 			return true
 	return false
 
 
 func _gone(th: Dictionary) -> void:
-	if th.key != "":
+	if th.key != "" and not (str(th.type) == "seed" and _level() == null):  # (an island's seeds are there again next visit)
 		Session.map_taken[th.key] = true
 	(th.node as Node3D).visible = false
 	th.on = true
@@ -361,8 +369,9 @@ func tick(dt: float) -> void:
 	channels.clear()
 	_tick_warping(dt)
 	_pgrid.clear()  # (who's in each NEAR_CELL square this tick: a thing looks only at the squares within its reach)
-	for i in world.players.size():
-		var pp: Vector3 = world.players[i].global_position
+	_grid_who = _who()
+	for i in _grid_who.size():
+		var pp: Vector3 = _grid_who[i].global_position
 		var key := Vector2i(floori(pp.x / NEAR_CELL), floori(pp.z / NEAR_CELL))
 		if not _pgrid.has(key):
 			_pgrid[key] = []
@@ -407,7 +416,7 @@ func _tick_switch(th: Dictionary, _dt: float) -> void:
 	match str(th.type):
 		"plate":
 			var weight := 0
-			for p: MapPlayer in world.players:
+			for p: MapPlayer in _who():
 				weight += int(_at(p, th, PLATE_REACH))
 			var need := mini(int(e.get("need", 2)), world.players.size())
 			if weight >= need:
@@ -429,7 +438,7 @@ func _tick_switch(th: Dictionary, _dt: float) -> void:
 		"helper":
 			var near := 0
 			var reach := maxf(float(e.get("radius", 3)), 1.0) * MapData.CELL
-			for p: MapPlayer in world.players:
+			for p: MapPlayer in _who():
 				near += int(_flat(p.global_position, th.at) < reach)
 			th.on = near >= mini(int(e.get("need", 4)), world.players.size())
 		"blue_switch":
@@ -462,7 +471,7 @@ func _tick_blue_switch(th: Dictionary) -> void:
 	if float(th.cd) > 0.0:
 		return
 	var stepped := false
-	for p: MapPlayer in world.players:
+	for p: MapPlayer in _who():
 		stepped = stepped or _at(p, th, PLATE_REACH)
 	if (stepped or _worked(th)) and world.blue_switch(s, true):
 		th.cd = maxf(float(e.get("time", CoinKinds.BLUE_TIME)), 1.0)
@@ -487,7 +496,7 @@ func _tick_thing(th: Dictionary, dt: float) -> void:
 			for i in (th.balls as Array).size():
 				var at: Vector3 = (th.home as Vector3) + Vector3(DetMath.cos(a), 0.0, DetMath.sin(a)) * FIRE_STEP * i + Vector3(0, 0.7, 0)
 				(th.balls[i] as Sprite3D).position = at
-				for p: MapPlayer in world.players:
+				for p: MapPlayer in _who():
 					if p.global_position.distance_to(at) < 0.75:
 						world.hurt_player(p, at)
 		"cannon":
@@ -506,7 +515,7 @@ func _tick_thing(th: Dictionary, dt: float) -> void:
 		"falling":
 			_tick_falling(th, dt)
 		"ladder":
-			for p: MapPlayer in world.players:
+			for p: MapPlayer in _who():
 				if p.ladder.is_empty() and not p.bubble and not p.out and p.carrier == null and p.mount == "" \
 						and p.wish.dot(th.toward) > 0.5 and _flat(p.global_position, th.at) < LADDER_REACH \
 						and p.global_position.y - MapPlayer.FEET > (th.at as Vector3).y - 0.4 \
@@ -518,7 +527,7 @@ func _tick_thing(th: Dictionary, dt: float) -> void:
 			th.on = up == 2
 			if up == 2:
 				var half := clampi(int(e.get("w", 1)), 1, 16) * MapData.CELL * 0.5
-				for p: MapPlayer in world.players:
+				for p: MapPlayer in _who():
 					var feet := p.global_position.y - MapPlayer.FEET
 					if not p.bubble and not p.out and absf(p.global_position.x - th.at.x) < half - 0.1 							and absf(p.global_position.z - th.at.z) < MapData.CELL * 0.45 and feet - th.at.y < 0.45 and feet - th.at.y > -0.3:
 						world.hurt_player(p, th.at + Vector3(0, -1, 0))
@@ -530,7 +539,7 @@ func _tick_thing(th: Dictionary, dt: float) -> void:
 			if th.on:
 				return
 			var pounds := 0
-			for p: MapPlayer in world.players:
+			for p: MapPlayer in _who():
 				pounds += int(p.pound_impact_t > 0.0 and _flat(p.global_position, th.at) < 2.5)
 			if pounds >= mini(int(e.get("need", 2)), world.players.size()):
 				th.on = true
@@ -541,7 +550,7 @@ func _tick_thing(th: Dictionary, dt: float) -> void:
 			if not th.on:
 				for p: MapPlayer in _near(th.at, TOUCH):
 					if _at(p, th):
-						_take(th, p)
+						_take(th, p.who())
 						break
 		"item_box":
 			node.visible = th.cd <= 0.0
@@ -551,6 +560,7 @@ func _tick_thing(th: Dictionary, dt: float) -> void:
 			if th.cd <= 0.0:
 				for p: MapPlayer in _near(th.at, TOUCH):
 					if _at(p, th):
+						p = p.who()
 						th.cd = ITEM_BACK
 						var kind := item_kind(th)  # (the one it shows: MapProps' model of it)
 						th.hold = float(th.hold) + 1.0  # (it comes back as the next one)
@@ -583,7 +593,7 @@ func _tick_thing(th: Dictionary, dt: float) -> void:
 				if there and (th.type == "goal" or p.input.just(InputFrame.GRAB)) and not th.on:
 					var game: MapGame = world.get("game")
 					th.on = game == null or game.mode != "race"  # (a race's finish line takes everyone)
-					world.reach_goal(p)
+					world.reach_goal(p.who())
 		"warp":
 			_tick_warp(th)
 		"sign", "guide":
@@ -618,11 +628,11 @@ func _breaker(th: Dictionary) -> MapPlayer:
 			continue
 		var d := _flat(p.global_position, th.at)
 		if d < SPIN_REACH and (p.spin_t > 0.0 or (p.input.just(InputFrame.GRAB) and p.carrier == null)):
-			return p
+			return p.who()
 		if d < SPIN_REACH * 1.2 and p.pound_impact_t > 0.0:
-			return p
+			return p.who()
 		if d < TOUCH * 1.3 and not p.grounded() and p.velocity.y > 0.5 and p.carrier == null:  # (jumped up into it)
-			return p
+			return p.who()
 	return null
 
 
@@ -676,7 +686,7 @@ func _pet_get(p: MapPlayer, v: int, th: Dictionary, joins: bool) -> void:
 func _nearest(th: Dictionary, reach: float) -> MapPlayer:
 	var best: MapPlayer = null
 	var best_d := reach
-	for p: MapPlayer in (_near(th.at, reach) if reach < 20.0 else world.players):
+	for p: MapPlayer in (_near(th.at, reach) if reach < 20.0 else _who()):
 		if p.bubble or p.out:
 			continue
 		var d := _flat(p.global_position, th.at)
@@ -702,7 +712,7 @@ func _tick_falling(th: Dictionary, dt: float) -> void:
 			th.hold = 0.0
 			th.at = th.home
 	else:
-		for p: MapPlayer in world.players:
+		for p: MapPlayer in _who():
 			var w := maxf(float(th.entity.get("w", 3)), 1.0) * MapData.CELL * 0.5
 			if absf(p.global_position.x - th.home.x) < w and absf(p.global_position.z - th.home.z) < MapData.CELL * 0.5 \
 					and absf(p.global_position.y - MapPlayer.FEET - th.home.y - 0.4) < 0.3:
@@ -717,7 +727,7 @@ func _tick_warp(th: Dictionary) -> void:
 	var swim := bool(th.entity.get("swim", false))  # (a cave's mouth: swum into, not crouched on - MapCave)
 	var reach := float(th.entity.get("reach", WARP_REACH))
 	for p: MapPlayer in _near(th.at, reach):
-		if _warping.has(p):
+		if p.twin_of != null or _warping.has(p):  # (copies follow their player through)
 			continue
 		if _at(p, th, reach) and (p.in_water and p.carrier == null if swim else p.grounded() and p.input.is_held(InputFrame.CROUCH)):
 			for o in things:
@@ -798,15 +808,6 @@ func _crown_get(p: MapPlayer, hat: int, th: Dictionary) -> void:
 	CrownGet.start_3d(world, p, hat, (th.at as Vector3) + Vector3(0, 0.65, 0), MapPlayer.CHEER_TIME)
 
 
-## A seed found: its finder holds it up overhead while they cheer (their cheer_t: the game holds them still, as for a
-## crown), then it shrinks into them (CrownGet.start_seed_3d: presentation).
-func _seed_get(p: MapPlayer, th: Dictionary, kind: String) -> void:
-	if p == null:
-		return
-	p.cheer_t = MapPlayer.CHEER_TIME
-	CrownGet.start_seed_3d(world, p, kind, (th.at as Vector3) + Vector3(0, 0.45, 0), MapPlayer.CHEER_TIME)
-
-
 ## A verse scroll found, in a level's 3D part (the level's own count) or on an island of your own: held up overhead, its
 ## verse read out. (The islands' own six are MapFaith's: one placed by hand there keeps a place of its own after them.)
 func _scroll_get(p: MapPlayer, th: Dictionary, lw: Node) -> void:
@@ -834,6 +835,13 @@ func _island() -> int:
 	return Session.island_of_map(str(m.get(&"path")), str(m.get(&"name")))
 
 
+## A seed picked up (`sheet`: its kind's), as a green coin is: its world's own sound, a sparkle and a word of it.
+func _seed_show(th: Dictionary, sheet: String, text: String) -> void:
+	Sfx.play(StringName(sheet), th.at)
+	Vfx.spawn("sparkle", th.at, -1, {scale = 1.1})
+	world.hud.flash(text, 1.6, Art.icon(sheet) if Art.has_sprite(sheet) else null, Hud.GOOD)
+
+
 ## Which seed a seed thing is (MapBuilder's pick: its island's kind).
 static func seed_kind(th: Dictionary) -> String:
 	var node: Variant = th.get("node")
@@ -856,20 +864,16 @@ func _take(th: Dictionary, p: MapPlayer) -> void:
 				_tell(lw.section_got("medal", n, p.slot), Art.crown_icon(clampi(n, 1, 3)))
 				_crown_get(p, Hats.index_of("crown_" + Session.CROWN_TIERS[clampi(n, 1, 3) - 1]), th)
 			"seed":
-				Sfx.play(&"coin", th.at, 1.45)
-				_tell(lw.section_got("seed", n, p.slot), Art.icon(Session.seed_sheet(lw.level_key)))
-				_seed_get(p, th, Session.seed_sheet(lw.level_key).substr(5))
+				_seed_show(th, Session.seed_sheet(lw.level_key), lw.section_got("seed", n, p.slot))
 			"golden_sprout":
 				Sfx.play(&"star", th.at)
 				var w := int(th.entity.get("world", maxi(Session.world_index_of(lw.level_key), 0)))
 				_tell(lw.section_got("golden", w, p.slot), Hud.pet_icon(Followers.hidden_of_world(w)))
 		return
 	match str(th.type):
-		"seed":  # out on an island: one more of that island's seeds (what its shop takes), for good
-			if th.key != "":
-				Session.add_island_seed(str(th.key), _island())
-			Sfx.play(&"coin", th.at, 1.45)
-			_seed_get(p, th, seed_kind(th))
+		"seed":  # out on an island: one more of that island's seeds (what its shop takes)
+			Session.add_seed(_island())
+			_seed_show(th, "seed_" + seed_kind(th), Session.seed_words(_island(), Session.island_seeds(_island())))
 		"golden_sprout":  # (out on an island: a few coins)
 			Session.add_coins(p.slot, MEDAL_COINS)
 			Session.save_economy()

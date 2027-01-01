@@ -150,11 +150,8 @@ func setup() -> void:
 		"seed":
 			position.y -= 8.0
 			size = Vector2(34, 34)
-			n = clampi(int(prop("n", 1)), 1, 8)
 			set_sprite(Session.seed_sheet(world.level_key), "idle")
 			world.seeds_total += 1
-			if world.level_key != "" and Session.has_seed(world.level_key, n):
-				sprite.modulate.a = 0.45  # already found on an earlier run
 		"scroll":
 			position.y -= 4.0
 			size = Vector2(40, 42)
@@ -362,7 +359,7 @@ func touch(p: Player) -> void:
 			world.collect_medal(n, position + Vector2(0, -22), p)
 		"seed":
 			alive = false
-			world.collect_seed(n, position + Vector2(0, -16))
+			world.collect_seed(position + Vector2(0, -16))
 		"scroll":
 			alive = false
 			world.collect_scroll(n, position + Vector2(0, -22), p)

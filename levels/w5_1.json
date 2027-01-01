@@ -44,11 +44,6 @@
     {"type": "chest", "x": 28, "y": 8, "tier": "auto"},
     {"type": "chest", "x": 92, "y": 6, "tier": "auto"},
     {"type": "chest", "x": 180, "y": 12, "tier": "gold"},
-    {"type": "seed", "x": 9, "y": 12, "n": 1},
-    {"type": "seed", "x": 49, "y": 4, "n": 2},
-    {"type": "seed", "x": 89, "y": 6, "n": 3},
-    {"type": "seed", "x": 103, "y": 10, "n": 4},
-    {"type": "seed", "x": 123, "y": 12, "n": 5},
     {"type": "green_coin", "x": 26, "y": 12, "n": 1},
     {"type": "green_coin", "x": 42, "y": 10, "n": 2},
     {"type": "green_coin", "x": 46, "y": 7, "n": 3},
@@ -60,6 +55,12 @@
     {"type": "green_coin", "x": 155, "y": 12, "n": 9},
     {"type": "green_coin", "x": 168, "y": 5, "n": 10},
     {"type": "scroll", "x": 26, "y": 8, "n": 1},
-    {"type": "scroll", "x": 166, "y": 5, "n": 2}
+    {"type": "scroll", "x": 166, "y": 5, "n": 2},
+    {"type": "seed", "x": 9, "y": 12},
+    {"type": "seed", "x": 52, "y": 10},
+    {"type": "seed", "x": 89, "y": 6},
+    {"type": "seed", "x": 132, "y": 12},
+    {"type": "seed", "x": 133, "y": 12},
+    {"type": "seed", "x": 163, "y": 5}
   ]
 }

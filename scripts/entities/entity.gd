@@ -164,3 +164,10 @@ class Bubble extends Node2D:
 			var lw := font.get_string_size(lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
 			draw_string(font, Vector2(-lw * 0.5, box.position.y + 28 + i * 26), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 22,
 				Color(0.12, 0.12, 0.18) if _color == Color.WHITE else _color)
+
+
+## Is `n` within `r` of the screen? A moving picture far off holds still instead of being made again every frame
+## (presentation only; r is in the level's own pixels).
+static func in_sight(n: CanvasItem, r: float) -> bool:
+	var t := n.get_global_transform_with_canvas()
+	return n.get_viewport_rect().grow(r * maxf(t.x.length(), t.y.length())).has_point(t.origin)

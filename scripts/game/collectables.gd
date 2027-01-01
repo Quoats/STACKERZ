@@ -13,8 +13,6 @@ const TEAM := 9
 const THANKS := 10
 const REMIX := 11
 const PX := 64
-const SEEDS_PER_PLACE := 5          # in each level, and out on each island...
-const ISLE_SEEDS := {"Wild West": 2}  # ...but these (map_test checks it against the maps)
 const KEEP := 20                    # list() is worked out again this often (ticks): the menu asks all the time
 
 static var _icons := {}   # icon key -> Texture2D
@@ -47,7 +45,6 @@ static func _list(slot: int) -> Array[Dictionary]:
 	var paths: Array = MapScreen.LAYOUT.keys().slice(0, Session.WORLDS.size())  # (the islands, in Session.WORLDS' order)
 	# The levels' and islands' gold, silver and bronze crowns, then each world's own.
 	var tiers := [0, 0, 0]
-	var isle_seeds := {}
 	for k: Variant in st:
 		if not st[k] is Dictionary:
 			continue
@@ -56,8 +53,6 @@ static func _list(slot: int) -> Array[Dictionary]:
 		if isle or Session.LEVELS.has(str(k)):
 			for t in 3:
 				tiers[t] += int(int(e.get("medals", 0)) & (1 << t) != 0)
-		if isle and e.has("island"):
-			isle_seeds[int(e.island)] = int(isle_seeds.get(int(e.island), 0)) + mini(int(e.get("seeds", 0)), 1)
 	for t in 3:
 		var tier: String = Session.CROWN_TIERS[t]
 		out.append(_one(0, "%s crowns" % tier.capitalize(), "One %s crown is hidden in every level and on every island. The first one you find is yours to wear." % tier,
@@ -73,18 +68,15 @@ static func _list(slot: int) -> Array[Dictionary]:
 		var where := str(Session.WORLDS[w].name)
 		var levels: Array = Session.WORLDS[w].levels
 		var isle_place := CoinKinds.place_of_map(str(paths[w]))
-		var got := int(isle_seeds.get(w, 0))
 		var green := Session.green_count(isle_place)
 		var done := int(Session.has_green_crown(isle_place))
 		for l: String in levels:
-			var bits := int((st.get(l, {}) as Dictionary).get("seeds", 0))
-			for i in SEEDS_PER_PLACE:
-				got += int(bits & (1 << i) != 0)
 			green += Session.green_count(l)
 			done += int(Session.has_green_crown(l))
-		seeds.append(_one(1, str(Session.SEED_NAMES[w]), "%s seeds, in its levels and out on its island. Its shop takes them for pets, and every %d seeds you find hatch a rare sprout."
-			% [_of(where), Session.SEEDS_PER_HATCH], got, SEEDS_PER_PLACE * levels.size() + int(ISLE_SEEDS.get(where, SEEDS_PER_PLACE)),
-			Art.icon("seed_" + str(Session.SEED_KINDS[w]))))
+		var purse := _one(1, str(Session.SEED_NAMES[w]) + "s", "Money on %s island: its shop takes them for pets. Pick them up in its levels and out on the island, as often as you like. Every %d seeds of any kind hatch a rare sprout."
+			% [_of(where), Session.SEEDS_PER_HATCH], mini(Session.island_seeds(w), 1), 1, Art.icon("seed_" + str(Session.SEED_KINDS[w])))
+		purse.count = Session.island_seeds(w)  # (money: how many there are to spend, never done)
+		seeds.append(purse)
 		coins.append(_one(2, "Green coins: " + where, "%d are hidden in each of %s levels, and %d more on its island." % [CoinKinds.GREEN_PER_PLACE, _of(where),
 			CoinKinds.GREEN_PER_PLACE], green, CoinKinds.GREEN_PER_PLACE * (levels.size() + 1), Art.icon(CoinKinds.GREEN)))
 		crowns.append(_one(3, "Green crowns: " + where, "Find all %d green coins in one of %s levels, or on its island, and its green crown appears where the last one was."
@@ -163,6 +155,8 @@ static func _awards() -> Array[Dictionary]:
 static func progress(slot: int, kinds: Array = []) -> Vector2i:
 	var n := Vector2i.ZERO
 	for e in list(slot):
+		if e.has("count"):
+			continue
 		if e.has("pay"):
 			n += Vector2i(int(e.have >= e.need), 1) if kinds.has(e.group) else Vector2i.ZERO
 		elif kinds.is_empty() or kinds.has(e.group):

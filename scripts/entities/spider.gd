@@ -74,6 +74,7 @@ func snapshot(out: PackedFloat64Array) -> void:
 ## The silk line up to where it hangs from (presentation only).
 class Silk extends Node2D:
 	var spider
+	var _top := INF
 
 	func _init(s) -> void:
 		spider = s
@@ -81,7 +82,10 @@ class Silk extends Node2D:
 
 	func _process(_d: float) -> void:
 		visible = not spider.dying
-		queue_redraw()
+		var top: float = spider.anchor.y - spider.position.y
+		if top != _top:  # (hanging still: the same line)
+			_top = top
+			queue_redraw()
 
 	func _draw() -> void:
 		var top: float = spider.anchor.y - spider.position.y - spider.size.y + 6.0

@@ -87,6 +87,11 @@ var step_max := STEP_UP
 var climb_lag := 0.0  # (presentation: a climb out of the water, the picture easing up after the body)
 var climb_grade := 0.0  # how steep the ground it's walking up was (rise over run, a little smoothed): slows it
 const UPHILL_SLOW := 0.6  # (a 45 degree climb: under half speed)
+## A Twin Berry's copy of that player (MapTwins), null for a real one.
+var twin_of: MapPlayer = null
+var twin_id := 0
+var twin_seen := Vector3.ZERO  # where its player was last tick
+var offscreen_t := 0.0         # how long it's been too far from them
 var warp_t := 0.0     # beaming off a warp pad (MapThings._tick_warping): held still, nothing hurts
 var cheer_t := 0.0    # a crown just found: held up overhead this long (no control, nothing hurts; CrownGet shows it)
 const CHEER_TIME := 1.7
@@ -655,6 +660,16 @@ var jet_on := false
 const CHEST := 0.15                  # (your chest, above your middle: what's under the water)
 const SWIM_BAND := Tuning.SWIM_SURFACE_BAND * MAP_SCALE
 const SWIM_FLOAT := Tuning.SWIM_FLOAT * MAP_SCALE
+
+
+## Who it counts for: itself, or a copy's player.
+func who() -> MapPlayer:
+	return twin_of if twin_of != null else self
+
+
+## This body's own number: the slot, or a copy's past them.
+func body_key() -> int:
+	return slot if twin_of == null else 1000 + twin_id
 
 
 func has_power(kind: String) -> bool:

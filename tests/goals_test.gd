@@ -245,8 +245,8 @@ func _night() -> void:
 		_people(3)
 		Session.night = {games = [path, path], at = 1, points = {0: 1, 1: 9, 2: 3}}
 		var w := await _world(path, 10)
-		var lines := w.minigame_result_lines()
-		check(lines.any(func(l: Variant) -> bool: return str(l).contains("game 2 of 2")) and Session.night_order()[0] == 1, "%s: the night's points on its results" % path.get_file())
+		var results := w.minigame_results()
+		check(str(results.sub).contains("game 2 of 2") and Session.night_order()[0] == 1, "%s: the night's points on its results" % path.get_file())
 		var hud: Hud = w.section.get("hud") if w.section != null else w.hud
 		var wins := float(Achievements.stats.get("night_wins", 0.0))
 		var was := Session.coins_of(1)
