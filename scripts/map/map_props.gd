@@ -137,6 +137,7 @@ static func _item_key(pr: Dictionary) -> String:
 
 
 func _attach(pr: Dictionary) -> void:
+	pr["far"] = false  # (a new model: looked at the very next frame)
 	var node: Node3D = pr.node
 	if not is_instance_valid(node):
 		return
@@ -259,6 +260,10 @@ func _detach(pr: Dictionary) -> void:
 				Styles.fade_sprite(c, 1.0)
 
 
+const FAR_EVERY := 6   # a prop too far off for its model: looked at again this often (frames)
+const PROP_SIZE := 3.5  # as far as any prop's model reaches from where it stands (world units)
+
+
 ## Each frame: posed and turned (toward a player close by, else the camera), the billboard far away.
 func present(delta: float) -> void:
 	_keepers(delta)
@@ -266,7 +271,12 @@ func present(delta: float) -> void:
 		return
 	var vp: Viewport = world.get_viewport() if world != null and world.is_inside_tree() else null
 	var cam: Camera3D = vp.get_camera_3d() if vp != null else null
+	var views: Array = world.call(&"view_cameras") if cam != null and world.has_method(&"view_cameras") else []
+	var turn := Engine.get_process_frames()
 	for pr in props:
+		turn += 1
+		if pr.get("far", false) and turn % FAR_EVERY != 0:
+			continue  # (only its flat picture's drawn out there: they take turns to see if you've come nearer)
 		var m: BossModel = pr.model
 		var node: Node3D = pr.node
 		if m == null or not is_instance_valid(node):
@@ -284,6 +294,7 @@ func present(delta: float) -> void:
 		else:
 			node.layers = 1 if k > 0.0 else 0
 		m.visible = not gone and not far
+		pr["far"] = far
 		m.set_swap(k)
 		if pm != null:
 			pm.visible = m.visible
@@ -292,6 +303,9 @@ func present(delta: float) -> void:
 					Styles.fade_sprite(c, k)
 		if not m.visible:
 			continue
+		m.unseen = MapSplit.unseen(views, m.global_position, PROP_SIZE)
+		if pm != null:
+			pm.unseen = m.unseen
 		var th: Dictionary = pr.thing
 		var near := _nearest(m.global_position)
 		var seen := _nearest_far(m.global_position, LOOK)  # (looking round at them from further off than it'd speak)

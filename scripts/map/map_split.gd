@@ -454,6 +454,20 @@ static func view_distance(cam: Camera3D, at: Vector3) -> float:
 	return near_camera(cam, at).global_position.distance_to(at)
 
 
+## Is something at `at`, `r` across every way, out of all of `views` (WorldMap.view_cameras: each a camera and its
+## frustum)? No views: as if it's seen. Presentation only.
+static func unseen(views: Array, at: Vector3, r: float) -> bool:
+	for v: Array in views:
+		var inside := true
+		for pl: Plane in v[1]:
+			if pl.distance_to(at) > r:
+				inside = false
+				break
+		if inside:
+			return false
+	return not views.is_empty()
+
+
 ## The nearest camera to `at` of those drawing the island: what something there turns its flat side to.
 static func near_camera(cam: Camera3D, at: Vector3) -> Camera3D:
 	if cameras.is_empty() or cam == null:

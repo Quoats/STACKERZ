@@ -661,9 +661,19 @@ func teleport() -> void:
 			line[i].aim = Vector3.INF
 
 
+func _exit_tree() -> void:
+	_views = []
+
+
+static var _views: Array = []  # this frame's views (WorldMap.view_cameras): a pet in none of them isn't posed
+const PET_ROOM := 2.5          # as far as any pet's model reaches, hopping or flying
+
+
 func _process(delta: float) -> void:
 	var vp := get_viewport()
 	var cam: Camera3D = vp.get_camera_3d() if vp != null else null
+	var world := get_parent()
+	_views = world.call(&"view_cameras") if cam != null and world != null and world.has_method(&"view_cameras") else []
 	var walking: Array[Sprout] = []  # (the pets following on foot this frame: their spots spread, then they go)
 	_clock += delta
 	for p: MapPlayer in _lines:
@@ -1461,6 +1471,7 @@ class Sprout extends Node3D:
 			model.visible = not far and sprite.visible
 			model.position.y = 0.0
 			model.face(Vector3(p.face_dir.x, 0.0, p.face_dir.z), delta)
+			model.unseen = MapSplit.unseen(MapFollowers._views, global_position, PET_ROOM)
 			model.play("idle", delta, -1.0, 0.0)
 
 	## Its model in place of its billboard (which keeps playing, unseen, for the model to copy), or back.
@@ -1554,5 +1565,6 @@ class Sprout extends Node3D:
 				var count := sf.get_frame_count(anim)
 				period = float(count) / maxf(sf.get_animation_speed(anim), 0.01)
 				u = (float(sprite.frame) + sprite.frame_progress) / float(maxi(count, 1))
+			model.unseen = MapSplit.unseen(MapFollowers._views, global_position, PET_ROOM)
 			model.play(str(anim), delta, u, period)
 		_perform(delta, moving)

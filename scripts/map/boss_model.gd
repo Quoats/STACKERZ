@@ -1477,7 +1477,12 @@ func play(anim_name: String, dt: float, u := -1.0, period := 0.0) -> void:
 	_blend_t += dt
 	sync_u = u
 	sync_period = period
+	if unseen and anim_t > 0.0:  # (out of everyone's view: its clock runs on, so it's right when it's seen again)
+		return
 	_pose()
+
+
+var unseen := false  # in none of this machine's views (MapSplit.unseen): not posed again till it is, or plays something new
 
 
 const TK_WAVE := 0

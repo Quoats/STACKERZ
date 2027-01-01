@@ -3114,6 +3114,12 @@ Lighter frames (nothing plays differently; measured with `tests/perf_probe.tscn 
 - **Trails**, a party game's **disaster layer** and **hub doors** redraw only with something to show, or on screen.
 - **Island coins** over 40 units from the camera turn every 4th frame (not in splitscreen): half the cost of turning them.
 - **Island pickups** (seeds, hearts...) with nobody in the squares round them are skipped (`MapThings._hot`).
+- **Moving in 3D** (`MapCollide.move`) looks up only the boxes on the way, and everything round about only when someone
+  starts inside something. Checked against the old sums over 550,000 moves on 5 islands, 4 levels and 2 party games:
+  the same to the last bit, 16-33% quicker.
+- **Models out of view** (enemies, props, pets) keep their clock but aren't posed (`BossModel.unseen`, `MapSplit.unseen`),
+  and ones too far off for a model take turns being looked at. In a browser, 8 players on World 1: the island's own frame
+  code 0.75-0.99 ms down to 0.53 ms, its tick 6.0-6.1 ms down to 4.8 ms.
 - `perf_probe --direct` times an island's things kind by kind, and no longer counts the map's own script twice.
 
 ## v146 notes

@@ -175,24 +175,20 @@ func move(p: MapPlayer, dt: float) -> void:
 	var mz := vz * dt
 	var step_max := p.step_max  # (STEP_UP; more for a swimmer climbing out onto a bank)
 	var reach := absf(mx) + absf(my) + absf(mz) + step_max + SNAP_DOWN + 0.4  # (+ room for a push out of something)
-	var near := _boxes_in(x - R - reach, y - reach, z - R - reach, x + R + reach, y + h + reach, z + R + reach, p.collision_mask)
-	var out := _out_of(near, x, y, z, h)  # (pushed or put inside something: out the shortest way first)
-	x = out.x
-	y = out.y
-	z = out.z
-	# Only the boxes the body can touch on its way: from here it stays between x and x + mx (and z, z + mz), plus a
-	# slide down a rock face at the end. A box clear of that strip fails every test below on x or z alone, so
-	# leaving it out changes nothing - it only spares the sums (an island's lookup hands over 20-40 boxes).
+	# Only the boxes the body can touch on its way: it stays between x and x + mx (and z, z + mz), plus a slide down a
+	# rock face at the end. A box clear of that strip fails every test below on x or z alone, so leaving it out changes
+	# nothing - it only spares the sums. (None of the tests minds what order the boxes come in, but _out_of does: inside
+	# something, everything round about is looked up, in the order it always was.)
 	var pad := R + SLIDE * dt + 0.01
-	var x0 := minf(x, x + mx) - pad
-	var x1 := maxf(x, x + mx) + pad
-	var z0 := minf(z, z + mz) - pad
-	var z1 := maxf(z, z + mz) + pad
-	var close: Array = []
-	for b: Array in near:
-		if float(b[3]) > x0 and float(b[0]) < x1 and float(b[5]) > z0 and float(b[2]) < z1:
-			close.append(b)
-	near = close
+	var near := _boxes_in(minf(x, x + mx) - pad, y - reach, minf(z, z + mz) - pad, maxf(x, x + mx) + pad, y + h + reach,
+		maxf(z, z + mz) + pad, p.collision_mask)
+	var at := Vector3(x, y, z)
+	if _blocked(near, x, y, z, h):  # (pushed or put inside something: out the shortest way first)
+		near = _boxes_in(x - R - reach, y - reach, z - R - reach, x + R + reach, y + h + reach, z + R + reach, p.collision_mask)
+		at = _out_of(near, x, y, z, h)
+	x = at.x
+	y = at.y  # (rounded as a Vector3 rounds it, in or out of something)
+	z = at.z
 	var n := maxi(1, ceili(maxf(absf(mx), maxf(absf(my), absf(mz))) / SUB))
 	var can_step := was_floor or vy <= 0.5
 	for s in n:

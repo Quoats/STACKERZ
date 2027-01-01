@@ -6564,6 +6564,29 @@ func _prop_model_tests() -> void:
 	var kinds := props.props.map(func(pr: Dictionary) -> String: return str(pr.key))
 	check(all_in and kinds.has("guide_green") and kinds.has("mount_lizard"),
 		"the map's guide and mount stand as 3D models, each its own kind and in its own style %s" % str(kinds))
+	var views: Array = map_node.view_cameras()
+	if not views.is_empty():  # (a model no view shows isn't posed, but its clock runs on)
+		var eye: Camera3D = views[0][0]
+		var ahead := -eye.global_transform.basis.z
+		check(not MapSplit.unseen(views, eye.global_position + ahead * 10.0, 1.0) and MapSplit.unseen(views, eye.global_position - ahead * 20.0, 1.0)
+			and not MapSplit.unseen([], eye.global_position - ahead * 20.0, 1.0), "what's in front of the camera is seen, what's well behind it isn't")
+		var seen_m := BossModel.new("guide_green")
+		var hid_m := BossModel.new("guide_green")
+		map_node.add_child(seen_m)
+		map_node.add_child(hid_m)
+		hid_m.unseen = true
+		for i in 20:
+			seen_m.play("idle", 0.05)
+			hid_m.play("idle", 0.05)
+		hid_m.unseen = false
+		seen_m.play("idle", 0.05)
+		hid_m.play("idle", 0.05)
+		var same := is_equal_approx(seen_m.anim_t, hid_m.anim_t)
+		for i in seen_m._rest.size():
+			same = same and (seen_m._rest.keys()[i] as Node3D).transform.is_equal_approx((hid_m._rest.keys()[i] as Node3D).transform)
+		check(same, "...and a model back in view is posed just as one that was watched all along")
+		seen_m.free()
+		hid_m.free()
 	props.set_models(false)
 	var all_out := true
 	for pr: Dictionary in props.props:

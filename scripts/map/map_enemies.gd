@@ -110,6 +110,7 @@ const FAR_EVERY := 4      # ...one frame in this many
 
 class Foe:
 	var type := ""
+	var model_far := false   # (_present_models: too far for its model)
 	var far_off := false     # (present: FAR_FLAT)
 	var ai := AI.WALK
 	var key := ""             # (a boss: stays beaten)
@@ -323,6 +324,7 @@ static func model_key(f: Foe) -> String:
 ## A boss's 3D model, standing where its billboard does (which goes unseen: layers 0, so no camera and no
 ## light draws it, but it keeps playing the animations the model copies).
 func _attach_model(f: Foe) -> void:
+	f.model_far = false
 	f.model = BossModel.new(model_key(f))
 	if f.ai != AI.BOSS:
 		f.model.fade_with_distance()  # (a boss never turns into its billboard)
@@ -812,7 +814,12 @@ func present(delta := 1.0 / 60.0) -> void:
 func _present_models(delta: float) -> void:
 	var vp: Viewport = world.get_viewport() if world != null and world.is_inside_tree() else null
 	var cam: Camera3D = vp.get_camera_3d() if vp != null else null
+	var views: Array = world.call(&"view_cameras") if cam != null and world.has_method(&"view_cameras") else []
+	var turn := Engine.get_process_frames()
 	for f in foes:
+		turn += 1
+		if f.model_far and f.alive and turn % FAR_EVERY != 0:
+			continue  # (too far off for its model, its flat picture's up: they take turns to see if you've come nearer)
 		if f.model == null or not is_instance_valid(f.node):
 			continue
 		var n := f.node
@@ -823,6 +830,7 @@ func _present_models(delta: float) -> void:
 		var far := k >= 1.0
 		Styles.fade_sprite(n, k, a)  # (fading in before the model dissolves away: never a gap with neither)
 		m.set_swap(k)
+		f.model_far = far
 		if far:
 			m.visible = false
 			continue
@@ -849,6 +857,7 @@ func _present_models(delta: float) -> void:
 			var count := sf.get_frame_count(an)
 			period = float(count) / maxf(sf.get_animation_speed(an) * absf(n.speed_scale), 0.01)
 			u = (float(n.frame) + n.frame_progress) / float(maxi(count, 1))
+		m.unseen = f.alive and f.ai != AI.BOSS and MapSplit.unseen(views, n.global_position, 2.0 + f.tall + f.reach)
 		m.play(str(an), delta, u, period)
 
 
