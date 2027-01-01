@@ -126,8 +126,7 @@ var _sea_y := -0.35    # the sea's surface (MapData.sea_y: under the lowest land
 var open_sea := false
 const SEA_DEPTH := 7.0
 const SEA_MARGIN := 3.0
-var _seed_label: Label  # the HUD's count of this island's seeds (spent in its shop)
-var _seed_island := -1
+var _seed_label: Label  # the HUD's count of the seeds found out here, of how many
 var _shake := 0.0      # presentation: the camera's jolt (shake())
 var _shake_rng := RandomNumberGenerator.new()
 var checkpoints: Array[Vector3] = []  # reached this visit: where a hurt player can land
@@ -568,7 +567,10 @@ func _build_world() -> void:
 		"cleared": map.is_cleared,
 		"medal": Session.has_medal,
 		"taken": func(key: String) -> bool: return Session.map_taken.has(key) or Session.has_island_crown(key),
+		"seed": has_seed,
+		"seed_base": int(_level_world().call(&"seed_base", str(section.get("path", "")))) if _level_world() != null else 0,
 	})
+	_seeds_total = int(made.get("seeds", 0))
 	HitchLog.mark("  world: MapBuilder.build done")
 	_trails = made.get("trails")
 	_places = made.get("places", {})
@@ -943,7 +945,7 @@ var _tally_t := 0.0  # till the next count
 ## The top bar's counts of what's been found here.
 func _tally_finds() -> void:
 	if _seed_label != null:
-		_seed_label.text = "%d" % Session.island_seeds(_seed_island)
+		_seed_label.text = "%d/%d" % [seed_found(), _seeds_total]
 	if _green_label != null:
 		_green_label.text = "%d/%d" % [green_found(), greens_needed()]
 	if _gift_label != null:
@@ -3723,14 +3725,13 @@ func _build_hud() -> void:
 	var w := Session.island_of_map(map.path, map.name) if map != null else -1
 	if in_section():  # (a level's 3D section: its level's island)
 		w = _section_island()
-	var sd_name := UiKit.text(22, UiKit.SUB_COLOR)  # "Pinecones : 20" and the seed: this island's own seeds (its shop's)
+	var sd_name := UiKit.text(22, UiKit.SUB_COLOR)  # "Pinecones : 12/24" and the seed: the ones out here, found of how many
 	sd_name.text = MapMenus.seed_name(w) + "s"
 	seed_row.add_child(sd_name)
 	seed_row.add_child(_colon())
 	var sl := UiKit.text(28)
-	sl.text = "%d" % Session.island_seeds(w)
+	sl.text = "%d/%d" % [seed_found(), _seeds_total]
 	_seed_label = sl
-	_seed_island = w
 	seed_row.add_child(sl)
 	var seed_key := "seed_" + str(Session.SEED_KINDS[maxi(w, 0)])
 	_seed_icon = Hud._icon(Hud.model_icon(seed_key, seed_key), 42)  # (its 3D model once that's drawn: _hud_tick)
@@ -3748,7 +3749,7 @@ func _build_hud() -> void:
 			for got: Variant in level_w.get("medals"):
 				found += int(bool(got))
 			ml.text = "%d / 3" % found
-			sl.text = "%d" % int(level_w.call(&"seed_purse"))
+			sl.text = "%d/%d" % [int(level_w.call(&"seed_found")), int(level_w.get("seeds_total"))]
 			sp.text = "%d/%d" % [int(level_w.get("rescued")), int(level_w.get("rescue_total"))]
 		_level_tally.call()
 	hud.roster_cards(Session.roster)
@@ -4985,6 +4986,19 @@ func green_found() -> int:
 
 func greens_needed() -> int:
 	return mini(CoinKinds.GREEN_PER_PLACE, _greens_total) if _greens_total > 0 else CoinKinds.GREEN_PER_PLACE
+
+
+var _seeds_total := 0  # the seeds laid out here (an island's own; a level's 3D part counts its level's)
+
+
+## The seeds here are kept as the green coins are: by the level's file, or the island's map.
+func has_seed(n: int) -> bool:
+	var lw := _level_world()
+	return bool(lw.call(&"has_seed", n)) if lw != null else Session.has_seed(green_place(), n)
+
+
+func seed_found() -> int:
+	return mini(Session.seed_count(green_place()), _seeds_total)
 
 
 ## After the build: count them, show the ones found before see-through, and bring the green crown back out where

@@ -73,10 +73,9 @@ static func _list(slot: int) -> Array[Dictionary]:
 		for l: String in levels:
 			green += Session.green_count(l)
 			done += int(Session.has_green_crown(l))
-		var purse := _one(1, str(Session.SEED_NAMES[w]) + "s", "Money on %s island: its shop takes them for pets. Pick them up in its levels and out on the island, as often as you like. Every %d seeds of any kind hatch a rare sprout."
-			% [_of(where), Session.SEEDS_PER_HATCH], mini(Session.island_seeds(w), 1), 1, Art.icon("seed_" + str(Session.SEED_KINDS[w])))
-		purse.count = Session.island_seeds(w)  # (money: how many there are to spend, never done)
-		seeds.append(purse)
+		var seed_name := str(Session.SEED_NAMES[w])
+		seeds.append(_one(1, seed_name + "s", "Hidden in %s levels and out on its island, each one found once. Its shop takes them for its own pets, and finding them all buys every one. %d to spend now. Every %d seeds of any kind hatch a pet."
+			% [_of(where), Session.island_seeds(w), Session.SEEDS_PER_HATCH], Session.island_found(w), Seeds.total(w), Art.icon("seed_" + str(Session.SEED_KINDS[w]))))
 		coins.append(_one(2, "Green coins: " + where, "%d are hidden in each of %s levels, and %d more on its island." % [CoinKinds.GREEN_PER_PLACE, _of(where),
 			CoinKinds.GREEN_PER_PLACE], green, CoinKinds.GREEN_PER_PLACE * (levels.size() + 1), Art.icon(CoinKinds.GREEN)))
 		crowns.append(_one(3, "Green crowns: " + where, "Find all %d green coins in one of %s levels, or on its island, and its green crown appears where the last one was."
@@ -155,8 +154,6 @@ static func _awards() -> Array[Dictionary]:
 static func progress(slot: int, kinds: Array = []) -> Vector2i:
 	var n := Vector2i.ZERO
 	for e in list(slot):
-		if e.has("count"):
-			continue
 		if e.has("pay"):
 			n += Vector2i(int(e.have >= e.need), 1) if kinds.has(e.group) else Vector2i.ZERO
 		elif kinds.is_empty() or kinds.has(e.group):

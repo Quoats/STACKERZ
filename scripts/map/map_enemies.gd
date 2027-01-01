@@ -328,6 +328,7 @@ func _attach_model(f: Foe) -> void:
 	f.model = BossModel.new(model_key(f))
 	if f.ai != AI.BOSS:
 		f.model.fade_with_distance()  # (a boss never turns into its billboard)
+	f.model.one_mesh()
 	var holder: Node = f.node.get_parent() if f.node.get_parent() != null else _parent
 	holder.add_child(f.model)
 	f.model.position = f.node.position

@@ -12,7 +12,7 @@ const TYPES := ["saw", "firebar", "cannon", "mover", "falling", "gate", "plate",
 	"quake_block", "heart", "medal", "item_box", "checkpoint", "goal", "goal_interact", "secret_hat", "warp", "sign",
 	"guide", "captive", "seed", "golden_sprout", "scroll", "spike_trap", "ladder", "blue_switch"]
 const LEVEL_ONLY := ["room", "portal3d"]  # (a 3D portal opens a 3D part from a side-on level)
-const ONCE := ["heart", "medal", "secret_hat", "captive", "seed", "golden_sprout", "scroll"]  # (a level's seed: for this run) gone for good once taken
+const ONCE := ["heart", "medal", "secret_hat", "captive", "seed", "golden_sprout", "scroll"]  # gone for good once taken (the seeds by their number: Session.seed_finds)
 const ITEM_BOX := preload("res://scripts/entities/item_box.gd")
 const ITEM_POWERS := ["speed", "jump", "wings", "star", "fire_flower", "magnet"]
 
@@ -364,7 +364,7 @@ func _worked(th: Dictionary) -> bool:
 
 
 func _gone(th: Dictionary) -> void:
-	if th.key != "" and not (str(th.type) == "seed" and _level() == null):  # (an island's seeds are there again next visit)
+	if th.key != "" and str(th.type) != "seed":  # (a seed: Session.seed_finds)
 		Session.map_taken[th.key] = true
 	(th.node as Node3D).visible = false
 	th.on = true
@@ -864,6 +864,12 @@ static func seed_kind(th: Dictionary) -> String:
 	return str(Session.SEED_KINDS[0])
 
 
+## Which of its place's seeds it is (MapBuilder's numbering).
+static func seed_n(th: Dictionary) -> int:
+	var node: Variant = th.get("node")
+	return int((node as Node).get_meta(&"seed_n", 1)) if node is Node else 1
+
+
 func _take(th: Dictionary, p: MapPlayer) -> void:
 	_gone(th)
 	var lw := _level()
@@ -878,16 +884,16 @@ func _take(th: Dictionary, p: MapPlayer) -> void:
 				_tell(lw.section_got("medal", n, p.slot), Art.crown_icon(clampi(n, 1, 3)))
 				_crown_get(p, Hats.index_of("crown_" + Session.CROWN_TIERS[clampi(n, 1, 3) - 1]), th)
 			"seed":
-				_seed_show(th, Session.seed_sheet(lw.level_key), lw.section_got("seed", n, p.slot))
+				_seed_show(th, Session.seed_sheet(lw.level_key), lw.section_got("seed", seed_n(th), p.slot))
 			"golden_sprout":
 				Sfx.play(&"star", th.at)
 				var w := int(th.entity.get("world", maxi(Session.world_index_of(lw.level_key), 0)))
 				_tell(lw.section_got("golden", w, p.slot), Hud.pet_icon(Followers.hidden_of_world(w)))
 		return
 	match str(th.type):
-		"seed":  # out on an island: one more of that island's seeds (what its shop takes)
-			Session.add_seed(_island())
-			_seed_show(th, "seed_" + seed_kind(th), Session.seed_words(_island(), Session.island_seeds(_island())))
+		"seed":  # out on an island: one more of that island's seeds (what its shop takes), for good
+			Session.add_seed(str(world.call(&"green_place")), seed_n(th))
+			_seed_show(th, "seed_" + seed_kind(th), Session.seed_words(_island(), int(world.call(&"seed_found")), int(world.get("_seeds_total"))))
 		"golden_sprout":  # (out on an island: a few coins)
 			Session.add_coins(p.slot, MEDAL_COINS)
 			Session.save_economy()

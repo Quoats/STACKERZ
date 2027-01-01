@@ -56,10 +56,12 @@
     {"type": "green_coin", "x": 168, "y": 5, "n": 10},
     {"type": "scroll", "x": 52, "y": 7, "n": 1},
     {"type": "scroll", "x": 165, "y": 5, "n": 2},
-    {"type": "seed", "x": 9, "y": 12},
-    {"type": "seed", "x": 10, "y": 12},
-    {"type": "seed", "x": 93, "y": 10},
-    {"type": "seed", "x": 94, "y": 10},
-    {"type": "seed", "x": 143, "y": 12}
+    {"type": "seed", "x": 10, "y": 12, "n": 1},
+    {"type": "seed", "x": 46, "y": 12, "n": 2},
+    {"type": "seed", "x": 58, "y": 10, "n": 3},
+    {"type": "seed", "x": 101, "y": 14, "n": 4},
+    {"type": "seed", "x": 130, "y": 12, "n": 5},
+    {"type": "seed", "x": 145, "y": 12, "n": 6},
+    {"type": "seed", "x": 157, "y": 12, "n": 7}
   ]
 }

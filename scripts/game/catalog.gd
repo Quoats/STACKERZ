@@ -140,7 +140,7 @@ const TYPES := {
 	"medal": {"script": "pickups.gd", "group": "Items", "icon": "medal",
 		"help": "A crown (gold, silver, bronze): n = 1, 2, 3 once each per level. Found crowns are wearable hats.", "props": {"n": 1}},
 	"seed": {"script": "pickups.gd", "group": "Items", "icon": "seed_acorn",
-		"help": "A seed: money for the world's shop (the level's world's kind). There again every run, and as many as you like. Every 25 picked up hatch a rare sprout.", "props": {}},
+		"help": "A seed of the level's world, found once and kept: its island's shop takes them for pets. Every 25 found hatch a pet.", "props": {}},
 	"scroll": {"script": "pickups.gd", "group": "Items", "icon": "scroll",
 		"help": "A verse scroll: n = 1, 2... once each per level. Whoever finds it holds it up and its Bible verse is read out, and it's kept in the Book.", "props": {"n": 1}},
 	"golden_sprout": {"script": "pickups.gd", "group": "Items", "icon": "sprout_v78",

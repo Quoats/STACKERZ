@@ -2231,6 +2231,7 @@ func _show_mount(delta: float, hs: float) -> void:
 			return
 		if Styles.models("pets") and BossModel.has_model("mount_" + mount):  # (its own style: Pets & mounts)
 			_mount_model = BossModel.new("mount_" + mount)
+			_mount_model.one_mesh()
 			add_child(_mount_model)
 			_mount_model.position = Vector3(0, -FEET, 0)
 			_mount_model.face_now(face_dir)

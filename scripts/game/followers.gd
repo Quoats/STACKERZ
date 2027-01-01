@@ -79,6 +79,9 @@ static func how_to_meet(v: int) -> String:
 		return "A wild pet: look out for it at the Pet Sanctuary, and bring a treat"
 	if boss_pet(v):
 		return "A boss's own pet: beat its boss to meet it"
+	if shop_only(v):
+		var w := Seeds.home(v)
+		return "Sold in the shop in %s: %d %ss" % [str(Session.WORLDS[w].name), Session.seed_price(v), str(Session.SEED_NAMES[w])]
 	return "It's hidden somewhere in %s: find it to meet it" % str(Session.WORLDS[v - HIDDEN_FROM].name) if hidden(v) else "Free this one from a cage to meet it"
 
 

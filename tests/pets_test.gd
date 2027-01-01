@@ -500,12 +500,16 @@ func _in_3d() -> void:
 	await get_tree().physics_frame
 	var m: BossModel = line[0].model
 	check(m != null and m._coat == 4 and m.scale.x > m.base_scale * 1.2, "...its model in its coat, and bigger")
+	check(m != null and m._skin != null and m._paint.size() <= 3, "...drawn as one mesh (%d pieces)" % (m._paint.size() if m != null else -1))
 	var plain := BossModel.new("pet_%d" % bee)
+	plain.one_mesh()
 	var changed := 0
-	for i in mini(plain._paint.size(), m._paint.size()):
-		if (plain._paint[i][0] as MeshInstance3D).material_override != (m._paint[i][0] as MeshInstance3D).material_override:
+	var was_tints: PackedColorArray = plain._skin.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	var now_tints: PackedColorArray = m._skin.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	for i in mini(was_tints.size(), now_tints.size()):
+		if was_tints[i] != now_tints[i]:
 			changed += 1
-	check(changed > 0, "...in other colours than a baby's (%d parts)" % changed)
+	check(changed > 0, "...in other colours than a baby's (%d points)" % changed)
 	for st in PetGrowth.STAGE_FROM.size():
 		plain.set_coat(st)
 		check((plain._aura != null) == (st >= PetGrowth.Stage.CRYSTAL), "...stage %d in 3D" % st)

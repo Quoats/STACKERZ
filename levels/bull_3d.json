@@ -1152,66 +1152,65 @@
     {
      "type": "seed",
      "cell": [
-      24,
-      11
+      7,
+      28
      ],
-     "src": "seeds"
+     "src": "seeds",
+     "n": 3
     },
     {
      "type": "seed",
      "cell": [
-      25,
-      11
+      29,
+      26
      ],
-     "src": "seeds"
+     "src": "seeds",
+     "n": 4
     },
     {
      "type": "seed",
      "cell": [
-      22,
-      23
+      20,
+      39
      ],
-     "src": "seeds"
+     "src": "seeds",
+     "n": 5
     },
     {
      "type": "seed",
      "cell": [
-      23,
-      23
+      14,
+      14
      ],
-     "src": "seeds"
-    },
-    {
-     "type": "seed",
-     "cell": [
-      24,
-      23
-     ],
-     "src": "seeds"
+     "src": "seeds",
+     "n": 6
     },
     {
      "type": "seed",
      "cell": [
       18,
-      10
+      57
      ],
-     "src": "seeds"
+     "src": "seeds",
+     "n": 7
     },
     {
      "type": "seed",
      "cell": [
       26,
-      54
+      15
      ],
-     "src": "seeds"
+     "src": "seeds",
+     "n": 8
     },
     {
      "type": "seed",
      "cell": [
-      26,
+      9,
       41
      ],
-     "src": "seeds"
+     "src": "seeds",
+     "n": 9
     }
    ],
    "shape": [

@@ -917,7 +917,8 @@ func _economy_tests() -> void:
 	# the shop's own pets: a Pets tab, never in a cage; buying one puts it in your collection
 	var pet_tab := shop._category_ids.find("pets")
 	check(pet_tab >= 0 and not shop._category_ids.has("lives") and Followers.shop_pets().size() == 20
-		and Followers.NAMES.size() == Followers.VARIANTS, "the shop has a Pets tab of 20 of its own (and no Lives tab)")
+		and (shop._category_items["pets"].items as Array).all(func(it: Array) -> bool: return Seeds.home(int(it[1])) == shop.island() and int(it[3]) == Seeds.price(int(it[1])))
+		and Followers.NAMES.size() == Followers.VARIANTS, "the shop has a Pets tab with its own island's pets, at their prices (and no Lives tab)")
 	var tiel := Followers.STARTERS[0]  # (the bosses' pets come after it)
 	check(Followers.starter(tiel) and Followers.NAMES[tiel] == "Tiel" and Session.pets_of(0).has(tiel) and Session.pets_of(5).has(tiel)
 		and not Followers.shop_only(tiel)
@@ -931,7 +932,7 @@ func _economy_tests() -> void:
 	var unmet_shop := shop_list.filter(func(v: int) -> bool: return not Session.pets_of(0).has(v))
 	inv_menu.sel = int(unmet_shop.back()) if not unmet_shop.is_empty() else Followers.VARIANTS - 1
 	inv_view.call("refresh")
-	check(inv_menu.pets().size() == Followers.VARIANTS and str(inv_view.get("_info").text).contains("sold in the shop"),
+	check(inv_menu.pets().size() == Followers.VARIANTS and str(inv_view.get("_info").text).begins_with("Sold in the shop in "),
 		"the inventory shows every shop pet, and an unbought one says it's sold in the shop (%s)" % inv_view.get("_info").text)
 	inv_view.queue_free()
 	shop._category = pet_tab
@@ -939,15 +940,19 @@ func _economy_tests() -> void:
 	var first_pet: Array = shop._current_items()[0]
 	var coins_before := Session.coins_of(0)
 	var island: int = shop.island()  # (sprouts cost this island's seeds, not coins)
-	var purse: Dictionary = Session.seeds_got.duplicate()
-	Session.seeds_got[str(island)] = 12
+	var purse := [Session.seed_finds.duplicate(), Session.seed_pets.duplicate()]
+	Session.seed_finds.clear()
+	await _press(0, J)
+	check(not Session.pets_of(0).has(int(first_pet[1])), "a pet can't be had without the seeds for it")
+	for place: String in Seeds.COUNTS[island]:
+		Session.seed_finds[place] = (1 << int(Seeds.COUNTS[island][place])) - 1
 	var seeds_before := Session.island_seeds(island)
 	await _press(0, J)
-	check(Session.pets_of(0).has(int(first_pet[1])) and Followers.shop_only(int(first_pet[1]))
-		and Session.coins_of(0) == coins_before and Session.island_seeds(island) == seeds_before - Session.SHOP_PET_SEEDS,
-		"buying one adds it to your pets for its price in the island's seeds (coins untouched) (%s %d->%d coins %d->%d island %d)" % [str(Session.pets_of(0).has(int(first_pet[1]))), seeds_before, Session.island_seeds(island), coins_before, Session.coins_of(0), island])
-	Session.seeds_got = purse
-	Session.seeds_spent.clear()
+	check(Session.pets_of(0).has(int(first_pet[1])) and Session.pets_of(1).has(int(first_pet[1])) and Followers.shop_only(int(first_pet[1]))
+		and Session.coins_of(0) == coins_before and seeds_before == Seeds.total(island) and Session.island_seeds(island) == seeds_before - Seeds.price(int(first_pet[1])),
+		"buying one gives it to everyone playing for its price in the island's seeds (coins untouched) (%d->%d coins %d->%d island %d)" % [seeds_before, Session.island_seeds(island), coins_before, Session.coins_of(0), island])
+	Session.seed_finds = purse[0]
+	Session.seed_pets = purse[1]
 	shop._category = 0
 	shop.sel = 0
 	var speed_index := -1
@@ -1801,9 +1806,9 @@ func _inventory_tests() -> void:
 	for w in Session.WORLDS.size():
 		var isle: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(MapScreen.LAYOUT.keys()[w]))
 		var there := (isle.entities as Array).filter(func(e) -> bool: return e is Dictionary and str(e.get("type", "")) == "seed").size()
-		seeds_right = seeds_right and there >= 12 and there <= 24
+		seeds_right = seeds_right and there >= 20 and there <= 30
 		amounts[there] = true
-	check(seeds_right and amounts.size() >= 4, "every island has its own number of seeds, 12 to 24 (%s)" % str(amounts.keys()))
+	check(seeds_right and amounts.size() >= 4, "every island has its own number of seeds, 20 to 30 (%s)" % str(amounts.keys()))
 	var fv: Array = MapFaith.FORGIVEN
 	var said := Voice.clips("Ann is forgiven. %s. %s" % [fv[1], fv[0]], ["Ann"])
 	var all_there := not said.is_empty()
@@ -4002,7 +4007,7 @@ func _load_map(path: String) -> void:
 
 
 ## A seed picked up out on a real island: one more of that island's seeds (the HUD's count, its shop's), no coins, a word of
-## it and no show; and it's there again the next time you come.
+## it and no show; and it's gone for good.
 func _island_seed_tests() -> void:
 	print("== the islands' own seeds")
 	var keep := [Session.map_path, Session.map_arrive, Session.map_return, Session.map_taken.duplicate(true)]
@@ -4018,6 +4023,7 @@ func _island_seed_tests() -> void:
 	if seed_th.is_empty():
 		return
 	var key := str(seed_th.key)
+	var finds_was: Dictionary = Session.seed_finds.duplicate()
 	var w := Session.island_of_map(map_node.map.path, map_node.map.name)
 	var count_was := Session.island_seeds(w)
 	var total_was := Session.seeds_total()
@@ -4032,18 +4038,19 @@ func _island_seed_tests() -> void:
 	await ticks(12)  # (the counters are looked at ten times a second)
 	var label: Label = map_node._seed_label
 	check(w == 0 and seed_th.on and Session.island_seeds(w) == count_was + 1 and Session.seeds_total() == total_was + 1
-		and label != null and label.text == "%d" % (count_was + 1),
+		and label != null and label.text == "%d/%d" % [Session.seed_count("isle:res://maps/world_1.json"), int(Seeds.COUNTS[0]["isle:res://maps/world_1.json"])],
 		"picking up an island's seed adds one to its seed count, and the HUD counter shows it (%d -> %d, HUD %s)"
 		% [count_was, Session.island_seeds(w), label.text if label != null else "-"])
-	check(p.cheer_t <= 0.0 and _toast_says("Acorn!  x %d" % (count_was + 1)), "...with a word of it, and nobody stops to hold it up")
+	check(p.cheer_t <= 0.0 and _toast_says(Session.seed_words(0, map_node.seed_found(), map_node._seeds_total)), "...with a word of it, and nobody stops to hold it up")
 	check(map_node.team_coins() == coins_was, "...and pays no coins (%d -> %d)" % [coins_was, map_node.team_coins()])
 	await _load_map("res://maps/world_1.json")
 	var back := {}
 	for th: Dictionary in map_node.things.things:
 		if str(th.key) == key:
 			back = th
-	check(not back.is_empty() and Session.island_seeds(w) == count_was + 1,
-		"...it's there again when you come back, like a level's, and the count stays (%s, %d)" % [str(not back.is_empty()), Session.island_seeds(w)])
+	check(back.is_empty() and Session.island_seeds(w) == count_was + 1,
+		"...it's gone when you come back, and the count stays (%s, %d)" % [str(back.is_empty()), Session.island_seeds(w)])
+	Session.seed_finds = finds_was
 	Session.map_path = keep[0]
 	Session.map_arrive = keep[1]
 	Session.map_return = keep[2]
@@ -4830,15 +4837,18 @@ func _thing_tests() -> void:
 	# a seed: money, like a coin - into the purse, a word and its own sound, no show
 	var coins_was: int = Session.coins_of(p.slot)
 	var isle: int = map_node.things._island()
-	var seeds_was := Session.island_seeds(isle)
+	var seeds_was := Session.seeds_total()
+	Session.seed_finds.erase(map_node.green_place())
+	seeds_was = Session.seeds_total()
 	p.cheer_t = 0.0
 	var seed_th := _thing("seed", at.call(Vector3.ZERO))
 	(seed_th.node as Node).set_meta(&"seed_kind", "pinecone")
 	await ticks(2)
-	check(Session.island_seeds(isle) == seeds_was + 1 and not seed_th.node.visible and p.cheer_t <= 0.0 and Session.coins_of(p.slot) == coins_was
+	check(isle >= 0 and Session.seeds_total() == seeds_was + 1 and not seed_th.node.visible and p.cheer_t <= 0.0 and Session.coins_of(p.slot) == coins_was
 		and not Session.map_taken.has("test#seed") and not Session.has_island_crown("test#seed")
 		and not map_node.get_children().any(func(s: Node) -> bool: return s is CrownGet.Show3D and s.crown != null and s.seed),
-		"a seed: one more in the purse, no coins, no show, and not gone for good")
+		"a seed: one more in the purse, no coins, no show, and remembered by its number")
+	Session.seed_finds.erase(map_node.green_place())
 	check(Session.SEED_KINDS.all(func(k: String) -> bool: return Sfx.MIX.has("seed_" + k) and Sfx._streams.has("seed_" + k)),
 		"...every kind with its own sound")
 	clean.call()

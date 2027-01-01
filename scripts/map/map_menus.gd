@@ -668,8 +668,7 @@ class Inventory extends MapMenu:
 	## A pet: bring it along, or send it home.
 	func _toggle_pet(v: int) -> void:
 		if not owns_pet(v):
-			MapMenus._toast(map, ("Only sold in the shop (%d seeds of its island)" % Session.SHOP_PET_SEEDS) if Followers.shop_only(v)
-				else Followers.how_to_meet(v), slot, false)
+			MapMenus._toast(map, Followers.how_to_meet(v), slot, false)
 			MapMenus.sfx(&"ui_back")
 			return
 		var line: Array = following().duplicate()
@@ -797,10 +796,10 @@ class Shop extends MapMenu:
 		costumes.sort_custom(func(a, b): return a[3] < b[3])
 		_add_category("Costumes", "costumes", costumes)
 
-		var pets: Array = []  # the shop's own pets (only sold here), the ones not met yet
-		for v in Followers.shop_pets():  # (bought with this island's seeds, not coins)
+		var pets: Array = []  # this island's own pets (only sold here), the ones not met yet
+		for v: int in Seeds.PETS[clampi(island(), 0, Seeds.PETS.size() - 1)]:  # (bought with this island's seeds, not coins)
 			if not Session.pets_of(slot).has(v):
-				pets.append(["pet", v, Followers.NAMES[v], Session.SHOP_PET_SEEDS])
+				pets.append(["pet", v, Followers.NAMES[v], Session.seed_price(v)])
 		_add_category("Pets", "pets", pets)
 
 		_category = clampi(_category, 0, _category_ids.size() - 1)
@@ -835,7 +834,8 @@ class Shop extends MapMenu:
 			"power":
 				return "%s:  %d coins  (you have %d)" % [it[2], it[3], Session.stored(slot).count(it[1])]
 			"pet":
-				return "%s:  %d %ss  (this island has %d)" % [it[2], it[3], MapMenus.seed_name(island()), Session.island_seeds(island())]
+				return "%s:  %d %ss  (you have %d)" % [it[2], it[3], MapMenus.seed_name(island()), Session.island_seeds(island())] if int(it[3]) > 0 \
+					else "%s:  yours (your team has paid)" % it[2]
 		return "%s:  %d coins" % [it[2], it[3]]
 
 	## The island this shop is on (its seeds buy its sprouts).
@@ -975,8 +975,8 @@ class Shop extends MapMenu:
 			return false
 		if it[0] == "pet":  # a sprout: the island's seeds
 			var w := island()
-			if not Session.spend_seeds(w, int(it[3])):
-				MapMenus._toast(map, "Not enough %ss (%d needed, %d here)" % [MapMenus.seed_name(w), it[3], Session.island_seeds(w)], slot, false)
+			if not Session.buy_seed_pet(int(it[1]), slot):
+				MapMenus._toast(map, "Not enough %ss (%d needed, you have %d)" % [MapMenus.seed_name(w), it[3], Session.island_seeds(w)], slot, false)
 				MapMenus.sfx(&"ui_back")
 				return false
 		elif not Session.spend(slot, int(it[3])):
@@ -998,7 +998,6 @@ class Shop extends MapMenu:
 				Session.set_owned(slot, o)
 				_build()
 			"pet":
-				Session.add_pet(slot, int(it[1]))
 				_build()
 			"costume":
 				var owned_costumes: Array = o.get("costumes", [])
@@ -1010,7 +1009,7 @@ class Shop extends MapMenu:
 		Session.save_economy()
 		map.hud.refresh_roster_card(slot)
 		MapMenus.sfx(&"coin")
-		MapMenus._toast(map, "%s bought %s!" % [Session.tag_of(slot), it[2]], slot)
+		MapMenus._toast(map, ("%s joins everyone!" % it[2]) if it[0] == "pet" else "%s bought %s!" % [Session.tag_of(slot), it[2]], slot)
 		return false
 
 

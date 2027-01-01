@@ -438,8 +438,8 @@ func load_progress() -> void:
 	next_powers = {}
 	map_powers = {}
 	seeds_hatched = 0
-	seeds_spent = {}
-	seeds_got = {}
+	seed_finds = {}
+	seed_pets = []
 	stickers = []
 	stickers_hidden = []
 	sticker_spots = {}
@@ -467,12 +467,10 @@ func load_progress() -> void:
 			last_spot = {"map": spot_map, "v": 3, "node": spot}
 		seen_maps = cfg.get_value("progress", "seen_maps", {})
 		speedrun_best = cfg.get_value("progress", "speedrun_best", {})
-		seeds_hatched = int(cfg.get_value("progress", "seeds_hatched", 0))
-		seeds_spent = cfg.get_value("progress", "seeds_spent", {})
-		if cfg.has_section_key("progress", "seeds_got"):
-			seeds_got = cfg.get_value("progress", "seeds_got", {})
-		else:
-			_old_seeds()
+		# (a save from when seeds came back every run starts this hunt afresh; its pets are its own for good)
+		seeds_hatched = int(cfg.get_value("progress", "seed_hatches", 0))
+		seed_finds = cfg.get_value("progress", "seed_finds", {})
+		seed_pets = cfg.get_value("progress", "seed_pets", [])
 		stickers = cfg.get_value("progress", "stickers", [])
 		stickers_hidden = cfg.get_value("progress", "stickers_hidden", [])
 		sticker_spots = cfg.get_value("progress", "sticker_spots", {})
@@ -497,8 +495,9 @@ func _dev_fill() -> void:
 		var st: Dictionary = stats.get(k, {"medals": 0, "rescued": 0, "best": 0.0})
 		st.medals = 7  # (all three crowns)
 		stats[k] = st
-	for w in WORLDS.size():
-		seeds_got[str(w)] = maxi(int(seeds_got.get(str(w), 0)), 99)
+	for w in Seeds.COUNTS.size():
+		for place: String in Seeds.COUNTS[w]:
+			seed_finds[place] = (1 << int(Seeds.COUNTS[w][place])) - 1
 	seeds_hatched = seeds_total() / SEEDS_PER_HATCH  # (nothing left to hatch all at once)
 	seen_maps["opening"] = true
 	var hats: Array = []
@@ -1872,15 +1871,14 @@ func world_name(i := -1) -> String:
 ## Seeds: each world has its own kind (in world order; their art is "seed_<kind>").
 const SEED_KINDS := ["acorn", "pinecone", "pip", "ember", "cactus", "coconut", "date", "spore"]
 const SEED_NAMES := ["Acorn", "Pinecone", "Pumpkin Pip", "Ember Seed", "Cactus Seed", "Coconut", "Date", "Glow Spore"]
-const SEEDS_PER_HATCH := 25  # every this many seeds found hatches a rare sprout
+const SEEDS_PER_HATCH := 25  # every this many seeds found hatches a pet
 var seeds_hatched := 0       # how many times seeds have hatched on this save
-## Seeds are each island's own currency: the shop's sprouts cost the seeds of the island the shop is on.
-## island index (as a string) -> seeds spent there (the team's: seeds are found by everyone together).
-var seeds_spent: Dictionary = {}
-var seeds_got: Dictionary = {}   # ...and how many were ever picked up there (money: a level's are there again every run)
-var host_seeds = null            # an online guest: the host's (the shops and the counters go by them), its own kept in seeds_got
-var seeds_due := false           # picked up since the last save (save_seeds, with the coins': PetGrowth.tick_save)
-var _own_spent = null
+## Seeds are each island's own currency, a set number to find (Seeds): the shop there sells its own pets for them.
+## place (a level's file, or CoinKinds.place_of_map) -> bits: the seeds found there (the team's), by their n.
+var seed_finds: Dictionary = {}
+var seed_pets: Array = []        # the shop's pets the team has paid for (everyone's then: no one pays twice)
+var seeds_due := false           # found since the last save (save_seeds, with the coins': PetGrowth.tick_save)
+var _own_seeds = null            # an online guest's own [finds, pets, hatched], kept aside while it plays the host's game
 ## Each boss's own pet (Followers.BOSS_FROM on): beat the boss and everyone playing gets it.
 const BOSS_PETS := {"boss_chicken": 87, "boss_blob": 88, "boss_golem": 89, "boss_phantom": 90, "boss_skeleton": 91,
 	"boss_dragon": 92, "boss_bull": 93, "boss_captain": 94, "boss_pharaoh": 95, "boss_ufo": 96}
@@ -1892,7 +1890,6 @@ func unlock_boss_pet(boss: String) -> int:
 	if v < 0:
 		return -1
 	return v if find_for_all("pets", v) else -1
-const SHOP_PET_SEEDS := 6    # a shop sprout, in its island's seeds
 var stickers: Array = []     # the stickers collected on this save (Stickers.LIST ids), oldest first
 var stickers_hidden: Array = []  # ...the ones taken off the lobby's wall (the rest are on it)
 var sticker_spots: Dictionary = {}  # id -> [x, y, tilt]: where each is stuck (x, y: 0-1 of the screen)
@@ -2048,77 +2045,94 @@ func island_of_map(path: String, map_name := "") -> int:
 	return -1
 
 
-## An island's seeds to spend: picked up there and in its levels (by the team) less what's been spent there.
+## An island's seeds to spend: found there and in its levels (by the team) less what its pets cost so far.
 func island_seeds(w: int) -> int:
+	var n := island_found(w)
+	for v: int in seed_pets:
+		if Seeds.home(v) == maxi(w, 0):
+			n -= Seeds.price(v)
+	return maxi(n, 0)
+
+
+## How many of an island's seeds have been found, out on it and in its levels.
+func island_found(w: int) -> int:
 	w = maxi(w, 0)
-	var got: Dictionary = host_seeds if host_seeds is Dictionary else seeds_got
-	return maxi(int(got.get(str(w), 0)) - int(seeds_spent.get(str(w), 0)), 0) if w < WORLDS.size() else 0
+	var n := 0
+	if w < Seeds.COUNTS.size():
+		for place: String in Seeds.COUNTS[w]:
+			n += mini(seed_count(place), int(Seeds.COUNTS[w][place]))
+	return n
 
 
-## A seed picked up in world `w` (-1, one of your own maps: the first one's, as its shop's). Online every machine does it
-## on the same tick: into the host's purse, and into a guest's own save too.
-func add_seed(w: int) -> void:
-	var k := str(maxi(w, 0))
-	seeds_got[k] = int(seeds_got.get(k, 0)) + 1
-	if host_seeds is Dictionary:
-		host_seeds[k] = int(host_seeds.get(k, 0)) + 1
+func has_seed(place: String, n: int) -> bool:
+	return n >= 1 and n <= Seeds.MOST and int(seed_finds.get(place, 0)) & (1 << (n - 1)) != 0
+
+
+func seed_count(place: String) -> int:
+	return Seeds.count(int(seed_finds.get(place, 0)))
+
+
+## Seed `n` found in `place`: true when it's a new one. Online every machine does it on the same tick, and a guest
+## keeps it in its own save too. Saved with the coins (save_seeds).
+func add_seed(place: String, n: int) -> bool:
+	if place == "" or n < 1 or n > Seeds.MOST or has_seed(place, n):
+		return false
+	seed_finds[place] = int(seed_finds.get(place, 0)) | (1 << (n - 1))
+	if _own_seeds is Array:
+		_own_seeds[0][place] = int(_own_seeds[0].get(place, 0)) | (1 << (n - 1))
 	seeds_due = true
 	Achievements.add("seeds")
+	return true
 
 
 func save_seeds() -> void:
 	if not seeds_due or not persist:
 		return
 	seeds_due = false
+	var mine: Array = _own_seeds if _own_seeds is Array else [seed_finds, seed_pets, seeds_hatched]
 	var cfg := ConfigFile.new()
 	var save_ok := open_save(cfg)  # (a file that won't read is never written over with just this part)
-	cfg.set_value("progress", "seeds_got", seeds_got)
-	cfg.set_value("progress", "seeds_hatched", seeds_hatched)
+	cfg.set_value("progress", "seed_finds", mine[0])
+	cfg.set_value("progress", "seed_pets", mine[1])
+	cfg.set_value("progress", "seed_hatches", mine[2])
 	if save_ok:
 		write_save(cfg)
 
 
-## A save from when a level's seeds were found once each (bits in `stats`): all of them are in the purse.
-func _old_seeds() -> void:
-	seeds_got = {}
-	for key: Variant in stats:
-		if not stats[key] is Dictionary:
-			continue
-		var e: Dictionary = stats[key]
-		var w := maxi(int(e.get("island", 0)) if e.has("island") else world_index_of(str(key)), 0)
-		var bits := int(e.get("seeds", 0))
-		while bits != 0:
-			seeds_got[str(w)] = int(seeds_got.get(str(w), 0)) + (bits & 1)
-			bits >>= 1
-	seeds_hatched = seeds_total() / SEEDS_PER_HATCH
-
-
-func use_host_seeds(got: Dictionary, spent: Dictionary) -> void:
-	if _own_spent == null:
-		_own_spent = seeds_spent
-	host_seeds = got.duplicate()
-	seeds_spent = spent.duplicate()
+## Online: a guest plays with the host's seeds (the same ones out on every machine), its own kept aside.
+func use_host_seeds(finds: Dictionary, pets: Array, hatched: int) -> void:
+	if _own_seeds == null:
+		save_seeds()
+		_own_seeds = [seed_finds, seed_pets, seeds_hatched]
+	seed_finds = finds.duplicate()
+	seed_pets = pets.duplicate()
+	seeds_hatched = hatched
 
 
 func restore_own_seeds() -> void:
-	if _own_spent is Dictionary:
-		seeds_spent = _own_spent
-	_own_spent = null
-	host_seeds = null
+	if _own_seeds is Array:
+		save_seeds()
+		seed_finds = _own_seeds[0]
+		seed_pets = _own_seeds[1]
+		seeds_hatched = int(_own_seeds[2])
+	_own_seeds = null
 
 
-## Spends `n` of island `w`'s seeds (false: not enough). Saved with the progress.
-func spend_seeds(w: int, n: int) -> bool:
-	w = maxi(w, 0)
-	if island_seeds(w) < n:
+## What a shop pet costs now: nothing once the team has paid for it (for whoever joins later).
+func seed_price(v: int) -> int:
+	return 0 if seed_pets.has(v) else Seeds.price(v)
+
+
+## Shop pet `v`, paid for with its island's seeds, for everyone playing: seeds are the team's. False: not enough.
+func buy_seed_pet(v: int, slot: int) -> bool:
+	if island_seeds(Seeds.home(v)) < seed_price(v):
 		return false
-	seeds_spent[str(w)] = int(seeds_spent.get(str(w), 0)) + n
-	if persist and host_stats == null:
-		var cfg := ConfigFile.new()
-		var save_ok := open_save(cfg)  # (a file that won't read is never written over with just this part)
-		cfg.set_value("progress", "seeds_spent", seeds_spent)
-		if save_ok:
-			write_save(cfg)
+	if not seed_pets.has(v):
+		seed_pets.append(v)
+		seeds_due = true
+	find_for_all("pets", v)
+	add_pet(slot, v)
+	save_seeds()
 	return true
 
 
@@ -2127,44 +2141,37 @@ func seed_sheet(key: String) -> String:
 	return "seed_" + str(SEED_KINDS[maxi(world_index_of(key), 0)])
 
 
-## What a seed picked up in world `w` says: "Acorn!  x 21" (`n`: the purse's, or what a playtest's found).
-func seed_words(w: int, n: int) -> String:
-	return "%s!  x %d" % [SEED_NAMES[clampi(w, 0, SEED_NAMES.size() - 1)], n]
+## What a seed found in world `w` says: "Acorn!  (3 / 9)", of the ones in this place.
+func seed_words(w: int, n: int, all: int) -> String:
+	return "%s!  (%d / %d)" % [SEED_NAMES[clampi(w, 0, SEED_NAMES.size() - 1)], n, all]
 
 
 func seeds_total() -> int:
 	var n := 0
-	for k in seeds_got:
-		n += int(seeds_got[k])
+	for place: String in seed_finds:
+		n += seed_count(place)
 	return n
 
 
-## Seeds found add up: every SEEDS_PER_HATCH hatches a rare sprout (one of the shop's own, one nobody
-## playing has yet) for everyone playing. Returns the kinds hatched now (the results screen names them).
+## Seeds found add up: every SEEDS_PER_HATCH hatches a pet (one someone playing hasn't met, if there is one) for everyone
+## playing: never one of the shops' own, which the islands' seeds are counted out for. Returns the kinds hatched now.
 func hatch_seeds() -> Array:
 	var out: Array = []
 	while seeds_total() >= (seeds_hatched + 1) * SEEDS_PER_HATCH:
 		seeds_hatched += 1
-		var pick := -1
-		var rare := Followers.shop_pets()
-		for k in rare.size():  # the rarest first: the shop's own, in a set order by save
-			var v := rare[posmod(k + seeds_hatched * 7, rare.size())]
-			if roster.any(func(e: Dictionary) -> bool: return not pets_of(int(e.slot)).has(v)):
+		var pick := posmod(seeds_hatched * 13, Followers.CAGE_VARIANTS)
+		for k in Followers.CAGE_VARIANTS:
+			var v := posmod(k + seeds_hatched * 13, Followers.CAGE_VARIANTS)
+			if roster.any(func(e: Dictionary) -> bool: return int(e.get("device", 0)) < BotBrain.DEVICE and not pets_of(int(e.slot)).has(v)):
 				pick = v
 				break
-		if pick < 0:
-			pick = posmod(seeds_hatched * 13, Followers.CAGE_VARIANTS)
 		for e in roster:
-			if int(e.get("device", 0)) < BotBrain.DEVICE:
-				add_pet(int(e.slot), pick)
+			if int(e.get("device", 0)) < BotBrain.DEVICE and not add_pet(int(e.slot), pick):
+				PetGrowth.again(int(e.slot), pick)
 		out.append(pick)
-	if not out.is_empty() and persist:
-		var cfg := ConfigFile.new()
-		var save_ok := open_save(cfg)  # (a file that won't read is never written over with just this part)
-		cfg.set_value("progress", "seeds_hatched", seeds_hatched)
-		cfg.set_value("progress", "seeds_got", seeds_got)
-		if save_ok:
-			write_save(cfg)
+	if not out.is_empty():
+		seeds_due = true
+		save_seeds()
 	return out
 
 

@@ -180,9 +180,22 @@ const FLOAT_SINK := 0.16     # a swimming pet's feet this far under the surface:
 const BOB := 0.045           # ...bobbing up and down this much
 
 
+## The ground under a pet, kept while it stands where it is (looked at again now and then: a pad can move).
+func _ground_under(s: Sprout) -> float:
+	var at := s.global_position
+	var frame := Engine.get_process_frames()
+	if absf(at.x - s.ground_at.x) > 0.01 or absf(at.z - s.ground_at.z) > 0.01 or absf(at.y - s.ground_at.y) > 0.05 \
+			or frame - s.ground_when >= NEAR_EVERY:
+		s.ground_at = at
+		s.ground_when = frame
+		s.ground = _ground_y(at)
+		s.ground_lean = Vector3.INF
+	return s.ground
+
+
 func _fall(s: Sprout, delta: float) -> void:
 	var at := s.global_position
-	var g := _ground_y(at)
+	var g := _ground_under(s)
 	var wet := float(MapPlayer.water_hook.call(at)) if MapPlayer.water_hook.is_valid() else -INF
 	var afloat := wet > -INF and (g == -INF or g < wet - FLOAT_SINK)
 	s.diving = false
@@ -251,9 +264,11 @@ func _fall(s: Sprout, delta: float) -> void:
 		s.global_position = at
 	else:
 		s.vy = 0.0
-		s.global_position.y = g
-		if absf(g - map.surface_y(at)) < 0.05:  # (sat on the island's slope, not a pad or a prop: leaning with it)
-			s.slope_up = MapPlayer.lean_toward(_ground_normal(at))
+		if at.y != g:
+			s.global_position.y = g
+		if s.ground_lean == Vector3.INF:
+			s.ground_lean = MapPlayer.lean_toward(_ground_normal(at)) if absf(g - map.surface_y(at)) < 0.05 else up
+		s.slope_up = s.ground_lean  # (sat on the island's slope, not a pad or a prop: leaning with it)
 
 
 ## The island's ground's slope under a point (its normal); straight up in the cave or off the island.
@@ -282,58 +297,99 @@ func _collide(_delta: float) -> void:
 	for p: MapPlayer in _lines:
 		if is_instance_valid(p) and p.visible:
 			players.append(_feet(p))
-	var cell := PET_R * 2.0
-	for pass_i in 2:
-		var grid := {}
-		for i in all.size():
-			var at := all[i].global_position
-			var key := Vector2i(floori(at.x / cell), floori(at.z / cell))
-			if not grid.has(key):
-				grid[key] = []
-			(grid[key] as Array).append(i)
-		var push := PackedVector3Array()
-		push.resize(all.size())
-		for i in all.size():
-			var a := all[i].global_position
-			var key := Vector2i(floori(a.x / cell), floori(a.z / cell))
-			for oz in range(-1, 2):
-				for ox in range(-1, 2):
-					for j: int in grid.get(key + Vector2i(ox, oz), []):
-						if j <= i:
-							continue
-						var b := all[j].global_position
-						if absf(a.y - b.y) > PET_R * 1.6 or all[i].lane != all[j].lane:
-							continue  # (one over the other: a ledge above, or another lane)
-						var d := Vector2(b.x - a.x, b.z - a.z)
-						var len := d.length()
-						if len >= PET_R * 2.0:
-							continue
-						var n := d / len if len > 0.001 else Vector2(cos(float(i) * 2.4), sin(float(i) * 2.4))
-						var over := (PET_R * 2.0 - len) * 0.5
-						push[i] -= Vector3(n.x, 0.0, n.y) * over
-						push[j] += Vector3(n.x, 0.0, n.y) * over
-			for f in players:
-				if absf(a.y - f.y) > 1.2 or all[i].lane != Lane.GROUND:
+	var were := PackedVector3Array()
+	var lanes := PackedInt32Array()
+	for s in all:
+		were.append(s.global_position)
+		lanes.append(s.lane)
+	var feet := PackedVector3Array(players)
+	if _still_apart and were == _apart_were and feet == _apart_feet:
+		return  # (nobody's moved since they were last found clear of each other)
+	_apart_were = were
+	_apart_feet = feet
+	var now := _apart(were, lanes, feet, PET_R * 2.0, PET_R + LEADER_R, 2)
+	_still_apart = now == were
+	if _still_apart:
+		return
+	for i in all.size():
+		if now[i].distance_squared_to(were[i]) < 1e-8:
+			continue
+		var s := all[i]
+		var to := now[i]
+		if _in_solid(s.near, to) and not _in_solid(s.near, were[i]):
+			continue  # (a rock that way: not shoved into it)
+		var g := _ground_y(to)
+		if g > -INF and g > were[i].y + PET_STEP_UP:
+			continue  # (a wall that way: it stays put)
+		if g > -INF and to.y < g:
+			to.y = g
+		s.global_position = to
+
+
+var _still_apart := false
+var _apart_were := PackedVector3Array()
+var _apart_feet := PackedVector3Array()
+var _spread_in := PackedVector3Array()    # (the last spread's spots, before and after)
+var _spread_out := PackedVector3Array()
+var _spread_feet := PackedVector3Array()
+
+
+## Round bodies at `at` (flat; `lanes`: only ones in the same lane meet) pushed `gap` apart, and the ground lane's
+## `reach` clear of the players: where they end up. Swept along x, each against the few just beyond it.
+static func _apart(at: PackedVector3Array, lanes: PackedInt32Array, feet: PackedVector3Array, gap: float, reach: float, passes: int) -> PackedVector3Array:
+	var out := at.duplicate()
+	var n := at.size()
+	var most := maxf(gap, reach)
+	var order := PackedInt64Array()
+	order.resize(n + feet.size())
+	var tall := PET_R * 1.6
+	for pass_i in passes:
+		for i in n:
+			order[i] = (int((out[i].x + 4096.0) * 1024.0) << 12) | i
+		for i in feet.size():
+			order[n + i] = (int((feet[i].x + 4096.0) * 1024.0) << 12) | (n + i)
+		order.sort()
+		var moved := false
+		for oi in order.size():
+			var i := order[oi] & 4095
+			var a := out[i] if i < n else feet[i - n]
+			for oj in range(oi + 1, order.size()):
+				var j := order[oj] & 4095
+				var b := out[j] if j < n else feet[j - n]
+				var dx := b.x - a.x
+				if dx > most:
+					break
+				var dz := b.z - a.z
+				if absf(dz) >= most:
 					continue
-				var d2 := Vector2(a.x - f.x, a.z - f.z)
-				var len2 := d2.length()
-				var reach := PET_R + LEADER_R
-				if len2 < reach:
-					var n2 := d2 / len2 if len2 > 0.001 else Vector2(1, 0)
-					push[i] += Vector3(n2.x, 0.0, n2.y) * (reach - len2)
-		for i in all.size():
-			if push[i].length_squared() < 1e-8:
-				continue
-			var s := all[i]
-			var to := s.global_position + push[i]
-			if _in_solid(s.near, to) and not _in_solid(s.near, s.global_position):
-				continue  # (a rock that way: not shoved into it)
-			var g := _ground_y(to)
-			if g > -INF and g > s.global_position.y + PET_STEP_UP:
-				continue  # (a wall that way: it stays put)
-			if g > -INF and to.y < g:
-				to.y = g
-			s.global_position = to
+				var far2 := dx * dx + dz * dz
+				if i < n and j < n:
+					if far2 >= gap * gap or lanes[i] != lanes[j] or absf(a.y - b.y) > tall:
+						continue  # (one over the other: a ledge above, or another lane)
+					var len := sqrt(far2)
+					var w := Vector2(dx, dz) / len if len > 0.001 else Vector2(cos(float(i) * 2.4), sin(float(i) * 2.4))
+					w *= (gap - len) * 0.5
+					a.x -= w.x
+					a.z -= w.y
+					out[i] = a
+					out[j] = Vector3(b.x + w.x, b.y, b.z + w.y)
+					moved = true
+				elif i < n or j < n:
+					var pet := i if i < n else j
+					if far2 >= reach * reach or lanes[pet] != Lane.GROUND or absf(a.y - b.y) > 1.2:
+						continue
+					var len2 := sqrt(far2)
+					var w2 := (Vector2(dx, dz) / len2 if len2 > 0.001 else Vector2(1, 0)) * (reach - len2)
+					if pet == i:
+						a.x -= w2.x
+						a.z -= w2.y
+						out[i] = a
+					else:
+						out[j] = Vector3(b.x + w2.x, b.y, b.z + w2.y)
+					moved = true
+		if not moved:
+			break
+	return out
 
 
 ## Never under the ground while on its way (gliding between spots it could cut through a bump).
@@ -360,6 +416,9 @@ const NEAR_MOVE := 1.0    # ...or sooner, once it's this far from where it looke
 const GOAL_MOVE := 0.2    # its goal moved this far: checked again (a goal off its own list is looked at alone)
 const DETOUR_KEEP := 0.6  # seconds a pet keeps going round the same side of a thing it walked into
 const GOAL_RINGS: Array[float] = [0.45, 0.8, 1.2, 1.7, 2.3]  # where it looks for a clear spot by a goal in a rock
+
+
+const GIVE_UP := 1.5      # seconds without getting any nearer its spot: it stands where it is till the spot moves
 
 
 func _collider() -> MapCollide:
@@ -496,6 +555,8 @@ func remove(p: MapPlayer) -> void:
 	_trails.erase(p)
 	_air.erase(p)
 	_pace.erase(p)
+	_stood_at.erase(p)
+	_trail_n.erase(p)
 
 
 ## `p`'s line changed (the inventory's Pets tab): build it again from Session.parade.
@@ -728,14 +789,19 @@ func _process(delta: float) -> void:
 				line[i].global_position = _feet(p) + _huddle(i)
 				line[i].aim = Vector3.INF
 			last = trail[trail.size() - 1]
+		var grew := false
 		var face := p.ground_up != Vector3.UP  # (on a steep face: measured along it, so the line's no longer than on the flat)
 		if (last.distance_to(base) if face else Vector2(last.x - base.x, last.z - base.z).length()) > STEP:
 			trail.append(base)
+			grew = true
 			if trail.size() > maxi(TRAIL, _need(line.size())):
 				trail = trail.slice(trail.size() - maxi(TRAIL, _need(line.size())))
 		if trail.size() < _need(line.size()):  # (too short for the whole line: it runs on back the way it came)
 			trail = _extend_back(p, trail, base, line.size())
 		_trails[p] = trail
+		var stood := feet == _feet_were(p) and trail.size() == int(_trail_n.get(p, -1)) and not face and p.grounded()  # (their leader hasn't stirred: nor have the spots)
+		_stood_at[p] = feet
+		_trail_n[p] = trail.size() if not grew else -1
 		var in_lane := [0, 0, 0]  # (how many pets in each lane so far: each lane a single file of its own)
 		for i in line.size():
 			var s: Sprout = line[i]
@@ -744,9 +810,13 @@ func _process(delta: float) -> void:
 			s.lane = Lane.SKY if s.flier else (Lane.UNDER if s.sea and p.in_water else Lane.GROUND)
 			var n: int = in_lane[s.lane]
 			in_lane[s.lane] = n + 1
-			var k := maxi(trail.size() - 1 - (n + 1) * GAP, 0)
-			var spot := trail[k] if face and trail[k].distance_to(feet) >= CLEAR else _clear_of(trail[k], feet, n)
-			var goal := on_ground(spot, base, face or _face_up(spot) != Vector3.UP)
+			var goal := s.trail_goal
+			if not stood or s.trail_n != n or goal == Vector3.INF:
+				var k := maxi(trail.size() - 1 - (n + 1) * GAP, 0)
+				var spot := trail[k] if face and trail[k].distance_to(feet) >= CLEAR else _clear_of(trail[k], feet, n)
+				goal = on_ground(spot, base, face or _face_up(spot) != Vector3.UP)
+				s.trail_goal = goal
+				s.trail_n = n
 			s.blend = Styles.model_blend(Styles.swap_distance(cam, s.global_position)) if cam != null else 0.0
 			s.far = s.blend >= 1.0
 			s.goal = goal
@@ -759,7 +829,22 @@ func _process(delta: float) -> void:
 	_spread(walking)
 	var col := _collider()
 	var frame := Engine.get_process_frames()
+	var about := false  # (someone's on the move)
 	for s in walking:
+		if s.settled and s.goal == s.settled_goal and s.lift <= 0.01 and s.lane == Lane.GROUND and s.global_position == s.settled_at \
+				and (frame + s.get_instance_id()) % NEAR_EVERY != 0:
+			s.stand(delta)
+			continue
+		var spot_now := s.goal
+		if spot_now != s.settled_goal:
+			s.nearest = INF
+			s.waited = 0.0
+		elif s.waited > GIVE_UP and s.lift <= 0.01 and s.lane == Lane.GROUND and not s.swimming:  # (others stand in its way: it waits
+			s.stand(delta)                                                                          # here, not jostling for its spot)
+			if (frame + s.get_instance_id()) % NEAR_EVERY == 0:
+				_fall(s, delta)
+			s.settled_at = s.global_position
+			continue
 		if col != null:  # (a goal in a boulder, a rock, a stump: it waits at the nearest clear spot by it instead)
 			_look_round(s, col, frame)
 			s.goal = _clear_goal(s, col, frame)
@@ -777,11 +862,31 @@ func _process(delta: float) -> void:
 		s.follow(s.aim, delta)
 		if col != null:  # (never into something solid: along its side, or round it)
 			_steer(s, was, delta)
-		var g := _ground_y(s.global_position)
+		var g := _ground_under(s)
 		if g > -INF and g > was.y + PET_STEP_UP and _face_up(s.global_position) == Vector3.UP:  # (a wall that way: it waits at its foot)
 			s.global_position = was
 		_fall(s, delta)
-	_collide(delta)
+		s.settled = s.global_position == was and s.aim == s.goal and not s.swimming and not s.diving and s.lane == Lane.GROUND \
+			and s.lift <= 0.01 and s.hover == 0.0 and s._up == s.slope_up
+		s.settled_goal = spot_now
+		s.settled_at = was
+		var left := Vector2(s.goal.x - s.global_position.x, s.goal.z - s.global_position.z).length()
+		if left < s.nearest - 0.02:
+			s.nearest = left
+			s.waited = 0.0
+		else:
+			s.waited += delta
+		about = about or not s.settled
+	if about:
+		_collide(delta)
+
+
+var _stood_at := {}  # MapPlayer -> where their feet were last frame
+var _trail_n := {}   # ...and how long their trail was
+
+
+func _feet_were(p: MapPlayer) -> Vector3:
+	return _stood_at.get(p, Vector3.INF)
 
 
 ## Your own pets in your arms and thrown. The game (MapCarry.pet_pickup) makes a pet a light prop while it's held or
@@ -1025,59 +1130,26 @@ func _landed(s: Sprout, at: Vector3) -> void:
 func _spread(pets: Array[Sprout]) -> void:
 	if pets.size() < 2 and _lines.size() < 2:
 		return
-	var feet: Array[Vector3] = []
+	var feet := PackedVector3Array()
 	for p: MapPlayer in _lines:
 		if is_instance_valid(p) and p.visible:
 			feet.append(_feet(p))
-	var gap := PET_R * 2.05
-	var cell := gap
-	for pass_i in 4:
-		var grid := {}
-		for i in pets.size():
-			var at := pets[i].goal
-			var key := Vector2i(floori(at.x / cell), floori(at.z / cell))
-			if not grid.has(key):
-				grid[key] = []
-			(grid[key] as Array).append(i)
-		var moved := false
-		for i in pets.size():
-			var a := pets[i].goal
-			var key := Vector2i(floori(a.x / cell), floori(a.z / cell))
-			for oz in range(-1, 2):
-				for ox in range(-1, 2):
-					for j: int in grid.get(key + Vector2i(ox, oz), []):
-						if j <= i:
-							continue
-						var b := pets[j].goal
-						if absf(a.y - b.y) > PET_R * 1.6 or pets[i].lane != pets[j].lane:
-							continue
-						var d := Vector2(b.x - a.x, b.z - a.z)
-						var len := d.length()
-						if len >= gap:
-							continue
-						var n := d / len if len > 0.001 else Vector2(cos(float(i) * 2.4), sin(float(i) * 2.4))
-						var over := (gap - len) * 0.5
-						pets[i].goal -= Vector3(n.x, 0.0, n.y) * over
-						pets[j].goal += Vector3(n.x, 0.0, n.y) * over
-						a = pets[i].goal
-						moved = true
-			for f in feet:
-				if pets[i].lane != Lane.GROUND:
-					break
-				var d2 := Vector2(a.x - f.x, a.z - f.z)
-				var len2 := d2.length()
-				var reach := (PET_R + LEADER_R) * 1.05
-				if len2 < reach and absf(a.y - f.y) < 1.2:
-					var n2 := d2 / len2 if len2 > 0.001 else Vector2(1, 0)
-					pets[i].goal += Vector3(n2.x, 0.0, n2.y) * (reach - len2)
-					a = pets[i].goal
-					moved = true
-		if not moved:
-			break
-	for s in pets:  # (back on the ground where they've moved to)
-		var g := _ground_y(s.goal)
-		if g > -INF:
-			s.goal.y = g
+	var spots := PackedVector3Array()
+	var lanes := PackedInt32Array()
+	for s in pets:
+		spots.append(s.goal)
+		lanes.append(s.lane)
+	if spots != _spread_in or feet != _spread_feet or Engine.get_process_frames() % 16 == 0:  # (the same spots as last frame: the same again)
+		var out := _apart(spots, lanes, feet, PET_R * 2.05, (PET_R + LEADER_R) * 1.05, 4)
+		for i in out.size():  # (on the ground where they've moved to)
+			var g := _ground_y(out[i])
+			if g > -INF:
+				out[i].y = g
+		_spread_in = spots
+		_spread_feet = feet
+		_spread_out = out
+	for i in pets.size():
+		pets[i].goal = _spread_out[i]
 
 
 ## How high over the ground a leader's feet were at `t` (their record: [Vector2(time, height)], oldest first).
@@ -1352,6 +1424,17 @@ class Sprout extends Node3D:
 	var fly_v := Vector3.ZERO
 	var near: Array = []          # the solid boxes round it (MapFollowers._look_round)...
 	var near_at := Vector3.INF    # ...looked at from here
+	var ground_at := Vector3.INF      # the ground under it, as last looked up (MapFollowers._ground_under)
+	var ground_when := 0
+	var settled := false              # on its spot, with nothing to do but breathe (stand)...
+	var settled_goal := Vector3.INF   # ...for this spot...
+	var settled_at := Vector3.INF     # ...and here
+	var trail_goal := Vector3.INF     # its spot on its leader's trail, and its place in the line it's for
+	var trail_n := -1
+	var nearest := INF                # the nearest it's got to this spot, and how long since it got any nearer
+	var waited := 0.0
+	var ground := -INF
+	var ground_lean := Vector3.INF    # ...and its lean there (INF: not worked out yet)
 	var goal_raw := Vector3.INF   # its goal when last checked for rocks (MapFollowers._clear_goal)...
 	var goal_ok := Vector3.INF    # ...and where it waits for it (the goal, or the nearest clear spot by it)
 	var detour := 0.0             # going round a thing it walked into: which side (MapFollowers._steer)...
@@ -1408,7 +1491,8 @@ class Sprout extends Node3D:
 
 	## Its tricks, on top of however it's posed (PetGrowth.trick).
 	func _perform(delta: float, moving: bool) -> void:
-		sprite.scale = _size * grown
+		if sprite.scale != _size * grown or _trick >= 0.0:
+			sprite.scale = _size * grown
 		var up := 0.0
 		if _hop > 0.0:
 			_hop = maxf(_hop - delta * 3.5, 0.0)
@@ -1429,11 +1513,13 @@ class Sprout extends Node3D:
 			else:
 				k = PetGrowth.trick(_which, _trick)
 		up += k.x * 0.4
-		sprite.position.y += up
+		if up != 0.0:
+			sprite.position.y += up
 		if k.y != 0.0:
 			sprite.scale.x *= maxf(absf(cos(k.y)), 0.05)
 		if model != null:
-			model.position.y += up
+			if up != 0.0:
+				model.position.y += up
 			if k != Vector3.ZERO:
 				model.turn_about(k.y, k.z)
 
@@ -1442,13 +1528,19 @@ class Sprout extends Node3D:
 	## Leaning with the ground it sits on (MapPlayer.lean_toward), turned about where it touches it (its origin): a
 	## round pet then rests against a slope instead of half in it. Presentation only.
 	func lean(delta: float) -> void:
+		if _up == slope_up and _leant == _up:
+			return  # (as it was)
 		_up = _up.slerp(slope_up, 1.0 - exp(-10.0 * delta)).normalized() if _up.dot(slope_up) < 0.99999 else slope_up
 		var b := Basis(Quaternion(Vector3.UP, _up)) if _up.angle_to(Vector3.UP) > 0.001 else Basis.IDENTITY
 		basis = b.scaled(Vector3.ONE * basis.get_scale().x)  # (keeping its size: a pipe's shrink, popping in)
+		_leant = _up
+
+	var _leant := Vector3.INF  # the way its basis leans now
 
 	func upright() -> void:
 		slope_up = Vector3.UP
 		_up = Vector3.UP
+		_leant = Vector3.INF
 		basis = Basis.from_scale(Vector3.ONE * basis.get_scale().x)
 
 	func carried_pose(p: MapPlayer, delta: float) -> void:
@@ -1459,6 +1551,7 @@ class Sprout extends Node3D:
 			if p.ground_up != Vector3.UP:  # (standing the way they do)
 				slope_up = p.ground_up
 				_up = p.ground_up
+				_leant = Vector3.INF
 				basis = MapPlayer.frame_of(_up).scaled(Vector3.ONE * basis.get_scale().x)
 		sprite.position.y = 0.0
 		if sprite.animation != &"idle":
@@ -1481,6 +1574,7 @@ class Sprout extends Node3D:
 		if on:
 			model = BossModel.new("pet_%d" % variant)
 			model.fade_with_distance()
+			model.one_mesh()
 			add_child(model)
 			model.face_now(Vector3(0.4, 0, 1))
 			sprite.layers = 0
@@ -1520,6 +1614,31 @@ class Sprout extends Node3D:
 		_t = float(v) * 0.7  # so a line doesn't hop in lockstep
 		scale = Vector3.ONE * SIZE  # (the billboard, the model, its shadow and its hop all together)
 
+	var _rock := 0.0
+
+	## A frame of standing on its spot: only its picture goes on (its breathing, a trick now and then).
+	func stand(delta: float) -> void:
+		_t += delta
+		if model != null:
+			Styles.fade_sprite(sprite, blend)
+			model.set_swap(blend)
+			model.visible = not far and sprite.visible
+			if model.position.y != 0.0:
+				model.position.y = 0.0
+			model.face(Vector3(0.4, 0, 1), delta * 0.3)
+			model.unseen = MapSplit.unseen(MapFollowers._views, global_position, PET_ROOM)
+			var u := -1.0
+			var period := 0.0
+			var sf := sprite.sprite_frames
+			if sf.get_animation_loop(&"idle"):
+				var count := sf.get_frame_count(&"idle")
+				period = float(count) / maxf(sf.get_animation_speed(&"idle"), 0.01)
+				u = (float(sprite.frame) + sprite.frame_progress) / float(maxi(count, 1))
+			model.play("idle", delta, u, period)
+		if sprite.position.y != 0.0:
+			sprite.position.y = 0.0
+		_perform(delta, false)
+
 	func follow(goal: Vector3, delta: float) -> void:
 		_t += delta
 		var before := global_position
@@ -1534,7 +1653,10 @@ class Sprout extends Node3D:
 			to.x = before.x + flat.x
 			to.z = before.z + flat.y
 		to.y = before.y  # (its height is the ground's and gravity's alone: MapFollowers._fall)
-		global_position = to
+		if absf(goal.x - before.x) + absf(goal.z - before.z) < 0.003:
+			to = before  # (there: stood still, not creeping up on it for ever)
+		else:
+			global_position = to
 		var moved := MapFollowers._along(global_position - before, _up)  # (on a steep face: along it, by its own up)
 		var moving := Vector2(moved.x, moved.z).length() > 0.004
 		if absf(moved.x) > 0.002:
@@ -1543,17 +1665,24 @@ class Sprout extends Node3D:
 		var anim := &"hop" if (moving and not wet) or lift > 0.05 else &"idle"  # (in the water: it paddles, no hopping)
 		if sprite.animation != anim:
 			sprite.play(anim)
-		sprite.position.y = (absf(sin(_t * 11.0)) * 0.22 if moving and not wet else 0.0) + hover / maxf(basis.get_scale().x, 0.01)
+		var bounce := (absf(sin(_t * 11.0)) * 0.22 if moving and not wet else 0.0) + (hover / maxf(basis.get_scale().x, 0.01) if hover != 0.0 else 0.0)
+		if sprite.position.y != bounce:
+			sprite.position.y = bounce
 		shadow.visible = not wet  # (no shadow on the water: its wake instead)
 		lean(delta)
 		var rock := sin(_t * (4.5 if moving else 2.2) + float(variant)) * (0.16 if moving else 0.08) if swimming else 0.0
-		sprite.rotation.z = rock  # (rocking side to side as it paddles)
+		var rocked := rock != _rock
+		_rock = rock
+		if rocked:
+			sprite.rotation.z = rock  # (rocking side to side as it paddles)
 		if model != null:  # its model hops and turns with it, in step with the billboard's frames
 			Styles.fade_sprite(sprite, blend)  # (fading in as the model dissolves away)
 			model.set_swap(blend)
 			model.visible = not far and sprite.visible
-			model.position.y = sprite.position.y
-			model.rotation.z = rock
+			if model.position.y != sprite.position.y:
+				model.position.y = sprite.position.y
+			if rocked:
+				model.rotation.z = rock
 			if moving:
 				model.face(Vector3(moved.x, 0, moved.z), delta)
 			else:

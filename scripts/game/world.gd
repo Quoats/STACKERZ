@@ -2559,13 +2559,13 @@ func _show_totals() -> void:
 	for p in players:
 		team += Session.coins_of(p.slot)
 	hud.set_totals(team, medals, rescued, rescue_total)
-	hud.set_seeds(seed_purse(), seeds_total, Session.seed_sheet(level_key))
+	hud.set_seeds(seed_found(), seeds_total, Session.seed_sheet(level_key))
 	hud.set_greens(green_found(), greens_total)
 	hud.set_scrolls(scrolls_found(), scrolls_total)
 
 
 const CROWN_NAMES := ["Gold", "Silver", "Bronze"]  # a level's three crowns (the save still calls them medals)
-var seeds_found := 0   # picked up this run
+var seeds_run := 0     # (bits, by n) found this run: a playtest keeps them only here
 var seeds_total := 0   # how many the level has
 
 
@@ -2599,7 +2599,17 @@ func _count_section_finds() -> void:
 						v = posmod(int(c[0]) * 7 + int(c[1]) * 3, Followers.CAGE_VARIANTS) if c is Array and (c as Array).size() >= 2 else 0
 					rescue_kinds.append(v)
 				"seed":
+					if not _seed_base.has(key):
+						_seed_base[key] = seeds_total
 					seeds_total += 1
+
+
+var _seed_base := {}  # section -> the seeds in the parts before it (one laid out without a number takes the next: seed_base)
+
+
+## Where the numbering of unnumbered seeds starts in a 3D section (its map's path, "level#section").
+func seed_base(path: String) -> int:
+	return int(_seed_base.get(path.get_slice("#", 1), 0))
 
 
 ## Everyone playing who isn't a bot.
@@ -2621,7 +2631,7 @@ func section_got(kind: String, n: int, slot: int) -> String:
 			medals[clampi(n - 1, 0, 2)] = true
 			return "%s crown!" % CROWN_NAMES[clampi(n - 1, 0, 2)]
 		"seed":
-			return _seed_got()
+			return seed_got(n)
 		"captive":
 			rescued += 1
 			Achievements.add("sprouts")
@@ -2662,27 +2672,33 @@ func section_ko(slot: int) -> void:
 		_section_game_over = true
 		section.level_over(-1)  # (it goes at the end of its tick, on every machine alike)
 
-## A seed picked up: straight into the purse, like a coin, with a word of it as a green coin has.
-func collect_seed(at: Vector2) -> void:
-	var text := _seed_got()
-	var sheet := Session.seed_sheet(level_key)
-	Sfx.play(StringName(sheet), at)
+## Seed `n` found: kept there and then (each is there once), with a word of it as a green coin has.
+func collect_seed(n: int, at: Vector2) -> void:
+	var text := seed_got(n)
+	if text != "":
+		var sheet := Session.seed_sheet(level_key)
+		Sfx.play(StringName(sheet), at)
+		hud.flash(text, 1.6, Art.icon(sheet), Hud.GOOD)
 	effect("sparkle", at)
-	hud.flash(text, 1.6, Art.icon(sheet), Hud.GOOD)
 	_show_totals()
 
 
-func _seed_got() -> String:
-	seeds_found += 1
-	var w := maxi(Session.world_index_of(level_key), 0)
-	if level_key != "":  # (a playtest's are only counted)
-		Session.add_seed(w)
-	return Session.seed_words(w, seed_purse())
+func has_seed(n: int) -> bool:
+	return seeds_run & (1 << (n - 1)) != 0 or Session.has_seed(level_key, n)
 
 
-## This world's seeds to spend (a playtest: what it's found).
-func seed_purse() -> int:
-	return Session.island_seeds(Session.world_index_of(level_key)) if level_key != "" else seeds_found
+## How many of this level's seeds have been found, this run or before.
+func seed_found() -> int:
+	return mini(Seeds.count(seeds_run | int(Session.seed_finds.get(level_key, 0))), seeds_total)
+
+
+## Seed `n` taken (here, or in a 3D section: MapThings): what to say ("" for one found before).
+func seed_got(n: int) -> String:
+	if has_seed(n):
+		return ""
+	seeds_run |= 1 << (n - 1)
+	Session.add_seed(level_key, n)
+	return Session.seed_words(Session.world_index_of(level_key), seed_found(), seeds_total)
 
 
 ## The world's hidden pet: it joins whoever found it straight away (and everyone playing has
@@ -3883,7 +3899,7 @@ func _show_results(on: Hud = hud) -> void:
 	var tiles: Array = [{"icon": "clock", "value": Hud.format_time(elapsed), "label": "New best!" if record else "Time", "done": record},
 		{"icon": Hud.coin_icon, "value": str(coins), "label": "Coins"}]
 	if seeds_total > 0:
-		tiles.append({"icon": pic.call(Session.seed_sheet(level_key)), "value": str(seeds_found), "label": str(Session.SEED_NAMES[world_i]) + "s"})
+		tiles.append({"icon": pic.call(Session.seed_sheet(level_key)), "value": "%d/%d" % [seed_found(), seeds_total], "label": str(Session.SEED_NAMES[world_i]) + "s", "done": seed_found() >= seeds_total})
 	if greens_total > 0:
 		tiles.append({"icon": pic.call(CoinKinds.GREEN), "value": "%d/%d" % [green_found(), greens_total], "label": "Green coins", "done": green_found() >= greens_total})
 	if rescue_total > 0:
@@ -4234,7 +4250,7 @@ func state_values() -> PackedFloat64Array:
 	var v := PackedFloat64Array([tick_count, state, _checkpoint_pos.x, _finish_order.size(), _countdown,
 		_results_t, elapsed, entities.size(), _popped, cams.size(),
 		coins, rescued, _ch_now.size(), room.position.x, _warp_t, coin_meter, _wipe_t, int(_game_over), boss_intro,
-		int(medals[0]) | int(medals[1]) << 1 | int(medals[2]) << 2, seeds_found, greens_run, scrolls_run])  # (what a 3D section found counts too)
+		int(medals[0]) | int(medals[1]) << 1 | int(medals[2]) << 2, seeds_run, greens_run, scrolls_run])  # (what a 3D section found counts too)
 	for peer: int in _cam_order():
 		var c: StageCamera = cams[peer]
 		v.append_array(PackedFloat64Array([peer, c.position.x, c.position.y, c.zoom.x]))

@@ -190,7 +190,7 @@ func _cam_on(m: Node, slots: Array) -> bool:
 
 ## The map's HUD counters and progress, for the seed and crown P2 and P3 (the guest's) find in round 5.
 func _finds(m: Node) -> Dictionary:
-	return {"seeds": Session.island_seeds(-1), "crowns": Session.crowns_total(),
+	return {"seeds": m.seed_found(), "crowns": Session.crowns_total(),
 		"seed_hud": m._seed_label.text if m._seed_label != null else "-", "crown_hud": m._crown_label.text if m._crown_label != null else "-"}
 
 
@@ -203,7 +203,7 @@ func _check_finds(m: Node, was: Dictionary, who: String) -> void:
 	var now := _finds(m)
 	check(gone == 2 and Session.progress().has(ISLE_CROWN),
 		who + "P2 and P3 (the guest's) walked over the map's seed and crown: taken, in the shared game's progress (%d taken)" % gone)
-	check(was.seed_hud == "%d" % int(was.seeds) and now.seeds == int(was.seeds) + 1 and now.seed_hud == "%d" % now.seeds,
+	check(was.seed_hud == "%d/%d" % [int(was.seeds), m._seeds_total] and now.seeds == int(was.seeds) + 1 and now.seed_hud == "%d/%d" % [now.seeds, m._seeds_total],
 		who + "the HUD's seed counter counts the guest's find (%s -> %s)" % [was.seed_hud, now.seed_hud])
 	check(was.crown_hud == "%d" % int(was.crowns) and now.crowns == int(was.crowns) + 1 and now.crown_hud == "%d" % now.crowns,
 		who + "...and its crown counter (%s -> %s; %d -> %d)" % [was.crown_hud, now.crown_hud, int(was.crowns), int(now.crowns)])
@@ -495,7 +495,7 @@ func _guest_main() -> void:
 	var finds_was := _finds(map_scene())
 	check(await at_map_tick(5, FINDS_CHECK, 60.0), "guest: round 5 reached the finds check")
 	_check_finds(map_scene(), finds_was, "guest: ")
-	check(Session.seeds_total() > 0 and Session.stats.has(ISLE_CROWN) and int(Session.stats[ISLE_CROWN].medals) == 1,
+	check(Session._own_seeds is Array and not (Session._own_seeds[0] as Dictionary).is_empty() and Session.stats.has(ISLE_CROWN) and int(Session.stats[ISLE_CROWN].medals) == 1,
 		"guest: ...and the seed and crown its P2 and P3 found are in its own save too (they count when it plays alone)")
 	check(await at_map_tick(5, FAST_TRAVEL_AT - 5, 60.0) and absf(map_scene().cam_yaw) > 3.0 and _cam_on(map_scene(), [1, 2]),
 		"guest: its map camera is turned right round and follows P2 and P3, not P1")

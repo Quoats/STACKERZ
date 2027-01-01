@@ -749,25 +749,43 @@ func _world4_tests() -> void:
 	var col_stickers: Array = Session.stickers.duplicate()
 	Session.stats = {"res://levels/w1_1.json": {"medals": 2, "seeds": 31, "rescued": 0, "best": 0.0},
 		"res://levels/w1_2.json": {"medals": 0, "seeds": 31, "rescued": 0, "best": 0.0}}
-	var col_purse := [Session.seeds_got, Session.seeds_spent]
-	Session.seeds_spent = {}
-	Session._old_seeds()
-	check(Session.seeds_total() == 10 and Session.island_seeds(0) == 10 and Session.seeds_hatched == 0,
-		"seeds: an old save's, found once each, are all in the purse")
-	for i in 15:
-		Session.add_seed(0)
-	Session.add_seed(3)
-	check(Session.island_seeds(0) == 25 and Session.island_seeds(3) == 1 and Session.seed_words(0, 25) == "Acorn!  x 25", "...and every one picked up adds to its world's")
+	var col_seeds := [Session.seed_finds, Session.seed_pets]
+	Session.seed_finds = {}
+	Session.seed_pets = []
+	Session.seeds_hatched = 0
+	_seed_table_tests()
+	var w11 := "res://levels/w1_1.json"
+	check(Session.seeds_total() == 0 and Session.add_seed(w11, 1) and Session.add_seed(w11, 3) and not Session.add_seed(w11, 3)
+		and Session.has_seed(w11, 3) and not Session.has_seed(w11, 2) and Session.seed_count(w11) == 2,
+		"seeds: each is found once, kept by its number (an old save's hunt starts afresh)")
+	check(Session.island_seeds(0) == 2 and Session.island_seeds(3) == 0 and Session.seed_words(0, 2, 9) == "Acorn!  (2 / 9)", "...and counts for its own island's shop")
+	Session.add_seed("user://levels/mine.json", 1)
+	check(Session.island_seeds(0) == 2 and Session.seeds_total() == 3, "...one in a level of your own is no island's")
 	check(Session.world_index_of("res://levels/golem_3d.json") == 1 and Session.seed_sheet("res://levels/golem_3d.json") == "seed_pinecone"
 		and Session.world_index_of("res://nope.json") == -1, "...a 3D level's too: its own island's kind")
-	Session.use_host_seeds({"0": 4}, {"0": 1})
-	Session.add_seed(0)
-	check(Session.island_seeds(0) == 4 and Session.seeds_got["0"] == 26, "online a guest's counter is the host's, and its own save keeps the seed too")
+	Session.use_host_seeds({w11: 1}, [], 0)
+	Session.add_seed(w11, 2)
+	check(Session.island_seeds(0) == 2 and Session.seed_count(w11) == 2 and int(Session._own_seeds[0][w11]) == 7,
+		"online a guest plays with the host's seeds, and its own save keeps what's found too")
 	Session.restore_own_seeds()
-	check(Session.island_seeds(0) == 26, "...its own again afterwards")
+	check(Session.seed_count(w11) == 3, "...its own again afterwards")
+	# every seed of every island found: its shop's pets, one by one, to the last seed
+	var col_even := true
+	for w in Seeds.COUNTS.size():
+		for place: String in Seeds.COUNTS[w]:
+			Session.seed_finds[place] = (1 << int(Seeds.COUNTS[w][place])) - 1
+		for v: int in Seeds.PETS[w]:
+			col_even = Session.buy_seed_pet(v, 0) and Session.pets_of(0).has(v) and Session.pets_of(1).has(v) and col_even
+		col_even = col_even and Session.island_seeds(w) == 0
+	check(col_even, "...all of an island's seeds buy all of its pets, with none left over, and the whole team gets them")
+	check(Session.seed_price(int(Seeds.PETS[0][0])) == 0 and Session.buy_seed_pet(int(Seeds.PETS[0][0]), 0), "...a pet paid for is free for whoever joins later")
+	Session.seed_finds = {w11: (1 << 11) - 1, "res://levels/w1_3.json": (1 << 12) - 1}
+	check(Session.hatch_seeds().is_empty(), "23 seeds: none hatch yet")
+	Session.add_seed("res://levels/w1_2.json", 1)
+	Session.add_seed("res://levels/w1_2.json", 2)
 	var col_hatch := Session.hatch_seeds()
-	check(col_hatch.size() == 1 and Followers.shop_only(int(col_hatch[0])) and Session.pets_of(0).has(int(col_hatch[0])),
-		"...every 25 hatch a rare sprout for the players")
+	check(col_hatch.size() == 1 and int(col_hatch[0]) < Followers.CAGE_VARIANTS and Session.pets_of(0).has(int(col_hatch[0])),
+		"...every 25 hatch a pet for the players, never one of the shops'")
 	check(Session.hatch_seeds().is_empty(), "...and only once per 25")
 	var col_silver := Hats.index_of("crown_silver")
 	check(col_silver >= 0 and Session.crown_hats().has(col_silver) and not Session.crown_hats().has(Hats.index_of("crown_gold")),
@@ -786,8 +804,8 @@ func _world4_tests() -> void:
 	col_st.free()
 	Session.stats = col_stats
 	Session.seeds_hatched = col_hatched
-	Session.seeds_got = col_purse[0]
-	Session.seeds_spent = col_purse[1]
+	Session.seed_finds = col_seeds[0]
+	Session.seed_pets = col_seeds[1]
 	Session.stickers = col_stickers
 
 	print("== Dodgeball")
@@ -3892,6 +3910,53 @@ func _pad_button(device: int, b: int, down: bool) -> void:
 	Input.parse_input_event(e)
 
 
+## The seeds as they're laid out (tools/spread_seeds.py) against Seeds' table: the shops' prices are worked out from it.
+func _seed_table_tests() -> void:
+	var wrong: Array[String] = []
+	var sold: Array = []
+	for w in Session.WORLDS.size():
+		var path := str(Session.WORLDS[w].get("map", "res://maps/world_%d.json" % (w + 1)))
+		var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+		var there := {"isle:" + path: _seed_ns(d)}
+		for n: Dictionary in d.nodes:
+			if str(n.get("level", "")).begins_with("res://levels/"):
+				var ns := _seed_ns(JSON.parse_string(FileAccess.get_file_as_string(str(n.level))))
+				if not ns.is_empty():
+					there[str(n.level)] = ns
+		for place: String in there:
+			var ns: Array = there[place]
+			var span := Vector2i(20, 30) if place.begins_with("isle:") else Vector2i(6, 12)
+			ns.sort()
+			if ns != range(1, ns.size() + 1) or ns.size() != int(Seeds.COUNTS[w].get(place, 0)) or ns.size() < span.x or ns.size() > span.y:
+				wrong.append("%s %d (table %d)" % [place, ns.size(), int(Seeds.COUNTS[w].get(place, 0))])
+		if there.size() != (Seeds.COUNTS[w] as Dictionary).size():
+			wrong.append("%s: %d places" % [path, there.size()])
+		var sum := 0
+		for v: int in Seeds.PETS[w]:
+			sum += Seeds.price(v)
+			sold.append(v)
+			if Seeds.price(v) <= 0:
+				wrong.append("pet %d is free" % v)
+		if sum != Seeds.total(w):
+			wrong.append("world %d: pets %d, seeds %d" % [w + 1, sum, Seeds.total(w)])
+	check(wrong.is_empty(), "seeds: 6-12 in every level, 20-30 on every island, each numbered, as Seeds counts them (else: tools/spread_seeds.py --count) %s" % str(wrong))
+	sold.sort()
+	check(sold == Array(Followers.shop_pets()), "...and every shop pet is sold on one island, its prices adding up to the island's seeds")
+
+
+func _seed_ns(x: Variant) -> Array:
+	var out: Array = []
+	if x is Dictionary:
+		if str((x as Dictionary).get("type", "")) == "seed":
+			out.append(int((x as Dictionary).get("n", 0)))
+		for v: Variant in (x as Dictionary).values():
+			out.append_array(_seed_ns(v))
+	elif x is Array:
+		for v: Variant in x:
+			out.append_array(_seed_ns(v))
+	return out
+
+
 func _level3d_tests() -> void:
 	print("== fully 3D levels")
 	var file := "user://levels/_3d_test.json"
@@ -3962,7 +4027,7 @@ func _level3d_tests() -> void:
 	world.section_got("medal", 2, 0)
 	world.section_got("seed", 1, 1)
 	world.section_got("captive", 5, 0)
-	check(world.medals[1] and world.seeds_found == 1 and world.rescued == 1,
+	check(world.medals[1] and world.seed_found() == 1 and world.rescued == 1,
 		"a crown, a seed and a sprout found in 3D are the level's")
 	await ticks(60)
 	sec.reach_goal(sec.players[0])

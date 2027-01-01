@@ -1855,7 +1855,7 @@ func set_seeds(found: int, total: int, sheet: String) -> void:
 	_seed_icon.texture = Hud.sprite_icon(sheet)
 	var kind := Session.SEED_KINDS.find(sheet.trim_prefix("seed_"))
 	_seed_name.text = str(Session.SEED_NAMES[maxi(kind, 0)]) + "s"
-	_seeds.text = "%d" % found
+	_seeds.text = "%d/%d" % [found, total]
 	if found != _shown_seeds and _shown_seeds >= 0:
 		pop(_seed_icon, 0.5)
 	_shown_seeds = found

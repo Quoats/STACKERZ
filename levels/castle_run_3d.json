@@ -872,7 +872,7 @@
       8,
       58
      ],
-     "n": 2
+     "n": 1
     },
     {
      "type": "medal",
@@ -1051,7 +1051,7 @@
       27,
       10
      ],
-     "n": 1
+     "n": 2
     },
     {
      "type": "captive",
@@ -1144,58 +1144,56 @@
     {
      "type": "seed",
      "cell": [
+      28,
+      44
+     ],
+     "src": "seeds",
+     "n": 3
+    },
+    {
+     "type": "seed",
+     "cell": [
+      26,
+      69
+     ],
+     "src": "seeds",
+     "n": 4
+    },
+    {
+     "type": "seed",
+     "cell": [
       17,
-      12
+      27
      ],
-     "src": "seeds"
+     "src": "seeds",
+     "n": 5
     },
     {
      "type": "seed",
      "cell": [
-      18,
-      12
+      15,
+      43
      ],
-     "src": "seeds"
+     "src": "seeds",
+     "n": 6
     },
     {
      "type": "seed",
      "cell": [
       17,
-      27
+      16
      ],
-     "src": "seeds"
+     "src": "seeds",
+     "n": 7
     },
     {
      "type": "seed",
      "cell": [
-      18,
-      27
-     ],
-     "src": "seeds"
-    },
-    {
-     "type": "seed",
-     "cell": [
-      19,
-      27
-     ],
-     "src": "seeds"
-    },
-    {
-     "type": "seed",
-     "cell": [
-      19,
+      17,
       65
      ],
-     "src": "seeds"
-    },
-    {
-     "type": "seed",
-     "cell": [
-      20,
-      65
-     ],
-     "src": "seeds"
+     "src": "seeds",
+     "n": 8
     }
    ],
    "shape": [

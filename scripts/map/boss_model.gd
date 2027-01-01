@@ -945,6 +945,7 @@ func _init(p_type: String) -> void:
 			_stars.add_child(s)
 			_paint.append([s, Color("#f2c84b"), false, true, {}])
 	_part_count = _paint.size()
+	_find_movers()
 	if MERGE:
 		_small_shadows_off()
 		_merge_parts()
@@ -1034,9 +1035,7 @@ func _merge_parts() -> void:
 			arrays[Mesh.ARRAY_VERTEX] = into[0]
 			arrays[Mesh.ARRAY_NORMAL] = into[1]
 			arrays[Mesh.ARRAY_INDEX] = into[3]
-			var mesh := ArrayMesh.new()
-			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-			_merged[key] = mesh
+			_merged[key] = MapBuilder.keep_arrays(arrays)
 		var first: Array = members[0]
 		var merged := MeshInstance3D.new()
 		merged.name = "Merged"
@@ -1106,11 +1105,12 @@ func _mesh_node(shape: String, size: Array, part: Variant) -> MeshInstance3D:
 	var v := Vector3(float(size[0]) if size.size() > 0 else 1.0, float(size[1]) if size.size() > 1 else 1.0,
 		float(size[2]) if size.size() > 2 else 1.0)
 	match shape:
-		"sphere":
-			mi.mesh = _shared("sphere")
+		"sphere":  # (a little one - an eye, a spot, a toe - from fewer triangles: at its size they look the same)
+			var r := maxf(v.x, maxf(v.y, v.z))
+			mi.mesh = _shared("sphere" if r > 6.0 else ("sphere_s" if r > 2.5 else "sphere_xs"))
 			mi.scale = v
 		"box":
-			mi.mesh = _shared("box")
+			mi.mesh = _shared("box" if maxf(v.x, maxf(v.y, v.z)) > 6.0 else "box_s")
 			mi.scale = v
 		"cyl":
 			mi.mesh = _shared("cyl")
@@ -1171,8 +1171,17 @@ static func _shared(kind: String) -> Mesh:
 				s.radial_segments = 32
 				s.rings = 16
 				_meshes[kind] = s
+			"sphere_s", "sphere_xs":
+				var s := SphereMesh.new()
+				s.radius = 1.0
+				s.height = 2.0
+				s.radial_segments = 20 if kind == "sphere_s" else 14
+				s.rings = 10 if kind == "sphere_s" else 7
+				_meshes[kind] = s
 			"box":
-				_meshes[kind] = _rounded_box()
+				_meshes[kind] = _rounded_box(14, 24)
+			"box_s":
+				_meshes[kind] = _rounded_box(8, 16)
 			"cyl":
 				var c := CylinderMesh.new()
 				c.top_radius = 1.0
@@ -1199,9 +1208,7 @@ static func _shared(kind: String) -> Mesh:
 
 
 ## A box with well rounded edges and corners (a superellipsoid, 1 across): nothing on a boss is a hard block.
-static func _rounded_box() -> ArrayMesh:
-	const RINGS := 14
-	const SEGS := 24
+static func _rounded_box(RINGS: int, SEGS: int) -> ArrayMesh:
 	const E := 0.3
 	var pw := func(v: float) -> float: return signf(v) * pow(absf(v), E)
 	var st := SurfaceTool.new()
@@ -1426,22 +1433,298 @@ func _repaint() -> void:
 		if not is_instance_valid(entry[0]):
 			continue  # (a part that's gone: the rest still repaint)
 		var mi := entry[0] as MeshInstance3D
-		var c: Color = entry[1]
-		var look: Dictionary = entry[4]
-		var metal: bool = entry[2]
-		if _coat >= PetGrowth.Stage.GOLDEN and not entry[3] and PetGrowth.coated(c, type):
-			look = look.duplicate()
-			if _coat >= PetGrowth.Stage.RAINBOW:
-				look.coat = PetGrowth.coat_kind(_coat)
-			else:  # (its own patterns, in a darker gold)
-				c = PetGrowth.gold(c)
-				look.accent = PetGrowth.gold(look.accent).lerp(Color("#a8580e"), 0.6)
-				metal = true
-		elif _coat >= PetGrowth.Stage.GOLDEN and not entry[3] and c.get_luminance() > 0.2:
-			c = PetGrowth.livelier(c)
-		var shared := material(c, metal, entry[3], _tone, look)
+		if mi == _skin:
+			mi.mesh = _skin_mesh()
+			var one := _skin_material(_ink, _tone, bool((entry[4] as Dictionary).get("fade", false)))
+			mi.material_override = _own_copy(mi, one) if _swap > 0.0 and bool((entry[4] as Dictionary).get("fade", false)) else one
+			continue
+		var as_it_is := _in_coat(entry)
+		var shared := material(as_it_is[0], as_it_is[1], entry[3], _tone, as_it_is[2])
 		var fades := bool((entry[4] as Dictionary).get("fade", false)) and shared.next_pass != null
 		mi.material_override = _own_copy(mi, shared) if fades and _swap > 0.0 else shared
+
+
+## A part's colour, whether it's metal, and its look, in the coat it's wearing.
+func _in_coat(entry: Array) -> Array:
+	var c: Color = entry[1]
+	var look: Dictionary = entry[4]
+	var metal: bool = entry[2]
+	if _coat >= PetGrowth.Stage.GOLDEN and not entry[3] and PetGrowth.coated(c, type):
+		look = look.duplicate()
+		if _coat >= PetGrowth.Stage.RAINBOW:
+			look.coat = PetGrowth.coat_kind(_coat)
+		else:  # (its own patterns, in a darker gold)
+			c = PetGrowth.gold(c)
+			look.accent = PetGrowth.gold(look.accent).lerp(Color("#a8580e"), 0.6)
+			metal = true
+	elif _coat >= PetGrowth.Stage.GOLDEN and not entry[3] and c.get_luminance() > 0.2:
+		c = PetGrowth.livelier(c)
+	return [c, metal, look]
+
+
+## ---- one mesh ----
+## A model that's out in the world moving about (a pet, an enemy, a mount) drawn as one mesh with a joint for each
+## part that moves, its colours and patterns kept in the mesh: its eleven or so pieces were three draws each (the fill and
+## two ink lines) in every view, and one more each for every shadow split. Posed just as before (the same pivots); each
+## frame their places go to the mesh's joints. Parts shown only now and then, glass ones and the dazed stars stay
+## apart. Not for models whose pieces something else repaints or takes (props, chests, icons).
+var _skin: MeshInstance3D
+var _skel := RID()
+var _movers: Array[Node3D] = []       # the top, and every pivot an animation moves
+var _bones: Array[Node3D] = []        # each joint's pivot, parents first
+var _bone_up := PackedInt32Array()    # ...the joint above it (-1 none)
+var _bone_off: Array = []             # ...from that one to it, past the still pivots between (null: nothing between)
+var _bone_moves := PackedByteArray()
+var _bone_at: Array[Transform3D] = []
+var _skin_paint: Array = []           # [vertices, the part's own paint entry]
+static var ONE_MESH := true           # (tests: off, a look at what it changes)
+static var _skin_shapes := {}         # type -> [vertices, normals, pattern places, joints, indices]
+static var _skin_meshes := {}         # type|coat -> its mesh
+static var _skin_fill: Shader
+static var _skin_hull: Shader
+static var _skin_mats := {}
+
+
+func _find_movers() -> void:
+	_movers = [_root]
+	var seen := {_root: true}
+	for anim_name: String in def_of(type).get("anims", {}):
+		for tr: Array in _tracks_of(type, anim_name):
+			for p: Node3D in _pivots.get(tr[0], []):
+				if not seen.has(p):
+					seen[p] = true
+					_movers.append(p)
+
+
+func one_mesh() -> void:
+	if _skin != null or not MERGE or not ONE_MESH:
+		return
+	var moving := {}
+	for p in _movers:
+		moving[p] = true
+	var at_bone := {}
+	var took: Array = []
+	var shape: Array = _skin_shapes.get(type, [])
+	var build := shape.is_empty()
+	var into := [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()]
+	var places := PackedVector3Array()
+	var joints := PackedInt32Array()
+	for entry: Array in _paint:
+		var mi := entry[0] as MeshInstance3D
+		if mi.mesh == null or mi.get_child_count() > 0 or (_stars != null and _stars.is_ancestor_of(mi)):
+			continue
+		var now_and_then := false
+		var up := mi.get_parent()
+		while up != self:
+			now_and_then = now_and_then or _shows.has(up)
+			up = up.get_parent()
+		if now_and_then:
+			continue
+		var t := mi.transform
+		var bone := mi.get_parent() as Node3D
+		while bone != _root and not moving.has(bone) and bone.get_parent() != _root:
+			t = bone.transform * t  # (still between here and the joint: at rest, as it stays)
+			bone = bone.get_parent() as Node3D
+		var b := _bone_of(bone, moving, at_bone)
+		var n := 0
+		if build:
+			var had := (into[0] as PackedVector3Array).size()
+			var size := mi.transform.basis.get_scale().abs()
+			for surf in mi.mesh.get_surface_count():
+				MapBuilder.bake_surface(into, mi.mesh, surf, t, null)
+				places.append_array(Transform3D(Basis.from_scale(size), Vector3.ZERO) * (MapBuilder._arrays_of(mi.mesh, surf)[Mesh.ARRAY_VERTEX] as PackedVector3Array))
+			n = (into[0] as PackedVector3Array).size() - had
+			var js := PackedInt32Array()
+			js.resize(n * 4)
+			js.fill(b)
+			joints.append_array(js)
+		_skin_paint.append([n, entry])
+		took.append(entry)
+	if took.size() < 2:
+		_skin_paint.clear()
+		_bones.clear()
+		return
+	if build:
+		shape = [into[0], into[1], places, joints, into[3], _skin_paint.map(func(s: Array) -> int: return s[0])]
+		_skin_shapes[type] = shape
+	else:
+		for i in _skin_paint.size():
+			_skin_paint[i][0] = shape[5][i]
+	_bone_at.resize(_bones.size())
+	_skel = RenderingServer.skeleton_create()
+	RenderingServer.skeleton_allocate_data(_skel, _bones.size())
+	_skin = MeshInstance3D.new()
+	_skin.name = "Skin"
+	var fade := bool((took[0][4] as Dictionary).get("fade", false))
+	for entry: Array in took:
+		_paint.erase(entry)
+		(entry[0] as MeshInstance3D).free()
+		entry[0] = null
+	_paint.push_front([_skin, Color.WHITE, false, false, {"fade": fade}])
+	_skin.tree_entered.connect(_join_bones)
+	_root.add_child(_skin)
+	_repaint()
+	_join_bones()
+	_set_bones(true)
+	for c in _root.get_children():  # (joints with nothing of their own to draw: out of the scene, only sums from here on)
+		if c != _skin and c is Node3D and c.find_children("*", "VisualInstance3D", true, false).is_empty() \
+				and (_stars == null or not c.is_ancestor_of(_stars)):
+			_root.remove_child(c)
+			_off_scene.append(c)
+
+
+var _off_scene: Array[Node] = []
+
+
+func _join_bones() -> void:
+	RenderingServer.instance_attach_skeleton(_skin.get_instance(), _skel)
+
+
+func _bone_of(p: Node3D, moving: Dictionary, at_bone: Dictionary) -> int:
+	if at_bone.has(p):
+		return at_bone[p]
+	var up := -1
+	var off := Transform3D.IDENTITY
+	if p != _root:
+		var q := p.get_parent() as Node3D
+		while q != _root and not moving.has(q):
+			off = q.transform * off
+			q = q.get_parent() as Node3D
+		up = _bone_of(q, moving, at_bone) if q != _root else -1
+	at_bone[p] = _bones.size()
+	_bones.append(p)
+	_bone_up.append(up)
+	_bone_off.append(null if off == Transform3D.IDENTITY else off)
+	_bone_moves.append(1 if p != _root and moving.has(p) else 0)
+	return at_bone[p]
+
+
+## The pivots' places to the mesh's joints (within the top, which moves the mesh itself). `all`: the still ones too.
+func _set_bones(all: bool) -> void:
+	for i in _bones.size():
+		if not all and _bone_moves[i] == 0:
+			continue
+		var t := _bones[i].transform if _bones[i] != _root else Transform3D.IDENTITY
+		if _bone_off[i] != null:
+			t = (_bone_off[i] as Transform3D) * t
+		if _bone_up[i] >= 0:
+			t = _bone_at[_bone_up[i]] * t
+		_bone_at[i] = t
+		RenderingServer.skeleton_bone_set_transform(_skel, i, t)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _skel.is_valid():
+		RenderingServer.free_rid(_skel)
+		_skel = RID()
+		for c in _off_scene:
+			c.free()
+		_off_scene.clear()
+
+
+## The one mesh in the coat it's wearing (each made once, and shared by every model of the type).
+func _skin_mesh() -> ArrayMesh:
+	var key := "%s|%d" % [type, _coat if _coat >= PetGrowth.Stage.GOLDEN else 0]
+	if _skin_meshes.has(key):
+		return _skin_meshes[key]
+	var shape: Array = _skin_shapes[type]
+	var total := (shape[0] as PackedVector3Array).size()
+	var tints := PackedColorArray()
+	var accents := PackedVector3Array()
+	var looks := PackedVector4Array()
+	for s: Array in _skin_paint:
+		var e: Array = s[1]
+		var w := _in_coat(e)
+		var c: Color = w[0]
+		var look: Dictionary = w[2]
+		var acc: Color = look.get("accent", c.lerp(SHADOW_TONE, 0.5).darkened(0.15))
+		var a := PackedColorArray()
+		a.resize(s[0])
+		a.fill(Color(c.r, c.g, c.b, 1.0 if e[3] else 0.0))
+		tints.append_array(a)
+		var b := PackedVector3Array()
+		b.resize(s[0])
+		b.fill(Vector3(acc.r, acc.g, acc.b))
+		accents.append_array(b)
+		var l := PackedVector4Array()
+		l.resize(s[0])
+		l.fill(Vector4(int(look.get("pattern", 0)) + (8 if w[1] else 0), float(look.get("cell", 8.0)), float(look.get("amount", 0.55)), float(look.get("coat", 0.0))))
+		looks.append_array(l)
+	var weights := PackedVector4Array()
+	weights.resize(total)
+	weights.fill(Vector4(1, 0, 0, 0))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = shape[0]
+	arrays[Mesh.ARRAY_NORMAL] = shape[1]
+	arrays[Mesh.ARRAY_COLOR] = tints
+	arrays[Mesh.ARRAY_CUSTOM0] = accents.to_byte_array().to_float32_array()  # (a browser misreads the packed-byte kind)
+	arrays[Mesh.ARRAY_CUSTOM1] = (shape[2] as PackedVector3Array).to_byte_array().to_float32_array()
+	arrays[Mesh.ARRAY_CUSTOM2] = looks.to_byte_array().to_float32_array()
+	arrays[Mesh.ARRAY_BONES] = shape[3]
+	arrays[Mesh.ARRAY_WEIGHTS] = weights.to_byte_array().to_float32_array()
+	arrays[Mesh.ARRAY_INDEX] = shape[4]
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, (Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+		| (Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT))
+	_skin_meshes[key] = mesh
+	return mesh
+
+
+## material()'s, for a whole model's one mesh: the same shading, each part's colours and pattern read from the mesh.
+static func _skin_material(ink: float, tone: Tone, fade: bool) -> ShaderMaterial:
+	var key := [ink, tone, fade]
+	if _skin_mats.has(key):
+		return _skin_mats[key]
+	if _skin_fill == null:
+		var code := BOSS_SHADER
+		for u: String in ["uniform vec3 tint = vec3(1.0);", "uniform vec3 accent = vec3(0.4);", "uniform float metal = 0.0;", "uniform float glow = 0.0;",
+				"uniform int pattern = 0;", "uniform float cell = 10.0;", "uniform float amount = 0.5;", "uniform float coat = 0.0;"]:
+			assert(u in code)
+			var bits := u.split(" ")
+			code = code.replace(u, "varying flat %s %s;" % [bits[1], bits[2]])
+		code = code.replace("v_pos = VERTEX * s / 0.02;", SKIN_VERTEX)
+		code = code.replace("varying vec3 v_pos;", "varying vec3 v_pos;\nuniform int tone = 0;")
+		_skin_fill = Shader.new()
+		_skin_fill.code = code
+		_skin_hull = Shader.new()
+		_skin_hull.code = HULL_SHADER.replace("v_pos = VERTEX * s / 0.02;", "v_pos = CUSTOM1.xyz * s / 0.02;")
+	var m := ShaderMaterial.new()
+	m.shader = _skin_fill
+	m.set_shader_parameter(&"tone", 1 if tone == Tone.PALE else (2 if tone == Tone.RED else 0))
+	var inner := _hull_material(INNER_INK, ink)
+	var outer := _hull_material(OUTER_INK, ink)
+	inner.shader = _skin_hull
+	outer.shader = _skin_hull
+	outer.set_shader_parameter(&"bottom", OUTER_BOTTOM)
+	m.next_pass = inner
+	inner.next_pass = outer
+	_skin_mats[key] = m
+	if fade:
+		_fading.append_array([m, inner, outer])
+		for f: ShaderMaterial in [m, inner, outer]:
+			f.set_shader_parameter(&"far_fade", fade_far)
+			f.set_shader_parameter(&"fade_band", Styles.FADE_BAND)
+	return m
+
+
+## (what material() works out for a tone, per part)
+const SKIN_VERTEX := """v_pos = CUSTOM1.xyz * s / 0.02;
+	tint = COLOR.rgb;
+	accent = CUSTOM0.rgb;
+	metal = step(7.5, CUSTOM2.x);
+	glow = COLOR.a;
+	pattern = int(CUSTOM2.x - 8.0 * metal + 0.5);
+	cell = CUSTOM2.y;
+	amount = CUSTOM2.z;
+	coat = CUSTOM2.w;
+	if (tone > 0) {
+		metal = 0.0;
+		if (glow < 0.5) {
+			tint = tone == 1 ? mix(tint, vec3(0.94, 0.91, 0.96), 0.72) : mix(tint, vec3(1.0, 0.32, 0.32), 0.45);
+			accent = tone == 1 ? mix(accent, vec3(0.8, 0.76, 0.86), 0.72) : mix(accent, vec3(0.7, 0.15, 0.15), 0.45);
+		}
+	}"""
 
 
 ## A part's second colour and pattern (MODELS' "accent", "pattern", "cell", "amount").
@@ -1467,7 +1750,7 @@ func play(anim_name: String, dt: float, u := -1.0, period := 0.0) -> void:
 	if anim_name != anim:
 		if anim != "":
 			_from.clear()
-			for p: Node3D in _rest:
+			for p: Node3D in _movers:
 				_from[p] = p.transform
 			_blend_t = 0.0
 		anim = anim_name
@@ -1512,9 +1795,8 @@ static func _tracks_of(key: String, anim_name: String) -> Array:
 
 
 func _pose() -> void:
-	for p: Node3D in _rest:
+	for p: Node3D in _movers:  # (the rest never leave their places)
 		p.transform = _rest[p]
-		p.scale = Vector3.ONE
 	var tracks := _tracks_of(type, anim)
 	var turn := {}   # Node3D -> Vector3 (degrees)
 	var move := {}   # Node3D -> Vector3
@@ -1587,6 +1869,8 @@ func _pose() -> void:
 		_punch = maxf(_punch - 1.0 / 60.0, 0.0)
 		var k := sin(_punch / 0.22 * PI) * 0.18
 		_root.scale *= Vector3(1.0 + k, 1.0 - k, 1.0 + k)
+	if _skin != null:
+		_set_bones(false)
 
 
 
@@ -1648,8 +1932,8 @@ func _process(delta: float) -> void:
 		Vfx.spawn("smoke_ring", global_position + Vector3.UP * stars_at * base_scale * 0.4)
 		_fx_rng.seed = get_instance_id()
 		var mid := Vector3(0, stars_at * 0.5, 0)
-		for c in _root.get_children():
-			if not c is Node3D:
+		for c in _root.get_children() + _off_scene:
+			if not c is Node3D or c == _skin:
 				continue
 			var n := c as Node3D
 			var out := n.position - mid
@@ -1673,6 +1957,8 @@ func _process(delta: float) -> void:
 		n.rotation += (b[2] as Vector3) * delta
 		if t > 0.45:
 			n.scale *= maxf(1.0 - delta * 5.0, 0.0)
+	if _skin != null:
+		_set_bones(true)
 	if _death >= DEATH_KNOCK:
 		queue_free()
 
@@ -1698,6 +1984,8 @@ func face(dir: Vector3, dt: float) -> void:
 	if Vector2(dir.x, dir.z).length_squared() < 1e-6:
 		return
 	var want := atan2(-dir.z, dir.x)
+	if absf(angle_difference(_yaw, want)) < 0.0005:
+		return  # (facing it already)
 	_yaw = lerp_angle(_yaw, want, 1.0 - exp(-12.0 * dt))
 	rotation.y = _yaw
 

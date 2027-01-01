@@ -688,6 +688,7 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 		LooseMerge.build(loose, holds)
 		decoding(false)
 		HitchLog.mark("  build: props merged")
+	var seeds_laid := int(state.get("seed_base", 0))
 	for entity_index in m.entities.size():
 		var entity: Dictionary = m.entities[entity_index]
 		var type := str(entity.get("type", ""))
@@ -782,7 +783,14 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 		if type in ["island_prop", "scenery", "hub_place"]:  # (built with the props / a named place: nothing of their own)
 			continue
 		var thing_key := "%s#entity#%d" % [m.path, entity_index]
-		if type in MapThings.ONCE and taken.call(thing_key):
+		var seed_n := 0
+		if type == "seed":  # (found once: gone after. One with no number of its own takes the next)
+			seeds_laid += 1
+			seed_n = clampi(int(entity.get("n", seeds_laid)), 1, Seeds.MOST)
+			out.seeds = int(out.get("seeds", 0)) + 1
+			if (state.get("seed", func(_n: int) -> bool: return false) as Callable).call(seed_n):
+				continue
+		elif type in MapThings.ONCE and taken.call(thing_key):
 			continue
 		var sprite := Sprite3D.new()
 		sprite.name = "MapEntity_%s" % type
@@ -795,6 +803,7 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 		sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 		sprite.position = top + Vector3(0, 0.65, 0)
 		if seed_kind != "":
+			sprite.set_meta(&"seed_n", seed_n)
 			sprite.set_meta(&"seed_kind", seed_kind)  # (MapProps' model of it, MapThings' show when it's found)
 		if type == "scroll":  # (its own model, rolled up, as the islands' are)
 			sprite.add_child(MapFaith.scroll_model())

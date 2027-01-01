@@ -1306,42 +1306,47 @@
     {
      "type": "seed",
      "cell": [
-      27,
+      15,
       28
      ],
-     "src": "seeds"
-    },
-    {
-     "type": "seed",
-     "cell": [
-      28,
-      28
-     ],
-     "src": "seeds"
+     "src": "seeds",
+     "n": 3
     },
     {
      "type": "seed",
      "cell": [
       16,
-      21
+      43
      ],
-     "src": "seeds"
+     "src": "seeds",
+     "n": 4
     },
     {
      "type": "seed",
      "cell": [
-      17,
-      21
-     ],
-     "src": "seeds"
-    },
-    {
-     "type": "seed",
-     "cell": [
-      22,
+      29,
       23
      ],
-     "src": "seeds"
+     "src": "seeds",
+     "n": 5
+    },
+    {
+     "type": "seed",
+     "cell": [
+      14,
+      14
+     ],
+     "src": "seeds",
+     "n": 6
+    },
+    {
+     "type": "seed",
+     "cell": [
+      18,
+      58
+     ],
+     "src": "seeds",
+     "n": 7
     }
    ],
    "shape": [

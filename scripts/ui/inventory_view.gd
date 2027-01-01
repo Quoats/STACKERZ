@@ -811,8 +811,7 @@ func _refresh_pets() -> void:
 	if menu.owns_pet(v):
 		_refresh_growth(v)
 	if not menu.owns_pet(v):
-		_info.text = ("Only sold in the shop: %d seeds of its island" % Session.SHOP_PET_SEEDS) if Followers.shop_only(v) \
-			else Followers.how_to_meet(v)
+		_info.text = Followers.how_to_meet(v)
 	else:
 		_info.text = "%s  -  %d / %d following you%s" % ["Following you" if on.has(v) else "Resting at home",
 			on.size(), Followers.MAX_PER_PLAYER, "  (from the shop)" if Followers.shop_only(v)
