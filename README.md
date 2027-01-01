@@ -953,10 +953,11 @@ world's seeds you have ("21") and the sprouts ("1/3") of the level you're in.
   (`tools/place_world_crowns.py`; a `secret_hat` map entity with `hat = crown_<world>`).
   Crowns are found only: never in the shop or a chest.
 - **Seeds:** money, one kind per world (acorn, pinecone, pumpkin pip, ember seed,
-  cactus seed, coconut, date, glow spore: `Session.SEED_KINDS`), spent in that world's shop. They're there again
-  every run of a level and every visit to an island, a different number in each (`tools/spread_seeds.py`), and go
-  straight into the team's purse (`Session.add_seed`, `seeds_got`). Every **25** picked up hatch a rare sprout (one
-  of the shop's own nobody playing has yet) for everyone playing, named on the results screen.
+  cactus seed, coconut, date, glow spore: `Session.SEED_KINDS`), spent in that world's shop on that world's own pets. Each
+  one is there once: `Session.seed_finds` keeps which are found, place by place, and `scripts/game/seeds.gd` how many each
+  place has and what each pet costs, so an island's pets add up to exactly its seeds. `tools/spread_seeds.py` lays them out
+  and writes the counts (run it again after adding a level). Every **25** found hatch a rare sprout (one
+  of the caged ones nobody playing has yet, never one a shop sells) for everyone playing, named on the results screen.
 - **Coin kinds** (`scripts/game/coin_kinds.gd`, the same in the levels, the 3D levels and on the islands):
   - Every ordinary coin shows **gold, silver or bronze**. It's only a look: each one is still worth 1. The look
     comes from a hash of the coin's cell, never from a random roll, so every machine online sees the same coins.
@@ -1603,8 +1604,8 @@ on, the knock-out costs a life first, and with none left you sit out (in 3D, and
   drawn small and tinted in 2D, his own model shrunk, recoloured and without the royal things in 3D
   (`EnemyModels.chick`, `MapEnemies.SMALL`). Quick, and they go for the nearest player. Stomp them.
 - **Boss pets:** beating a boss gives everyone playing its own pet (`Session.BOSS_PETS`, `Followers.BOSS_FROM`).
-- **Seeds are each island's currency:** the shop's sprouts cost the island's own seeds (found in its levels
-  and out on the island itself), and the counter shows that island's seed (`Session.island_seeds`, `spend_seeds`).
+- **Seeds are each island's currency:** its shop sells its own pets for the island's own seeds (found in its levels
+  and out on the island itself), and the counter shows how many of them you've found (`Session.island_seeds`, `buy_seed_pet`).
 - **Mounts are ridden on the islands** (`scripts/map/map_mounts.gd`): GRAB on and off, each kind's own
   moves (flutter, flaps and glide, hover, camel hops, the turtle swimming over water, yak and horse ramming at
   a sprint, the lizard stomping anything), its sprint and pound sounds and effects; a hit knocks you off and
@@ -3103,6 +3104,22 @@ Mostly for phones, in the browser.
 - **Far fewer freezes on the islands.** The game used to stop for a moment each time something new came into view: a level's door, a lamp, an enemy. It now gets those ready while the film plays. Coming back from a level to see what you've unlocked, and a boss's entrance, are much smoother too.
 - **Less work for a phone's graphics.** Water, lamps, portals, the touch buttons and the colour settings are all drawn in lighter ways, with nothing made blurrier. Phones that can't keep up run at a steady 30 frames a second instead of a jumpy rate.
 - **Less to get ready in any browser.** The game skips building hundreds of effects it never uses.
+
+## v148 notes
+
+- **Seeds are limited, and add up** (`scripts/game/seeds.gd`, `tools/spread_seeds.py`): 6 to 12 in a level, 20 to 30 on an
+  island, spread out (on the islands never closer than 12 squares), each one there once. Every island's shop sells only its
+  own pets, and their prices add up to exactly the seeds on it and in its levels: find them all and you can buy them all,
+  with none left over (`sim_test` checks the sums). Counters read "7/9". A bought pet joins everyone playing; someone who
+  joins later gets the ones already paid for. The hunt starts fresh; every pet and sprout you have stays yours.
+- **Pets, enemies and mounts are one mesh each** (`BossModel.one_mesh`): a joint for each part that moves, the colours and
+  patterns in the mesh's own data, so a model is three draws in a view instead of about thirty-three. Small round parts are
+  made of fewer triangles. 8 players with 32 pets, a browser: World 1 with 8 views 19,586 draws to 5,307 (graphics 13.1 ms
+  to 8.6), a 3D level 23,664 to 5,774 (16.3 ms to 8.1). Props, chests and icons keep their pieces (others repaint them).
+- **The pets' own code** (`MapFollowers`): spacing them apart is one sweep along x, the ground under one is kept while it
+  stands, and one on its spot only breathes (`Sprout.stand`): 32 pets stood about, 8.2 ms a frame to 2.3 (on a PC). With the
+  meshes, one view of World 1 in a browser: 36 ms of script and engine a frame to 18.
+- **Pets don't jostle**: one that can't get to its spot waits where it is till its leader moves (`GIVE_UP`).
 
 ## v147 notes
 
