@@ -140,7 +140,8 @@ class Look extends Node2D:
 			if _show >= SHOW_WAIT + SHOW_RISE:
 				_show = -1.0
 		_dress(door.is_open())
-		queue_redraw()
+		if Entity.in_sight(self, 320.0):
+			queue_redraw()
 
 	const SHOW_WAIT := 1.1
 	const SHOW_RISE := 1.3

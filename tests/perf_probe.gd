@@ -137,7 +137,7 @@ func _marks(under: Node) -> void:
 func _direct(under: Node) -> void:
 	var cost := {}
 	var nodes := {}
-	for nd: Node in [under] + under.find_children("*", "", true, false) + get_tree().root.get_children():
+	for nd: Node in [under] + under.find_children("*", "", true, false) + get_tree().root.get_children().filter(func(c: Node) -> bool: return c != under):
 		if nd == self or not is_instance_valid(nd) or nd.get_script() == null or not nd.is_processing() or not nd.can_process():
 			continue
 		var key: String = (nd.get_script() as Script).resource_path.get_file()
@@ -158,7 +158,15 @@ func _direct(under: Node) -> void:
 	if under.get("map") != null:  # (the island's own, piece by piece)
 		var m: Node = under
 		print("PERF   isles warm: %s" % m._isles_warm)
-		var parts := {"hints": func() -> void: m._place_hints(), "tally": func() -> void: m._tally_finds(), "coins": func() -> void: m._spin_coins(),
+		var parts := {"hints": func() -> void: m._place_hints(), "tally": func() -> void: m._tally_finds(), "coins": func() -> void:
+				m._coin_spin_due = true
+				m._spin_coins(),
+			"visitors": func() -> void:
+				if m.visitors != null:
+					m.visitors.present(0.016),
+			"sanctuary": func() -> void:
+				if m.sanctuary != null:
+					m.sanctuary.present(0.016),
 			"minimap": func() -> void: m.minimap.follow(m.level_look(m.camera), m.players, m._minimap_spot(), true, 0.016),
 			"compass": func() -> void: m.compass.follow(0.1 * randf(), m.camera.global_position, true, 0.016),
 			"lenses": func() -> void: m.lenses.step(0.016), "underwater": func() -> void: m.underwater.step(0.016),
@@ -170,6 +178,29 @@ func _direct(under: Node) -> void:
 			for i in 60:
 				(parts[k] as Callable).call()
 			print("PERF   island %-10s %.3f ms" % [k, (Time.get_ticks_usec() - t1) / 60000.0])
+	if under.get("things") != null:  # (the island's things, kind by kind: what one tick of each kind costs)
+		var mt: MapThings = under.get("things")
+		var by_kind := {}
+		var many := {}
+		for th: Dictionary in mt.things.duplicate():
+			var t2 := Time.get_ticks_usec()
+			for i in 30:
+				mt._tick_thing(th, 0.0)
+			by_kind[th.type] = int(by_kind.get(th.type, 0)) + Time.get_ticks_usec() - t2
+			many[th.type] = int(many.get(th.type, 0)) + 1
+		var tk := by_kind.keys()
+		tk.sort_custom(func(a: String, b: String) -> bool: return by_kind[a] > by_kind[b])
+		for k: String in tk.slice(0, 9):
+			print("PERF   things %-14s %.4f ms x%d" % [k, by_kind[k] / 30000.0, many[k]])
+		var t3 := Time.get_ticks_usec()
+		for i in 30:
+			mt.tick(0.0)
+		print("PERF   things all            %.4f ms" % ((Time.get_ticks_usec() - t3) / 30000.0))
+		if under.get("digs") != null:
+			t3 = Time.get_ticks_usec()
+			for i in 30:
+				under.digs.tick(0.0)
+			print("PERF   digs                  %.4f ms" % ((Time.get_ticks_usec() - t3) / 30000.0))
 	var kinds := {}  # (what the engine itself runs each frame)
 	for nd: Node in under.find_children("*", "", true, false):
 		if nd.is_processing_internal() or nd.is_physics_processing_internal():

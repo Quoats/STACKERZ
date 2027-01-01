@@ -2366,7 +2366,7 @@ class Tag extends Node2D:
 	var _shown_finished := false
 	var _shown_slot := -1
 	var _shown_color := Color(0, 0, 0, 0)
-	var _shown_stack := ""
+	var _shown_stack := -1
 
 	func _ready() -> void:
 		z_index = 100
@@ -2384,9 +2384,9 @@ class Tag extends Node2D:
 		visible = p == bottom and p.twin_of == null  # (a copy has no name tag: the real you has)
 		position = Vector2(0, -62.0 - 36.0 * float(members.size() - 1)
 			- (Tuning.MOUNT_RAISE if bottom.mount != "" else 0.0))
-		var signature := ""
-		for member in members:
-			signature += "%d:%s|" % [member.slot, Session.look_color(member.color).to_html()]  # (a look can change its colour)
+		var signature := members.size()
+		for member in members:  # (a look can change its colour)
+			signature = (signature * 31 + member.slot) * 31 + Session.look_color(member.color).to_rgba32()
 		if signature != _shown_stack:
 			_shown_stack = signature
 			queue_redraw()

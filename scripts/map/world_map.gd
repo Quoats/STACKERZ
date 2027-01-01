@@ -2640,15 +2640,23 @@ func _pop_power(kind: String, at: Vector3, by: MapPlayer, n: int) -> void:
 
 ## The coins turning (presentation): once a frame, after a tick that reached _blocks_and_coins (so they hold still
 ## while the island waits - a menu, the pause - as when they turned in the tick), not once a tick.
+const COIN_FAR := 40.0
 var _coin_spin_due := false
+var _coin_turn := 0
 
 
 func _spin_coins() -> void:
 	if not _coin_spin_due:
 		return
 	_coin_spin_due = false
+	_coin_turn += 1
+	# (one far off turns every 4th time, they take turns at it: it's a few pixels wide. In splitscreen all of them do)
+	var eye := camera.global_position if camera != null and camera.is_inside_tree() and (split == null or not split.active) else Vector3.INF
 	for i in _coins.size():
 		var c := _coins[i]
+		if (i + _coin_turn) % 4 != 0 and eye != Vector3.INF and is_instance_valid(c.node) \
+				and eye.distance_squared_to((c.node as Node3D).position) > COIN_FAR * COIN_FAR:
+			continue
 		if c.has("pop") or str(c.get("kind", "")) == "green_crown":
 			continue  # (on its way out of a block; the green crown turns itself)
 		var sp: Sprite3D = c.node

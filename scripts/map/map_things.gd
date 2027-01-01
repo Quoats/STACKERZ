@@ -297,12 +297,18 @@ const NEAR_SLACK := 0.5  # (room for a player a mover carries a little during th
 var _pgrid := {}  # Vector2i square -> the players' indices in it, this tick
 
 
+var _hot := {}    # the squares within reach of anyone, this tick
 var _grid_who: Array = []  # everyone, as _pgrid numbers them
 
 
 ## Everyone there is, a Twin Berry's copies too (WorldMap.bodies).
 func _who() -> Array:
-	return world.bodies() if world.has_method(&"bodies") else world.players
+	if _has_copies < 0:
+		_has_copies = int(world.has_method(&"bodies"))
+	return world.bodies() if _has_copies == 1 else world.players
+
+
+var _has_copies := -1  # does this world have copies at all (asked once)
 
 
 ## The players who could be within `r` of `at` (flat), in the same order as world.players: any nearer is in a
@@ -376,6 +382,13 @@ func tick(dt: float) -> void:
 		if not _pgrid.has(key):
 			_pgrid[key] = []
 		(_pgrid[key] as Array).append(i)
+	_hot.clear()  # (the squares anyone could touch something in: a pickup anywhere else has nothing to ask)
+	var r := TOUCH + NEAR_SLACK
+	for p: MapPlayer in _grid_who:
+		var at := p.global_position
+		for cz in range(floori((at.z - r) / NEAR_CELL), floori((at.z + r) / NEAR_CELL) + 1):
+			for cx in range(floori((at.x - r) / NEAR_CELL), floori((at.x + r) / NEAR_CELL) + 1):
+				_hot[Vector2i(cx, cz)] = true
 	for th in things:
 		th.cd = maxf(float(th.cd) - dt, 0.0)
 		match str(th.type):
@@ -547,8 +560,9 @@ func _tick_thing(th: Dictionary, dt: float) -> void:
 				(th.shape as CollisionShape3D).disabled = true
 				Sfx.play(&"boom", th.at)
 		"heart", "medal", "secret_hat", "seed", "golden_sprout", "scroll":
-			if not th.on:
-				for p: MapPlayer in _near(th.at, TOUCH):
+			var spot: Vector3 = th.at
+			if not th.on and _hot.has(Vector2i(floori(spot.x / NEAR_CELL), floori(spot.z / NEAR_CELL))):
+				for p: MapPlayer in _near(spot, TOUCH):
 					if _at(p, th):
 						_take(th, p.who())
 						break

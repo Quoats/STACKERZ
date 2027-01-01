@@ -1058,8 +1058,12 @@ class DisasterLayer extends Node2D:
 	func _ready() -> void:
 		material = Lighting.unlit()
 
+	var _drawn := false
+
 	func _process(_delta: float) -> void:
-		queue_redraw()
+		if not game.hazards.is_empty() or _drawn:  # (a clear sky: nothing to draw, once it's wiped)
+			_drawn = not game.hazards.is_empty()
+			queue_redraw()
 
 	func _draw() -> void:
 		var ar := game._arena()

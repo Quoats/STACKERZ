@@ -524,99 +524,127 @@ func say(text: String) -> void:
 		(slot as Label).text = room
 
 
+var _tags := {}            # what it is (its metas), looked up once: has_meta() for every icon every frame adds up
+var _was := Rect2(INF, INF, INF, INF)   # where its slot was, as last laid out
+var _fade_i := -1
+var _fade_f := -1.0
+
+
 func _process(_dt: float) -> void:
 	if slot == null or not is_instance_valid(slot):
 		queue_free()
 		return
-	var on := slot.is_visible_in_tree()
+	if not slot.is_visible_in_tree():
+		visible = false
+		return
 	var a := 1.0
 	var n: Node = slot
 	while n is CanvasItem:
 		a *= (n as CanvasItem).modulate.a
 		n = n.get_parent()
-	visible = on and a > 0.01
+	visible = a > 0.01
 	if not visible:
 		return
+	if modulate.a != a:
+		modulate.a = a
+	if _tags.is_empty():
+		_tags[&""] = true
+		for m in get_meta_list():
+			_tags[m] = get_meta(m)
 	var r := slot.get_global_rect()
 	r = r.grow_individual(r.size.x * (grow - 1.0) * 0.5, r.size.y * (grow - 1.0) * 0.5,
 		r.size.x * (grow - 1.0) * 0.5, r.size.y * (grow - 1.0) * 0.5)
-	position = r.position + nudge * r.size
+	var at := r.position + nudge * r.size
 	if get_parent() is Control:  # (in a menu that isn't at the corner: its own place in there)
-		position -= (get_parent() as Control).global_position
-	size = r.size
-	modulate.a = a
-	if has_meta(&"copy"):  # (the picture it stands in for may change: a new HUD style)
-		var t := get_meta(&"copy") as TextureRect
+		at -= (get_parent() as Control).global_position
+	if position != at:
+		position = at
+	var moved := r != _was  # (its slot's size or place: only then is a label laid out again)
+	if moved:
+		_was = r
+		size = r.size
+	if _tags.has(&"copy"):  # (the picture it stands in for may change: a new HUD style)
+		var t := _tags[&"copy"] as TextureRect
 		var src := (slot as TextureRect).texture
 		if t.texture != src:
 			t.texture = src
-			if has_meta(&"tiers"):  # (a new HUD style: its silver and bronze too)
+			if _tags.has(&"tiers"):  # (a new HUD style: its silver and bronze too)
 				for tier in [2, 3]:
 					(get_node("Coin%d" % tier) as TextureRect).texture = Hud.coin_tier_icon(tier)
-	if has_meta(&"tiers"):
-		_fade("Coin%d", 1, 3, 2.5)  # (the crowns' own clock: the same coin as the crown at the top)
-		if has_meta(&"top"):
-			var top := get_meta(&"top") as Node
-			if top.get_index() != get_child_count() - 1:
-				move_child(top, -1)
-	if has_meta(&"text"):
-		var l := get_meta(&"text") as Label
+	if _tags.has(&"tiers"):
+		if _fade("Coin%d", 1, 3, 2.5) and _tags.has(&"top"):  # (the crowns' own clock: the same coin as the crown at the top)
+			move_child(_tags[&"top"] as Node, -1)
+	if _tags.has(&"text"):
+		var l := _tags[&"text"] as Label
 		var src := slot as Label
 		if l.text != src.text:
 			l.text = src.text
-		# (as big as the card draws it: its font made that size, so the letters stay sharp - scaling the label
-		# would stretch small letters up, blurred)
-		var k := src.get_global_transform().get_scale().x
-		if not is_equal_approx(float(get_meta(&"k", 0.0)), k):
-			set_meta(&"k", k)
-			l.add_theme_font_size_override("font_size", maxi(roundi(src.get_theme_font_size("font_size") * k), 1))
-			l.add_theme_constant_override("outline_size", roundi(src.get_theme_constant("outline_size") * k))
-		l.scale = Vector2.ONE
-		l.size = src.size * k
-		var high := roundi(l.size.y)
-		if int(get_meta(&"high", -1)) != high:  # (one material for every count this tall: they're all drawn in one go)
-			set_meta(&"high", high)
-			if not _text_mats.has(high):
-				var m := ShaderMaterial.new()
-				m.shader = _text_shader()
-				m.set_shader_parameter("box", Vector2(high * 2.4, high))
-				_text_mats[high] = m
-			l.material = _text_mats[high]
-	if has_meta(&"words"):
-		var w := get_meta(&"words") as Label
-		var from := slot as Label
-		var wk := from.get_global_transform().get_scale().x
-		if not is_equal_approx(float(get_meta(&"k", 0.0)), wk):  # (as big as the plate draws it, by its font: sharp)
-			set_meta(&"k", wk)
-			w.add_theme_font_size_override("font_size", maxi(roundi(from.get_theme_font_size("font_size") * wk), 1))
-			for it: String in ["outline_size", "shadow_offset_x", "shadow_offset_y", "shadow_outline_size"]:
-				w.add_theme_constant_override(it, roundi(from.get_theme_constant(it) * wk))
-			for col: String in ["font_outline_color", "font_shadow_color"]:
-				w.add_theme_color_override(col, from.get_theme_color(col))
-		if w.size != r.size:
-			w.size = r.size
-	if has_meta(&"crowns"):  # gold, silver, bronze: each held a while, then fading into the next
+		if moved:
+			_fit_text(l, src)
+	if moved and _tags.has(&"words"):
+		_fit_words(_tags[&"words"] as Label, slot as Label, r)
+	if _tags.has(&"crowns"):  # gold, silver, bronze: each held a while, then fading into the next
 		_fade("Crown%d", 1, 3, 2.5)
-	if has_meta(&"cycle"):  # the sprouts, the same way
+	if _tags.has(&"cycle"):  # the sprouts, the same way
 		if Engine.get_process_frames() % 20 == 0:  # (each its 3D model's picture once that's drawn)
 			for c: Node in get_children():
 				if c.has_meta(&"kind"):
 					var tex := Hud.pet_icon_edged(int(c.get_meta(&"kind")))
 					if (c as TextureRect).texture != tex:
 						(c as TextureRect).texture = tex
-		_fade("Kind%d", 0, int(get_meta(&"cycle")), 2.0)
+		_fade("Kind%d", 0, int(_tags[&"cycle"]), 2.0)
 
 
-## `n` children named `fmt` % (base..base+n-1): each held `hold` seconds, then fading into the next.
-func _fade(fmt: String, base: int, n: int, hold: float) -> void:
+## As big as the card draws it: its font made that size, so the letters stay sharp - scaling the label would stretch
+## small letters up, blurred.
+func _fit_text(l: Label, src: Label) -> void:
+	var k := src.get_global_transform().get_scale().x
+	if not is_equal_approx(float(get_meta(&"k", 0.0)), k):
+		set_meta(&"k", k)
+		l.add_theme_font_size_override("font_size", maxi(roundi(src.get_theme_font_size("font_size") * k), 1))
+		l.add_theme_constant_override("outline_size", roundi(src.get_theme_constant("outline_size") * k))
+	l.scale = Vector2.ONE
+	l.size = src.size * k
+	var high := roundi(l.size.y)
+	if int(get_meta(&"high", -1)) != high:  # (one material for every count this tall: they're all drawn in one go)
+		set_meta(&"high", high)
+		if not _text_mats.has(high):
+			var m := ShaderMaterial.new()
+			m.shader = _text_shader()
+			m.set_shader_parameter("box", Vector2(high * 2.4, high))
+			_text_mats[high] = m
+		l.material = _text_mats[high]
+
+
+func _fit_words(w: Label, from: Label, r: Rect2) -> void:
+	var wk := from.get_global_transform().get_scale().x
+	if not is_equal_approx(float(get_meta(&"k", 0.0)), wk):  # (as big as the plate draws it, by its font: sharp)
+		set_meta(&"k", wk)
+		w.add_theme_font_size_override("font_size", maxi(roundi(from.get_theme_font_size("font_size") * wk), 1))
+		for it: String in ["outline_size", "shadow_offset_x", "shadow_offset_y", "shadow_outline_size"]:
+			w.add_theme_constant_override(it, roundi(from.get_theme_constant(it) * wk))
+		for col: String in ["font_outline_color", "font_shadow_color"]:
+			w.add_theme_color_override(col, from.get_theme_color(col))
+	if w.size != r.size:
+		w.size = r.size
+
+
+## `n` children named `fmt` % (base..base+n-1): each held `hold` seconds, then fading into the next. True if one was put on top.
+func _fade(fmt: String, base: int, n: int, hold: float) -> bool:
 	if n <= 1:
-		return
+		return false
 	var t := fmod(Time.get_ticks_msec() / 1000.0, hold * n) / hold
 	var i := int(t)
 	var f := smoothstep(0.6, 1.0, t - float(i))
+	if i == _fade_i and f == _fade_f:  # (held: most of the time nothing's fading)
+		return false
+	_fade_i = i
+	_fade_f = f
 	var nxt := get_node(fmt % ((i + 1) % n + base)) as CanvasItem
 	for k in n:
 		var c := get_node(fmt % (k + base)) as CanvasItem
 		c.modulate.a = 1.0 if k == i else (f if c == nxt else 0.0)
 	if f > 0.0 and nxt.get_index() != get_child_count() - 1:  # (the one fading in goes on top)
 		move_child(nxt, -1)
+		return true
+	return false

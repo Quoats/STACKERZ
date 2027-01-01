@@ -178,7 +178,12 @@ func _process(delta: float) -> void:
 		d[1] += delta
 	while not _dots.is_empty() and _dots[0][1] > float(_style.life):
 		_dots.pop_front()
-	queue_redraw()
+	if not _dots.is_empty() or _drawn:  # (nothing left behind you: nothing to draw, once it's wiped)
+		_drawn = not _dots.is_empty()
+		queue_redraw()
+
+
+var _drawn := false
 
 
 func _drop(at: Vector2, p: Player) -> void:

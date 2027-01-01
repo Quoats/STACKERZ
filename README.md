@@ -3104,6 +3104,18 @@ Mostly for phones, in the browser.
 - **Less work for a phone's graphics.** Water, lamps, portals, the touch buttons and the colour settings are all drawn in lighter ways, with nothing made blurrier. Phones that can't keep up run at a steady 30 frames a second instead of a jumpy rate.
 - **Less to get ready in any browser.** The game skips building hundreds of effects it never uses.
 
+## v147 notes
+
+Lighter frames (nothing plays differently; measured with `tests/perf_probe.tscn -- --dressed --direct`, 8 players):
+
+- **The HUD's shimmering icons** (`hud_glint.gd`) look up what they are once, lay a label out only when its slot moves,
+  and leave a cross-fade alone while it's holding. Per-frame scripts in the 2D levels: 0.59-0.71 ms down to 0.41-0.43 ms.
+- **Name tags** compare a number, not a text built for every player every frame.
+- **Trails**, a party game's **disaster layer** and **hub doors** redraw only with something to show, or on screen.
+- **Island coins** over 40 units from the camera turn every 4th frame (not in splitscreen): half the cost of turning them.
+- **Island pickups** (seeds, hearts...) with nobody in the squares round them are skipped (`MapThings._hot`).
+- `perf_probe --direct` times an island's things kind by kind, and no longer counts the map's own script twice.
+
 ## v146 notes
 
 - **A new end screen.** Clearing a level brings up a card with your crowns, a picture for everything you collected, what's new, everyone in order with their own face, and a verse. Party games, speedruns and Game Over match.
