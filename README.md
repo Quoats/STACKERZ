@@ -3073,3 +3073,13 @@ are saved in the progress file's "achievements" section.
 
 - **Pets follow you into boss arenas.** When a fight started, the arena's walls shut your pets out and they piled up against them. Now they walk straight through after you, in and out, on the islands and in 3D levels. The walls still hold players and bosses.
 - **Islands load faster in the browser.** Each island's trees, rocks, fences and flowers are put together with much less work, and more of it is done before you download the game. Wild West gains the most. The islands look just the same.
+
+## v144 notes
+
+Mostly for phones, in the browser.
+
+- **Island arrivals play as a film on phones.** The sweep over each island when you first land is a ready-made video now, so it stays smooth while the game gets the island ready behind it. Tap anywhere to skip it.
+- **Pinch to zoom.** Two fingers bring the camera in and out. One thumb on the stick and one looking around still works as before.
+- **Far fewer freezes on the islands.** The game used to stop for a moment each time something new came into view: a level's door, a lamp, an enemy. It now gets those ready while the film plays. Coming back from a level to see what you've unlocked, and a boss's entrance, are much smoother too.
+- **Less work for a phone's graphics.** Water, lamps, portals, the touch buttons and the colour settings are all drawn in lighter ways, with nothing made blurrier. Phones that can't keep up run at a steady 30 frames a second instead of a jumpy rate.
+- **Less to get ready in any browser.** The game skips building hundreds of effects it never uses.
