@@ -3,25 +3,39 @@ class_name PetGrowth extends RefCounted
 ## Pets grow up with you. The pets following you earn XP from what everyone playing does together (coins, enemies,
 ## chests, levels, bosses, kindness: everything comes through Achievements.add, on the same tick on every machine).
 ## One of them is your buddy: it earns all of it, the rest of the line a quarter each. A treat (from chests, secrets,
-## bosses, the day's challenges and team goals - never sold) is a lump of XP for the pet you pick.
-##   levels 1-50, in five stages: Baby, Kid (10: a bit bigger, its first trick), Grown (20: its second), Golden (35),
-##   Rainbow (50). A pet at level 1 is the size it always was; growing only ever adds.
-##   the buddy's perk, a little stronger each stage: a flying pet pulls in coins near you, a sea pet swims you along
-##   faster, any other sniffs out secrets. Off wherever players are up against each other or the clock (fair()).
-##   a golden or rainbow buddy lends you a second perk too: that of the next pet in your line with another one.
-##   Gold and rainbow only ever come from growing up: no pet starts out that way (Followers.HIDDEN: the eight that did).
+## bosses, digging, the day's challenges and team goals - never sold) is a lump of XP for the pet you pick.
+##   levels 1-100, in eight stages: Baby, Kid (10: a bit bigger, its first trick), Grown (20: its second), Golden (35),
+##   Rainbow (50), Crystal (65: a third trick, shards of ice-blue light round it), Starry (80: the night sky, little stars
+##   going round it), Heavenly (100: a halo and two white wings, and its fourth trick). A pet at level 1 is the size it
+##   always was; growing only ever adds.
+##   the buddy's power, a little stronger each stage (rank 1 to 8), by what sort of pet it is:
+##     pull   flying pets    coins near you come to you
+##     swim   sea pets       you swim faster
+##     sniff  good noses     it leads you to secrets, and finds treasure to dig up (PetDigs)
+##     lucky  flowers, stars, crowns...   every so many coins there's one more
+##     wise   clever ones    the rest of the line learns more
+##     brave  tough ones     you're safe for longer after a hit
+##   Off wherever players are up against each other or the clock (fair()).
+##   a golden buddy lends you a second power too: that of the next pet in your line with another one. A starry one lends a
+##   third, a heavenly one a fourth.
+##   good company: three different powers in your line, and your buddy learns a quarter more; five, and it's half more.
+##   Gold and the rest only ever come from growing up: no pet starts out that way (Followers.HIDDEN: the eight that did).
 ##   crouch still by your pets and the nearest gets a cuddle (Followers._cuddling): only shown, worth nothing.
+##   every pet you've ever met lives at the Pet Sanctuary, the island in the middle of the sea (PetSanctuary).
 ## Nothing goes hungry, nothing is lost by staying away, and nothing here can be bought.
 ## Kept in Session.owned[slot]: "pet_xp" {pet: XP in quarters}, "buddy" (a pet), "treats" (how many).
 
-const MAX_LEVEL := 50
-const STAGE_FROM: Array[int] = [1, 10, 20, 35, 50]
-const STAGE_NAMES: Array[String] = ["Baby", "Kid", "Grown", "Golden", "Rainbow"]
-const STAGE_SIZE: Array[float] = [1.0, 1.08, 1.16, 1.2, 1.25]
-enum Stage { BABY, KID, GROWN, GOLDEN, RAINBOW }
+const MAX_LEVEL := 100
+const STAGE_FROM: Array[int] = [1, 10, 20, 35, 50, 65, 80, 100]
+const STAGE_NAMES: Array[String] = ["Baby", "Kid", "Grown", "Golden", "Rainbow", "Crystal", "Starry", "Heavenly"]
+const STAGE_SIZE: Array[float] = [1.0, 1.08, 1.16, 1.2, 1.25, 1.28, 1.32, 1.38]
+enum Stage { BABY, KID, GROWN, GOLDEN, RAINBOW, CRYSTAL, STARRY, HEAVENLY }
+const LENDS: Array[int] = [0, 0, 0, 1, 1, 1, 2, 3]   # how many of the others' powers a buddy at each stage lends you
+const TRICKS: Array[int] = [0, 1, 2, 2, 2, 3, 3, 4]  # how many tricks it knows
 const QUARTERS := 4         # XP is kept in quarters, so a quarter share is a whole number
 const NEED := 40            # a level takes this much XP...
-const NEED_EACH := 12       # ...and this much more for every level it already is
+const NEED_EACH := 12       # ...and this much more for every level it already is...
+const NEED_LEVELS := 50     # ...up to this one: from there on they all take the same
 const TREAT_XP := 120
 const AGAIN_XP := 80        # freeing a pet you already have: a lump of XP for it
 const TREATS_MAX := 999
@@ -29,18 +43,34 @@ const TREATS_MAX := 999
 ## What a thing counted is worth in XP (each time)...
 const WORTH := {"coins": 1, "stomps": 3, "powerups": 3, "seeds": 15, "chests": 20, "secrets": 25, "sprouts": 25,
 	"golden_sprouts": 60, "clears": 60, "stack_clears": 20, "remix_clears": 20, "bosses": 150, "kindness": 10, "catches": 5,
-	"fireball_kos": 2, "party_games": 40, "runaways": 40, "daily": 40, "team_goals": 80}
+	"fireball_kos": 2, "party_games": 40, "runaways": 40, "daily": 40, "team_goals": 80, "digs": 20, "pet_play": 5}
 ## ...and in treats.
 const TREATS := {"chests": 1, "secrets": 1, "bosses": 3, "daily": 1, "team_goals": 3, "runaways": 2,
 	"golden_sprouts": 5}  # (a world's hidden pet: found with a bag of them)
 
-## The perks' sizes, by how far the buddy's grown (rank 1 to 5).
+## The powers' sizes, by how far the buddy's grown (rank 1 to 8).
 const PULL_REACH := 90.0        # px: coins this close come to you (the Coin Magnet: 260)...
 const PULL_REACH_EACH := 20.0   # ...and this much further a rank
 const PULL_SPEED := 520.0
 const SWIM_EACH := 0.06         # this much faster in water a rank
 const SNIFF := 460.0            # px: how far off a buddy smells a secret...
 const SNIFF_EACH := 90.0
+const LUCKY := 12               # one more coin for every (this less the rank) you pick up
+const BRAVE_EACH := 0.15        # safe this much longer after a hit, a rank
+const COMPANY: Array[int] = [3, 5]  # good company: this many different powers in the line, and the buddy learns a quarter more each
+
+const POWERS: Array[String] = ["pull", "swim", "sniff", "lucky", "wise", "brave"]
+const POWER_NAMES := {"pull": "Coin Pull", "swim": "Swift Swim", "sniff": "Super Sniffer", "lucky": "Lucky Charm",
+	"wise": "Wise Friend", "brave": "Brave Heart"}
+const POWER_COLOURS := {"pull": Color("#ffd23a"), "swim": Color("#5ac8ff"), "sniff": Color("#ffa05a"), "lucky": Color("#7ae07a"),
+	"wise": Color("#c8a0ff"), "brave": Color("#ff7a8a")}
+## The sorts of pet (PropModels.PETS) that are neither fliers nor sea pets, by what they're good at; any not here sniffs.
+const LUCKY_KINDS := ["leaves", "flower", "bigleaf", "sprout", "petal", "crown", "star", "starry", "crystal", "prism", "horn",
+	"bunny", "cat", "peacock", "kingchick", "annabanana", "slime"]
+const WISE_KINDS := ["hat", "mushroom", "feather", "beanie", "robot", "alien", "koala", "elephant", "monkey", "kitsune", "sphinx",
+	"zorbling", "shell", "lazyllama", "sloth", "bow"]
+const BRAVE_KINDS := ["dino", "cactus", "pumpkin", "lion", "tiger", "bear", "antlers", "zebra", "snowman", "slimeking",
+	"frostling", "boneling", "calf", "piratepup"]
 
 static var _need_to: PackedInt32Array = []  # level - 1 -> the XP (in quarters) it takes to get there
 static var _grew: Array = []                # [slot, pet, its new level]: to show (say)
@@ -54,7 +84,7 @@ static func _table() -> PackedInt32Array:
 	if _need_to.is_empty():
 		var t: PackedInt32Array = [0]
 		for l in range(1, MAX_LEVEL):
-			t.append(t[l - 1] + (NEED + NEED_EACH * l) * QUARTERS)
+			t.append(t[l - 1] + (NEED + NEED_EACH * mini(l, NEED_LEVELS)) * QUARTERS)
 		_need_to = t
 	return _need_to
 
@@ -151,8 +181,23 @@ static func _earn_into(o: Dictionary, xp: int, treats: int, slot: int) -> void:
 	if xp <= 0:
 		return
 	var buddy := _buddy(o)
+	var mine := xp * (QUARTERS + company(o))
+	var rest := xp * line_share(int(_ranks(o).wise))
 	for v: Variant in o.get("pets_on", []):
-		_add(o, int(v), xp * QUARTERS if int(v) == buddy else xp, slot)
+		_add(o, int(v), mine if int(v) == buddy else rest, slot)
+
+
+## How many quarters more the buddy learns for the good company in the collection `o`'s line (COMPANY).
+static func company(o: Dictionary) -> int:
+	var kinds := {}
+	for v: Variant in o.get("pets_on", []):
+		kinds[perk_kind(int(v))] = true
+	return COMPANY.filter(func(n: int) -> bool: return kinds.size() >= n).size()
+
+
+## How many quarters of what the buddy learns the rest of the line does, with a Wise Friend of this rank (0: none).
+static func line_share(wise: int) -> int:
+	return 1 if wise <= 0 else (2 if wise <= 3 else (3 if wise <= 6 else QUARTERS))
 
 
 ## `quarters` more XP for pet `v` in the collection `o` (`slot`'s, whose growing is shown; -1: not shown).
@@ -197,6 +242,42 @@ static func again(slot: int, v: int) -> void:
 	_dirty = true
 
 
+## `xp` more for `slot`'s pet `v`, for playing with it or for what it dug up (an online guest's own save learns as well).
+static func teach(slot: int, v: int, xp: int) -> void:
+	if xp <= 0 or not Session.pets_of(slot).has(v):
+		return
+	if not Session.owned.has(slot):
+		Session.owned[slot] = Session.owned_of(slot)
+	_add(Session.owned[slot], v, xp * QUARTERS, slot)
+	var own := _own_of(slot)
+	if (own.get("pets", []) as Array).has(v):
+		_add(own, v, xp * QUARTERS, -1)
+	_dirty = true
+
+
+## `n` treats for everyone playing (each finds them in their own bag).
+static func treat_all(n: int) -> void:
+	for e in Session.roster:
+		if not BotBrain.is_bot(int(e.get("device", 0))):
+			_earn(int(e.slot), 0, n)
+	for o: Dictionary in _own_players():
+		_earn_into(o, 0, n, -1)
+	_dirty = true
+
+
+## `slot`'s collection on this machine's own save, when it's a guest's ({}: not ours, or not a guest).
+static func _own_of(slot: int) -> Dictionary:
+	var mine := _own_players()
+	var n := 0
+	for e in Session.roster:
+		if int(e.get("peer", 1)) != Net.my_peer() or BotBrain.is_bot(int(e.get("device", 0))):
+			continue
+		if int(e.slot) == slot:
+			return mine[n] if n < mine.size() else {}
+		n += 1
+	return {}
+
+
 static func treats_of(slot: int) -> int:
 	return int(Session.owned_of(slot).get("treats", 0))
 
@@ -212,50 +293,117 @@ static func feed(slot: int, v: int) -> bool:
 	return true
 
 
-# --- the buddy's perk ----------------------------------------------------------
+# --- the buddy's power ---------------------------------------------------------
 
-## "pull", "swim" or "sniff": what a pet of this kind does as a buddy.
+## What a pet of this sort does as a buddy (POWERS).
 static func perk_kind(v: int) -> String:
 	var kind: String = str(PropModels.PETS[v][2]) if v >= 0 and v < PropModels.PETS.size() else ""
 	if kind in MapFollowers.FLY_KINDS:
 		return "pull"
-	return "swim" if kind in MapFollowers.SEA_KINDS else "sniff"
+	if kind in MapFollowers.SEA_KINDS:
+		return "swim"
+	return "lucky" if kind in LUCKY_KINDS else ("wise" if kind in WISE_KINDS else ("brave" if kind in BRAVE_KINDS else "sniff"))
 
 
 static func perk_words(v: int) -> String:
-	return {"pull": "pulls in coins near you", "swim": "helps you swim faster", "sniff": "sniffs out secrets"}[perk_kind(v)]
+	return {"pull": "pulls in coins near you", "swim": "helps you swim faster", "sniff": "sniffs out secrets and buried treasure",
+		"lucky": "finds you extra coins", "wise": "teaches the rest of your line", "brave": "keeps you safe longer after a hit"}[perk_kind(v)]
 
 
-## Do perks count here? Not where players are up against each other or the clock.
+## How much of it, at `rank`: "+12% swimming".
+static func power_size(kind: String, rank: int) -> String:
+	match kind:
+		"pull":
+			return "coins from %.1f blocks away" % (pull_reach(rank) / 64.0)
+		"swim":
+			return "+%d%% swimming speed" % roundi(SWIM_EACH * rank * 100.0)
+		"sniff":
+			return "smells %d blocks around" % roundi(sniff_reach(rank) / 64.0)
+		"lucky":
+			return "1 extra coin in every %d" % lucky_every(rank)
+		"wise":
+			return "the others learn %s as your buddy" % ["a quarter as much", "half as much", "three quarters as much", "as much"][line_share(rank) - 1]
+		"brave":
+			return "+%d%% safe time after a hit" % roundi(BRAVE_EACH * rank * 100.0)
+	return ""
+
+
+## Do powers count here? Not where players are up against each other or the clock.
 static func fair(in_game: bool) -> bool:
 	return not in_game and not Session.race and not Session.speedrun and not bool(Session.rule("pvp"))
 
 
-## A player's perk (Player or MapPlayer), as it is now: asked as they start and when they change pets, so a level
+## A player's powers (Player or MapPlayer), as they are now: asked as they start and when they change pets, so a level
 ## gained half way through counts from the next place they go.
 static func give_perk(p: Node, slot: int, in_game: bool) -> void:
 	var b := buddy_of(slot) if fair(in_game) else -1
-	var ranks := {"": 0, "pull": 0, "swim": 0, "sniff": 0}
+	var ranks := _ranks(Session.owned_of(slot)) if b >= 0 else _ranks({})
 	p.set(&"pet_perk", perk_kind(b) if b >= 0 else "")
+	for k in POWERS:
+		p.set("pet_" + k, int(ranks[k]))
+
+
+## {power: its rank} for the collection `o`: its buddy's, and the ones it lends (0: not on).
+static func _ranks(o: Dictionary) -> Dictionary:
+	var ranks := {"pull": 0, "swim": 0, "sniff": 0, "lucky": 0, "wise": 0, "brave": 0}
+	var b := _buddy(o)
 	if b >= 0:
-		ranks[perk_kind(b)] = stage_of(slot, b) + 1
-		var two := helper_of(slot)
-		if two >= 0:
-			ranks[perk_kind(two)] = stage_of(slot, two) + 1
-	p.set(&"pet_pull", ranks.pull)
-	p.set(&"pet_swim", ranks.swim)
-	p.set(&"pet_sniff", ranks.sniff)
+		ranks[perk_kind(b)] = _stage(o, b) + 1
+		for v in _helpers(o):
+			ranks[perk_kind(v)] = _stage(o, v) + 1
+	return ranks
 
 
-## The pet whose perk a golden or rainbow buddy lends as well: the next in the line with another kind (-1: none).
+static func ranks_of(slot: int) -> Dictionary:
+	return _ranks(Session.owned_of(slot))
+
+
+static func _stage(o: Dictionary, v: int) -> int:
+	return stage_at(level_at(_quarters(o, v)))
+
+
+## The pets whose powers the buddy lends as well (LENDS): the next in the line with each other one.
+static func helpers_of(slot: int) -> Array[int]:
+	return _helpers(Session.owned_of(slot))
+
+
+static func _helpers(o: Dictionary) -> Array[int]:
+	var out: Array[int] = []
+	var b := _buddy(o)
+	if b < 0:
+		return out
+	var n := LENDS[_stage(o, b)]
+	var got := {perk_kind(b): true}
+	for v: Variant in o.get("pets_on", []):
+		if out.size() >= n:
+			break
+		if not got.has(perk_kind(int(v))):
+			got[perk_kind(int(v))] = true
+			out.append(int(v))
+	return out
+
+
+## The first of them (-1: none).
 static func helper_of(slot: int) -> int:
-	var b := buddy_of(slot)
-	if b < 0 or stage_of(slot, b) < Stage.GOLDEN:
-		return -1
-	for v: Variant in Session.owned_of(slot).get("pets_on", []):
-		if perk_kind(int(v)) != perk_kind(b):
-			return int(v)
+	var h := helpers_of(slot)
+	return h[0] if not h.is_empty() else -1
+
+
+## The pet in `slot`'s line whose nose is on: its buddy or a helper (-1: none sniffs).
+static func sniffer_of(slot: int) -> int:
+	for v: int in [buddy_of(slot)] + helpers_of(slot):
+		if v >= 0 and perk_kind(v) == "sniff":
+			return v
 	return -1
+
+
+## How many of `slot`'s pets are at each stage (Stage's order).
+static func stage_counts(slot: int) -> Array[int]:
+	var out: Array[int] = []
+	out.resize(STAGE_FROM.size())
+	for v: Variant in Session.pets_of(slot):
+		out[stage_of(slot, int(v))] += 1
+	return out
 
 
 ## [pets met, golden ones, rainbow ones] in `slot`'s collection (the Pets tab).
@@ -278,6 +426,26 @@ static func swim_mult(rank: int) -> float:
 
 static func sniff_reach(rank: int) -> float:
 	return SNIFF + SNIFF_EACH * rank
+
+
+static func lucky_every(rank: int) -> int:
+	return maxi(LUCKY - rank, 2)
+
+
+## `n` coins just picked up by `p` (Player or MapPlayer): how many more its Lucky Charm brings. Simulation: counted on
+## the player, the same on every machine.
+static func lucky(p: Node, n: int) -> int:
+	var rank := int(p.get(&"pet_lucky"))
+	if rank <= 0 or n <= 0:
+		return 0
+	var every := lucky_every(rank)
+	var c := int(p.get(&"luck_n")) + n
+	p.set(&"luck_n", c % every)
+	return c / every
+
+
+static func brave_mult(rank: int) -> float:
+	return 1.0 + BRAVE_EACH * rank
 
 
 # --- showing it ----------------------------------------------------------------
@@ -303,8 +471,9 @@ static func say(hud: Hud, line: Node) -> void:
 
 
 static func _stage_words(stage: int) -> String:
-	return ["", "Bigger, and it learned a trick", "All grown, with a second trick", "Its coat turned to gold: it lends you a second perk",
-		"All the colours of the rainbow"][stage]
+	return ["", "Bigger, and it learned a trick", "All grown, with a second trick", "Its coat turned to gold: it lends you a second power",
+		"All the colours of the rainbow", "Clear as crystal, with a brand new trick", "The night sky in its coat: a third power to lend",
+		"A halo and wings of its own: everything it can be"][stage]
 
 
 ## Nothing left to show from before (a round starts).
@@ -379,45 +548,73 @@ static func keep_grown(was: Dictionary, now: Dictionary) -> void:
 
 # --- how it looks --------------------------------------------------------------
 
-## A 2D pet's coat, golden or rainbow (null: its own). Only its body turns: its flowers, scarf, horns and cheeks keep
+## A 2D pet's coat, from golden on (null: its own). Only its body turns: its flowers, scarf, horns and cheeks keep
 ## their own colours (brighter for it), so a golden Daisy is still Daisy. Smooth: its own light and dark kept, so its face
 ## and lines read. (`body`: its body's colour; the parts of the picture near that colour, in light or in shade, are body.)
 const COAT := """
 shader_type canvas_item;
-uniform float rainbow = 0.0;
+uniform float kind = 0.0;  // 0 gold, 1 rainbow, 2 crystal, 3 starry, 4 heavenly
 uniform vec3 body = vec3(-1.0);
 varying vec2 at;
 void vertex() { at = VERTEX; }
 vec3 hue(float h) { return clamp(abs(fract(h + vec3(0.0, 0.6667, 0.3333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0); }
+float rnd(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void fragment() {
 	vec4 c = COLOR;
 	float l = dot(c.rgb, vec3(0.3, 0.59, 0.11));
 	float is_body = body.r < 0.0 ? 1.0 : 1.0 - smoothstep(0.17, 0.27, distance(normalize(c.rgb + 0.02), normalize(body + 0.02)));
-	vec3 gold = mix(mix(vec3(0.42, 0.2, 0.03), vec3(1.0, 0.72, 0.12), smoothstep(0.08, 0.6, l)), vec3(1.0, 0.95, 0.62), smoothstep(0.62, 1.0, l));
-	vec3 bow = mix(vec3(0.98), hue(at.x * 0.012 + at.y * 0.018 - TIME * 0.2), 0.62) * (0.3 + 0.82 * l);
 	float shine = smoothstep(0.9, 1.0, sin((at.x + at.y) * 0.05 - TIME * 2.4)) * 0.34;
-	vec3 coat = mix(gold, bow, rainbow);
+	float much = 0.9;
+	vec3 coat;
+	if (kind < 0.5) {
+		coat = mix(mix(vec3(0.42, 0.2, 0.03), vec3(1.0, 0.72, 0.12), smoothstep(0.08, 0.6, l)), vec3(1.0, 0.95, 0.62), smoothstep(0.62, 1.0, l));
+		much = 0.92;
+	} else if (kind < 1.5) {
+		coat = mix(vec3(0.98), hue(at.x * 0.012 + at.y * 0.018 - TIME * 0.2), 0.62) * (0.3 + 0.82 * l);
+		much = 0.86;
+	} else if (kind < 2.5) {  // (cut like a gem: slanting facets, each its own light, a glint running over them)
+		vec2 f = vec2(at.x + at.y * 0.6, at.y - at.x * 0.5) / 11.0;
+		float facet = rnd(floor(f) + step(1.0, fract(f.x) + fract(f.y)) * 17.0);
+		coat = mix(mix(vec3(0.12, 0.34, 0.66), vec3(0.42, 0.82, 1.0), smoothstep(0.05, 0.6, l)), vec3(0.95, 1.0, 1.0), smoothstep(0.55, 1.0, l)) * (0.82 + 0.34 * facet);
+		shine += smoothstep(0.86, 1.0, sin(TIME * 1.7 + facet * 30.0)) * 0.3;
+	} else if (kind < 3.5) {  // (a night sky: violet clouds of light, little stars that twinkle)
+		float cloud = 0.5 + 0.5 * sin(at.x * 0.06 + sin(at.y * 0.05 + TIME * 0.4) * 2.0);
+		coat = mix(vec3(0.2, 0.16, 0.52), vec3(0.62, 0.3, 0.78), cloud) * (0.4 + 0.95 * l);
+		vec2 g = at / 7.0;
+		float r = rnd(floor(g));
+		float star = step(0.8, r) * smoothstep(0.42, 0.08, length(fract(g) - 0.5)) * (0.55 + 0.45 * sin(TIME * 3.0 + r * 60.0));
+		coat += star * vec3(1.0, 0.95, 0.72) * is_body;
+		shine = 0.0;
+	} else {  // (pearl white, warm gold light moving through it)
+		float warm = 0.5 + 0.5 * sin(at.y * 0.05 - at.x * 0.03 - TIME * 1.1);
+		coat = mix(vec3(0.72, 0.58, 0.5), mix(vec3(1.0, 0.99, 0.96), vec3(1.0, 0.9, 0.62), warm * 0.7), smoothstep(0.05, 0.7, l));
+	}
 	vec3 own = clamp(mix(vec3(l), c.rgb, 1.25) * 1.06, 0.0, 1.0);
-	c.rgb = mix(c.rgb, mix(own, coat, is_body * mix(0.92, 0.86, rainbow)) + shine, smoothstep(0.05, 0.2, l));
+	c.rgb = mix(c.rgb, mix(own, coat, is_body * much) + shine, smoothstep(0.05, 0.2, l));
 	COLOR = c;
 }
 """
-static var _coats := {}  # Vector2i(golden 0 / rainbow 1, pet) -> its material
+static var _coats := {}  # Vector2i(which coat: COAT's kind, pet) -> its material
 static var _coat_shader: Shader
+
+
+## Which coat a pet has at `stage` (COAT's kind; BossModel's as well): -1 its own.
+static func coat_kind(stage: int) -> int:
+	return stage - Stage.GOLDEN if stage >= Stage.GOLDEN else -1
 
 
 ## Pet `v`'s coat at `stage` (-1: any picture, all of it).
 static func coat(stage: int, v := -1) -> ShaderMaterial:
 	if stage < Stage.GOLDEN:
 		return null
-	var key := Vector2i(1 if stage >= Stage.RAINBOW else 0, v)
+	var key := Vector2i(coat_kind(stage), v)
 	if not _coats.has(key):
 		if _coat_shader == null:
 			_coat_shader = Shader.new()
 			_coat_shader.code = COAT
 		var m := ShaderMaterial.new()
 		m.shader = _coat_shader
-		m.set_shader_parameter(&"rainbow", float(key.x))
+		m.set_shader_parameter(&"kind", float(key.x))
 		if v >= 0 and v < PropModels.PETS.size():
 			var b := Color(str(PropModels.PETS[v][0]))
 			m.set_shader_parameter(&"body", Vector3(b.r, b.g, b.b))
@@ -455,14 +652,29 @@ static func rainbow_ramp() -> Gradient:
 	return g
 
 
+## Each later stage's sparkles (null: plain gold's).
+static func sparkle_ramp(stage: int) -> Gradient:
+	match stage:
+		Stage.RAINBOW:
+			return rainbow_ramp()
+		Stage.CRYSTAL:
+			return steps_of([Color("#ffffff"), Color("#a8f0ff"), Color("#6ad0ff"), Color("#c8e0ff")])
+		Stage.STARRY:
+			return steps_of([Color("#fff0a0"), Color("#c8a0ff"), Color("#8ab0ff"), Color("#ffb0e8")])
+		Stage.HEAVENLY:
+			return steps_of([Color("#ffffff"), Color("#ffe9a0"), Color("#fff6dc"), Color("#ffd870")])
+	return null
+
+
 ## Each stage's own colour: the Pets tab's words, bar and boxes.
-const STAGE_COLOURS: Array[Color] = [Color("#9ad8ff"), Color("#8ae88a"), Color("#c8a0ff"), Color("#ffd23a"), Color("#ff8ad0")]
+const STAGE_COLOURS: Array[Color] = [Color("#9ad8ff"), Color("#8ae88a"), Color("#c8a0ff"), Color("#ffd23a"), Color("#ff8ad0"),
+	Color("#7ae8ff"), Color("#a094ff"), Color("#fff2b8")]
 
 
 ## The colours of a pet's paper bits: its body's and its cheeks', with gold in once it's golden and every colour as a rainbow.
 static func colours(v: int, stage: int) -> PackedColorArray:
 	if stage >= Stage.RAINBOW:
-		return rainbow_ramp().colors
+		return sparkle_ramp(stage).colors
 	var row: Array = PropModels.PETS[clampi(v, 0, PropModels.PETS.size() - 1)]
 	var out: PackedColorArray = [Color(str(row[0])), Color(str(row[1])), Color.WHITE]
 	if stage >= Stage.GOLDEN:
@@ -492,21 +704,27 @@ static func fade_ramp() -> Gradient:
 ## The next stage and how many levels off it is: "Golden in 6 levels" ("" for one all grown up).
 static func next_words(level: int) -> String:
 	var s := stage_at(level)
-	if s >= Stage.RAINBOW:
+	if s >= STAGE_FROM.size() - 1:
 		return ""
 	var left := STAGE_FROM[s + 1] - level
 	return "%s in %d level%s" % [STAGE_NAMES[s + 1], left, "" if left == 1 else "s"]
 
 
 ## A trick, `u` (0-1) of the way through: [how high (0-1), how far round it's spun, how far it's tumbled] in radians.
-## Kids twirl; grown pets somersault as well.
+## Kids twirl; grown pets somersault as well; crystal ones bounce three times, higher each time, with a twist; heavenly
+## ones rise up, turning slowly, and drift back down.
 static func trick(which: int, u: float) -> Vector3:
 	var ease_u := u * u * (3.0 - 2.0 * u)
 	var up := 4.0 * u * (1.0 - u)
+	match which:
+		2:
+			return Vector3(absf(sin(u * PI * 3.0)) * (0.6 + u * 1.2), TAU * floorf(u * 3.0) / 3.0 + TAU / 3.0 * ease_u, 0.0)
+		3:
+			return Vector3(2.6 * sin(ease_u * PI), TAU * 3.0 * ease_u, 0.0)
 	return Vector3(up, TAU * 2.0 * ease_u, 0.0) if which == 0 else Vector3(up * 1.5, 0.0, TAU * ease_u)
 
 
-const TRICK_TIME := 0.8
+const TRICK_TIMES: Array[float] = [0.8, 0.8, 1.3, 2.2]
 const CUDDLE_AFTER := 0.7   # seconds crouched still by a pet before it's cuddled...
 const CUDDLE_EACH := 0.9    # ...and between one heart and the next
 

@@ -24,7 +24,7 @@ func _ready() -> void:
 		Session.settings.merge(Session.PHONE_DEFAULTS, true)
 	var which := int(str(JavaScriptBridge.eval("(new URLSearchParams(location.search)).get('set') || '0'", true)))
 	var stops: Array[String] = []
-	for m in ["world_1", "world_2", "world_3", "dragon_roost", "wild_west", "pirate_cove", "sunscorch_desert", "planet_zorb"]:
+	for m in ["world_1", "world_2", "world_3", "dragon_roost", "wild_west", "pirate_cove", "sunscorch_desert", "planet_zorb", "pet_sanctuary"]:
 		stops.append("res://maps/%s.json" % m)
 	for dir in ["res://levels", "res://levels/minigames"]:
 		for f in DirAccess.get_files_at(dir):
@@ -48,9 +48,10 @@ func _stop(path: String, i: int) -> void:
 	Session.roster.clear()
 	for k in 2 if i % 8 < 4 and not path.contains("/maps/") else 1:  # (half of them in splitscreen: its windows are drawn a little differently)
 		Session.roster.append({slot = k, device = 100 + k, color = k * 2, hat = k + 1})
-	# (a golden and a rainbow pet along: PetGrowth.coat)
-	Session.owned[0] = {"hats": [], "trails": [], "trail": "", "pets": [22, 24], "pets_on": [22, 24], "pet_xp": {22: 999999, 24: PetGrowth._table()[34]}}
-	Session.parade[0] = [22, 24]
+	# (a pet in each of the coats along: PetGrowth.coat, PetAura)
+	Session.owned[0] = {"hats": [], "trails": [], "trail": "", "pets": [22, 24, 25, 26, 27], "pets_on": [22, 24, 25, 26, 27],
+		"pet_xp": {22: 999999, 24: PetGrowth._table()[34], 25: PetGrowth._table()[49], 26: PetGrowth._table()[64], 27: PetGrowth._table()[79]}}
+	Session.parade[0] = [22, 24, 25, 26, 27]
 	var map := path.contains("/maps/")
 	Session.play_path = "" if map else path
 	if map:

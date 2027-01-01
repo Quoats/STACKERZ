@@ -677,7 +677,7 @@ uniform float glow = 0.0;
 uniform int pattern = 0;
 uniform float cell = 10.0;
 uniform float amount = 0.5;
-uniform float rainbow = 0.0;  // (a pet all grown up: every colour in turn, moving slowly through it; PetGrowth)
+uniform float coat = 0.0;  // (a grown-up pet: 1 every colour in turn, moving slowly through it; 2 crystal; 3 a starry sky; 4 heavenly. PetGrowth.coat_kind)
 varying vec3 v_pos;
 uniform float far_fade = 0.0;   // (a model that turns into its billboard far off: it dissolves away over the
 uniform float fade_band = 2.0;  //  last fade_band before far_fade, its sprite fading in as it goes; 0: never)
@@ -771,7 +771,20 @@ void fragment() {
 		}
 		base = mix(base, accent, clamp(k * amount, 0.0, 1.0));
 		base = mix(base, accent * 0.85, (1.0 - smoothstep(-0.75, 0.35, up)) * 0.4);
-		if (rainbow > 0.5) {
+		if (coat > 3.5) {  // (pearl white, warm gold light moving through it)
+			float warm = 0.5 + 0.5 * sin(v_pos.y * 0.55 + v_pos.x * 0.2 - TIME * 1.1);
+			base = mix(vec3(1.0, 0.985, 0.95), vec3(1.0, 0.87, 0.56), warm * 0.55) * (0.74 + 0.28 * dot(base, vec3(0.3, 0.59, 0.11)));
+		} else if (coat > 2.5) {  // (the night sky: violet clouds of light, little stars that twinkle)
+			vec3 g = v_pos / 1.7;
+			float r = hash3(floor(g));
+			float star = step(0.84, r) * smoothstep(0.46, 0.12, length(fract(g) - 0.5)) * (0.55 + 0.45 * sin(TIME * 3.0 + r * 60.0));
+			base = mix(vec3(0.17, 0.14, 0.5), vec3(0.64, 0.3, 0.8), vnoise(v_pos * 0.22 + vec3(0.0, TIME * 0.12, 0.0))) * (0.66 + 0.5 * dot(base, vec3(0.3, 0.59, 0.11)));
+			base += star * vec3(1.0, 0.94, 0.7);
+		} else if (coat > 1.5) {  // (cut like a gem: facets, each its own light, glinting in turn)
+			float facet = floor(vnoise(v_pos * 0.34 + n * 1.3) * 6.0) / 6.0;
+			base = mix(vec3(0.3, 0.68, 0.96), vec3(0.93, 1.0, 1.0), facet) * (0.62 + 0.5 * dot(base, vec3(0.3, 0.59, 0.11)));
+			base += smoothstep(0.88, 1.0, sin(TIME * 1.7 + facet * 29.0 + v_pos.y * 0.25)) * 0.28;
+		} else if (coat > 0.5) {
 			vec3 hue = clamp(abs(fract(v_pos.y * 0.09 + v_pos.x * 0.03 - TIME * 0.12 + vec3(0.0, 0.6667, 0.3333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
 			base = mix(base, mix(vec3(1.0), hue, 0.62) * (0.45 + 0.6 * dot(base, vec3(0.3, 0.59, 0.11))), 0.9);
 		}
@@ -1261,7 +1274,7 @@ static func material(c: Color, metal: bool, glow: bool, tone: Tone, look := {}) 
 	var acc: Color = look.get("accent", c.lerp(SHADOW_TONE, 0.5).darkened(0.15))
 	var ink := float(look.get("ink", 1.0))
 	var key := [c.to_rgba32(), metal, glow, tone, acc.to_rgba32(), int(look.get("pattern", 0)), float(look.get("cell", 8.0)),
-		float(look.get("amount", 0.55)), ink, bool(look.get("fade", false)), bool(look.get("rainbow", false))]
+		float(look.get("amount", 0.55)), ink, bool(look.get("fade", false)), int(look.get("coat", 0))]
 	if _materials.has(key):
 		return _materials[key]
 	if _fill == null:
@@ -1283,8 +1296,8 @@ static func material(c: Color, metal: bool, glow: bool, tone: Tone, look := {}) 
 	m.set_shader_parameter(&"amount", float(look.get("amount", 0.55)))
 	m.set_shader_parameter(&"metal", 1.0 if metal and tone == Tone.NORMAL else 0.0)
 	m.set_shader_parameter(&"glow", 1.0 if glow else 0.0)
-	if look.get("rainbow", false):
-		m.set_shader_parameter(&"rainbow", 1.0)
+	if look.has("coat"):
+		m.set_shader_parameter(&"coat", float(look.coat))
 	var inner := _hull_material(INNER_INK, ink)
 	var outer := _hull_material(OUTER_INK, ink)
 	outer.set_shader_parameter(&"bottom", OUTER_BOTTOM)
@@ -1358,9 +1371,10 @@ func fade_with_distance() -> void:
 	_repaint()
 
 
-## A grown-up pet's coat (PetGrowth.Stage): its body in gold, or a rainbow moving through it; the things it wears keep
-## their own colours, livelier (PetGrowth.coated).
+## A grown-up pet's coat (PetGrowth.Stage): its body in gold, a rainbow moving through it, crystal, a starry sky, or
+## heavenly white; the things it wears keep their own colours, livelier (PetGrowth.coated). And what goes round it: PetAura.
 var _coat := 0
+var _aura: Node3D
 
 
 func set_coat(stage: int) -> void:
@@ -1368,6 +1382,11 @@ func set_coat(stage: int) -> void:
 		return
 	_coat = stage
 	_repaint()
+	if _aura != null:
+		_aura.queue_free()
+	_aura = PetAura.solid(stage)
+	if _aura != null:
+		_root.add_child(_aura)
 
 
 ## Turned right round where it stands (`spin`), and head over heels round its middle (`tumble`), after this frame's pose.
@@ -1413,7 +1432,7 @@ func _repaint() -> void:
 		if _coat >= PetGrowth.Stage.GOLDEN and not entry[3] and PetGrowth.coated(c, type):
 			look = look.duplicate()
 			if _coat >= PetGrowth.Stage.RAINBOW:
-				look.rainbow = true
+				look.coat = PetGrowth.coat_kind(_coat)
 			else:  # (its own patterns, in a darker gold)
 				c = PetGrowth.gold(c)
 				look.accent = PetGrowth.gold(look.accent).lerp(Color("#a8580e"), 0.6)

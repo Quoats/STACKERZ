@@ -91,6 +91,8 @@ var _blocks: Array[Dictionary] = []   # {node, key, used, base_y, bump}
 var _chests: Array[Dictionary] = []   # MapBuilder.chest's
 const CHEST_GRAB_BUFFER := 8           # ticks a GRAB press keeps opening a chest you then reach
 var _grab_buf: Dictionary = {}         # slot -> ticks left
+var sanctuary: PetSanctuary = null  # everyone's pets at home (the Pet Sanctuary only)
+var digs: PetDigs = null   # the island's buried treasure (a pet with a good nose finds it)
 var _perks_due := true  # the buddies' perks to be given out again (PetGrowth.give_perk)
 var _coins: Array[Dictionary] = []    # {node, key, kind, power}
 var grounds: MapGrounds  # the course grounds: crumble slabs, bounce pads, conveyors, molten lava
@@ -574,6 +576,10 @@ func _build_world() -> void:
 	things.add_from(made.things)
 	HitchLog.mark("  world: things")
 	visitors = MapVisitors.new(self, map, Session.island_of_map(map.path, map.name) if game == null and not in_section() and not Session.map_test else -1)
+	if PetSanctuary.is_sanctuary(str(map.path)) and not in_section() and not Session.map_test:
+		sanctuary = PetSanctuary.new(self, map)
+	if visitors.island >= 0:
+		digs = PetDigs.on_island(self, visitors, str(map.path))
 	arenas = MapArenas.new(self, map, made.get("arenas", []), enemies)
 	props = MapProps.new(self)
 	add_child(props)
@@ -1075,6 +1081,8 @@ func _process(delta: float) -> void:
 		ArrivalMovie.step(_opening_wait or _opening_t > 0.35 or Loading.busy(), get_node_or_null("ShaderTail") == null)
 	if visitors != null and _opening_t <= 0.0 and not _opening_wait and not Loading.busy():
 		visitors.present(delta)
+		if sanctuary != null:
+			sanctuary.present(delta)
 	if not _isles_warm and _opening_t <= 0.0 and not _leaving:
 		if not Session.phone_web():
 			_isles_warm = MapScreen.warm(ISLES_WARM_USEC)
@@ -1683,7 +1691,7 @@ func state_values() -> PackedFloat64Array:
 			p.wall_t, p.wall_lock, p.kicked_away.x, p.kicked_away.z, p.spin_age, p.roll_jump_t, p.pound_land_t,
 			int(p.pound_run), int(p.pound_jump_armed), p.bonk_t, int(p.spin_hold), int(p.stun_on_land), p.invuln,
 			p.last_safe.x, p.last_safe.y, p.last_safe.z, int(p.splashed), int(p.in_water), int(p.surfaced),
-			int(p.dashed), p.dash_t, p.dash_dir.x, p.dash_dir.z, p.jet_fuel, p.held_item, p.lift_t, p.catch_t]))
+			int(p.dashed), p.dash_t, p.dash_dir.x, p.dash_dir.z, p.jet_fuel, p.held_item, p.lift_t, p.catch_t, p.luck_n]))
 	v.append_array(enemies.state_values())
 	if faith != null:
 		v.append_array(faith.state_values())
@@ -1692,6 +1700,10 @@ func state_values() -> PackedFloat64Array:
 		v.append_array(carry.state_values())
 	v.append_array(things.state_values())
 	v.append_array(visitors.state_values())
+	if digs != null:
+		v.append_array(digs.state_values())
+	if sanctuary != null:
+		v.append_array(sanctuary.state_values())
 	if grounds != null:
 		v.append_array(grounds.state_values())
 	return v
@@ -1802,6 +1814,8 @@ func _tick(dt: float) -> void:
 			_open_menu(MapMenus.Inventory.new(self, p.slot))
 			return
 
+	if sanctuary != null:
+		sanctuary.tick(dt)  # (Grab by a pet says hello)
 	visitors.tick(dt)  # (first: Grab at the travelling shop's cart is its own)
 	var grab_used := {}
 	for p in players:
@@ -1922,6 +1936,8 @@ func _tick(dt: float) -> void:
 	if World.laps_on:
 		World._lap("carry")
 	things.tick(dt)
+	if digs != null:
+		digs.tick(dt)
 	if World.laps_on:
 		World._lap("things")
 	if mounts != null:
@@ -1994,6 +2010,10 @@ func _activate(n: Dictionary, p: MapPlayer) -> void:
 			var kind := str(n.get("kind", "items"))
 			if kind == "shop":
 				_own.open(MapMenus.Shop.new(self, p.slot))  # (theirs alone: the island carries on)
+				return
+			if kind == "petbox":
+				if sanctuary != null:
+					sanctuary.open_box(p.slot)
 				return
 			if _own.is_open(p.slot):
 				return
@@ -2191,7 +2211,7 @@ func hurt_player(p: MapPlayer, from: Vector3) -> void:
 		faith.harmed(p)  # (thrown here by a friend: their sin)
 		if faith.on_hurt(p):
 			return  # (the sanctuary, or the Breastplate of Righteousness)
-	p.invuln = HURT_INVULN
+	p.invuln = HURT_INVULN * PetGrowth.brave_mult(p.pet_brave)
 	SoulLight.hurt(p.slot)  # (darker round them a moment)
 	if p.mount != "" and mounts != null:  # the mount takes the hit and runs off (as in a level)
 		mounts.dismount(p, true, from)
@@ -2680,8 +2700,12 @@ func _blocks_and_coins(dt: float) -> void:
 					Sfx.play(&"coin", sp.position)  # (Coin Rush: a point; paid out at the end)
 				else:
 					var look := str(c.get("look", "coin"))
-					Session.add_coins(p.slot, CoinKinds.value(look))  # (a red coin: five)
-					Achievements.add("coins", CoinKinds.value(look))
+					var got := CoinKinds.value(look)  # (a red coin: five)
+					var extra := PetGrowth.lucky(p, got)
+					Session.add_coins(p.slot, got + extra)
+					Achievements.add("coins", got + extra)
+					if extra > 0:
+						Vfx.spawn("sparkle_pop", sp.position + Vector3(0, 0.5, 0), -1, {scale = 0.9})
 					Session.save_economy_soon()
 					Sfx.play(&"coin", sp.position, CoinKinds.pitch(look))
 					if look == CoinKinds.RED:
@@ -2754,7 +2778,7 @@ func _arrival_banner() -> Array:
 	var w := Session.world_number_of_map(str(map.path))
 	var areas: Variant = map.extra.get("areas")
 	var town := str((areas as Array)[0][0]) if areas is Array and not (areas as Array).is_empty() else ""
-	return [map.name if town == "" else "%s  -  %s" % [map.name, town], "World %d" % w if w > 0 else ""]
+	return [map.name if town == "" else "%s  -  %s" % [map.name, town], "World %d" % w if w > 0 else ("Home of every pet you've met" if sanctuary != null else "")]
 
 
 ## A phone's own opening shot (under the film, or without one): from a little way off, gliding in behind everyone.
@@ -2772,12 +2796,12 @@ func map_travel(to: String) -> void:
 	if to == str(map.path) or not MapScreen.LAYOUT.has(to) or _beam != Beam.NONE or _leaving or in_section():
 		return
 	var w := Session.world_number_of_map(to) - 1
-	if w < 0 or not open_worlds().has(w):
+	if to != MapScreen.SANCTUARY and (w < 0 or not open_worlds().has(w)):
 		return
 	_beam_world = to
 	ArrivalMovie.fetch(to)
 	Achievements.add("travels")
-	hud.flash("Off to %s!" % str(Session.WORLDS[w].name), 1.4, null, Color.GOLD)
+	hud.flash("Off to %s!" % (str(Session.WORLDS[w].name) if w >= 0 else "the " + PetSanctuary.NAME), 1.4, null, Color.GOLD)
 	_beam = Beam.UP
 	_beam_t = 0.0
 	for p in players:
@@ -3536,7 +3560,7 @@ func _build_hud() -> void:
 		sprout_kinds = cages.kinds
 		_sprout_label = sp
 		sp.text = "%d/%d" % [island_sprouts_found(), _island_cages.size()]
-		sprouts_on = true
+		sprouts_on = sanctuary == null or _island_cages.size() > 0
 	if _greens_total > 0 or sprouts_on:
 		var under_plate := Hud._plate()
 		under_plate.name = "GreenCoins"
@@ -3562,6 +3586,7 @@ func _build_hud() -> void:
 			_green_label = UiKit.text(28)
 			_green_label.text = "%d/%d" % [green_found(), greens_needed()]
 			under_row.add_child(_green_label)
+	var first_seed := tally.get_child_count()
 	tally.add_child(_divider())
 	var w := Session.island_of_map(map.path, map.name) if map != null else -1
 	if in_section():  # (a level's 3D section: its level's island)
@@ -3580,6 +3605,9 @@ func _build_hud() -> void:
 	_seed_icon.set_meta(&"key", seed_key)
 	HudArt.smooth(_seed_icon)
 	tally.add_child(_seed_icon)
+	if sanctuary != null:  # (no seeds here, nor a shop to spend them in)
+		for i in range(first_seed, tally.get_child_count()):
+			(tally.get_child(i) as Control).visible = false
 	if level_w != null:  # a level's 3D part: its crowns, seeds and sprouts, as the level's own screen counts them
 		_seed_label = null
 		_level_tally = func() -> void:
@@ -3630,7 +3658,7 @@ func _build_hud() -> void:
 	travel_row.add_child(_travel_ring)
 	travel_panel.visible = not in_section()  # (no fast travel out of a level's 3D part)
 	var travel_title := UiKit.text(16, Color(0.88, 0.92, 1.0))
-	travel_title.text = "P1 Hold: world" if Session.world_number_of_map(map.path) > 0 and not Session.map_test else "P1 Hold: fast travel"
+	travel_title.text = "P1 Hold: world" if (Session.world_number_of_map(map.path) > 0 or sanctuary != null) and not Session.map_test else "P1 Hold: fast travel"
 	travel_row.add_child(travel_title)
 	_add_player_one_bind(travel_row, "prev", true)
 	_add_player_one_bind(travel_row, "next", true)
@@ -4378,6 +4406,9 @@ static func open_worlds() -> Array[int]:
 ## one of the campaign's): from spot to spot on it instead, as fast travel always did.
 func _fast_travel_world(player: MapPlayer, direction: int) -> void:
 	var w := Session.world_number_of_map(map.path) - 1
+	if sanctuary != null:  # (from the pets' island: back to World 1, or on to the furthest you've got)
+		map_travel("res://maps/world_1.json" if direction < 0 else str(MapScreen.LAYOUT.keys()[open_worlds()[-1]]))
+		return
 	if w < 0 or Session.map_test:
 		_fast_travel(player, direction)
 		return

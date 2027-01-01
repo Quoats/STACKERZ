@@ -619,7 +619,7 @@ class Inventory extends MapMenu:
 				return  # (the line's full: it said so)
 		PetGrowth.set_buddy(slot, v)
 		map.on_cosmetics_changed(slot)
-		MapMenus._toast(map, "%s is your buddy: it %s" % [pet_name(v), PetGrowth.perk_words(v)], slot, false)
+		MapMenus._toast(map, "%s is your buddy: it %s (%s)" % [pet_name(v), PetGrowth.perk_words(v), PetGrowth.POWER_NAMES[PetGrowth.perk_kind(v)]], slot, false)
 		MapMenus.sfx(&"ui_confirm")
 
 	## A pet: bring it along, or send it home.

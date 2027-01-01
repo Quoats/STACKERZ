@@ -54,7 +54,7 @@ func _init(text := "") -> void:
 	_label.add_theme_font_size_override("font_size", FONT_SIZE)
 	_label.add_theme_color_override("font_color", INK)
 	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP  # (its box fits its words: new ones never sit low in the old one's)
 	_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_vp.add_child(_label)
 	_tail = Polygon2D.new()

@@ -254,6 +254,8 @@ func _stages() -> Array[Dictionary]:
 		var map := Session.map_for_level(first)
 		out.append({"name": "map " + map.get_file().get_basename(),
 			"info": {"scene": "map", "level_index": first, "map": map, "map_return": {}, "map_arrive": ""}})
+	# (the pets' island, its pets pottering about and the menus Grab opens by them)
+	out.append({"name": "map pet_sanctuary", "info": {"scene": "map", "level_index": 0, "map": MapScreen.SANCTUARY, "map_return": {}, "map_arrive": ""}})
 	# The 3D levels (each starts in its 3D section; the boss ones end in an arena fight), and World 1-1 from
 	# beside its ring portal: in with Up, round its 3D section, out by its exit portal (_read_section)
 	for f in DirAccess.get_files_at("res://levels"):

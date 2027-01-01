@@ -70,6 +70,7 @@ var on_leave := Callable()
 var level: Level
 var level_key := ""               # save-file key ("" when playtesting from the editor)
 var from_editor := false
+var digs: PetDigs = null           # its buried treasure (a pet with a good nose finds it)
 var players: Array[Player] = []
 var entities: Array[Entity] = []
 var camera: StageCamera
@@ -328,6 +329,7 @@ func _ready() -> void:
 	_actors.move_child(followers, 0)
 	if not from_editor and level.minigame.is_empty():
 		followers.bring_parade()
+		digs = PetDigs.in_level(self, level_key)
 
 	camera = StageCamera.new()
 	camera.bounds = level.main_rect
@@ -1262,6 +1264,8 @@ func _tick(dt: float) -> void:
 			p.pending_1up -= 1
 			if lives_on:
 				one_up(p, p.position + Vector2(0, -80))
+	if digs != null and state == State.PLAYING:
+		digs.tick(dt)
 	_update_goal(dt)
 	_update_deaths(dt)
 	_update_twins(dt)
@@ -2435,6 +2439,11 @@ func on_player_down(p: Player) -> void:
 
 ## `kind`: the coin's look (CoinKinds): a red one dings higher with a bigger sparkle.
 func add_coins(n: int, at: Vector2, by: Player = null, kind := "coin") -> void:
+	var extra := PetGrowth.lucky(by, n) if by != null else 0
+	if extra > 0:
+		n += extra
+		Vfx.spawn("sparkle_pop", at + Vector2(0, -24), -1, {scale = 0.9})
+		Sfx.play(&"coin", at, 1.5)
 	if by != null and not from_editor:
 		Session.add_coins(by.slot, n)  # into whoever grabbed it's own wallet
 	Achievements.add("coins", n)
@@ -4135,6 +4144,8 @@ func state_values() -> PackedFloat64Array:
 		v.append_array(PackedFloat64Array([peer, c.position.x, c.position.y, c.zoom.x]))
 	if _own != null:
 		v.append_array(_own.state())  # (who has their own full inventory open, online)
+	if digs != null:
+		v.append_array(digs.state_values())
 	for s in pvp_kos:
 		v.append_array(PackedFloat64Array([s, pvp_kos[s]]))
 	if minigame != null:
@@ -4149,7 +4160,7 @@ func state_values() -> PackedFloat64Array:
 			p.power_cd, p.dash_t, int(p.dashed), p.last_ground.x, p.last_ground.y, p.paddle_t,
 			p.knock_t, p.last_hit_by, p.last_hit_t, p.wall_dir, p.wall_side, p.wall_t, p.wall_lock, p.kicked_side, p.jet_fuel, int(p.jet_on),
 			p.roll_jump_t, p.pound_land_t, int(p.pound_run), int(p.pound_jump_armed), p.bonk_t, p.spin_age, int(p.spin_hold), int(p.stun_on_land),
-			p.stack_sync, p.sync_wait[0] + p.sync_wait[2] * 16 + int(p.sync_roll) * 256]))
+			p.stack_sync, p.sync_wait[0] + p.sync_wait[2] * 16 + int(p.sync_roll) * 256, p.luck_n]))
 	for e in entities:
 		e.snapshot(v)
 	for t in twins:

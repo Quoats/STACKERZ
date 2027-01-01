@@ -798,7 +798,7 @@ func _hill_tools(ed) -> void:
 
 ## The shipped maps survive a load / save round trip and pass the checker.
 func _shipped_maps() -> void:
-	for p in ["res://maps/world_1.json", "res://maps/world_2.json", "res://maps/world_3.json"]:
+	for p in ["res://maps/world_1.json", "res://maps/world_2.json", "res://maps/world_3.json", MapScreen.SANCTUARY]:
 		var m := MapData.load_file(p)
 		var same := MapData.format(m.to_dict()) == FileAccess.get_file_as_string(p).replace("\r\n", "\n")
 		check(same, "%s re-saves byte for byte" % p.get_file())
@@ -806,8 +806,8 @@ func _shipped_maps() -> void:
 		check(errs.is_empty(), "%s: the checker finds no errors %s" % [p.get_file(), str(errs)])
 	var deps := MapData.load_file("res://maps/world_1.json").dependencies()
 	check(deps.levels.size() == 9 and deps.levels.has(Session.SECRET_LEVEL) and deps.levels.has("res://levels/w1_5.json")
-		and deps.levels.has("res://levels/blob_3d.json") and deps.levels.has("res://levels/meadow_run_3d.json") and deps.maps == ["res://maps/world_2.json"] and deps.minigames.size() == 1,
-		"world_1 lists its 5 levels, its two 3D boss levels, its 3D course and the secret vault, a minigame and world_2 as what it uses")
+		and deps.levels.has("res://levels/blob_3d.json") and deps.levels.has("res://levels/meadow_run_3d.json") and deps.maps == ["res://maps/world_2.json", MapScreen.SANCTUARY] and deps.minigames.size() == 1,
+		"world_1 lists its 5 levels, its two 3D boss levels, its 3D course and the secret vault, a minigame, world_2 and the Pet Sanctuary as what it uses")
 
 
 func _done() -> void:

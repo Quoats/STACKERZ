@@ -1801,7 +1801,7 @@ func _inventory_tests() -> void:
 		if not fine:
 			print("  (no picture or words: %s)" % e.name)
 	check(named, "...each with its name, description and picture, found or not")
-	var seeds_right := MapScreen.LAYOUT.size() == Session.WORLDS.size()
+	var seeds_right: bool = MapScreen.LAYOUT.size() == Session.WORLDS.size() + 1 and MapScreen.LAYOUT.keys()[-1] == MapScreen.SANCTUARY
 	for w in Session.WORLDS.size():
 		var isle: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(MapScreen.LAYOUT.keys()[w]))
 		var there := (isle.entities as Array).filter(func(e) -> bool: return e is Dictionary and str(e.get("type", "")) == "seed").size()

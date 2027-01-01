@@ -1814,21 +1814,37 @@ hungry or loses anything while you're away.
   past (`WORTH`: coins, enemies, chests, secrets, levels, bosses, kindness, party games...), on the same tick on every machine.
 - **Your buddy** (the Pets tab: Crouch, or its button) earns all of it, the rest of the line a quarter each. None picked, or
   it's at home: the first in line.
-- **Levels 1 to 50**, in stages: Baby, Kid (10: bigger, twirls), Grown (20: somersaults too), Golden (35), Rainbow (50). A pet
+- **Levels 1 to 100**, in eight stages (below): a Kid twirls, a Grown one somersaults too. A pet
   at level 1 is the size it always was. 2D coats are a shader (`COAT`);
   the 3D models recolour all but the face (`BossModel.set_coat`).
 - **Treats** (chests, secrets, bosses, daily challenges, team goals, golden runaways) are 120 XP each for the pet under the
   cursor (Ground pound, or the Treat button). Freeing a pet you already have gives it 80 XP.
-- **The buddy's perk**, stronger each stage: a flying pet pulls in coins near you, a sea pet swims you along faster, any other
-  sniffs out secrets (only shown: a sparkle that way). Off in party games, Race, Speedrun and with PvP on (`PetGrowth.fair`).
-- **A golden or rainbow buddy lends a second perk**: that of the next pet in the line with another kind (`helper_of`;
-  `give_perk` leaves each perk's strength on the player: `pet_pull`, `pet_swim`, `pet_sniff`, 0 for off).
+- **The buddy's perk** is the power for its sort (below). Off in party games, Race, Speedrun and with PvP on (`PetGrowth.fair`);
+  `give_perk` leaves each one's strength on the player (`pet_pull`, `pet_swim`, ..., 0 for off).
 - **Cuddles**: crouch still by your pets and the nearest one hops for joy, hearts and all (`Followers._cuddling`, the
   islands' `MapFollowers._cuddling`). Only shown: no XP, so there's nothing to farm.
-- Achievements for a pet's level 10, 35 and 50 (`pet_level`), each with a costume; the Pets tab counts pets met, golden, rainbow.
+- Achievements for a pet's level 10, 35, 50, 65, 80 and 100 (`pet_level`), each with something to wear; the Pets tab counts pets met and how many are at each stage from golden on.
 - Kept in `Session.owned[slot]` (`pet_xp` in quarters, `buddy`, `treats`), so it travels with each online round. A guest's own
   pets learn on the guest's own save too, and a guest's lobby can't make XP up (`PetGrowth.keep_grown`).
 - Tests: `tests/pets_test.gd`. To look at every stage: `python tools/web_bench.py --scene=res://tests/pets_look.tscn`.
+
+### Stages, powers, treasure and the Pet Sanctuary
+
+- **Eight stages** (`PetGrowth.STAGE_FROM`): Baby, Kid 10, Grown 20, Golden 35, Rainbow 50, **Crystal 65, Starry 80, Heavenly 100**. Levels up to 50
+  cost what they did; every one after costs the same. The last three have a coat of their own (`PetGrowth.COAT`) and something round
+  them in 2D and 3D (`PetAura`: ice shards, stars, a halo and wings), and more tricks.
+- **Six powers** (`PetGrowth.POWERS`), by what sort of pet your buddy is, a rank stronger each stage: Coin Pull, Swift Swim, Super Sniffer, Lucky
+  Charm (an extra coin in so many), Wise Friend (the rest of the line learns more) and Brave Heart (safe longer after a hit). A Golden buddy lends
+  you one more power from the line, a Starry one two, a Heavenly one three (`helpers_of`).
+- **Good company**: three different powers in the line and the buddy learns 25% faster; five, 50%.
+- **Sniffing** (`Followers._sniff`, `MapFollowers._sniff`): a trail of sparkles runs toward the nearest secret or buried treasure, quicker and higher the
+  nearer you are. **Buried treasure** (`PetDigs`): 2-5 spots a level and 7 an island, new places every day; crouch on one with a
+  sniffer along and it's dug up, for coins, treats and XP. Simulation, in the state online; what's dug is in `Session.map_taken`.
+- **The Pet Sanctuary** (`maps/pet_sanctuary.json`, made by `tools/make_sanctuary.py`; `PetSanctuary`): the island in the middle of the sea, always open
+  (the full map, or the pipe on World 1's beach). Every pet its visitors have met and haven't got with them lives in one of eight habitats
+  (`PetSanctuary.HOMES`). Grab by one: cuddle, fetch, a treat, come along (or swap, with a full line), be my buddy. The Pet Box opens the Pets
+  tab, sends everyone home and rings the bell that calls them all to the plaza. It's last in `MapScreen.LAYOUT`, and not one of
+  `Session.WORLDS`.
 
 ## Pets keep clear, chests in 3D, the ? box
 

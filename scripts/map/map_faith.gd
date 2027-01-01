@@ -129,7 +129,7 @@ func _init(p_world: Node, p_map: MapData) -> void:
 
 ## Only on the islands (not a level's 3D part, not a party game).
 static func wanted(w: Node, m: MapData) -> bool:
-	return MapScreen.LAYOUT.has(m.path) and not bool(w.call(&"in_section")) and w.get("game") == null
+	return MapScreen.LAYOUT.has(m.path) and m.path != MapScreen.SANCTUARY and not bool(w.call(&"in_section")) and w.get("game") == null
 
 
 func _ready() -> void:
@@ -462,7 +462,7 @@ func _take(u: Dictionary, p: MapPlayer) -> void:
 		"scroll":
 			Session.faith_add_scroll(map.path, int(u.k))
 			var v: Array = scroll_verse(int(u.n))
-			_say("A verse scroll! (%d / %d, in the Book)\n%s" % [Session.faith_scrolls(), MapScreen.LAYOUT.size() * 3, Scripture.line(v)], 5.0, false, _aloud(v))
+			_say("A verse scroll! (%d / %d, in the Book)\n%s" % [Session.faith_scrolls(), Session.WORLDS.size() * 3, Scripture.line(v)], 5.0, false, _aloud(v))
 			_light(p.slot)
 		"fruit":
 			var f := int(u.n)
@@ -1610,8 +1610,8 @@ class Book extends MapMenu:
 			out.append("It's %s now: %s" % [Session.clock_text(), "night - the levels are in the Dark, and the shadows are out"
 				if Session.is_night() else "day - the levels are in the Light"])
 			out.append("")
-		out.append("Verse scrolls  (%d / %d)" % [Session.faith_scrolls(), MapScreen.LAYOUT.size() * 3])
-		var paths := MapScreen.LAYOUT.keys()
+		out.append("Verse scrolls  (%d / %d)" % [Session.faith_scrolls(), Session.WORLDS.size() * 3])
+		var paths := MapScreen.LAYOUT.keys().slice(0, Session.WORLDS.size())
 		for i in paths.size():
 			for k in 3:
 				if Session.faith_scroll(str(paths[i]), k):

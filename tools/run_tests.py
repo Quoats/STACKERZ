@@ -62,7 +62,7 @@ SOAK24 = ["--", "--players=24", "--ticks=600", "--only=w1_1,minigame coin_rush,m
 
 # Which suites cover which files (first match wins; anything else under scripts/ runs sim_test).
 RULES = [
-    (["scripts/core/pet_growth.gd", "tests/pets_test.gd"], ["pets_test", "sim_test", "map_test"]),
+    (["scripts/core/pet_growth.gd", "scripts/game/pet_*.gd", "scripts/map/pet_sanctuary.gd", "tests/pets_test.gd"], ["pets_test", "sim_test", "map_test"]),
     (["scripts/game/followers.gd", "scripts/map/map_followers.gd"], ["pets_test", "sim_test", "map_test"]),
     (["scripts/core/goals.gd", "scripts/game/remix.gd", "scripts/map/map_visitors.gd", "scripts/ui/night_podium.gd", "tests/goals_test.gd"],
      ["goals_test", "map_test", "sim_test"]),

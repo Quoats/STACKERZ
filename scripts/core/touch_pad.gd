@@ -725,7 +725,7 @@ func _my_player() -> Node:
 func _world_island() -> bool:
 	var scene := get_tree().current_scene
 	var map: Variant = scene.get("map") if scene != null else null
-	return map != null and Session.world_number_of_map(str(map.get("path"))) > 0 and not Session.map_test
+	return map != null and (Session.world_number_of_map(str(map.get("path"))) > 0 or str(map.get("path")) == MapScreen.SANCTUARY) and not Session.map_test
 
 
 func _is_down(id: int) -> bool:

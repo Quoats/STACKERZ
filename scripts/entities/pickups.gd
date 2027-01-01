@@ -161,7 +161,7 @@ func setup() -> void:
 			var v := Followers.hidden_of_world(int(prop("world", maxi(Session.world_index_of(world.level_key), 0))))
 			set_sprite("sprout_v%d" % v, "idle")
 			sprite.scale = Vector2.ONE * 1.25  # (a little bigger, and sparkling in every colour: something to spot)
-			sprite.add_child(Followers.glitter(1.0, true))
+			sprite.add_child(Followers.glitter(1.0, PetGrowth.Stage.RAINBOW))
 			if Session.roster.any(func(e: Dictionary) -> bool: return Session.pets_of(int(e.slot)).has(v)):
 				sprite.modulate.a = 0.5  # (met already: it can still join you again)
 		"medal":

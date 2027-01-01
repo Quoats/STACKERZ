@@ -17,7 +17,9 @@ const LAYOUT := {
 	"res://maps/world_3.json": Vector2(330, 10), "res://maps/dragon_roost.json": Vector2(345, 140),
 	"res://maps/wild_west.json": Vector2(180, 160), "res://maps/pirate_cove.json": Vector2(15, 140),
 	"res://maps/sunscorch_desert.json": Vector2(30, 275), "res://maps/planet_zorb.json": Vector2(250, 300),
+	"res://maps/pet_sanctuary.json": Vector2(211, 86),  # (last: the ones before it are Session.WORLDS, in order)
 }
+const SANCTUARY := "res://maps/pet_sanctuary.json"  # the pets' island, in the middle of them all: no levels, always open
 const GROUND_COL := {"g": Color(0.36, 0.7, 0.28), "f": Color(0.48, 0.74, 0.34), "p": Color(0.78, 0.64, 0.42),
 	"t": Color(0.72, 0.7, 0.66), "s": Color(0.92, 0.85, 0.6), "w": Color(0.32, 0.62, 0.9), "b": Color(0.55, 0.38, 0.22),
 	"a": Color(0.8, 0.52, 0.2), "n": Color(0.94, 0.95, 0.98), "i": Color(0.72, 0.9, 0.98), "h": Color(0.36, 0.28, 0.46),
@@ -521,7 +523,7 @@ func _travel() -> void:
 		close()
 		return
 	var w := Session.world_number_of_map(to) - 1
-	if w < 0 or not WorldMap_open(w):
+	if to != SANCTUARY and (w < 0 or not WorldMap_open(w)):
 		host.hud.flash("Clear more levels to open %s" % (Session.WORLDS[w].name if w >= 0 else "it"), 1.8, null, Hud.BAD)
 		Sfx.play(&"ui_back")
 		return
@@ -653,7 +655,7 @@ func _draw_live() -> void:
 			continue
 		_live.draw_rect(r.grow(8), Color(1, 1, 1, 0.6 + 0.4 * sin(_t * 5.0)), false, 4.0)
 		var wn := Session.world_number_of_map(p) - 1
-		var can := p == here or (wn >= 0 and WorldMap_open(wn))
+		var can := p == here or p == SANCTUARY or (wn >= 0 and WorldMap_open(wn))
 		var go := "Travel button: go here" if Session.phone_web() else ("A: travel here" if _by_pad else "Enter: travel here")
 		var at := _to_screen(LAYOUT[p] + Vector2(m.width * 0.5, m.depth + 8.0))
 		at = at.clamp(Vector2(140, 90), view.size - Vector2(140, 70))  # (its words always on the screen)

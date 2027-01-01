@@ -310,6 +310,9 @@ def build(name, keep_dir=MAPS):
     coins, seeds, world trees...) the scenery keeps clear of (None: nothing)."""
     old_path = os.path.join(keep_dir, name + ".json") if keep_dir else None
     old_map = json.load(open(old_path, encoding="utf-8")) if old_path and os.path.exists(old_path) else None
+    if old_map:  # (added since where nothing grows: the scenery's dice fall just as they did without it)
+        old_map["nodes"] = [n for n in old_map["nodes"] if not n.get("added")]
+        old_map["paths"] = [q for q in old_map["paths"] if all(any(n["id"] == e for n in old_map["nodes"]) for e in q[:2])]
     small = json.load(open(os.path.join(SRC, name + ".json"), encoding="utf-8"))
     theme = small.get("theme", "meadow")
     T = THEMES.get(theme, THEMES["meadow"])

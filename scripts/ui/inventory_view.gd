@@ -273,8 +273,8 @@ class GrowSteps extends Control:
 		for i in n:
 			var at := Vector2(20.0 + gap * i, y)
 			var got := level >= PetGrowth.STAGE_FROM[i]
-			draw_circle(at, 12.0, Color("#1f1420"), true, -1.0, true)
-			draw_circle(at, 9.5, PetGrowth.STAGE_COLOURS[i] if got else Color(0.25, 0.27, 0.36), true, -1.0, true)
+			draw_circle(at, 11.0, Color("#1f1420"), true, -1.0, true)
+			draw_circle(at, 8.6, PetGrowth.STAGE_COLOURS[i] if got else Color(0.25, 0.27, 0.36), true, -1.0, true)
 			if got:
 				draw_circle(at + Vector2(-3, -3), 2.6, Color(1, 1, 1, 0.75), true, -1.0, true)
 
@@ -810,14 +810,21 @@ func _refresh_pets() -> void:
 		_info.text = "%s  -  %d / %d following you%s" % ["Following you" if on.has(v) else "Resting at home",
 			on.size(), Followers.MAX_PER_PLAYER, "  (from the shop)" if Followers.shop_only(v)
 			else ("  (yours from the start)" if Followers.starter(v) else "")]
-		_info.text += "\nAs your buddy it %s, and learns the fastest" % PetGrowth.perk_words(v)
-		var two := PetGrowth.helper_of(menu.slot) if PetGrowth.buddy_of(menu.slot) == v else -1
-		if two >= 0:
-			_info.text += "\n%s helps it: %s too" % [menu.pet_name(two), PetGrowth.perk_words(two)]
+		var kind := PetGrowth.perk_kind(v)
+		_info.text += "\n%s: %s" % [PetGrowth.POWER_NAMES[kind], PetGrowth.power_size(kind, PetGrowth.stage_of(menu.slot, v) + 1)]
+		if PetGrowth.buddy_of(menu.slot) == v:
+			for two in PetGrowth.helpers_of(menu.slot):
+				var k2 := PetGrowth.perk_kind(two)
+				_info.text += "\n+ %s's %s: %s" % [menu.pet_name(two), PetGrowth.POWER_NAMES[k2], PetGrowth.power_size(k2, PetGrowth.stage_of(menu.slot, two) + 1)]
+			var pals := PetGrowth.company(Session.owned_of(menu.slot))
+			if pals > 0:
+				_info.text += "\nGood company: it learns %d%% faster" % (25 * pals)
 	var met := PetGrowth.tally(menu.slot)
 	_info.text += "\nPets met: %d / %d" % [met.x, Followers.VARIANTS]
-	if met.y + met.z > 0:
-		_info.text += "   Golden: %d   Rainbow: %d" % [met.y, met.z]
+	var at_stage := PetGrowth.stage_counts(menu.slot)
+	for st in range(at_stage.size() - 1, PetGrowth.Stage.GOLDEN - 1, -1):
+		if at_stage[st] > 0:
+			_info.text += "   %s: %d" % [PetGrowth.STAGE_NAMES[st], at_stage[st]]
 	_refresh_hints(("Send home" if on.has(v) else "Bring along") if menu.owns_pet(v)
 		else ("Buy it in the shop" if Followers.shop_only(v) else "How to meet it"))
 

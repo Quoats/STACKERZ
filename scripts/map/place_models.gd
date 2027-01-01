@@ -32,7 +32,7 @@ static func clear_cache() -> void:
 ## Which of its looks a `kind` of house has.
 static func look_of(kind: String, theme: String, c: Vector2i) -> int:
 	var table: Dictionary = {"slots": CASINOS, "lives": HOMES}.get(kind, STANDS)
-	var many: int = {"slots": 4, "lives": 2}.get(kind, 8)
+	var many: int = {"slots": 4, "lives": 2, "petbox": 1}.get(kind, 8)
 	return int(table.get(theme, posmod(c.x * 7 + c.y * 13, many)))
 
 
@@ -68,6 +68,8 @@ static func solids(kind: String, look: int) -> Array:
 					return [["box", Vector3(-0.78, -0.4, -0.6), Vector3(0.78, 1.1, 0.6)], ["spire", 0.52, 1.1, 2.0, Vector2.ZERO]]
 			return [["box", Vector3(-0.8, -0.4, -0.6), Vector3(0.8, 1.16, 0.4)], ["box", Vector3(-0.84, 1.0, -0.6), Vector3(0.84, 1.24, 0.62)],
 				["box", Vector3(-0.8, 1.1, 0.24), Vector3(0.8, 1.72, 0.4)]]
+		"petbox":
+			return [["box", Vector3(-0.95, -0.4, -0.7), Vector3(0.95, 0.5, 0.7)], ["box", Vector3(-0.55, 0.4, -0.55), Vector3(0.55, 1.75, 0.5)]]
 		"lives":
 			if look == 0:
 				return [["box", Vector3(-0.66, -0.4, -0.6), Vector3(0.66, 0.98, 0.6)], ["spire", 0.84, 0.92, 1.72, Vector2.ZERO]]
@@ -79,7 +81,7 @@ static func solids(kind: String, look: int) -> Array:
 
 ## How high its sign floats, before it's grown.
 static func height(kind: String, look: int) -> float:
-	return {"games": GameHuts.HEIGHTS, "slots": [2.75, 2.85, 2.55, 2.3], "lives": [2.55, 2.5]}.get(kind, [2.15, 2.3, 2.5, 2.2, 2.45, 2.3, 2.4, 2.5])[look]
+	return {"games": GameHuts.HEIGHTS, "slots": [2.75, 2.85, 2.55, 2.3], "lives": [2.55, 2.5], "petbox": [2.75]}.get(kind, [2.15, 2.3, 2.5, 2.2, 2.45, 2.3, 2.4, 2.5])[look]
 
 
 ## Its solid parts onto `body`, at `top`, grown by `ns` and turned `turns` quarter turns.
@@ -106,6 +108,8 @@ static func build(kind: String, theme: String, look: int, seed_: int) -> Node3D:
 			GameHuts.build(b, look)
 		"lives":
 			[_heart_cottage, _card_pavilion][look].call(b, theme)
+		"petbox":
+			_pet_box(b)
 		_:
 			_stand(b, look)
 	b.finish()
@@ -938,6 +942,43 @@ static func _heart_cottage(b: Kit, theme: String) -> void:
 		b.slab(Vector3(0.15, 0.1, 0.15), Vector3(-0.42, 1.22 + i * 0.1, -0.3), Color(0.8, 0.45, 0.45).darkened(0.12 * (i % 2)))
 	b.slab(Vector3(0.2, 0.05, 0.2), Vector3(-0.42, 1.6, -0.3), Color(0.6, 0.55, 0.6))
 	_heart_over(b, Vector3(0, 2.02, 0), 0.62)
+
+
+## The Pet Sanctuary's Pet Box: a great glass globe with a light in it, held in a golden cradle on a stone step, a paw on its
+## front, two little ears on top, and the bell that calls everyone to the plaza.
+static func _pet_box(b: Kit) -> void:
+	var stone := Color(0.78, 0.74, 0.7)
+	var coral := Color(0.98, 0.46, 0.42)
+	b.slab(Vector3(1.9, 0.14, 1.4), Vector3(0, 0.07, 0), stone.darkened(0.12))
+	b.slab(Vector3(1.6, 0.16, 1.16), Vector3(0, 0.22, 0), stone)
+	for i in 7:  # (flowers along the step)
+		var x := -0.84 + i * 0.28
+		b.ball(0.06, Vector3(x, 0.19, 0.63), [Color(1.0, 0.7, 0.85), Color(1.0, 0.9, 0.5), Color(0.75, 0.85, 1.0)][i % 3])
+		b.ball(0.028, Vector3(x, 0.22, 0.68), GOLD)
+	b.rod(0.5, 0.4, 0.28, Vector3(0, 0.44, 0), coral, Vector3.ZERO, 24)
+	b.ring(0.43, 0.05, Vector3(0, 0.58, 0), GOLD)
+	b.ball(0.56, Vector3(0, 1.1, 0), Color(0.62, 0.9, 1.0))  # the globe, half coral lid, half glass
+	b.ball(0.575, Vector3(0, 1.13, -0.02), coral, 0.97)
+	b.ring(0.57, 0.055, Vector3(0, 1.12, 0), GOLD)
+	for s: float in [-1.0, 1.0]:  # ears
+		b.rod(0.17, 0.03, 0.3, Vector3(0.33 * s, 1.66, 0), coral, Vector3(0, 0, -0.42 * s), 16)
+		b.rod(0.1, 0.02, 0.2, Vector3(0.325 * s, 1.65, 0.07), Color(1.0, 0.82, 0.8), Vector3(0.12, 0, -0.42 * s), 16)
+	# the window with the paw on it
+	b.rod(0.34, 0.34, 0.08, Vector3(0, 1.1, 0.53), GOLD, Vector3(PI * 0.5, 0, 0), 28)
+	b.rod(0.29, 0.29, 0.1, Vector3(0, 1.1, 0.54), Color(0.8, 0.96, 1.0), Vector3(PI * 0.5, 0, 0), 28, true)
+	b.ball(0.11, Vector3(0, 1.04, 0.59), coral, 0.8)
+	for k: Vector2 in [Vector2(-0.16, 1.13), Vector2(-0.06, 1.24), Vector2(0.06, 1.24), Vector2(0.16, 1.13)]:
+		b.ball(0.05, Vector3(k.x, k.y, 0.59), coral)
+	# the bell, on a post of its own
+	b.rod(0.045, 0.045, 1.15, Vector3(0.82, 0.86, 0.1), WOOD)
+	b.slab(Vector3(0.34, 0.06, 0.07), Vector3(0.7, 1.42, 0.1), WOOD_DARK)
+	b.rod(0.13, 0.05, 0.19, Vector3(0.6, 1.26, 0.1), GOLD, Vector3.ZERO, 18)
+	b.ball(0.04, Vector3(0.6, 1.15, 0.1), DARK)
+	# and a bowl of treats
+	b.rod(0.12, 0.17, 0.1, Vector3(-0.72, 0.35, 0.3), Color(0.4, 0.66, 1.0), Vector3.ZERO, 20)
+	for i in 5:
+		b.ball(0.05, Vector3(-0.72 + cos(i * 1.26) * 0.07, 0.42, 0.3 + sin(i * 1.26) * 0.07), Color(0.86, 0.56, 0.3))
+	b.bulb_row(Vector3(-0.78, 0.31, 0.585), Vector3(0.78, 0.31, 0.585), 13, 0.026, Color(1.0, 0.8, 0.5))
 
 
 ## A pavilion of playing cards: giant hearts for walls, a card-fan gable, columns of candy stripe.

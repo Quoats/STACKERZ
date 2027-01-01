@@ -91,9 +91,9 @@ static func shop_pets() -> Array[int]:
 	return out
 
 
-## A golden pet's trail (PetGrowth.Stage.GOLDEN; a rainbow one's in every colour): a few tiny sparkles drifting off behind it (left in the world, so
+## A golden pet's trail (PetGrowth.Stage.GOLDEN; the later stages' in their own colours: sparkle_ramp): a few tiny sparkles drifting off behind it (left in the world, so
 ## they trail as it moves).
-static func glitter(scale := 1.0, rainbow := false) -> CPUParticles2D:
+static func glitter(scale := 1.0, stage := PetGrowth.Stage.GOLDEN) -> CPUParticles2D:
 	var g := CPUParticles2D.new()
 	g.name = "Glitter"
 	g.amount = 10
@@ -112,8 +112,8 @@ static func glitter(scale := 1.0, rainbow := false) -> CPUParticles2D:
 	var ramp := Gradient.new()
 	ramp.set_color(0, Color(1.0, 0.95, 0.6, 0.95))
 	ramp.set_color(1, Color(1.0, 0.75, 0.2, 0.0))
-	if rainbow:  # (every colour, each fading out as the gold does)
-		g.color_initial_ramp = PetGrowth.rainbow_ramp()
+	if stage > PetGrowth.Stage.GOLDEN:  # (its own colours, each fading out as the gold does)
+		g.color_initial_ramp = PetGrowth.sparkle_ramp(stage)
 		ramp.set_color(0, Color(1, 1, 1, 0.95))
 		ramp.set_color(1, Color(1, 1, 1, 0.0))
 		g.amount = 16
@@ -406,37 +406,73 @@ var _nose: Dictionary = {}  # slot -> seconds to its next sniff
 var _smelt: Dictionary = {}  # [slot, entity id] -> said already
 
 
-## A buddy with a nose for secrets (PetGrowth's perk): now and then it hops, and a sparkle drifts off the way the nearest
-## one is. Only shows: nothing in the game is any different for it.
+## A buddy with a nose for secrets (PetGrowth's "sniff"): a trail of sparkles runs from it the way the nearest one is -
+## hidden things, or treasure buried in the ground (PetDigs) - quicker and higher the nearer you are, and it says so when
+## you're right on top of it. Only shows: nothing in the game is any different for it.
 func _sniff(p: Player, line: Array, delta: float) -> void:
 	_nose[p.slot] = float(_nose.get(p.slot, 1.0)) - delta
 	if float(_nose[p.slot]) > 0.0:
 		return
-	_nose[p.slot] = 1.1
+	_nose[p.slot] = SNIFF_SLOW
 	var buddy: Sprout = null
+	var who := PetGrowth.sniffer_of(p.slot)
 	for s: Sprout in line:
-		if is_instance_valid(s) and s.visible and PetGrowth.perk_kind(s.variant) == "sniff" and s.variant in [PetGrowth.buddy_of(p.slot), PetGrowth.helper_of(p.slot)]:
+		if is_instance_valid(s) and s.visible and s.variant == who:
 			buddy = s
 	if buddy == null:
 		return
-	var best: Entity = null
-	var best_d := PetGrowth.sniff_reach(p.pet_sniff)
+	var reach := PetGrowth.sniff_reach(p.pet_sniff)
+	var best := Vector2.INF
+	var best_d := reach
+	var key: Array = []
 	for e in world.entities:
 		if e.alive and e.type in SMELLS and e.get(&"opened") != true:
 			var d := e.position.distance_to(p.position)
 			if d < best_d:
-				best = e
+				best = e.position
 				best_d = d
-	if best == null:
+				key = [p.slot, e.id]
+	var buried := false
+	if world.digs != null:
+		world.digs.show_near(p.position, reach)
+		var dig: Variant = world.digs.nearest(p.position, best_d)
+		if dig != null:
+			best = dig
+			best_d = (dig as Vector2).distance_to(p.position)
+			key = [p.slot, dig]
+			buried = true
+	if best == Vector2.INF:
 		return
+	var warm := 1.0 - clampf(best_d / reach, 0.0, 1.0)
+	_nose[p.slot] = lerpf(SNIFF_SLOW, SNIFF_FAST, warm)
 	var from := buddy.global_position + Vector2(0, -22)
-	Vfx.spawn("sparkle", from + (best.position - from).limit_length(54.0), -1, {scale = 0.7})
+	var way := best + Vector2(0, -16) - from
+	for k in 3:
+		if way.length() > 34.0 * k + 10.0:
+			Vfx.spawn("sparkle", from + way.limit_length(40.0 + 46.0 * k), -1, {scale = 0.8 - 0.16 * k})
 	buddy.hop_once()
-	var key := [p.slot, best.id]
-	if not _smelt.has(key):
-		_smelt[key] = true
-		world.hud.flash("%s smells a secret nearby!" % NAMES[buddy.variant], 1.8, Hud.pet_icon(buddy.variant), Session.color_of(p.slot))
-		Sfx.play(&"pop", buddy.global_position, 1.8)
+	_say_smell(world.hud, p.slot, buddy.variant, key, buried, best_d < PetDigs.REACH_2D * 1.3, _smelt)
+	if warm > 0.5:
+		Sfx.play(&"pop", buddy.global_position, 1.4 + warm * 0.8)
+
+
+const SNIFF_SLOW := 1.3  # seconds between two sniffs with the thing as far off as it can smell...
+const SNIFF_FAST := 0.4  # ...and right by it
+
+
+## What a sniffer has to say about what it smells (`key`), once as it catches the scent and once as you're there.
+static func _say_smell(hud: Hud, slot: int, v: int, key: Array, buried: bool, here: bool, said: Dictionary) -> void:
+	var now := 2 if here and buried else 1
+	if hud == null or int(said.get(key, 0)) >= now:
+		return
+	said[key] = now
+	var pet: String = NAMES[v]
+	var words := "%s smells a secret nearby!" % pet
+	if now == 2:
+		words = "%s: right here! Crouch to dig" % pet
+	elif buried:
+		words = "%s smells buried treasure! Follow the sparkles" % pet
+	hud.flash(words, 2.4, Hud.pet_icon(v), Session.color_of(slot))
 
 
 ## The ground under a spot on the trail that's in the air: the first floor below it, or (none near, or the leader's on
@@ -507,6 +543,7 @@ class Sprout extends Node2D:
 	var _wait := 4.0
 	var _hop := 0.0
 	var _shine: CPUParticles2D
+	var _aura: Node2D    # what goes round it from Crystal on (PetAura)
 
 	## Its size, its coat and its sparkles for how far it's grown.
 	func grow(to: int) -> void:
@@ -519,11 +556,16 @@ class Sprout extends Node2D:
 			_shine.queue_free()
 			_shine = null
 		if to >= PetGrowth.Stage.GOLDEN:
-			_shine = Followers.glitter(1.0, to >= PetGrowth.Stage.RAINBOW)
+			_shine = Followers.glitter(1.0, to)
 			add_child(_shine)
+		if _aura != null:
+			_aura.queue_free()
+		_aura = PetAura.flat(to, sprite.sprite_frames)
+		if _aura != null:
+			sprite.add_child(_aura)
 
 	func show_off() -> void:
-		_which = 1 if stage >= PetGrowth.Stage.GROWN else 0
+		_which = maxi(PetGrowth.TRICKS[stage] - 1, 0)  # (its newest)
 		_trick = 0.0
 
 	func hop_once() -> void:
@@ -551,13 +593,13 @@ class Sprout extends Node2D:
 			_wait -= delta * (4.0 if cheering else 1.0)
 			if _wait > 0.0:
 				return
-			_which = _tricks % 2 if stage >= PetGrowth.Stage.GROWN else 0
+			_which = _tricks % maxi(PetGrowth.TRICKS[stage], 1)
 			_tricks += 1
 			_wait = PetGrowth.trick_wait(variant, _tricks)
 			_trick = 0.0
 			if stage >= PetGrowth.Stage.GROWN and get_parent() != null:  # (a grown pet's tricks come with a little flourish)
 				Followers.confetti(get_parent(), position + Vector2(0, -18), PetGrowth.colours(variant, stage), 8)
-		_trick += delta / PetGrowth.TRICK_TIME
+		_trick += delta / PetGrowth.TRICK_TIMES[_which]
 		if _trick >= 1.0:
 			_trick = -1.0
 			return

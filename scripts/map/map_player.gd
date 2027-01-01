@@ -186,6 +186,10 @@ var pet_perk := ""  # the buddy's (PetGrowth.give_perk), as Player's
 var pet_pull := 0
 var pet_swim := 0
 var pet_sniff := 0
+var pet_lucky := 0
+var pet_wise := 0
+var pet_brave := 0
+var luck_n := 0    # coins since its Lucky Charm's last extra one (PetGrowth.lucky)
 ## Riding a mount (MapMounts; as Player.mount): its kind, "" on foot.
 var mount := ""
 var flutter_t := 0.0            # the lizard's flutter / the saucer's hover used up this jump

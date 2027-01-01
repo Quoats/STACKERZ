@@ -39,7 +39,7 @@ const CLIFF := {"s": "sand_side", "w": "sand_side", "d": "canyon_side", "h": "ha
 	"m": "swamp_side", "l": "lava_side", "y": "crystal_side", "z": "alien_side", "x": "molten_side"}
 ## Houses by kind (a node's "kind"): Toad houses (MapMenus) and the shop.
 const HOUSE_NAMES := {"items": "Item House", "slots": "Lucky Slots", "lives": "1-UP House", "shop": "Shop",
-	"minigame": "Minigame"}
+	"minigame": "Minigame", "petbox": "Pet Box"}
 
 static var _atlas_mat: StandardMaterial3D
 static var _atlas_ink := false  # which art style _atlas_mat was built for

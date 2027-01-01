@@ -124,6 +124,13 @@ const LIST := [
 	["pet_kid", "Growing Up", "Grow a pet up to level 10.", "pet_level", 10, "costume:keeper"],
 	["pet_golden", "Heart of Gold", "Grow a pet up to Golden, level 35.", "pet_level", 35, "costume:goldheart"],
 	["pet_rainbow", "Every Colour", "Grow a pet up to Rainbow, level 50.", "pet_level", 50, "costume:rainbowpal"],
+	["pet_crystal", "Crystal Clear", "Grow a pet up to Crystal, level 65.", "pet_level", 65, "fishbowl"],
+	["pet_starry", "Written in the Stars", "Grow a pet up to Starry, level 80.", "pet_level", 80, "trail:planets"],
+	["pet_heavenly", "All It Can Be", "Grow a pet up to Heavenly, level 100.", "pet_level", 100, "trail:fireworks"],
+	["digs_10", "Good Nose", "Dig up 10 buried treasures your pets sniffed out.", "digs", 10, "detective"],
+	["digs_100", "Buried Treasure", "Dig up 100 buried treasures.", "digs", 100, "sailor"],
+	["play_25", "Playmate", "Play with the pets at the Pet Sanctuary 25 times.", "pet_play", 25, "duck"],
+	["party_10", "Ring the Bell", "Call everyone to the plaza at the Pet Sanctuary 10 times.", "pet_parties", 10, "ice_cream"],
 	["buddies_10", "Buddy System", "Clear 10 levels with a bot along.", "bot_clears", 10, "costume:robot"],
 ]
 const POPUP_TIME := 4.0

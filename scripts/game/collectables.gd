@@ -44,7 +44,7 @@ static func _list(slot: int) -> Array[Dictionary]:
 	var out: Array[Dictionary] = _goals()
 	out.append_array(_awards())
 	var st: Dictionary = Session.progress()
-	var paths: Array = MapScreen.LAYOUT.keys()  # (the islands, in Session.WORLDS' order)
+	var paths: Array = MapScreen.LAYOUT.keys().slice(0, Session.WORLDS.size())  # (the islands, in Session.WORLDS' order)
 	# The levels' and islands' gold, silver and bronze crowns, then each world's own.
 	var tiers := [0, 0, 0]
 	var isle_seeds := {}

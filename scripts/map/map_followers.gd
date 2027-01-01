@@ -594,40 +594,58 @@ func _sniff(p: MapPlayer, line: Array, delta: float) -> void:
 	_nose[p.slot] = float(_nose.get(p.slot, 1.0)) - delta
 	if float(_nose[p.slot]) > 0.0:
 		return
-	_nose[p.slot] = 1.1
+	_nose[p.slot] = Followers.SNIFF_SLOW
 	var buddy: Sprout = null
+	var who := PetGrowth.sniffer_of(p.slot)
 	for s: Sprout in line:
-		if is_instance_valid(s) and s.visible and PetGrowth.perk_kind(s.variant) == "sniff" and s.variant in [PetGrowth.buddy_of(p.slot), PetGrowth.helper_of(p.slot)]:
+		if is_instance_valid(s) and s.visible and s.variant == who:
 			buddy = s
 	var w := get_parent()
 	if buddy == null or w == null:
 		return
+	var at := p.global_position
+	var reach := PetGrowth.sniff_reach(p.pet_sniff) * MapPlayer.MAP_SCALE * ISLE_NOSE
 	var best := Vector3.INF
-	var best_d := PetGrowth.sniff_reach(p.pet_sniff) * MapPlayer.MAP_SCALE
+	var best_d := reach
 	var things: Variant = w.get(&"things")
 	if things is MapThings:
 		for th: Dictionary in (things as MapThings).things:
-			if str(th.type) in SMELLS and not th.on and p.global_position.distance_to(th.at) < best_d:
+			if str(th.type) in SMELLS and not th.on and at.distance_to(th.at) < best_d:
 				best = th.at
-				best_d = p.global_position.distance_to(th.at)
+				best_d = at.distance_to(th.at)
 	var chests: Variant = w.get(&"_chests")
 	if chests is Array:
 		for c: Dictionary in chests:
-			if not c.opened and p.global_position.distance_to(c.at) < best_d:
+			if not c.opened and at.distance_to(c.at) < best_d:
 				best = c.at
-				best_d = p.global_position.distance_to(c.at)
+				best_d = at.distance_to(c.at)
+	var buried := false
+	var digs: Variant = w.get(&"digs")
+	if digs is PetDigs:
+		(digs as PetDigs).show_near(at, reach)
+		var dig: Variant = (digs as PetDigs).nearest(at, best_d)
+		if dig != null:
+			best = dig
+			best_d = at.distance_to(dig)
+			buried = true
 	if best == Vector3.INF:
 		return
+	var warm := 1.0 - clampf(best_d / reach, 0.0, 1.0)
+	_nose[p.slot] = lerpf(Followers.SNIFF_SLOW, Followers.SNIFF_FAST, warm)
 	var from := buddy.global_position + Vector3(0, 0.7, 0)
-	Vfx.spawn("sparkle", from + (best - from).limit_length(1.2), -1, {scale = 0.7})
+	var way := best + Vector3(0, 0.4, 0) - from
+	for k in 3:
+		if way.length() > 0.8 * k + 0.3:
+			Vfx.spawn("sparkle", from + way.limit_length(0.9 + 1.0 * k), -1, {scale = 0.8 - 0.14 * k})
 	buddy.hop_once()
-	var key := [p.slot, Vector3i((best * 4.0).round())]
-	if not _smelt.has(key):
-		_smelt[key] = true
-		var hud: Variant = w.get(&"hud")
-		if hud is Hud:
-			(hud as Hud).flash("%s smells a secret nearby!" % Followers.NAMES[buddy.variant], 1.8, Hud.pet_icon(buddy.variant), Session.color_of(p.slot))
-		Sfx.play(&"pop", buddy.global_position, 1.8)
+	var hud: Variant = w.get(&"hud")
+	Followers._say_smell(hud if hud is Hud else null, p.slot, buddy.variant, [p.slot, Vector3i((best * 4.0).round())], buried,
+		best_d < PetDigs.REACH_3D * 1.3, _smelt)
+	if warm > 0.5:
+		Sfx.play(&"pop", buddy.global_position, 1.4 + warm * 0.8)
+
+
+const ISLE_NOSE := 2.2  # (an island's a lot bigger than a level: it smells this much further out there)
 
 
 ## Fast travel moved everyone: the sprouts hop straight into a huddle around
@@ -1235,8 +1253,8 @@ func _pop_out(p: MapPlayer, delta: float) -> void:
 
 
 class Sprout extends Node3D:
-	## A golden pet's trail of tiny gold sparkles, a rainbow one's in every colour (left behind in the world as it walks).
-	static func _glitter(rainbow := false) -> CPUParticles3D:
+	## A golden pet's trail of tiny gold sparkles, the later stages' in their own colours (left behind in the world as it walks).
+	static func _glitter(stage := PetGrowth.Stage.GOLDEN) -> CPUParticles3D:
 		var g := CPUParticles3D.new()
 		g.amount = 10
 		g.lifetime = 0.8
@@ -1262,8 +1280,8 @@ class Sprout extends Node3D:
 		var ramp := Gradient.new()
 		ramp.set_color(0, Color(1.0, 0.95, 0.6, 1.0))
 		ramp.set_color(1, Color(1.0, 0.75, 0.2, 0.0))
-		if rainbow:
-			g.color_initial_ramp = PetGrowth.rainbow_ramp()
+		if stage > PetGrowth.Stage.GOLDEN:
+			g.color_initial_ramp = PetGrowth.sparkle_ramp(stage)
 			ramp.set_color(0, Color.WHITE)
 			ramp.set_color(1, Color(1, 1, 1, 0.0))
 			g.amount = 16
@@ -1350,18 +1368,19 @@ class Sprout extends Node3D:
 			_shine.queue_free()
 			_shine = null
 		if to >= PetGrowth.Stage.GOLDEN:
-			_shine = _glitter(to >= PetGrowth.Stage.RAINBOW)
+			_shine = _glitter(to)
 			add_child(_shine)
 
 	func _dress() -> void:
 		sprite.scale = _size * grown
-		sprite.modulate = [Color.WHITE, Color.WHITE, Color.WHITE, Color(1.0, 0.82, 0.42), Color(0.95, 0.8, 1.0)][stage]
+		sprite.modulate = [Color.WHITE, Color.WHITE, Color.WHITE, Color(1.0, 0.82, 0.42), Color(0.95, 0.8, 1.0),
+			Color(0.7, 0.95, 1.0), Color(0.66, 0.56, 1.0), Color(1.0, 0.97, 0.84)][stage]
 		if model != null:
 			model.scale = Vector3.ONE * model.base_scale * grown
 			model.set_coat(stage)
 
 	func show_off() -> void:
-		_which = 1 if stage >= PetGrowth.Stage.GROWN else 0
+		_which = maxi(PetGrowth.TRICKS[stage] - 1, 0)  # (its newest)
 		_trick = 0.0
 
 	func hop_once() -> void:
@@ -1388,13 +1407,13 @@ class Sprout extends Node3D:
 		if _trick < 0.0 and stage >= PetGrowth.Stage.KID and _still > 1.0:
 			_wait -= delta
 			if _wait <= 0.0:
-				_which = _tricks % 2 if stage >= PetGrowth.Stage.GROWN else 0
+				_which = _tricks % maxi(PetGrowth.TRICKS[stage], 1)
 				_tricks += 1
 				_wait = PetGrowth.trick_wait(variant, _tricks)
 				_trick = 0.0
 		var k := Vector3.ZERO
 		if _trick >= 0.0:
-			_trick += delta / PetGrowth.TRICK_TIME
+			_trick += delta / PetGrowth.TRICK_TIMES[_which]
 			if _trick >= 1.0:
 				_trick = -1.0
 			else:

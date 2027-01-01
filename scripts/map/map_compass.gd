@@ -27,6 +27,7 @@ const KINDS := {
 	"shop": [Color(1.0, 0.55, 0.2), "coin"],
 	"lives": [Color(1.0, 0.35, 0.4), "dot"],
 	"items": [Color(0.4, 0.6, 1.0), "diamond"],
+	"petbox": [Color(1.0, 0.5, 0.7), "diamond"],
 	"start": [Color(1, 1, 1), "star"],
 }
 

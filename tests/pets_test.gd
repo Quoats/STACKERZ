@@ -42,6 +42,7 @@ func _ready() -> void:
 	_fair()
 	await _in_2d()
 	await _in_3d()
+	await _sanctuary()
 	print("PETS %d passed, %d failed" % [passed, failed])
 	get_tree().quit(1 if failed > 0 else 0)
 
@@ -64,12 +65,17 @@ func _fresh(n: int, line: Array) -> void:
 
 func _levels() -> void:
 	check(PetGrowth.level_at(0) == 1 and PetGrowth.level_at(52 * 4 - 1) == 1 and PetGrowth.level_at(52 * 4) == 2, "level 2 takes 52 XP")
-	check(PetGrowth.level_at(99999999) == 50, "...and 50's the last")
+	check(PetGrowth.level_at(99999999) == 100, "...and 100's the last")
 	var up := true
-	for l in range(1, 50):
+	for l in range(1, 100):
 		up = up and PetGrowth.level_at(PetGrowth._table()[l]) == l + 1 and PetGrowth.level_at(PetGrowth._table()[l] - 1) == l
 	check(up, "every level starts just where it should")
-	check([1, 9, 10, 19, 20, 34, 35, 49, 50].map(PetGrowth.stage_at) == [0, 0, 1, 1, 2, 2, 3, 3, 4], "the stages: 1, 10, 20, 35, 50")
+	check([1, 9, 10, 19, 20, 34, 35, 49, 50, 64, 65, 79, 80, 99, 100].map(PetGrowth.stage_at) == [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7],
+		"the stages: 1, 10, 20, 35, 50, 65, 80, 100")
+	var n := PetGrowth.STAGE_FROM.size()
+	check([PetGrowth.STAGE_NAMES, PetGrowth.STAGE_SIZE, PetGrowth.STAGE_COLOURS, PetGrowth.LENDS, PetGrowth.TRICKS, PetGrowth.Stage.keys()].all(
+		func(a: Array) -> bool: return a.size() == n), "...each with its name, size, colour and tricks")
+	check(PetGrowth._table()[49] == 66640 and PetGrowth._table()[60] - PetGrowth._table()[59] == 640 * 4, "up to 50 as it always was; from there every level's 640 XP")
 	check(PetGrowth.STAGE_SIZE[0] == 1.0, "a level 1 pet is the size it always was")
 
 
@@ -125,7 +131,8 @@ func _no_born_gold() -> void:
 	var type := "pet_%d" % bee
 	check(PetGrowth.coated(Color(str(PropModels.PETS[bee][0])), type) and not PetGrowth.coated(Color(str(PropModels.PETS[bee][1])), type)
 		and not PetGrowth.coated(Color("#3a2a2a"), type), "a coat's on the body, not the cheeks or the mouth")
-	check(PetGrowth.next_words(29) == "Golden in 6 levels" and PetGrowth.next_words(49) == "Rainbow in 1 level" and PetGrowth.next_words(50) == "",
+	check(PetGrowth.next_words(29) == "Golden in 6 levels" and PetGrowth.next_words(49) == "Rainbow in 1 level" and PetGrowth.next_words(50) == "Crystal in 15 levels"
+			and PetGrowth.next_words(100) == "",
 		"the Pets tab says how far off the next stage is")
 	Achievements.add("golden_sprouts")
 	check(PetGrowth.treats_of(0) == 5, "a hidden pet's found with 5 treats")
@@ -153,7 +160,7 @@ func _kept() -> void:
 	check(int(over.pet_xp.get(bee, 0)) == PetGrowth.quarters_of(0, bee) and int(over.buddy) == bee and int(over.treats) == 1,
 		"levels, buddy and treats come through whole from another machine")
 	var odd: Dictionary = Session.clean_owned({"pets": [bee], "pet_xp": {bee: 1e15, 5000: 3, "x": 4, seal: "lots"}, "buddy": [], "treats": -5})
-	check(odd.pet_xp == {bee: PetGrowth._table()[49]} and not odd.has("buddy") and int(odd.treats) == 0, "...nonsense doesn't")
+	check(odd.pet_xp == {bee: PetGrowth._table()[99]} and not odd.has("buddy") and int(odd.treats) == 0, "...nonsense doesn't")
 	check(not Session.clean_owned({"pets": [bee], "pet_xp": 7}).has("pet_xp"), "...of any kind")
 	var was := {"pet_xp": {bee: 100}, "treats": 2}
 	var now := {"pet_xp": {bee: 999999, seal: 480}, "treats": 1}
@@ -177,7 +184,89 @@ func _fair() -> void:
 	check(not PetGrowth.fair(false), "...off when players fight")
 	Session.settings.pvp = false
 	check(PetGrowth.perk_kind(bee) == "pull" and PetGrowth.perk_kind(seal) == "swim" and PetGrowth.perk_kind(fox) == "sniff",
-		"a flier pulls coins, a sea pet swims, any other sniffs")
+		"a flier pulls coins, a sea pet swims, a fox sniffs")
+	var of := {}
+	for v in Followers.VARIANTS:
+		of[PetGrowth.perk_kind(v)] = int(of.get(PetGrowth.perk_kind(v), 0)) + 1
+	check(of.size() == 6 and of.values().all(func(n: int) -> bool: return n >= 12), "every power has a good few pets (%s)" % of)
+	for k in PetGrowth.POWERS:
+		check(PetGrowth.power_size(k, 1) != "" and PetGrowth.power_size(k, 1) != PetGrowth.power_size(k, 8) and PetGrowth.POWER_NAMES.has(k), "...%s: %s, up to %s" % [
+			PetGrowth.POWER_NAMES[k], PetGrowth.power_size(k, 1), PetGrowth.power_size(k, 8)])
+	_powers()
+
+
+## What each of the newer powers does, what's lent, and good company.
+func _powers() -> void:
+	var clover := _kind("leaves")
+	var robot := _kind("robot")
+	var dino := _kind("dino")
+	_fresh(1, [robot, clover])
+	Achievements.add("clears")
+	check(PetGrowth.quarters_of(0, robot) == 240 and PetGrowth.quarters_of(0, clover) == 120, "a Wise Friend: the rest of the line learns half, not a quarter")
+	Session.owned[0].pet_xp = {robot: _xp_for(65)}
+	check(PetGrowth.line_share(PetGrowth.ranks_of(0).wise) == 3, "...three quarters, once it's Crystal")
+	_fresh(1, [bee, seal, fox])
+	Achievements.add("clears")
+	check(PetGrowth.quarters_of(0, bee) == 300 and PetGrowth.quarters_of(0, fox) == 60, "three different powers together: the buddy learns a quarter more")
+	_fresh(1, [bee, seal, fox, clover, robot])
+	check(PetGrowth.company(Session.owned[0]) == 2, "...five, and it's half more")
+	for l: Array in [[34, 0], [35, 1], [79, 1], [80, 2], [100, 3]]:
+		Session.owned[0].pet_xp = {bee: _xp_for(l[0])}
+		check(PetGrowth.helpers_of(0) == [seal, fox, clover].slice(0, l[1]), "at level %d a buddy lends %d more (%s)" % [l[0], l[1], PetGrowth.helpers_of(0)])
+	check(PetGrowth.sniffer_of(0) == fox, "...whose nose it is, when it's a helper's")
+	_fresh(1, [clover])
+	var p := Player.new()
+	PetGrowth.give_perk(p, 0, false)
+	var extra := 0
+	for i in 110:
+		extra += PetGrowth.lucky(p, 1)
+	check(p.pet_lucky == 1 and extra == 10 and PetGrowth.lucky(p, 25) == 2, "a Lucky Charm: one more coin in every 11 (%d of 110)" % extra)
+	_fresh(1, [dino])
+	PetGrowth.give_perk(p, 0, false)
+	check(p.pet_brave == 1 and p.pet_lucky == 0 and is_equal_approx(PetGrowth.brave_mult(p.pet_brave), 1.15), "a Brave Heart: safe longer after a hit")
+	PetGrowth.give_perk(p, 0, true)
+	check(p.pet_brave == 0, "...not in a party game")
+	p.free()
+	PetGrowth.round_starts()
+
+
+## Buried treasure in a level: spots to stand on, dug up only with a sniffer, and only once.
+func _digs(w: World, p: Player) -> void:
+	var d := w.digs
+	check(d != null and d.spots.size() >= 2, "a level has treasure buried in it (%d)" % (d.spots.size() if d != null else -1))
+	if d == null or d.spots.is_empty():
+		return
+	var fine := true
+	for s in d.spots:
+		var c := Level.cell_of(s.at + Vector2(0, 4))
+		fine = fine and w.level.is_solid_cell(c) and not w.level.is_solid_cell(c - Vector2i(0, 1))
+	check(fine, "...in the ground, with room over it")
+	var again := PetDigs.in_level(w, w.level_key)
+	check(again.spots.map(func(s: Dictionary) -> Vector2: return s.at) == d.spots.map(func(s: Dictionary) -> Vector2: return s.at), "...in the same places on every machine")
+	var was := p.position
+	var mode := p.mode
+	var spot: Vector2 = d.spots[0].at
+	p.position = spot - Vector2(0, Tuning.FEET_Y)
+	p.mode = Player.Mode.CROUCH
+	p.grounded = true
+	p.velocity = Vector2.ZERO
+	p.pet_sniff = 0
+	for i in 90:
+		d.tick(1.0 / 60.0)
+	check(not d.spots[0].done, "nobody digs it up without a nose for it")
+	p.pet_sniff = 3
+	w.followers._nose.clear()
+	w.followers._sniff(p, w.followers._line(0), 2.0)
+	check(d.views[0] != null, "a sniffer near it finds the spot")
+	check(w.followers._nose[0] < Followers.SNIFF_SLOW - 0.5, "...sniffing faster, this close")
+	var coins := Session.coins_of(0)
+	var xp := PetGrowth.quarters_of(0, fox)
+	for i in 90:
+		d.tick(1.0 / 60.0)
+	check(d.spots[0].done and Session.coins_of(0) >= coins + 10 and PetGrowth.quarters_of(0, fox) > xp, "crouch by it: dug up, for coins and XP")
+	check(d.nearest(spot, 30.0) == null and PetDigs.in_level(w, w.level_key).spots[0].done, "...once a day")
+	p.position = was
+	p.mode = mode
 
 
 func _xp_for(level: int) -> int:
@@ -247,6 +336,14 @@ func _in_2d() -> void:
 	check(not w.followers._cuddle.has(0), "...only while crouched")
 	w.followers._nose.clear()
 	w.followers._sniff(p, line, 2.0)
+	_digs(w, p)
+	var coats := {}
+	for st in PetGrowth.STAGE_FROM.size():
+		line[0].grow(st)
+		coats[line[0].sprite.material] = true
+		check((line[0]._aura != null) == (st >= PetGrowth.Stage.CRYSTAL), "stage %d: %s" % [st, "something going round it" if st >= 5 else "just its coat"])
+	check(coats.size() == 6, "every stage from golden on has a coat of its own (%d)" % coats.size())
+	line[0].grow(4)
 	# tricks: they come round while standing about, and it's back as it was after
 	var s: Followers.Sprout = line[2]
 	var seen := false
@@ -302,7 +399,11 @@ func _in_3d() -> void:
 		if (plain._paint[i][0] as MeshInstance3D).material_override != (m._paint[i][0] as MeshInstance3D).material_override:
 			changed += 1
 	check(changed > 0, "...in other colours than a baby's (%d parts)" % changed)
+	for st in PetGrowth.STAGE_FROM.size():
+		plain.set_coat(st)
+		check((plain._aura != null) == (st >= PetGrowth.Stage.CRYSTAL), "...stage %d in 3D" % st)
 	plain.free()
+	check(map.digs != null and map.digs.spots.size() == PetDigs.ISLAND_SPOTS, "the island has buried treasure too (%d)" % (map.digs.spots.size() if map.digs != null else -1))
 	var seen := false
 	for i in 900:
 		await get_tree().physics_frame
@@ -334,6 +435,110 @@ func _in_3d() -> void:
 	check("Pets met:" in view._info.text and "Rainbow: 1" in view._info.text, "...and how many are met and grown (%s)" % view._info.text)
 	check((_cell(view, bee).icon as Control).material == PetGrowth.coat(4, bee), "...the rainbow one in its coat there too")
 	view.queue_free()
+	map.queue_free()
+	await get_tree().process_frame
+
+
+## The Pet Sanctuary: everyone at home who isn't out with somebody, in a habitat of their own; cuddles, fetch, coming along and the
+## Pet Box's bell.
+func _sanctuary() -> void:
+	_fresh(2, [bee, seal, fox])
+	var owl := 30
+	Session.owned[0].pets = [bee, seal, fox, owl]
+	Session.parade[0] = [bee, seal]
+	Session.owned[1].pets = [bee, seal, fox]
+	Session.parade[1] = [bee, seal]
+	Session.play_path = ""
+	Session.map_path = MapScreen.SANCTUARY
+	Session.seen_maps = {"opening": true, MapScreen.SANCTUARY: true}
+	var map = load("res://scenes/map.tscn").instantiate()
+	get_tree().root.add_child(map)
+	for i in 30:
+		await get_tree().physics_frame
+	var home: PetSanctuary = map.sanctuary
+	check(home != null and home.homes.size() == 8 and home.pets.size() == Followers.VARIANTS, "the Pet Sanctuary has a place for every pet there is")
+	if home == null:
+		map.queue_free()
+		return
+	check(home.homes.all(func(h: Dictionary) -> bool: return (h.pets as Array).size() >= 4), "...eight habitats, a few sorts in each (%s)" % str(home.homes.map(func(h: Dictionary) -> int: return h.pets.size())))
+	check(home.here.has(fox) and home.here.has(owl) and not home.here.has(bee), "who's met and isn't out is at home (%s)" % str(home.here))
+	var land := true
+	var apart := true
+	for v: int in home.pets:
+		var r: Dictionary = home.pets[v]
+		for k in 12:
+			var at := home._way(r, k)
+			var c: Vector2i = map.map.cell_of(at)
+			var good: bool = map.map.ground_at(c.x, c.y) != "." and (map.map.is_pool(c.x, c.y) == (home.homes[r.home].sort == "sea"))
+			if not good:
+				print("  (%s in %s: %s)" % [Followers.NAMES[v], home.homes[r.home].name, c])
+			land = land and good
+		for u: int in home.pets:
+			apart = apart and (u <= v or MapVisitors._flat(r.spot, home.pets[u].spot) > 1.6)
+	check(land, "...pottering about on land, the sea pets in the lagoon")
+	check(apart, "...each with room of its own")
+	for n: Dictionary in map.map.nodes:
+		check(map.map.is_unlocked(n), "...%s is open from the start" % n.id)
+	var was := home.at(fox)
+	for i in 400:
+		await get_tree().physics_frame
+	check(was.distance_to(home.at(fox)) > 0.1, "...it wanders")
+	var p: MapPlayer = map.players[0]
+	p.global_position = home.at(fox) + Vector3(1.2, MapPlayer.FEET, 0)
+	check(home.nearest(p) == fox, "walk up to one")
+	home.pets[fox].hi = 0
+	check("Foxy" in home.hello(fox, 0) and "say hello" in home.hello(fox, 0), "...and it says who it is")
+	var menu := PetSanctuary.PetMenu.new(map, 0, fox)
+	check(menu.rows() == ["cuddle", "fetch", "treat", "bring", "buddy", "bye"] and menu.lines().size() == menu._head().size() + 6, "...its menu (%s)" % str(menu.lines()))
+	var none := InputFrame.make(0, 0, 0, 0)
+	var ok := InputFrame.make(0, 0, 0, InputFrame.JUMP)
+	var down := InputFrame.make(0, 0, 1, 0)
+	var q := PetGrowth.quarters_of(0, fox)
+	check(not menu.step(ok) and PetGrowth.quarters_of(0, fox) == q + PetSanctuary.CUDDLE_XP * 4, "a cuddle: it learns from it")
+	menu.step(ok)
+	check(PetGrowth.quarters_of(0, fox) == q + PetSanctuary.CUDDLE_XP * 4, "...once in a while")
+	menu.step(down)
+	check(menu.step(ok) and not home.pets[fox].play.is_empty(), "fetch: off goes the ball")
+	var spot := home.at(fox)
+	var far := 0.0
+	for i in 200:
+		await get_tree().physics_frame
+		far = maxf(far, home.at(fox).distance_to(spot))
+	check(far > 3.0 and home.pets[fox].play.is_empty() and PetGrowth.quarters_of(0, fox) >= q + (PetSanctuary.CUDDLE_XP + PetSanctuary.FETCH_XP) * 4, "...it ran for it and back (%.1f), and learned from it (%d)" % [far, PetGrowth.quarters_of(0, fox) - q])
+	menu = PetSanctuary.PetMenu.new(map, 0, fox)
+	menu.sel = 3
+	check(menu.step(ok) and (Session.parade[0] as Array).has(fox), "come along with me: it's in the line")
+	check(home.home_with(fox) == [1] and home.here.has(fox), "...P2's own is still at home")
+	menu = PetSanctuary.PetMenu.new(map, 0, fox)
+	check(menu.rows() == ["cuddle", "fetch", "bye"], "...to play with, not to take")
+	var full: Array = range(40, 40 + Followers.MAX_PER_PLAYER)
+	Session.owned[0].pets = full + [owl]
+	Session.parade[0] = full.duplicate()
+	menu = PetSanctuary.PetMenu.new(map, 0, owl)
+	menu.sel = 4
+	menu.step(ok)
+	check((Session.parade[0] as Array).size() == Followers.MAX_PER_PLAYER and (Session.parade[0] as Array).has(owl) and PetGrowth.buddy_of(0) == owl
+		and not (Session.parade[0] as Array).has(full[-1]), "a full line: the last one swaps with it, and it's your buddy")
+	check(home.here.has(full[-1]), "...and that one's home")
+	home.open_box(0)
+	check(map._own.is_open(0), "the Pet Box opens")
+	map._own.close(0)
+	var box := PetSanctuary.BoxMenu.new(map, 0)
+	box.sel = 1
+	Session.map_taken.erase("pet_party")
+	check(box.step(ok) and home.party > 0.0, "the bell rings")
+	for i in 420:
+		await get_tree().physics_frame
+	check(home.here.all(func(v: int) -> bool: return MapVisitors._flat(home.at(v), home.plaza()) < 14.0), "...and everyone's at the plaza")
+	check(home.state_values().size() == 2 + home.here.size() * 2, "...all of it in the state checked online")
+	box.sel = 2
+	box.step(ok)
+	check((Session.parade.get(0, []) as Array).is_empty() and home.here.has(owl), "send them all home")
+	for i in 40:
+		await get_tree().process_frame
+	check(home._views.size() > 0 and home._views.size() <= PetSanctuary.SHOWN, "...they're there to see (%d)" % home._views.size())
+	check(home._signs.all(func(l: Label3D) -> bool: return " met" in l.text), "every habitat says how many of its pets are met")
+	none = null
 	map.queue_free()
 	await get_tree().process_frame
 

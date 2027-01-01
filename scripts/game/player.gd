@@ -57,10 +57,14 @@ var climb_from := Vector2.ZERO
 ## stack (you keep them all); the spin-button weapons (WEAPONS) replace each other.
 ## Each hit takes the newest one.
 var powers: Array[String] = []
-var pet_perk := ""  # the buddy's (PetGrowth.give_perk): "pull", "swim", "sniff", or none
-var pet_pull := 0   # how strong each perk is (1-5: how grown the pet giving it is; 0: not on)
+var pet_perk := ""  # the buddy's (PetGrowth.give_perk): one of PetGrowth.POWERS, or none
+var pet_pull := 0   # how strong each perk is (1-8: how grown the pet giving it is; 0: not on)
 var pet_swim := 0
 var pet_sniff := 0
+var pet_lucky := 0
+var pet_wise := 0
+var pet_brave := 0
+var luck_n := 0    # coins since its Lucky Charm's last extra one (PetGrowth.lucky)
 ## The newest power-up ("" for none). Setting it means "just this one" (or none).
 var power: String:
 	get:
@@ -1665,13 +1669,13 @@ func hurt() -> void:
 		if mount == "turtle":
 			paddle_t = Tuning.PADDLE_TIME  # (in the water you tread water instead of sinking at once)
 		dismount_mount(true, true, position.x + facing * 10.0)
-		invuln = Tuning.HURT_INVULN
+		invuln = Tuning.HURT_INVULN * PetGrowth.brave_mult(pet_brave)
 		Vfx.sound(&"hurt", position, color, 1.0, facing)
 		Rumble.buzz(pad, Rumble.HIT)
 		return
 	if not powers.is_empty():
 		powers.pop_back()  # the newest one goes first
-		invuln = Tuning.HURT_INVULN
+		invuln = Tuning.HURT_INVULN * PetGrowth.brave_mult(pet_brave)
 		Vfx.sound(&"hurt", position, color, 1.0, facing)
 		Rumble.buzz(pad, Rumble.HIT)
 	else:

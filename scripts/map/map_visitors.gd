@@ -65,7 +65,7 @@ func _init(p_world: Node, p_map: MapData, p_island: int) -> void:
 
 
 ## Somewhere open and level by one of the island's places, a new one each day (`salt`: each visitor's own).
-func spot(salt: int) -> Vector3:
+func spot(salt: int, tries := 3000) -> Vector3:
 	var places: Array[Vector2i] = []
 	for n in map.nodes:
 		places.append(map.node_cell(n))
@@ -73,7 +73,7 @@ func spot(salt: int) -> Vector3:
 		return Vector3.INF
 	var h := absi(("%s|%d|%s" % [Goals.day, salt, map.path]).hash())
 	var spare := Vector3.INF  # (under a tree, if there's nowhere better)
-	for k in 3000:
+	for k in tries:
 		h = (h * 1103515245 + 12345) & 0x7fffffff
 		var by := places[(h >> 8) % places.size()]
 		h = (h * 1103515245 + 12345) & 0x7fffffff
