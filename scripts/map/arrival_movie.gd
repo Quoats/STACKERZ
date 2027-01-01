@@ -49,9 +49,10 @@ static func wanted() -> bool:
 	return Session.phone_web() and not Session.skip_intros
 
 
-## A brand-new save, about to see World 1 for the first time.
+## A brand-new save, about to see World 1 for the first time. Online, the host's save (a guest's own may be new or not:
+## the opening holds everyone still, so it plays on every machine or on none).
 static func first_look() -> bool:
-	return not Session.seen_maps.has("opening") and Session.stats.is_empty() and Session.map_path == "res://maps/world_1.json"
+	return not Session.seen_maps.has("opening") and Session.progress().is_empty() and Session.map_path == "res://maps/world_1.json"
 
 
 static func _run(code: String) -> Variant:

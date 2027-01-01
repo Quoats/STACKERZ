@@ -96,6 +96,7 @@ func _ready() -> void:
 	Goals.today_is = "2027-06-20" if guest else "2027-05-03"
 	Goals.new_day()
 	Session.skip_intros = true  # (no opening cinematic on the fresh save)
+	Session.seen_maps = {"opening": true}  # (...nor on a browser guest, the ordinary game: it has the host's. Never by this PC's own save)
 	Session.settings = Session.DEFAULT_SETTINGS.duplicate()  # (not whatever this machine's player last chose)
 	Session.levels_override.clear()
 	Session.settings["lives"] = false  # bots fall a lot: classic respawns (the host's setting goes online)

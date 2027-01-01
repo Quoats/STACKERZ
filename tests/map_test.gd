@@ -4964,6 +4964,20 @@ func _opening_tests() -> void:
 	map_node.input_provider = _provider
 	await ticks(5)
 	check(map_node._opening_t == 0.0, "it plays once per save")
+	var own := Session.stats
+	var host: Variant = Session.host_stats
+	var at_path := Session.map_path
+	Session.map_path = "res://maps/world_1.json"
+	Session.seen_maps = {}
+	Session.stats = {}
+	Session.host_stats = {"res://levels/w1_1.json": {"medals": 0, "rescued": 0, "best": 9.0}}
+	var new_guest := ArrivalMovie.first_look()
+	Session.stats = {"res://levels/w1_1.json": {"medals": 0, "rescued": 0, "best": 9.0}}
+	Session.host_stats = {}
+	check(not new_guest and ArrivalMovie.first_look(), "online, the host's save says whether it plays, whatever a guest's own has")
+	Session.stats = own
+	Session.host_stats = host
+	Session.map_path = at_path
 	Session.skip_intros = true
 	Session.stats = keep[0]
 	Session.seen_maps = keep[1]
