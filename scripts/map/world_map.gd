@@ -3614,6 +3614,7 @@ func _build_hud() -> void:
 		var under_plate := Hud._plate()
 		under_plate.name = "GreenCoins"
 		hud.set_under_title(under_plate)
+		hud.name_first = not in_section()
 		under_plate.visible = game == null
 		var under_row := HBoxContainer.new()
 		under_row.add_theme_constant_override("separation", 8)

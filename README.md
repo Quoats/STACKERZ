@@ -3119,7 +3119,7 @@ Mostly for phones, in the browser.
 - **Cleaner menus.** No more tinted box behind them: every menu is a clear, solid card in the middle of its part of the screen. Key hints get out of the way while the shop's open.
 - **Pets have nameplates** with their name, stage and level, fading in as you walk up, and the pet menus are all pictures and colours. Growing up looks the same in the sanctuary and in the inventory.
 - **Long chats come a page at a time,** instead of one huge bubble.
-- **The top right corner has two rows now**, like the left: the team's coins, crowns and seeds on top, and the fruit, armor and scrolls under them, in 2D and on the islands. On the left, the sprouts and green coins are on top, with the name and clock under them.
+- **The top right corner has two rows now**, like the left: the team's coins, crowns and seeds on top, and the fruit, armor and scrolls under them, in 2D and on the islands. On the left of a level, the sprouts and green coins are on top, with the name and clock under them.
 - The coin in the inventory is bigger and turns gold, silver and bronze in step with the ones on the player cards.
 - **Verse scrolls are everywhere now.** Every island hides six (it was three), and every level hides two. Whoever finds one holds it up and its Bible verse is read out, and it's kept in the Book. A new scroll counter at the top right shows how many you've found on the island or in the level you're on.
 - **A fruit and armor counter** sits next to the scrolls: how many of the nine fruit of the Spirit and six pieces of the Armor of God you've found, all together. World 1's two fruit are out where you can find them now, too.

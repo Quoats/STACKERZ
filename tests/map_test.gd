@@ -6815,6 +6815,9 @@ func _full_map_tests() -> void:
 		check(sprout_label != null and sprout_label.text == "%d/%d" % [map_node.island_sprouts_found(), (cages.keys as Array).size()]
 			and "Sprouts" in words and hud._under_title != null and hud._under_title.is_ancestor_of(sprout_label),
 			"the island counts its sprouts under the title, by its green coins: freed / its cages (%s)" % (sprout_label.text if sprout_label != null else "-"))
+		var name_end: Vector2 = hud._info_plate.position + hud._info_plate.size
+		check(hud._info_plate.position == Hud.INFO_AT and (hud._under_title.position.y >= name_end.y or hud._under_title.position.x >= name_end.x),
+			"...the island's name over them (or, in splitscreen, before them): %s, %s" % [hud._info_plate.position, hud._under_title.position])
 		var kinds := {}
 		for k: Variant in cages.kinds:
 			kinds[int(k)] = true

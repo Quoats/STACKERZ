@@ -80,6 +80,7 @@ var _cache: UiCache               # everything but the menu drawn as one picture
 var _glints: Control             # the top bar's moving icons, drawn live over their slots (HudGlint)
 var _title_icon: HBoxContainer
 var _under_title: Control
+var name_first := false          # an island: its name over its sprouts and green coins (a level: under them)
 var _live: Control                # what stays drawn live over it: the menu (it takes taps) and its blur (reads the screen)
 var _coins: Label
 var _rescues: Label
@@ -574,11 +575,11 @@ func _process(delta: float) -> void:
 	var sig := "%s %s %d %d %s %s %d" % [str(_root.size), str(_top_span()), _chips.get_child_count(), _chips_top.get_child_count(),
 		str(_chips.get_combined_minimum_size()), str(_chips_top.get_combined_minimum_size()), roundi(_top_plates_bottom())]
 	_glide_cards(delta)
-	# the top left corner, downward: the sprouts and green coins, then the name, then the clock (a 2D level's sprouts
+	# the top left corner, downward: the sprouts and green coins, then the name, then the clock (an island's name first; a 2D level's sprouts
 	# and coins are in _info_plate, its name over its clock); one that isn't shown leaves no gap
 	var next := INFO_AT
 	var over: Control = null
-	for plate: Control in [_under_title, _info_plate, _time_plate]:
+	for plate: Control in ([_info_plate, _under_title, _time_plate] if name_first else [_under_title, _info_plate, _time_plate]):
 		if plate == null or not is_instance_valid(plate):
 			continue
 		var at := next
