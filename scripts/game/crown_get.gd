@@ -176,6 +176,19 @@ static func start_heart_2d(parent: Node, who: Node2D, from: Vector2, time: float
 	parent.add_child(show)
 
 
+## Any other find in a 2D level held up the same way, by its picture (a verse scroll).
+static func start_item_2d(parent: Node, who: Node2D, tex: Texture2D, from: Vector2, time: float) -> void:
+	if parent == null or who == null:
+		return
+	var show := Show2D.new()
+	show.who = who
+	show.from = from
+	show.time = time
+	show.tex = tex
+	show.smooth = true
+	parent.add_child(show)
+
+
 static func _crown_3d(hat: int) -> Node3D:
 	if Styles.models("items"):
 		var m := MapBuilder.crown_model(hat)
@@ -308,6 +321,7 @@ class Show2D extends Node2D:
 	var from := Vector2.ZERO
 	var time := 1.2
 	var tex: Texture2D
+	var smooth := false
 	var mat: Material
 	var _crown: Sprite2D
 	var _t := 0.0
@@ -318,7 +332,7 @@ class Show2D extends Node2D:
 	func _ready() -> void:
 		z_index = 60
 		physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if smooth else CanvasItem.TEXTURE_FILTER_NEAREST
 		_crown = Sprite2D.new()
 		_crown.texture = tex
 		_crown.material = mat

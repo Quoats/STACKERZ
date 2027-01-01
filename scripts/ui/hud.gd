@@ -12,6 +12,7 @@ const DIM := Color(0.42, 0.44, 0.55, 0.55)  # not collected yet: a grey silhouet
 const INFO := Color(0.45, 0.75, 1.0)
 const GOOD := Color(1.0, 0.8, 0.25)
 const BAD := Color(1.0, 0.38, 0.32)
+const INFO_AT := Vector2(20, 14)  # the top left corner's first plate
 const TOAST_TOP := 16.0      # under the top edge, between the title and tally plates
 const TOAST_LOW := 104.0     # pushed down while the goal countdown shows
 const TOAST_MAX := 4
@@ -84,13 +85,18 @@ var _coins: Label
 var _rescues: Label
 var _crowns_label: Label
 var _seed_name: Label
-var _seed_part: Array = []        # the seeds' divider, name, colon, number and icon (hidden in a level without)
+var _seed_part: Array = []        # the seeds' bar, name, colon, number and icon (hidden in a level without)
 var _under: Control               # the title plate's second line: sprouts and green coins (a level's own)
 var _time_plate: PanelContainer
 var _time_box: VBoxContainer
-var _title_down := false          # a 2D level: its name sits over the clock, the top plate holds its sprouts and coins
+var _title_down := false          # a 2D level: its name sits over the clock, and its sprouts and green coins are on the plate under those
 var _sprout_part: Array = []
 var _green_part: Array = []
+var _find_plate: Control        # what's found of the fruit, armor and scrolls (hidden where there are no scrolls)
+var _gifts: Label               # the fruit of the Spirit and the Armor of God found (on the plate beside the scrolls)
+var _scroll_icon: TextureRect
+var _scrolls: Label
+var _shown_scrolls := -1
 var _tally_on := true
 var _seed_icon: TextureRect
 var _seeds: Label
@@ -127,7 +133,7 @@ func _ready() -> void:
 	add_child(_live)
 
 	var info := _plate()
-	info.position = Vector2(20, 14)
+	info.position = INFO_AT
 	_info_plate = info
 	root.add_child(info)
 	var info_box := VBoxContainer.new()
@@ -153,20 +159,27 @@ func _ready() -> void:
 	_timer = pixel_label(30, Color(0.85, 0.95, 1.0))
 	trow.add_child(_timer)
 
+	# the right corner, as the left one: the team's coins, crowns and seeds, and what's been found of the fruit, armor
+	# and scrolls on a plate of their own under them
+	var corner := corner_plates(-20.0, 14.0)
+	_tally_plate = corner
+	root.add_child(corner)
+	_find_plate = _plate()
+	_find_plate.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_find_plate.visible = false
+	var find_row := HBoxContainer.new()
+	find_row.add_theme_constant_override("separation", 8)
+	_find_plate.add_child(find_row)
 	var plate := _plate()
-	plate.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	plate.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	plate.offset_left = -20
-	plate.offset_right = -20
-	plate.offset_top = 14
-	_tally_plate = plate
-	root.add_child(plate)
+	plate.size_flags_horizontal = Control.SIZE_SHRINK_END
+	corner.add_child(plate)
+	corner.add_child(_find_plate)
 	var tally := HBoxContainer.new()
 	tally.alignment = BoxContainer.ALIGNMENT_END
 	tally.add_theme_constant_override("separation", 10)
 	plate.add_child(tally)
 	# laid out as the 3D parts' top bar (WorldMap._build_hud), in the ink pictures: "<new coins> x 32 | <crown>
-	# x 1 / 3 | Acorns : 0 / 2 <acorn>", and under the title "<sprout> Sprouts : 1/5 | <green coin> x 7/10"
+	# x 1 / 3 | Acorns : 0 / 2 <acorn>", under it "<fruit and armor> x 3/15 | <scroll> x 1/2", and under the title "<sprout> Sprouts : 1/5 | <green coin> x 7/10"
 	tally.add_theme_constant_override("separation", 8)
 	tally.add_child(HudGlint.team(self, 40).slot)  # (a player's outline with a coin behind: everyone's coins, as in 3D)
 	tally.add_child(times_label())
@@ -189,6 +202,12 @@ func _ready() -> void:
 	HudArt.smooth(_seed_icon)
 	tally.add_child(_seed_icon)
 	_seed_part.append(_seed_icon)
+	_gifts = Hud.gifts_part(find_row)
+	_scroll_icon = _icon(Hud.sprite_icon("scroll"), 40)
+	HudArt.smooth(_scroll_icon)
+	_scrolls = UiKit.text(28)
+	for c: Control in [divider(), _scroll_icon, times_label(), _scrolls]:
+		find_row.add_child(c)
 	for c: Control in _seed_part:
 		c.visible = false
 	var under_row := HBoxContainer.new()  # (in the title's plate, under the name: the sprouts and green coins)
@@ -285,6 +304,19 @@ func _ready() -> void:
 
 
 ## A soft dark rounded backing for a HUD group.
+## The top right corner's plates, one under the other, lined up on the right (WorldMap's too).
+static func corner_plates(right: float, top: float) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	v.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	v.offset_left = right
+	v.offset_right = right
+	v.offset_top = top
+	v.add_theme_constant_override("separation", 6)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return v
+
+
 static func _plate() -> PanelContainer:
 	var p := PanelContainer.new()
 	var st := StyleBoxFlat.new()
@@ -554,6 +586,15 @@ func _process(delta: float) -> void:
 		t_at.y = _info_plate.position.y
 	elif not windows.is_empty() and _beside(below, _time_plate) != Vector2.INF:
 		t_at = _beside(below, _time_plate)
+	if _title_down:  # (a 2D level: its name and clock on top, its sprouts and green coins under them)
+		t_at = INFO_AT
+		var i_at := INFO_AT
+		if _time_plate.visible:
+			i_at.y += _time_plate.size.y + 6.0
+			if not windows.is_empty() and _beside(_time_plate, _info_plate) != Vector2.INF:
+				i_at = _beside(_time_plate, _info_plate)
+		if _info_plate.position != i_at:
+			_info_plate.position = i_at
 	if _time_plate.position != t_at:
 		_time_plate.position = t_at
 	if sig != _layout_sig:  # (a plate changed size, the window did, a card came or went)
@@ -701,7 +742,6 @@ func blue_timer_text() -> String:
 func set_greens(found: int, total: int) -> void:
 	for c: Control in _green_part:
 		c.visible = total > 0
-	_green_part[0].visible = total > 0 and _sprout_part[0].visible
 	_show_under()
 	if total <= 0:
 		return
@@ -709,6 +749,22 @@ func set_greens(found: int, total: int) -> void:
 	if found != _shown_greens and _shown_greens >= 0:
 		pop(_green_icon, 0.5)
 	_shown_greens = found
+
+
+## This place's verse scrolls: found of `total` (0 hides them).
+func set_scrolls(found: int, total: int) -> void:
+	_find_plate.visible = total > 0
+	_gifts.text = Session.faith_gifts()
+	if total <= 0:
+		return
+	_scrolls.text = "%d/%d" % [found, total]
+	if found != _shown_scrolls and _shown_scrolls >= 0:
+		pop(_scroll_icon, 0.5)
+	_shown_scrolls = found
+
+
+func scrolls_text() -> String:
+	return _scrolls.text if _find_plate.visible else ""
 
 
 func greens_text() -> String:
@@ -1745,7 +1801,7 @@ static func mount_icon(kind: String) -> Texture2D:
 
 
 func show_tally(on: bool) -> void:
-	_coins.get_parent().get_parent().visible = on  # the whole plate
+	_tally_plate.visible = on  # (both plates)
 	_tally_on = on
 	_show_under()
 
@@ -1753,6 +1809,7 @@ func show_tally(on: bool) -> void:
 ## The plate under the title: shown while there are sprouts or green coins to count (and the tally's on).
 func _show_under() -> void:
 	if _under != null and is_instance_valid(_under):
+		_green_part[0].visible = _green_part[1].visible and _sprout_part[0].visible  # (a bar only between two of them)
 		_under.visible = _tally_on and (_sprout_part[0].visible or _green_part[1].visible)
 		if _title_down:  # (the top plate holds only the sprouts and coins now: gone with them)
 			var on := _under.visible
@@ -1810,6 +1867,19 @@ func set_seeds(found: int, total: int, sheet: String) -> void:
 	_shown_seeds = found
 
 
+## "<shield and fruit> x 3/15", first on the lower plate (the islands' too): returns its number.
+static func gifts_part(row: Control) -> Label:
+	var icon := _icon(Hud.sprite_icon("fruit_armor"), 40)
+	icon.name = "FruitArmor"
+	HudArt.smooth(icon)
+	row.add_child(icon)
+	row.add_child(times_label())
+	var l := UiKit.text(28)
+	l.text = Session.faith_gifts()
+	row.add_child(l)
+	return l
+
+
 ## Coins, medals and sprouts (one icon per sprout in the level, lit once
 ## rescued); anything that just went up gets a pop.
 func set_totals(coins: int, medals: Array, rescued: int, rescue_total: int) -> void:
@@ -1833,7 +1903,6 @@ func set_totals(coins: int, medals: Array, rescued: int, rescue_total: int) -> v
 	# the sprouts, under the title: how many of the level's are rescued ("1/3")
 	for c: Control in _sprout_part:
 		c.visible = rescue_total > 0
-	_green_part[0].visible = rescue_total > 0 and _green_part[1].visible
 	_show_under()
 	if rescued > _shown_rescued and _shown_rescued >= 0:
 		pop(_sprout_icons[0], 0.7)

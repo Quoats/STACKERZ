@@ -500,12 +500,13 @@ func _show_signal() -> void:
 var hands_sprite: Sprite3D
 var _hands_top: Sprite3D  # (the white hands, over the bubble)
 var _hands_t := 0.0
+var greeting := false     # (holding Grab at a pet in the Pet Sanctuary: not asking to be thrown anybody)
 
 
 func hands_up() -> bool:
 	return input != null and input.is_held(InputFrame.GRAB) and carried == null and carrier == null and mount == "" \
 		and pound == Pound.NONE and held_item < 0 and lift_t <= 0.0 and signal_t <= 0.0 \
-		and dive_pose == "" and not out
+		and dive_pose == "" and not out and not greeting
 
 
 func _show_hands(delta: float) -> void:

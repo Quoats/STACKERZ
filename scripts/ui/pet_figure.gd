@@ -76,8 +76,15 @@ func show_pet(v: int, owned: bool, stage := 0) -> void:
 	_frame()
 
 
+func _ready() -> void:
+	if _model != null:
+		_frame()
+
+
 ## The camera on it, from the front a little above, with room over it for the hop.
 func _frame() -> void:
+	if not is_inside_tree():
+		return  # (not on screen yet: once it is)
 	var box := AABB()
 	var first := true
 	for mi in _model.find_children("*", "MeshInstance3D", true, false):

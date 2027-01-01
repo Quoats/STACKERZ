@@ -9,7 +9,8 @@ class_name MapFaith extends Node3D
 ##   Shadows .......... dark things that whisper lies. Nothing you hit them with hurts them; the light does
 ##                      (a lantern near them, or the Sword of the Spirit's spin). They can't touch whoever
 ##                      carries the light, and they flee from it.
-##   Verse scrolls .... three on every island, each with its verse, gathered in the Book (pause: Book).
+##   Verse scrolls .... six on every island, each with its verse, gathered in the Book (pause: Book). Two more are
+##                      hidden in every level (the "scroll" entity).
 ##   Fruit of the Spirit  nine fruits (Galatians 5:22-23), one on each island and two on the first; picked with a
 ##                      friend near, both get coins.
 ##   Armor of God ..... six pieces (Ephesians 6), one on six islands, worn by the whole team from then on:
@@ -161,6 +162,20 @@ func _place() -> void:
 				spots.append(c)
 				return c
 		return Vector2i(-1, -1)
+	# a find needs less room than a building: with no wide clearing left (World 1's full), a small one does
+	var small: Array = []
+	var find := func() -> Vector2i:
+		var at: Vector2i = take.call()
+		if at.x >= 0:
+			return at
+		if small.is_empty():
+			small.append_array(_free_cells(3))
+		for gap in [SPACING, 4]:
+			for q: Vector2i in small:
+				if spots.all(func(s: Vector2i) -> bool: return absi(s.x - q.x) + absi(s.y - q.y) >= gap):
+					spots.append(q)
+					return q
+		return at
 	var c: Vector2i = take.call()
 	if c.x >= 0:
 		chapel = map.cell_top(c)
@@ -183,15 +198,15 @@ func _place() -> void:
 					chest = {at = map.cell_top(cc), open = false}
 					_chest_model()
 	for k in 3:
-		c = take.call()
+		c = find.call()
 		if c.x >= 0 and not Session.faith_scroll(map.path, k):
-			_add_pickup("scroll", island * 3 + k, map.cell_top(c), k)
+			_add_pickup("scroll", isle_scroll(island, k), map.cell_top(c), k)
 	for f in ([island, 8] if island == 0 else [island]):
-		c = take.call()
+		c = find.call()
 		if c.x >= 0 and f < FRUITS.size() and not Session.faith_bit("fruit", f):
 			_add_pickup("fruit", f, map.cell_top(c))
 	if island >= 1 and island <= ARMOR.size():
-		c = take.call()
+		c = find.call()
 		if c.x >= 0 and not Session.faith_armor(island - 1):
 			_add_pickup("armor", island - 1, map.cell_top(c))
 	var n_shadows := 2 if island == 0 else 3 + island / 2
@@ -213,6 +228,10 @@ func _place() -> void:
 		for k in 3:
 			(stall.fruit as Array).append(at + Vector3(-0.45 + 0.45 * float(k), 1.15, 0.0))
 		_stall_model()
+	for k in range(3, Session.ISLE_SCROLLS):  # (after all the rest: nothing that was there before moves for them)
+		c = find.call()
+		if c.x >= 0 and not Session.faith_scroll(map.path, k):
+			_add_pickup("scroll", isle_scroll(island, k), map.cell_top(c), k)
 	if island == 0 and christmas():  # (last: nothing else's spot depends on the date)
 		c = take.call()
 		if c.x >= 0:
@@ -225,8 +244,10 @@ static func christmas() -> bool:
 	return int(d.month) == 12 or (int(d.month) == 1 and int(d.day) <= 6)
 
 
-## Level, dry, empty land, away from everything already there, in an order of its own (each island's differs).
-func _free_cells() -> Array[Vector2i]:
+## Level, dry, empty land, away from everything already there, in an order of its own (each island's differs): the middles
+## of clearings `wide` cells across.
+func _free_cells(wide := 5) -> Array[Vector2i]:
+	var half := wide / 2
 	var used := {}
 	for p: Dictionary in map.props + map.entity_props():
 		used[map.node_cell(p)] = true
@@ -235,8 +256,8 @@ func _free_cells() -> Array[Vector2i]:
 	for e: Dictionary in map.entities:
 		used[map.node_cell(e)] = true
 	var hill := MapBuilder.hilltop(map)
-	# (free: land, with nothing on any of the 5 x 5 cells round it. How far each run of such cells reaches along its row
-	# up to each cell, then how many rows down it's five wide: every cell looked at once, not twenty-five times)
+	# (free: land, with nothing on any of the `wide` x `wide` cells round it. How far each run of such cells reaches along its row
+	# up to each cell, then how many rows down it's that wide: every cell looked at once, not over and over)
 	var w := map.width
 	var run := PackedInt32Array()
 	run.resize(w * map.depth)
@@ -249,12 +270,12 @@ func _free_cells() -> Array[Vector2i]:
 	rows.resize(w)
 	var order := PackedInt64Array()  # (each free cell's hash, then its place: sorted in one go)
 	var key := map.path
-	for low in map.depth:  # (the lowest row of the five)
-		for x in range(2, w - 2):
-			rows[x] = rows[x] + 1 if run[low * w + x + 2] >= 5 else 0
-			if rows[x] < 5:
+	for low in map.depth:  # (the clearing's lowest row)
+		for x in range(half, w - half):
+			rows[x] = rows[x] + 1 if run[low * w + x + half] >= wide else 0
+			if rows[x] < wide:
 				continue
-			var z := low - 2
+			var z := low - half
 			if absi(x - hill.x) <= 3 and absi(z - hill.y) <= 3:
 				continue
 			var k := map.corners(x, z)
@@ -462,7 +483,8 @@ func _take(u: Dictionary, p: MapPlayer) -> void:
 		"scroll":
 			Session.faith_add_scroll(map.path, int(u.k))
 			var v: Array = scroll_verse(int(u.n))
-			_say("A verse scroll! (%d / %d, in the Book)\n%s" % [Session.faith_scrolls(), Session.WORLDS.size() * 3, Scripture.line(v)], 5.0, false, _aloud(v))
+			var there := scrolls_here()
+			_say("A verse scroll!  (%d / %d on this island)\n%s" % [there.x, there.y, Scripture.line(v)], 5.0, false, _aloud(v), Art.icon("scroll"))
 			_light(p.slot)
 		"fruit":
 			var f := int(u.n)
@@ -485,6 +507,32 @@ func _take(u: Dictionary, p: MapPlayer) -> void:
 			MapPlayer.faith_speed = Tuning.FAITH_SHOES if Session.faith_armor(2) else 1.0
 			_say("The Armor of God: the %s! (%d / 6) - %s.\n%s" % [ARMOR[a][0], Session.faith_count("armor", 6), ARMOR[a][1],
 				Scripture.line(ARMOR_VERSE)], 5.0, false, _aloud(ARMOR_VERSE, "The Armor of God: the %s." % ARMOR[a][0]))
+
+
+## An island's scrolls: found, of how many.
+func scrolls_here() -> Vector2i:
+	var n := Vector2i(Session.scrolls_in(map.path, Session.ISLE_SCROLLS), 0)
+	n.y = n.x
+	for u in pickups:
+		n.y += int(str(u.kind) == "scroll" and not Session.faith_scroll(map.path, int(u.k)))
+	return n
+
+
+## Which scroll of them all the `k`-th on an island is (the first three of every island came first: theirs keep their verses).
+static func isle_scroll(isle: int, k: int) -> int:
+	return isle * 3 + k if k < 3 else Session.WORLDS.size() * 3 + isle * 3 + k - 3
+
+
+## The verse of a level's scroll `n` (1, 2...): the ones no island has first, then the rest.
+static func level_verse(level: String, n: int) -> Array:
+	var at := Session.LEVELS.find(level)
+	var i := posmod((at * Session.LEVEL_SCROLLS if at >= 0 else hash(level) % 1000) + n - 1, Scripture.MORE.size() + Scripture.VERSES.size())
+	return Scripture.MORE[i] if i < Scripture.MORE.size() else scroll_verse(i - Scripture.MORE.size() + Session.WORLDS.size() * Session.ISLE_SCROLLS)
+
+
+## What a verse sounds like read aloud: where it's from, then its words.
+static func verse_aloud(v: Array) -> String:
+	return "%s. %s" % [v[1], v[0]]
 
 
 static func scroll_verse(n: int) -> Array:
@@ -755,7 +803,7 @@ func _dark(slot: int, text: String) -> void:
 ## A verse found: the island holds still a moment, its words up till they've been read aloud (_say's `words`: _aloud).
 func _aloud(v: Array, before := "") -> String:
 	hold = maxf(hold, HOLD_TIME)
-	return ("%s " % before if before != "" else "") + "%s. %s" % [v[1], v[0]]
+	return ("%s " % before if before != "" else "") + verse_aloud(v)
 
 
 func _bot(slot: int) -> bool:
@@ -868,10 +916,10 @@ func keep_out(foes: Array) -> void:
 			f.at = Vector3(chapel.x, f.at.y, chapel.z) + out * (CHAPEL_R + 0.5)
 
 
-func _say(text: String, seconds: float, dark := false, words := "") -> void:
+func _say(text: String, seconds: float, dark := false, words := "", icon: Texture2D = null) -> void:
 	var hud = world.get("hud")
 	if hud != null:
-		hud.flash_read(text, words, seconds, null, Color(0.55, 0.35, 0.75) if dark else Color(1.0, 0.85, 0.4))
+		hud.flash_read(text, words, seconds, icon, Color(0.55, 0.35, 0.75) if dark else Color(1.0, 0.85, 0.4))
 
 
 static func _flat(a: Vector3, b: Vector3) -> float:
@@ -1293,6 +1341,25 @@ func _chapel_solids(c: Node3D) -> void:
 	MapBuilder.spire_collider(body, Vector3.ZERO, 0.5, 4.8, 5.7)
 
 
+## A verse scroll: rolled parchment, gold knobs, a red ribbon and seal.
+static func scroll_model() -> Node3D:
+	var n := Node3D.new()
+	var gold := Color(1.0, 0.82, 0.35)
+	var paper := Color(0.95, 0.88, 0.7)
+	MapBuilder._part(n, MapBuilder._cyl(0.14, 0.14, 0.62, 10), Vector3.ZERO, paper, Vector3(0, 0, PI * 0.5))
+	for s in [-1.0, 1.0]:
+		MapBuilder._part(n, MapBuilder._cyl(0.17, 0.17, 0.06, 10), Vector3(s * 0.3, 0, 0), paper.darkened(0.15), Vector3(0, 0, PI * 0.5))
+		MapBuilder._part(n, MapBuilder._ball(0.06, 0.12), Vector3(s * 0.38, 0, 0), gold)
+	MapBuilder._part(n, MapBuilder._cyl(0.15, 0.15, 0.08, 10), Vector3.ZERO, Color(0.8, 0.1, 0.15), Vector3(0, 0, PI * 0.5))
+	MapBuilder._part(n, MapBuilder._cyl(0.06, 0.06, 0.03, 8), Vector3(0, 0, 0.15), Color(0.65, 0.05, 0.1), Vector3(PI * 0.5, 0, 0))
+	for s in [-1.0, 1.0]:
+		MapBuilder._part(n, MapBuilder._slab(Vector3(0.05, 0.22, 0.02)), Vector3(s * 0.04, -0.18, 0.13), Color(0.8, 0.1, 0.15), Vector3(0, 0, s * 0.3))
+	for c in n.get_children():
+		if c is GeometryInstance3D:
+			(c as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return n
+
+
 func _pickup_model(i: int) -> void:
 	var u: Dictionary = pickups[i]
 	var n := Node3D.new()
@@ -1301,16 +1368,8 @@ func _pickup_model(i: int) -> void:
 	_nodes["pickup%d" % i] = n
 	var gold := Color(1.0, 0.82, 0.35)
 	match str(u.kind):
-		"scroll":  # rolled parchment, gold knobs, a red ribbon and seal
-			var paper := Color(0.95, 0.88, 0.7)
-			_part(n, MapBuilder._cyl(0.14, 0.14, 0.62, 10), Vector3.ZERO, paper, Vector3(0, 0, PI * 0.5))
-			for s in [-1.0, 1.0]:
-				_part(n, MapBuilder._cyl(0.17, 0.17, 0.06, 10), Vector3(s * 0.3, 0, 0), paper.darkened(0.15), Vector3(0, 0, PI * 0.5))
-				_part(n, MapBuilder._ball(0.06, 0.12), Vector3(s * 0.38, 0, 0), gold)
-			_part(n, MapBuilder._cyl(0.15, 0.15, 0.08, 10), Vector3.ZERO, Color(0.8, 0.1, 0.15), Vector3(0, 0, PI * 0.5))
-			_part(n, MapBuilder._cyl(0.06, 0.06, 0.03, 8), Vector3(0, 0, 0.15), Color(0.65, 0.05, 0.1), Vector3(PI * 0.5, 0, 0))
-			for s in [-1.0, 1.0]:
-				_part(n, MapBuilder._slab(Vector3(0.05, 0.22, 0.02)), Vector3(s * 0.04, -0.18, 0.13), Color(0.8, 0.1, 0.15), Vector3(0, 0, s * 0.3))
+		"scroll":
+			n.add_child(scroll_model())
 		"fruit":
 			var f: Array = FRUITS[int(u.n)]
 			var col: Color = f[1]
@@ -1610,12 +1669,19 @@ class Book extends MapMenu:
 			out.append("It's %s now: %s" % [Session.clock_text(), "night - the levels are in the Dark, and the shadows are out"
 				if Session.is_night() else "day - the levels are in the Light"])
 			out.append("")
-		out.append("Verse scrolls  (%d / %d)" % [Session.faith_scrolls(), Session.WORLDS.size() * 3])
+		out.append("Verse scrolls  (%d / %d)" % [Session.faith_scrolls(), Session.faith_scrolls_all()])
+		var told := {}  # (the same verse can be on two of them: once is enough here)
 		var paths := MapScreen.LAYOUT.keys().slice(0, Session.WORLDS.size())
 		for i in paths.size():
-			for k in 3:
+			for k in Session.ISLE_SCROLLS:
 				if Session.faith_scroll(str(paths[i]), k):
-					out.append("  " + Scripture.line(MapFaith.scroll_verse(i * 3 + k)))
+					told[Scripture.line(MapFaith.scroll_verse(MapFaith.isle_scroll(i, k)))] = true
+		for l in Session.LEVELS:
+			for k in Session.LEVEL_SCROLLS:
+				if Session.faith_scroll(l, k):
+					told[Scripture.line(MapFaith.level_verse(l, k + 1))] = true
+		for v: String in told:
+			out.append("  " + v)
 		out.append("")
 		out.append("Scripture quotations: Holy Bible, New Living Translation, Catholic Edition (Tyndale).")
 		return out

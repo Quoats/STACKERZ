@@ -13,7 +13,6 @@ const GREY := Color(0.3, 0.3, 0.36, 0.75)
 var menu: Awards
 var _color := Color.WHITE
 var _card: PanelContainer
-var _dim: ColorRect
 var _tabs: Array[PanelContainer] = []
 var _bar: ProgressBar
 var _count: Label
@@ -49,11 +48,6 @@ func _build() -> void:
 	var cell := SMALL.x if _compact else CELL
 	var gap := SMALL.y if _compact else GAP
 	var wide := (cell + gap) * Awards.COLS
-	_dim = ColorRect.new()
-	_dim.color = Color(0, 0, 0, 0.55)
-	_dim.set_anchors_preset(PRESET_FULL_RECT)
-	_dim.mouse_filter = MOUSE_FILTER_IGNORE
-	add_child(_dim)
 	_card = PanelContainer.new()
 	_card.add_theme_stylebox_override("panel", UiKit.box(UiKit.BG, _color, 5, 24, 22))
 	add_child(_card)

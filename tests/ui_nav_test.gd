@@ -444,6 +444,66 @@ func _lobby() -> void:
 
 
 ## The card's Inventory button: the full inventory, run by that player's controller alone.
+## The inventory's search (InventorySearch), on this control: up off the top row to its bar, a name typed, what's found put on.
+func _inventory_search(lb: Node, menu: MapMenus.Inventory, i: int) -> void:
+	menu.tab = MapMenus.Inventory.Tab.HATS
+	menu.sel = 0
+	var view: InventoryView = lb._inv_view
+	await press("up")
+	check(menu.bar, "up from the top row is the search bar")
+	await press("down")
+	check(not menu.bar and menu.sel == 0, "...and down goes back")
+	await press("up")
+	await press("ok")
+	await ticks(3)
+	var find := view.search
+	check(find != null and not view._card.visible and InputHub.chat_devices.has(ctl.device), "the bar opens the search, and it has their controls to itself")
+	if find == null:
+		return
+	var had := Session.color_index_of(i)
+	var want := -1
+	for k in Session.COLORS.size():
+		if k > 12 and menu.taken_by(k) < 0:
+			want = k
+			break
+	if not find._typing:  # (a pad: the on-screen keys)
+		await press("ok")
+		check(find._keys._box.text.length() == 1 and find._typed == find._keys._box.text, "the on-screen keys type into it (%s)" % find._keys._box.text)
+	find._keys._box.text = Session.look_name(want)
+	find._look(find._keys._box.text)
+	check(not find.found.is_empty() and find.found[0].tab == MapMenus.Inventory.Tab.LOOKS and find.found[0].k == want,
+		"a colour's name finds it first (%s)" % find._keys._box.text)
+	if find._typing:
+		find._keys._done()
+	else:
+		for k in 6:  # (up past the keys, to the first thing found)
+			if not find.in_results or find.sel >= InventorySearch.COLS:
+				await press("up")
+		check(find.in_results, "up past the keys is what it found")
+		await press("ok")
+	await ticks(70)
+	check(menu.tab == MapMenus.Inventory.Tab.LOOKS and Session.color_index_of(i) == want and view.search == find,
+		"what's picked is put on, from another tab, and the search stays open (%d, wanted %d)" % [Session.color_index_of(i), want])
+	find._look("zzzqq")
+	check(find.found.is_empty() and find._none.visible, "nothing by that name says so")
+	find._look("trail")
+	check(find.found.size() == InventorySearch.MOST and find.found.all(func(f: Dictionary) -> bool: return f.tab == MapMenus.Inventory.Tab.TRAILS), "what a thing is finds them all")
+	find.close()
+	await ticks(30)
+	check(view.search == null and view._card.visible and lb._inv_menu == menu and InputHub.searching != ctl.device, "closing it leaves the inventory open")
+	menu.tab = MapMenus.Inventory.Tab.LOOKS
+	menu.sel = had
+	await press("ok")
+	check(Session.color_index_of(i) == had, "...and their controls work again")
+	var team := Session.team_of(i)
+	menu.next_team(1)
+	view.refresh()
+	check(Session.team_of(i) == team + 1 and int(Net.lobby[i].get("team", 0)) == team + 1 and view._frame_style.border_color == Session.team_color(team + 1)
+		and (view._team.label as Label).text.begins_with("Team: " + Session.team_name(team + 1)), "the Looks tab's team button: the next team, their lobby card's too, and its colour round the figure")
+	menu.next_team(-1)
+	menu.tab = MapMenus.Inventory.Tab.HATS
+
+
 func _lobby_inventory(lb: Node, i: int) -> void:
 	var button: Button = null
 	for b in lb.find_children("*", "Button", true, false):
@@ -486,6 +546,7 @@ func _lobby_inventory(lb: Node, i: int) -> void:
 			Bindings._custom.erase(prof)
 		else:
 			Bindings._custom[prof] = had
+	await _inventory_search(lb, menu, i)
 	if ctl.kind == "kb" and ctl.device == InputHub.KB_A:  # E: the next tab in a menu, Spin in play - never both
 		_set_code(KEY_E, true)
 		await ticks(1)
@@ -554,6 +615,7 @@ func _lobby_inventory(lb: Node, i: int) -> void:
 		check(off.x == 0.0 and off.y == 0.0 and int(off.z) & InputFrame.RUN == 0, "...and 0 again turns it off (%s)" % str(off))
 		await ticks(6)  # (the menu sees those presses settle before the next one)
 	menu.tab = MapMenus.Inventory.Tab.HATS
+	menu.bar = false  # (autorun, tried out above, went up to the search bar)
 	menu.sel = 0
 	await press("right")
 	check(menu.sel == 1, "right moves along the hats (%d)" % menu.sel)
@@ -928,7 +990,7 @@ func _mini_favourites(host: Node, where: String) -> void:
 	var colour := Session.color_index_of(0)
 	check(menu._note.visible and menu._note.text.contains("Everything you have") and Favourites.choices(0, "look").size() >= Session.COLORS.size(),
 		"%s: no favourites: the Colour row has every colour, and says so" % where)
-	mp._cycle(0, 0, 1)
+	mp._cycle(0, 1, 1)
 	check(Session.color_index_of(0) != colour, "%s: ...and goes on to the next" % where)
 	o = Session.owned_of(0).duplicate(true)
 	o.trails = ["hearts", "stars"].filter(func(t: String) -> bool: return MapMenus.TRAILS.has(t))
@@ -936,7 +998,7 @@ func _mini_favourites(host: Node, where: String) -> void:
 	o.trail = ""
 	o.costume = ""
 	Session.set_owned(0, o)
-	for row: Array in [[1, "hat", Session.hats_for(0).size()], [2, "costume", 3], [3, "trail", (o.trails as Array).size()]]:
+	for row: Array in [[0, "hat", Session.hats_for(0).size()], [2, "costume", 3], [3, "trail", (o.trails as Array).size()]]:
 		var seen := {}
 		for i in int(row[2]) + 1:
 			mp._cycle(0, row[0], 1)
@@ -947,7 +1009,7 @@ func _mini_favourites(host: Node, where: String) -> void:
 	var own_i := Session.COLORS.size() + 40
 	Session.set_custom_look(own_i, {color = Color(0.31, 0.62, 0.17), metallic = 0.5, name = "Mossy"})
 	Session.roster[0].color = own_i
-	mp._cycle(0, 0, 1)
+	mp._cycle(0, 1, 1)
 	var moved := Session.color_index_of(0) != own_i
 	Favourites.put(0, "look:own")
 	var back: Dictionary = Session.look(Session.color_index_of(0))
@@ -965,15 +1027,24 @@ func _mini_favourites(host: Node, where: String) -> void:
 	mp._show(0, 1)
 	check(Favourites.choices(0, "look") == (["look:%d" % colour, "look:%d" % look] as Array[String])
 		and Favourites.choices(0, "trail").size() == (1 if Session.trail_of(0) == "" else 2)
-		and menu.lines.size() == MiniPause.INV_ROWS.size() + mini(Favourites.pet_keys(0).size(), 1) + 1 + int(host.mini_has_full_inventory()),
+		and menu.lines.size() == mp.inv_kinds(0).size() + 1 + int(host.mini_has_full_inventory()),
 		"%s: a starred colour joins the Colour row's choices (%s)" % [where, str(menu.lines)])
 	await ticks(16)
 	shot("%s small inventory favourites" % where)
-	for i in menu.sel:
+	while menu.sel != 1:
 		await press("up")
 	await press("ok")
 	await ticks(3)
-	check(Session.color_index_of(0) == look and host._mini.is_open(0) and str(menu.lines[0]).contains(Session.look_name(look)),
+	var team0 := Session.team_of(0)
+	var team_row: int = mp.inv_kinds(0).find("team")
+	mp._cycle(0, team_row, 1)
+	check(Session.team_of(0) == team0 + 1 and str(menu.lines[team_row]).contains(Session.team_name(team0 + 1)),
+		"%s: the Team row goes on to the next team" % where)
+	check(team_row == mp.inv_kinds(0).size() - 1 and (Favourites.pet_keys(0).is_empty() or str(menu.lines[team_row - 1]).begins_with("Pet")),
+		"%s: ...under the Pet row, last before the full inventory (%s)" % [where, str(menu.lines)])
+	mp._cycle(0, team_row, -1)
+	mp._show(0, 1)
+	check(Session.color_index_of(0) == look and host._mini.is_open(0) and str(menu.lines[1]).contains(Session.look_name(look)) and str(menu.lines[0]).begins_with("Hat"),
 		"%s: one press on Colour puts it on (%d)" % [where, Session.color_index_of(0)])
 	check(Favourites.choices(0, "look") == (["look:%d" % look] as Array[String]),
 		"%s: ...and the one worn before, not starred, isn't on the row any more" % where)

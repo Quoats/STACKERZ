@@ -987,6 +987,136 @@ def crown_alien(c):  # green metal and glowing antennae
     return 12, 19
 
 
+# ---- ten more (after the crowns, so every hat keeps its index) ----
+
+def taco(c):
+    c.ellipse(12, 16, 8, 7, X("#f2b84a"))
+    c.rect(3, 19, 18, 5, (0, 0, 0, 0))
+    for x in range(5, 20, 3):
+        c.circle(x, 11 - (3 if 7 < x < 17 else 0), 1.8, X("#5ac84a") if x % 2 else X("#e83a3a"))
+    c.ellipse(12, 17, 7, 5.5, X("#ffd06a"))
+    c.rect(3, 19, 18, 5, (0, 0, 0, 0))
+    for x, y in ((9, 15), (13, 14), (15, 17)):
+        c.px(x, y, X("#c8842a"))
+    return 12, 19
+
+
+def cactus(c):
+    g, d = X("#4ab85a"), X("#2a8a42")
+    c.rect(10, 5, 5, 14, g)
+    c.circle(12, 5, 2.4, g)
+    c.rect(5, 10, 6, 3, g)
+    c.rect(5, 7, 3, 5, g)
+    c.rect(15, 12, 5, 3, g)
+    c.rect(17, 9, 3, 5, g)
+    c.line(12, 5, 12, 18, d)
+    for x, y in ((10, 8), (14, 10), (10, 15), (14, 17)):
+        c.px(x, y, X("#f0ffd0"))
+    c.circle(12, 2.5, 1.7, X("#ff6ab0"))
+    return 12, 19
+
+
+def melon(c):
+    c.ellipse(12, 17, 8, 8, X("#2a9a4a"))
+    for x in (6, 10, 14, 18):
+        c.line(x, 11 if 7 < x < 17 else 14, x, 18, X("#8ae07a"))
+    c.rect(3, 19, 18, 5, (0, 0, 0, 0))
+    c.rect(4, 17, 16, 2, X("#ff4a6a"))
+    for x in (6, 10, 14, 18):
+        c.px(x, 17, X("#2a1420"))
+    return 12, 19
+
+
+def rainbow_cloud(c):
+    for r, col in ((9, "#ff4a5a"), (7.6, "#ffb03a"), (6.2, "#fff06a"), (4.8, "#5ae07a"), (3.4, "#5a9aff")):
+        c.circle(12, 12, r, X(col))
+    c.circle(12, 12, 2, (0, 0, 0, 0))
+    c.rect(0, 13, 24, 11, (0, 0, 0, 0))
+    for x, y, r in ((4, 14, 3), (7, 15, 3), (17, 15, 3), (20, 14, 3), (12, 16, 2.6)):
+        c.circle(x, y, r, X("#ffffff"))
+    c.rect(3, 17, 18, 1, X("#c8d8f0"))
+    return 12, 19
+
+
+def bee(c):
+    c.ellipse(12, 15, 7, 6, X("#ffd23a"))
+    c.rect(5, 15, 14, 4, X("#ffd23a"))
+    c.rect(5, 12, 14, 2, X("#2a2030"))
+    c.rect(5, 16, 14, 2, X("#2a2030"))
+    for x, y in ((8, 5), (16, 5)):
+        c.line(x + (1 if x < 12 else -1), 10, x, y, X("#2a2030"))
+        c.circle(x, y, 1.6, X("#ffd23a"))
+    for x in (2, 21):
+        c.ellipse(x, 11, 2, 3, X("#d8f0ff"))
+    c.rect(0, 19, 24, 5, (0, 0, 0, 0))
+    return 12, 19
+
+
+def donut(c):
+    c.ellipse(12, 14, 9, 5, X("#d8a05a"))
+    c.ellipse(12, 12.5, 9, 4.5, X("#ff8ac8"))
+    c.ellipse(12, 12, 3, 1.5, X("#7a4a2a"))
+    for x, y, col in ((5, 12, "#ffffff"), (8, 10, "#6ae0ff"), (16, 10, "#fff06a"), (19, 13, "#ffffff"), (9, 15, "#fff06a"), (15, 15, "#6ae0ff")):
+        c.rect(x, y, 2, 1, X(col))
+    return 12, 18
+
+
+def popcorn(c):
+    c.poly([(5, 9), (19, 9), (17, 19), (7, 19)], X("#ffffff"))
+    for x in (6, 11, 16):
+        c.poly([(x, 9), (x + 2.5, 9), (x + 2, 19), (x + 1, 19)], X("#e8303a"))
+    for x, y in ((6, 8), (9, 6), (12, 7), (15, 5), (18, 8), (12, 4)):
+        c.circle(x, y, 2.1, X("#fff6d0"))
+        c.px(x, y, X("#f2c84a"))
+    return 12, 19
+
+
+def shark(c):  # a shark's head, its jaws round the brim and a fin on top
+    c.ellipse(12, 15, 9, 6, X("#5a86b8"))
+    c.poly([(9, 10), (17, 10), (19, 2), (13, 5)], X("#4a72a0"))
+    c.line(14, 7, 18, 4, X("#9ac0e8"))
+    c.rect(3, 15, 18, 4, X("#d8404e"))
+    for x in range(3, 21, 3):
+        c.poly([(x, 15), (x + 2, 15), (x + 1, 17.5)], X("#ffffff"))
+    for x in (6, 16):
+        c.rect(x, 11, 2, 2, X("#ffffff"))
+        c.px(x + 1, 12, X("#14101c"))
+    c.rect(0, 19, 24, 5, (0, 0, 0, 0))
+    return 12, 19
+
+
+def present(c):
+    c.rect(5, 9, 14, 10, X("#3aa8e8"))
+    c.rect(4, 8, 16, 3, X("#6ac8ff"))
+    c.rect(11, 8, 3, 11, X("#ffd23a"))
+    c.circle(9, 5, 2.6, X("#ffd23a"))
+    c.circle(15, 5, 2.6, X("#ffd23a"))
+    c.px(9, 5, X("#c8861a"))
+    c.px(15, 5, X("#c8861a"))
+    c.rect(11, 5, 3, 3, X("#f0b01a"))
+    return 12, 19
+
+
+def sunflower(c):
+    import math
+    c.rect(11, 14, 2, 5, X("#3a9a4a"))
+    c.ellipse(8, 17, 3, 1.4, X("#5ac85a"))
+    c.ellipse(16, 17, 3, 1.4, X("#5ac85a"))
+    for k in range(10):
+        a = k * math.pi / 5
+        c.circle(12 + 5.4 * math.cos(a), 8 + 5.4 * math.sin(a), 2.1, X("#ffd23a") if k % 2 else X("#ffb01a"))
+    c.circle(12, 8, 4, X("#7a4a20"))
+    for x, y in ((11, 7), (13, 7), (12, 9)):
+        c.px(x, y, X("#c88a4a"))
+    return 12, 19
+
+
+NEW_HATS = [("taco", "Taco", taco), ("cactus", "Cactus", cactus), ("melon", "Melon Helmet", melon),
+            ("rainbow_cloud", "Rainbow Cloud", rainbow_cloud), ("bee", "Bee Beanie", bee), ("donut", "Donut", donut),
+            ("popcorn", "Popcorn Bucket", popcorn), ("shark", "Shark Hat", shark), ("present", "Present", present),
+            ("sunflower", "Sunflower", sunflower)]
+
+
 CROWN_WORLDS = [("meadow", "Meadow", crown_meadow), ("frost", "Frost", crown_frost), ("spooky", "Spooky", crown_spooky),
                 ("roost", "Dragon's", crown_roost), ("west", "Sheriff's", crown_west), ("pirate", "Pirate King's", crown_pirate),
                 ("desert", "Pharaoh's", crown_desert), ("alien", "Zorbian", crown_alien)]
@@ -1031,6 +1161,7 @@ for _t, (_tid, _tname, *_rest) in enumerate(CROWN_TIER):
     HATS.append((f"crown_{_tid}", f"{_tname} Crown", _crown_hat(_t)))
 for _w, _wname, _paint in CROWN_WORLDS:
     HATS.append((f"crown_{_w}", f"{_wname} Crown", _paint))
+HATS.extend(NEW_HATS)
 
 
 def build(out, canvas_cls, hexc):

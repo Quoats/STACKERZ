@@ -2236,7 +2236,7 @@ func _save_greens() -> void:
 # --- Faith (MapFaith): the verse scrolls, Fruit of the Spirit and Armor of God found, the Deceiver beaten, and
 # each player's light and dark deeds, with the burden of a dark deed not yet repented. Saved as it changes;
 # online, the host's (the same on every machine: it changes the game).
-#   scrolls {island: bits}, fruit bits, armor bits, deceiver / chest 0-1, deeds {slot: [light, dark]},
+#   scrolls {island's map or level's file: bits}, fruit bits, armor bits, deceiver / chest 0-1, deeds {slot: [light, dark]},
 #   burden {slot: [repented 0-1, a good deed since 0-1]}
 var faith: Dictionary = {}
 ## The level now being played, as the party came into it from an island: "light", "dark" (all burdened), or "".
@@ -2320,6 +2320,12 @@ func faith_count(key: String, n: int) -> int:
 	return c
 
 
+## The fruit of the Spirit and the pieces of the Armor of God found, of all fifteen: counted together on the HUD.
+func faith_gifts() -> String:
+	return "%d/%d" % [faith_count("fruit", MapFaith.FRUITS.size()) + faith_count("armor", MapFaith.ARMOR.size()),
+		MapFaith.FRUITS.size() + MapFaith.ARMOR.size()]
+
+
 func faith_armor(i: int) -> bool:
 	return faith_bit("armor", i)
 
@@ -2349,12 +2355,30 @@ func faith_add_scroll(island: String, k: int) -> void:
 		_save_own("progress", "faith", _own_faith)
 
 
+## Every verse scroll there is: six on an island (MapFaith places them), two in a level ("scroll" in its file).
+const ISLE_SCROLLS := 6
+const LEVEL_SCROLLS := 2
+
+
+## How many of a place's scrolls are found (`place`: an island's map, or a level's file).
+func scrolls_in(place: String, of := 8) -> int:
+	var n := 0
+	for i in of:
+		n += int(faith_scroll(place, i))
+	return n
+
+
 func faith_scrolls() -> int:
 	var n := 0
-	for k in (faith.get("scrolls", {}) as Dictionary).values():
-		for i in 3:
-			n += int(int(k) & (1 << i) != 0)
+	for w in WORLDS.size():
+		n += scrolls_in(str(MapScreen.LAYOUT.keys()[w]), ISLE_SCROLLS)
+	for l in LEVELS:
+		n += scrolls_in(l, LEVEL_SCROLLS)
 	return n
+
+
+func faith_scrolls_all() -> int:
+	return WORLDS.size() * ISLE_SCROLLS + LEVELS.size() * LEVEL_SCROLLS
 
 
 ## [light, dark] deeds of `slot`.

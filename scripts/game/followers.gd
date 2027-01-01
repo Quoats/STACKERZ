@@ -10,7 +10,7 @@ class_name Followers extends Node2D
 ## Presentation only: nothing here feeds back into the simulation, so they
 ## never touch online sync.
 
-const VARIANTS := 99
+const VARIANTS := 119
 ## Cages only ever hold the first CAGE_VARIANTS; the next SHOP_PETS are sold in the map's shop; the
 ## last HIDDEN are hidden, one in each world (never in a cage or the shop). Gold isn't a kind of pet: any of them turns
 ## gold by growing up (PetGrowth).
@@ -35,12 +35,22 @@ const NAMES: Array[String] = ["Sprout", "Daisy", "Leafy", "Shroomy", "Acorn", "B
 	# the bosses' pets (Session.BOSS_PETS)
 	"Clucky", "Gloopy", "Frostbite", "Wisp", "Rattles", "Ember", "Toro", "Patches", "Sphinxy", "Zorbo",
 	# the secret pets (CODE_PETS)
-	"LazyLlama", "AnnaBanana"]
+	"LazyLlama", "AnnaBanana",
+	# the wild pets (WILD_FROM on)
+	"Snowball", "Misty", "Jingle", "Koda", "Yuki", "Wally", "Pounce", "Flake", "Fluffy", "Mango",
+	"Skye", "Flutter", "Pegs", "Talon", "Billy", "Moo", "Clover", "Puff", "Bubbles", "Dotty"]
 ## The bosses' own pets: beat a boss and everyone playing gets its pet (Session.BOSS_PETS: which is whose).
 const BOSS_FROM := 87
 const BOSS_PET_COUNT := 10
 ## The secret pets: say one's name in chat, like a code, and everyone playing gets it (Net.pet_code).
 const CODE_PETS: Array[int] = [97, 98]
+## The wild pets: a couple visit the Pet Sanctuary's habitats each day; a treat makes one a friend (PetSanctuary.befriend).
+const WILD_FROM := 99
+const WILD := 20
+
+
+static func wild(v: int) -> bool:
+	return v >= WILD_FROM and v < WILD_FROM + WILD
 
 
 static func code_pet(v: int) -> bool:
@@ -65,6 +75,8 @@ static func pet_of_code(text: String) -> int:
 static func how_to_meet(v: int) -> String:
 	if code_pet(v):
 		return "A secret pet: say its name in chat"
+	if wild(v):
+		return "A wild pet: look out for it at the Pet Sanctuary, and bring a treat"
 	if boss_pet(v):
 		return "A boss's own pet: beat its boss to meet it"
 	return "It's hidden somewhere in %s: find it to meet it" % str(Session.WORLDS[v - HIDDEN_FROM].name) if hidden(v) else "Free this one from a cage to meet it"
@@ -401,7 +413,7 @@ func _cuddling(p: Player, line: Array, delta: float) -> void:
 		Sfx.play(&"pop", best.global_position, 1.7)
 
 
-const SMELLS := ["secret_hat", "chest", "captive", "golden_sprout", "medal", "seed"]
+const SMELLS := ["secret_hat", "chest", "captive", "golden_sprout", "medal", "seed", "scroll"]
 var _nose: Dictionary = {}  # slot -> seconds to its next sniff
 var _smelt: Dictionary = {}  # [slot, entity id] -> said already
 

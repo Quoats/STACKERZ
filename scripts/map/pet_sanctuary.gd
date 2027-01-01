@@ -1,23 +1,26 @@
 class_name PetSanctuary extends RefCounted
 
 ## The Pet Sanctuary (maps/pet_sanctuary.json), the island in the middle of the sea: every pet its visitors have ever met lives
-## here, each sort in its own habitat (HOMES; the map's "habitats"), unless it's out following somebody. Walk up to one and
-## Grab: cuddle it, play fetch, give it a treat, bring it along or make it your buddy (PetMenu). The Pet Box in the plaza
+## here, each sort in its own habitat (HOMES; the map's "habitats"), unless it's out following somebody. Walk up to one, look at
+## it and hold Grab (a ring fills): cuddle it, play fetch, give it a treat, bring it along or make it your buddy (PetMenu). The Pet Box in the plaza
 ## swaps your whole line, and rings the bell that calls everyone to the plaza (BoxMenu).
 ## Simulation: who lives here, where they potter about (plain sums of a clock each, held while somebody's by them), what's
 ## being played. How they look isn't.
 
 const NAME := "Pet Sanctuary"
-const REACH := 2.4          # you can talk to one this close
-const STOP := 3.0           # it stops to look up at you
+const STOP := 3.0           # this close it stops to look up at you, and you can talk to it...
+const LOOK := 0.6           # ...looking at it (you, or your camera: the cosine of how far off it is)...
+const HOLD := 1.0           # ...and holding Grab this long
 const ROAM := 2.6           # how far from its own spot it potters
 const BOX_REACH := 3.2
 const FETCH := 3.0          # seconds a game of fetch takes...
 const FETCH_FAR := 7.0      # ...and how far the ball goes
+const CUDDLE := 2.6         # a cuddle: it runs up to you, three nuzzles, and back
 const FETCH_XP := 25
 const CUDDLE_XP := 6
 const FETCH_WAIT := 90.0    # seconds before it learns anything from another game...
 const CUDDLE_WAIT := 45.0   # ...or cuddle (it's always happy to)
+const WILD_A_DAY := 2       # how many new wild friends each habitat has to make in a day
 const PARTY := 26.0         # the bell: this long in the plaza...
 const PARTY_WALK := 5.0     # ...of which this long to get there, and back
 const SHOWN := 42           # views out at once...
@@ -30,13 +33,14 @@ const MODEL_FAR := 32.0
 ## Which habitat each sort of pet lives in (PropModels.PETS' kinds); sea pets in the lagoon, winged ones on the roost, if
 ## nothing's said, anything else in the garden.
 const HOMES := {
-	"snow": ["penguin", "snowman", "frostling", "beanie", "narwhal"],
-	"farm": ["pig", "sheep", "chick", "duckling", "calf", "kingchick", "puppy", "hamster", "mouse", "cat", "bow"],
+	"snow": ["penguin", "snowman", "frostling", "beanie", "narwhal",
+		"polarbear", "arcticfox", "reindeer", "husky", "yeti", "walrus", "snowleopard", "snowflake"],
+	"farm": ["pig", "sheep", "chick", "duckling", "calf", "kingchick", "puppy", "hamster", "mouse", "cat", "bow", "goat", "dairycow", "donkey"],
 	"woods": ["fox", "raccoon", "bear", "panda", "koala", "fawn", "redpanda", "hedgehog", "mole", "sloth", "kitsune", "antlers", "acorn", "mushroom", "owl"],
 	"plains": ["lion", "tiger", "zebra", "elephant", "cactus", "dino", "sphinx", "llama", "lazyllama", "monkey", "capybara", "flamingo"],
 	"wonder": ["ghost", "robot", "alien", "pumpkin", "phantling", "boneling", "zorbling", "slime", "slimeking", "star", "starry", "crystal", "prism", "horn",
 		"crown", "hat", "bat", "annabanana"],
-	"garden": ["bee", "bunny", "peacock"],
+	"garden": ["bee", "bunny", "peacock", "ladybug"],
 	"sea": ["piratepup"],
 }
 
@@ -45,6 +49,7 @@ var map: MapData
 var homes: Array[Dictionary] = []  # {name, sort, at: Vector3 (its middle), r (map units), pets: [every variant that'd live here]}
 var pets := {}              # variant -> {v, home, spot: Vector3, clock, cuddle_wait, fetch_wait, play: {}, hi: slot or -1}
 var here: Array[int] = []   # who's at home just now, in order
+var wild: Array[int] = []   # the wild ones visiting today (befriend)
 var party := 0.0            # seconds of the plaza party left
 var _ask := {}              # slot -> "box" / "line": what to open for them next tick
 var _look_t := 0
@@ -109,9 +114,58 @@ func _count() -> void:
 		for v: int in Session.pets_of(s):
 			if not line.has(v):
 				met[v] = true
+	_visits()
 	for v in Followers.VARIANTS:
-		if met.has(v):
+		if met.has(v) or wild.has(v):
 			here.append(v)
+
+
+## Which wild pets are visiting today: in each habitat, a couple of those somebody here hasn't made friends with yet,
+## the day's own pick (the host's day, so the same for everyone online).
+func _visits() -> void:
+	wild.clear()
+	if Goals.day == "":
+		return
+	var who := owners()
+	for h in homes:
+		var left := WILD_A_DAY - _befriended(h)
+		if left <= 0:
+			continue
+		var new_: Array = (h.pets as Array).filter(func(v: int) -> bool:
+			return Followers.wild(v) and who.any(func(s: int) -> bool: return not Session.pets_of(s).has(v)))
+		new_.sort_custom(func(a: int, b: int) -> bool: return _pick_of(a) < _pick_of(b))
+		for v: int in new_.slice(0, left):
+			wild.append(v)
+
+
+static func _pick_of(v: int) -> int:
+	return absi(("wild|%s|%d" % [Goals.day, v]).hash()) * 200 + v
+
+
+## How many of `home`'s wild ones have been made friends with today.
+func _befriended(home: Dictionary) -> int:
+	var was := str(Session.map_taken.get("wild|" + str(home.sort), ""))
+	return int(was.get_slice("|", 1)) if was.contains("|") and was.get_slice("|", 0) == Goals.day else 0
+
+
+func is_wild(v: int, slot: int) -> bool:
+	return wild.has(v) and not Session.pets_of(slot).has(v)
+
+
+## A treat for a wild one: it's everyone's friend from now on. False: no treat to give, or it isn't wild.
+func befriend(slot: int, v: int) -> bool:
+	if not is_wild(v, slot) or not PetGrowth.spend_treat(slot):
+		return false
+	var home: Dictionary = homes[int(pets[v].home)]
+	Session.map_taken["wild|" + str(home.sort)] = "%s|%d" % [Goals.day, _befriended(home) + 1]
+	Session.find_for_all("pets", v)
+	_count()
+	var spot := at(v)
+	Vfx.spawn("hearts", spot + Vector3(0, 1.1, 0))
+	Sfx.play(&"checkpoint", spot)
+	world.hud.flash("%s is your friend now!" % Followers.NAMES[v], 4.0, Hud.pet_icon(v), Hud.GOOD)
+	_show(v, true)
+	return true
 
 
 func state_values() -> PackedFloat64Array:
@@ -120,6 +174,9 @@ func state_values() -> PackedFloat64Array:
 		var r: Dictionary = pets[v]
 		out.append(float(r.clock))
 		out.append(float((r.play as Dictionary).get("t", -1.0)))
+	for p: MapPlayer in world.players:
+		var h: Array = _hold.get(p.slot, [-1, 0.0])
+		out.append_array([float(h[0]), float(h[1])])
 	return out
 
 
@@ -145,7 +202,9 @@ func at(v: int) -> Vector3:
 	var play: Dictionary = r.play
 	if not play.is_empty():
 		var f := float(play.t)
-		if f > 0.35:  # (off after the ball, a sniff at it, and back with it)
+		if play.has("cuddle"):
+			p = p.lerp(play.to, clampf(minf(f / 0.4, (CUDDLE - f) / 0.5), 0.0, 1.0))
+		elif f > 0.35:  # (off after the ball, a sniff at it, and back with it)
 			p = p.lerp(play.to, clampf((f - 0.35) / 0.85, 0.0, 1.0) if f < 1.5 else 1.0 - clampf((f - 1.5) / 1.0, 0.0, 1.0))
 	p.y = ground_y(p)
 	return p
@@ -175,7 +234,11 @@ func ground_y(p: Vector3) -> float:
 
 # --- The tick --------------------------------------------------------------------------------
 
-## Before the players move: Grab by a pet is a hello.
+var _hold := {}             # slot -> [the pet they're saying hello to, seconds held so far]
+var _eye := {}              # slot -> the pet they're looking at
+
+
+## Before the players move: looking at a pet and holding Grab is a hello.
 func tick(dt: float) -> void:
 	for slot: int in _ask.keys():  # (out of one menu and into the next)
 		if not world._own.is_open(slot):
@@ -189,26 +252,76 @@ func tick(dt: float) -> void:
 	for v in here:
 		pets[v].hi = -1
 	for p: MapPlayer in world.players:
-		if p.bubble or p.out:
-			continue
-		var v := nearest(p)
-		if v < 0:
-			continue
-		pets[v].hi = p.slot
-		if p.input.just(InputFrame.GRAB) and p.carried == null and p.carrier == null and p.mode != MapPlayer.Mode.CROUCH \
-				and not world._own.is_open(p.slot) and MapVisitors._flat(p.global_position, at(v)) < REACH:
-			p.input.pressed &= ~InputFrame.GRAB
-			world._own.open(PetMenu.new(world, p.slot, v))
+		_hello(p, dt)
 	for v in here:
 		var r: Dictionary = pets[v]
 		r.cuddle_wait = maxf(float(r.cuddle_wait) - dt, 0.0)
 		r.fetch_wait = maxf(float(r.fetch_wait) - dt, 0.0)
 		if not (r.play as Dictionary).is_empty():
 			r.play.t = float(r.play.t) + dt
-			if float(r.play.t) >= FETCH:
+			if r.play.has("cuddle"):
+				if float(r.play.t) >= CUDDLE:
+					r.play = {}
+			elif float(r.play.t) >= FETCH:
 				_fetched(r)
 		elif int(r.hi) < 0 and party <= 0.0 and not _talking(v):
 			r.clock = float(r.clock) + dt
+
+
+## The pet `p` looks at looks back; Grab held on it fills the ring (_hold), and a full one's the menu. Let go, or look away,
+## and it starts over.
+func _hello(p: MapPlayer, dt: float) -> void:
+	p.greeting = false
+	_eye.erase(p.slot)
+	if p.bubble or p.out:
+		_hold.erase(p.slot)
+		return
+	var held: Array = _hold.get(p.slot, [-1, 0.0])
+	var v := looked_at(p, int(held[0]))
+	var near := v if v >= 0 else nearest(p)
+	if near >= 0:
+		pets[near].hi = p.slot
+	if v < 0 or p.carried != null or p.carrier != null or p.mode == MapPlayer.Mode.CROUCH or world._own.is_open(p.slot) \
+			or not (pets[v].play as Dictionary).is_empty():
+		_hold.erase(p.slot)
+		return
+	_eye[p.slot] = v
+	if p.input.just(InputFrame.GRAB):
+		p.input.pressed &= ~InputFrame.GRAB  # (the hello's, nobody else's)
+		_hold[p.slot] = [v, 0.0]
+	elif int(held[0]) == v and p.input.is_held(InputFrame.GRAB):
+		held[1] = float(held[1]) + dt
+		if float(held[1]) >= HOLD:
+			_hold.erase(p.slot)
+			world._own.open(PetMenu.new(world, p.slot, v))
+			return
+	else:
+		_hold.erase(p.slot)
+		return
+	p.greeting = true
+
+
+## The pet near `p` that they, or their camera, look at the straightest (-1: none). `keep`: the one they're on already,
+## easier to stay on.
+func looked_at(p: MapPlayer, keep := -1) -> int:
+	var best := -1
+	var best_k := LOOK
+	var face := Vector3(p.face_dir.x, 0, p.face_dir.z).normalized()
+	var eye := DetMath.yaw(Vector3(0, 0, -1), p.input.yaw)
+	for v in here:
+		if party <= 0.0 and MapVisitors._flat(p.global_position, pets[v].spot) > STOP + ROAM and (pets[v].play as Dictionary).is_empty():
+			continue
+		var to := at(v) - p.global_position
+		to.y = 0.0
+		var d := to.length()
+		if d >= STOP:
+			continue
+		to = to / d if d > 0.5 else face  # (right on top of it: that'll do)
+		var k := maxf(to.dot(face), to.dot(eye)) + (0.35 if v == keep else 0.0)
+		if k - LOOK > 0.0 and k - d * 0.1 > best_k - STOP * 0.1:
+			best = v
+			best_k = k - d * 0.1 + STOP * 0.1
+	return best
 
 
 ## The pet at home nearest `p`, near enough to look up (-1: none).
@@ -264,13 +377,20 @@ func _fetched(r: Dictionary) -> void:
 	_show(int(r.v), true)
 
 
+## It runs up to them for three good nuzzles (the menu's away by then: it's there to see), and back.
 func cuddle(slot: int, v: int) -> void:
 	var r: Dictionary = pets[v]
-	Vfx.spawn("hearts", at(v) + Vector3(0, 1.1, 0))
+	var p := _player(slot)
+	if p == null or not (r.play as Dictionary).is_empty():
+		return
+	var from := at(v)
+	var dir := Vector3(from.x - p.global_position.x, 0, from.z - p.global_position.z)
+	dir = dir.normalized() if dir.length_squared() > 0.01 else Vector3(0, 0, 1)
+	p.face_dir = dir
+	r.play = {t = 0.0, cuddle = true, by = slot, to = Vector3(p.global_position.x, 0, p.global_position.z) + dir * 0.75}
 	if float(r.cuddle_wait) <= 0.0 and Session.pets_of(slot).has(v):
 		r.cuddle_wait = CUDDLE_WAIT
 		PetGrowth.teach(slot, v, CUDDLE_XP)
-	_show(v, false)
 
 
 ## The bell: everyone to the plaza. The day's first one's a treat for every player, too.
@@ -304,7 +424,6 @@ func open_box(slot: int) -> void:
 
 var _views := {}            # variant -> MapFollowers.Sprout
 var _balls := {}            # variant -> MeshInstance3D
-var _bubbles := {}          # slot -> SpeechBubble
 var _signs: Array[Label3D] = []
 var _sort_t := 0.0
 var _clock := 0.0
@@ -342,6 +461,8 @@ func _write_signs() -> void:
 		for v: int in homes[i].pets:
 			met += int(owners().any(func(s: int) -> bool: return Session.pets_of(s).has(v)))
 		var words := "%s\n%d of %d met" % [homes[i].name, met, (homes[i].pets as Array).size()]
+		if (homes[i].pets as Array).any(func(v: int) -> bool: return wild.has(v)):
+			words += "\nA wild pet is visiting!"
 		if _signs[i].text != words:
 			_signs[i].text = words
 
@@ -363,7 +484,7 @@ func present(delta: float) -> void:
 		_sort(eyes)
 	if not _told and world.hud != null:
 		_told = true
-		world.hud.flash("Every pet you've met lives here. Walk up to one and press Grab!", 6.0, Hud.pet_icon(here[0]) if not here.is_empty() else null, Hud.GOOD)
+		world.hud.flash("Every pet you've met lives here. Walk up to one, look at it and hold Grab!", 6.0, Hud.pet_icon(here[0]) if not here.is_empty() else null, Hud.GOOD)
 	var made := 0
 	for i in _near.size():
 		var v: int = _near[i]
@@ -379,7 +500,7 @@ func present(delta: float) -> void:
 			s.grow(_stage(v))
 		_pose(v, s, delta)
 	_party_looks(delta)
-	_talk(eyes)
+	_talk(eyes, delta)
 
 
 func _stage(v: int) -> int:
@@ -450,7 +571,33 @@ func _pose(v: int, s: MapFollowers.Sprout, delta: float) -> void:
 				s.model.face(Vector3(to.x, 0, to.z), delta)
 			elif absf(to.x) > 0.2:
 				s.sprite.flip_h = to.x < 0.0
+	_nuzzle(v, s, delta)
 	_ball(v, s)
+
+
+var _nuzzles := {}          # variant -> how many of this cuddle's three it's had
+
+## A cuddle, close up to its friend: face to face, and three times a nuzzle, a hop and hearts.
+func _nuzzle(v: int, s: MapFollowers.Sprout, delta: float) -> void:
+	var play: Dictionary = pets[v].play
+	if not play.has("cuddle"):
+		_nuzzles.erase(v)
+		return
+	var p := _player(int(play.by))
+	if p == null:
+		return
+	var to := p.global_position - s.global_position
+	if s.model != null:
+		s.model.face(Vector3(to.x, 0, to.z), delta)
+	elif absf(to.x) > 0.1:
+		s.sprite.flip_h = to.x < 0.0
+	var n := clampi(int((float(play.t) - 0.45) / 0.55) + 1, 0, 3) if float(play.t) > 0.45 else 0
+	if n <= int(_nuzzles.get(v, 0)):
+		return
+	_nuzzles[v] = n
+	Vfx.spawn("hearts", s.global_position + Vector3(0, 0.9 + s.hover, 0))
+	Sfx.play(&"pop", s.global_position, 1.1 + 0.15 * n)
+	_show(v, n == 3)
 
 
 func _drop_ball(v: int) -> void:
@@ -462,7 +609,7 @@ func _drop_ball(v: int) -> void:
 ## The ball: thrown, bouncing where it lands, then home in its mouth.
 func _ball(v: int, s: MapFollowers.Sprout) -> void:
 	var play: Dictionary = pets[v].play
-	if play.is_empty():
+	if play.is_empty() or play.has("cuddle"):
 		_drop_ball(v)
 		return
 	if not _balls.has(v):
@@ -507,37 +654,74 @@ func _party_looks(delta: float) -> void:
 				s.confetti(8)
 
 
-## What the one nearest each of this machine's players has to say.
-func _talk(eyes: Array) -> void:
+const PLATE_NEAR := 5.0      # a pet's nameplate shows this near...
+const PLATE_MOST := 4        # ...the nearest few of them...
+const PLATE_APART := 1.5     # ...never one over another
+
+## The nameplates of the pets by each of this machine's players, fading in and out; the one they look at has the ring that
+## holding Grab fills.
+func _talk(eyes: Array, delta: float) -> void:
+	for v: int in _plates:
+		_plates[v].near = false
 	for p: MapPlayer in eyes:
-		var v := -1
-		if not world._own.is_open(p.slot):
-			for u: int in _near:
-				if int(pets[u].hi) == p.slot and (pets[u].play as Dictionary).is_empty():
-					v = u
-		var b: SpeechBubble = _bubbles.get(p.slot)
-		if v < 0:
-			if b != null:
-				b.visible = false
+		if world._own.is_open(p.slot):
 			continue
-		if b == null:
-			b = SpeechBubble.new("")
-			b.no_depth_test = true
-			b.render_priority = 6
-			world.add_child(b)
-			_bubbles[p.slot] = b
-		b.set_text(hello(v, p.slot))
-		b.visible = true
+		var by: Array = []
+		for u: int in _near:
+			var s: MapFollowers.Sprout = _views.get(u)
+			if s != null and (pets[u].play as Dictionary).is_empty():
+				var d := MapVisitors._flat(p.global_position, s.global_position)
+				if d < PLATE_NEAR:
+					by.append([d if int(pets[u].hi) != p.slot else -1.0, u])  # (the one looking back at you comes first)
+		by.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+		var got: Array[Vector3] = []
+		for b: Array in by:
+			var s: MapFollowers.Sprout = _views[b[1]]
+			if got.size() >= PLATE_MOST or got.any(func(q: Vector3) -> bool: return MapVisitors._flat(q, s.global_position) < PLATE_APART):
+				continue
+			got.append(s.global_position)
+			_plate(b[1], p.slot, int(_eye.get(p.slot, -1)) == int(b[1]))
+	for v: int in _plates.keys():
+		var plate: PetPlate = _plates[v]
 		var s: MapFollowers.Sprout = _views.get(v)
 		if s != null:
-			b.global_position = s.global_position + Vector3(0, SpeechBubble.HEAD + 0.15 + s.hover, 0)
+			plate.global_position = s.global_position + Vector3(0, PLATE_UP + s.hover, 0)
+		plate.fade(delta if s != null else 1.0)
+		if not plate.near and not plate.visible:
+			plate.queue_free()
+			_plates.erase(v)
 
 
-func hello(v: int, slot: int) -> String:
+## What their Grab button is called ("F", "RB").
+func _grab_key(slot: int) -> String:
+	var device := int(world._devices.get(slot, InputHub.KB_A))
+	var b := Bindings.hint_bind(device, "grab", false)
+	return Bindings.bind_name(device, b) if b >= 0 else "Grab"
+
+
+const PLATE_UP := 1.3
+var _plates := {}           # variant -> PetPlate
+
+
+func _plate(v: int, slot: int, looked: bool) -> void:
+	var plate: PetPlate = _plates.get(v)
+	if plate == null:
+		plate = PetPlate.new()
+		world.add_child(plate)
+		_plates[v] = plate
+	plate.near = true
 	var whose := home_with(v)
+	var hint := _grab_key(slot) if looked else ""
+	plate.ring = clampf(float(_hold[slot][1]) / HOLD, 0.0, 1.0) if looked and _hold.has(slot) else 0.0
 	if whose.has(slot):
-		return "%s  (%s, level %d)\nGrab: say hello" % [Followers.NAMES[v], PetGrowth.STAGE_NAMES[PetGrowth.stage_of(slot, v)], PetGrowth.level_of(slot, v)]
-	return "%s%s\nGrab: say hello" % [Followers.NAMES[v], "" if whose.is_empty() else "  (%s's)" % Session.tag_of(whose[0])]
+		var l := PetGrowth.level_of(slot, v)
+		var at_ := PetGrowth.progress(slot, v)
+		plate.say(Followers.NAMES[v], "%s   Lv %d" % [PetGrowth.STAGE_NAMES[PetGrowth.stage_at(l)], l],
+			PetGrowth.STAGE_COLOURS[PetGrowth.stage_at(l)], 1.0 if l >= PetGrowth.MAX_LEVEL else float(at_.x) / maxi(at_.y, 1), hint)
+	elif is_wild(v, slot):
+		plate.say(Followers.NAMES[v], "Wild", PetCard.COME, 0.0, hint)
+	else:
+		plate.say(Followers.NAMES[v], "%s's pet" % Session.tag_of(whose[0]) if not whose.is_empty() else "", Color("#a8b4d8"), 0.0, hint)
 
 
 # --- The menus -----------------------------------------------------------------------------------
@@ -561,6 +745,8 @@ class PetMenu extends MapMenu:
 		var out: Array[String] = ["cuddle", "fetch"]
 		if mine():
 			out.append_array(["treat", "bring", "buddy"])
+		elif (map.sanctuary as PetSanctuary).is_wild(v, slot):
+			out.push_front("friend")
 		out.append("bye")
 		return out
 
@@ -573,6 +759,7 @@ class PetMenu extends MapMenu:
 
 	func _words(row: String) -> String:
 		match row:
+			"friend": return "Give a treat, make friends!" if PetGrowth.treats_of(slot) > 0 else "Make friends: bring a treat"
 			"cuddle": return "Cuddle"
 			"fetch": return "Play fetch"
 			"treat": return "Give a treat  (you have %d)" % PetGrowth.treats_of(slot)
@@ -584,6 +771,8 @@ class PetMenu extends MapMenu:
 		return Followers.NAMES[v]
 
 	func _head() -> Array:
+		if (map.sanctuary as PetSanctuary).is_wild(v, slot):
+			return ["A wild pet, just visiting", ""]
 		if not mine():
 			var whose := (map.sanctuary as PetSanctuary).home_with(v)
 			return ["%s's pet" % Session.tag_of(whose[0]) if not whose.is_empty() else "Out with a friend", ""]
@@ -603,8 +792,27 @@ class PetMenu extends MapMenu:
 	func selected() -> int:
 		return _head().size() + sel
 
-	func icons() -> Dictionary:
-		return {0: {texture = Hud.pet_icon(v)}}
+	func make_view() -> Control:
+		return PetMenuView.new(self, map)
+
+	func pet() -> int:
+		return v
+
+	func facts() -> String:
+		return "" if mine() else str(_head()[0])
+
+	## What the view shows for each row (PetMenuView).
+	func actions() -> Array:
+		var full_up := PetGrowth.treats_of(slot) <= 0 or PetGrowth.level_of(slot, v) >= PetGrowth.MAX_LEVEL
+		return rows().map(func(r: String) -> Dictionary:
+			match r:
+				"friend": return {icon = "treat", words = "Make friends  x1" if PetGrowth.treats_of(slot) > 0 else "Needs a treat", colour = PetCard.TREAT, dim = PetGrowth.treats_of(slot) <= 0}
+				"cuddle": return {icon = "heart", words = "Cuddle", colour = PetCard.CUDDLE}
+				"fetch": return {icon = "ball", words = "Play fetch", colour = PetCard.FETCH}
+				"treat": return {icon = "treat", words = "Treat  x%d" % PetGrowth.treats_of(slot), colour = PetCard.TREAT, dim = full_up}
+				"bring": return {icon = "paw", words = _words(r), colour = PetCard.COME}
+				"buddy": return {icon = "star", words = "Make buddy", colour = PetCard.BUDDY}
+			return {icon = "wave", words = _words(r), colour = PetCard.BYE})
 
 	func step(f: InputFrame) -> bool:
 		var r := rows()
@@ -620,10 +828,13 @@ class PetMenu extends MapMenu:
 			return false
 		var home: PetSanctuary = map.sanctuary
 		match r[sel]:
-			"cuddle":
-				home.cuddle(slot, v)
-				MapMenus.sfx(&"pop")
+			"friend":
+				MapMenus.sfx(&"pop" if home.befriend(slot, v) else &"ui_back")
+				sel = 0
 				return false
+			"cuddle":
+				home.cuddle(slot, v)  # (the menu goes away first: nothing in front of it)
+				return true
 			"fetch":
 				home.throw_ball(slot, v)
 				return true
@@ -664,6 +875,23 @@ class BoxMenu extends MapMenu:
 
 	func selected() -> int:
 		return _head().size() + sel
+
+	func make_view() -> Control:
+		return PetMenuView.new(self, map)
+
+	func pet() -> int:
+		return -1
+
+	func mine() -> bool:
+		return false
+
+	func facts() -> String:
+		return "%d of %d pets met" % [Session.pets_of(slot).size(), Followers.VARIANTS]
+
+	func actions() -> Array:
+		var none := (Session.parade.get(slot, []) as Array).is_empty()
+		return [{icon = "paw", words = "Choose who comes", colour = PetCard.COME}, {icon = "bell", words = "Ring for everyone!", colour = PetCard.BUDDY},
+			{icon = "home", words = "Send them all home", colour = PetCard.FETCH, dim = none}, {icon = "wave", words = "Bye for now", colour = PetCard.BYE}]
 
 	func step(f: InputFrame) -> bool:
 		var d := _vertical(f)

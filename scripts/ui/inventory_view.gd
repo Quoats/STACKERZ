@@ -31,6 +31,13 @@ const TRAIL_SPEED := 100.0  # how fast the try-on figure seems to walk (game px/
 var menu  # MapMenus.Inventory
 var _color := Color.WHITE
 var _wallet: Label
+const FIND := Color("#8ab8ff")
+var _find: Dictionary         # the search bar (PetCard.pill)
+var _find_seen := 0           # the menu's find_asked, last seen
+var search: InventorySearch   # open: over the card
+var _team: Dictionary         # the Looks tab's team button (PetCard.pill; its glyph's the team's shield)
+var _team_icon: TextureRect
+var _frame_style: StyleBoxFlat  # the try-on box, edged in the team's colour
 var _tabs: Array[Label] = []
 var _tab_boxes: Array[PanelContainer] = []
 var _pages: Array[Control] = []
@@ -59,14 +66,9 @@ var _preview_trail: Trail  # the trail under the cursor, behind the try-on figur
 var _pet_3d: PetFigure  # ...on an island or in a level's 3D part: its live 3D model instead
 var _pet_view: TextureRect  # the Pets tab: the sprout under the cursor, instead of the figure
 var _grow_box: Control        # ...and under it how far it's grown (PetGrowth): stage and level, XP, what it does...
-var _grow_level: Label
-var _grow_bar: ProgressBar
-var _grow_xp: Label
-var _treat_button: PanelContainer  # ...a treat for it, and making it the buddy
-var _treat_label: Label
-var _buddy_button: PanelContainer
-var _buddy_label: Label
-var _grow_shown := Vector2i(-1, 0)  # (pet, level) shown last: a level gained pops
+var _grow: PetCard
+var _treat: Dictionary        # ...a treat for it, and making it the buddy (PetCard.pill)
+var _buddy: Dictionary
 var _cells: Dictionary = {}  # tab -> [{box, style, star}] (trails: also {trail, icon})
 var _fav_button: PanelContainer  # under the try-on figure: star / unstar what the cursor's on
 var _fav_star: TextureRect
@@ -87,11 +89,6 @@ func _init(p_menu) -> void:
 
 
 func _build() -> void:
-	var dim := ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.55)
-	dim.set_anchors_preset(PRESET_FULL_RECT)
-	dim.mouse_filter = MOUSE_FILTER_IGNORE
-	add_child(dim)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(PRESET_FULL_RECT)
 	center.mouse_filter = MOUSE_FILTER_IGNORE
@@ -112,7 +109,24 @@ func _build() -> void:
 	title.text = menu.title()
 	title.size_flags_horizontal = SIZE_EXPAND_FILL
 	head.add_child(title)
-	head.add_child(Hud._icon(Art.icon("coin"), 36))
+	# The search: every tab at once (InventorySearch). Up from the top row, F, or a tap.
+	_find = PetCard.pill("find", FIND, "Search", 24, 30.0)
+	(_find.box as Control).size_flags_vertical = SIZE_SHRINK_CENTER
+	(_find.label as Label).custom_minimum_size.x = 190
+	head.add_child(_find.box)
+	var key := "" if TouchPad.active() else _cap("grab")
+	if key != "" and key != _cap("next"):
+		(_find.label as Label).text = "Search  " + key
+	_on_tap(_find.box, open_search)
+	var gap := Control.new()
+	gap.custom_minimum_size.x = 18
+	head.add_child(gap)
+	# the purse: as on the player cards, its coin going round gold, silver and bronze in step with theirs
+	var coin := Hud._icon(Hud.coin_icon(), 54)
+	coin.size_flags_vertical = SIZE_SHRINK_CENTER
+	HudArt.smooth(coin)
+	head.add_child(coin)
+	HudGlint.over(self, coin, 0.0, true)
 	_wallet = UiKit.text(36, Color.GOLD)
 	head.add_child(_wallet)
 
@@ -203,7 +217,8 @@ func _build_preview() -> Control:
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_theme_constant_override("separation", 6)
 	var frame := PanelContainer.new()
-	frame.add_theme_stylebox_override("panel", UiKit.box(Color(0.09, 0.1, 0.17), Color(1, 1, 1, 0.12), 2, 18, 10))
+	_frame_style = UiKit.box(Color(0.09, 0.1, 0.17), Color(1, 1, 1, 0.12), 2, 18, 10)
+	frame.add_theme_stylebox_override("panel", _frame_style)
 	frame.clip_contents = true  # (the try-on trail drifts out of it)
 	v.add_child(frame)
 	_preview = TextureRect.new()
@@ -243,101 +258,86 @@ func _build_preview() -> Control:
 	_fav_label.mouse_filter = MOUSE_FILTER_IGNORE
 	row.add_child(_fav_label)
 	_on_tap(_fav_button, _tap_fav)
+	# The Looks tab: which team they're on, one along at a press.
+	var team_holder := CenterContainer.new()
+	v.add_child(team_holder)
+	_team = PetCard.pill("star", Color.WHITE, "", 20, 30.0)
+	(_team.glyph as Control).visible = false
+	_team_icon = Hud._icon(null, 32)
+	_team_icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_team_icon.size_flags_vertical = SIZE_SHRINK_CENTER
+	var row2 := (_team.label as Label).get_parent()
+	row2.add_child(_team_icon)
+	row2.move_child(_team_icon, 0)
+	team_holder.add_child(_team.box)
+	_on_tap(_team.box, _tap_button.bind(InputFrame.SPIN))
 	return v
 
 
-## Growing up as a row of beads, one a stage, each in its colour once it's reached, the way to the next filling up.
-class GrowSteps extends Control:
-	var level := 0
-
-	func _init() -> void:
-		custom_minimum_size = Vector2(240, 30)
-		mouse_filter = MOUSE_FILTER_IGNORE
-
-	func show_level(l: int) -> void:
-		if l != level:
-			level = l
-			queue_redraw()
-
-	func _draw() -> void:
-		var n := PetGrowth.STAGE_FROM.size()
-		var y := size.y * 0.5
-		var gap := (size.x - 40.0) / (n - 1)
-		for i in n - 1:
-			var a := Vector2(20.0 + gap * i, y)
-			var from := PetGrowth.STAGE_FROM[i]
-			var k := clampf(float(level - from) / (PetGrowth.STAGE_FROM[i + 1] - from), 0.0, 1.0)
-			draw_line(a, a + Vector2(gap, 0), Color(1, 1, 1, 0.16), 6.0, true)
-			if k > 0.0:
-				draw_line(a, a + Vector2(gap * k, 0), PetGrowth.STAGE_COLOURS[i], 6.0, true)
-		for i in n:
-			var at := Vector2(20.0 + gap * i, y)
-			var got := level >= PetGrowth.STAGE_FROM[i]
-			draw_circle(at, 11.0, Color("#1f1420"), true, -1.0, true)
-			draw_circle(at, 8.6, PetGrowth.STAGE_COLOURS[i] if got else Color(0.25, 0.27, 0.36), true, -1.0, true)
-			if got:
-				draw_circle(at + Vector2(-3, -3), 2.6, Color(1, 1, 1, 0.75), true, -1.0, true)
+## The try-on box's edge in their team's colour, and the Looks tab's button for the next one.
+func _refresh_team() -> void:
+	var team := Session.team_of(menu.slot)
+	var c := Session.team_color(team)
+	_frame_style.border_color = c if team > 0 else Color(1, 1, 1, 0.12)
+	_frame_style.set_border_width_all(6 if team > 0 else 2)
+	_frame_style.set_content_margin_all(6 if team > 0 else 10)
+	_frame_style.shadow_size = 7 if team > 0 else 0
+	_frame_style.shadow_color = Color(Session.team_edge(c) if c.get_luminance() < 0.2 else c, 0.55)
+	(_team.box as Control).visible = menu.tab == MapMenus.Inventory.Tab.LOOKS
+	_team_icon.texture = UiKit.team_icon(team)
+	var cap := "" if TouchPad.active() else _team_cap()
+	(_team.label as Label).text = ("Team: %s" % Session.team_name(team) if team > 0 else "No team") + ("   " + cap if cap != "" else "")
+	PetCard.paint(_team, c.lightened(0.35) if c.get_luminance() < 0.2 else c)
 
 
-var _grow_steps: GrowSteps
+## What swaps teams: Spin - a keyboard's is often its Next tab key too: then Crouch.
+func _team_cap() -> String:
+	return _cap("spin") if _cap("spin") != "" else _cap("crouch")
 
-## The Pets tab: how grown the pet under the cursor is, and what can be done about it.
+
+## Their own machine's: the search over the card, until they close it.
+func open_search() -> void:
+	if search != null or menu.stage == MapMenus.Inventory.Stage.GIVE:
+		return
+	var device := int(menu.map._devices.get(menu.slot, -1000))
+	if device == -1000 or BotBrain.is_bot(device):
+		return
+	search = InventorySearch.new(self, device)
+	add_child(search)
+	_card.visible = false
+	search.tree_exited.connect(func() -> void:
+		search = null
+		_card.visible = true
+		_last_sig = 0)
+
+
+## The Pets tab: how grown the pet under the cursor is (PetCard, as at the Pet Sanctuary), and what can be done about it.
 func _build_growth() -> Control:
 	var g := VBoxContainer.new()
-	g.add_theme_constant_override("separation", 6)
+	g.add_theme_constant_override("separation", 8)
 	g.visible = false
 	_grow_box = g
-	_grow_level = UiKit.text(24, Color.WHITE)
-	_grow_level.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	g.add_child(_grow_level)
-	_grow_bar = UiKit.bar(0, 1, Color("#7ae08a"), 16.0)
-	g.add_child(_grow_bar)
-	_grow_xp = UiKit.text(20, UiKit.SUB_COLOR)
-	_grow_xp.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	g.add_child(_grow_xp)
-	_grow_steps = GrowSteps.new()
-	g.add_child(_grow_steps)
+	_grow = PetCard.new()
+	g.add_child(_grow)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 8)
 	g.add_child(row)
-	for k in 2:
-		var b := PanelContainer.new()
-		b.add_theme_stylebox_override("panel", UiKit.box(UiKit.TILE, Color("#ffb070") if k == 0 else Color("#ff8ab8"), 2, 12, 8))
-		var l := UiKit.text(20, Color("#ffd8b0") if k == 0 else Color("#ffc8dc"))
-		l.mouse_filter = MOUSE_FILTER_IGNORE
-		b.add_child(l)
-		row.add_child(b)
-		_on_tap(b, _tap_button.bind(InputFrame.POUND if k == 0 else InputFrame.CROUCH))
-		if k == 0:
-			_treat_button = b
-			_treat_label = l
-		else:
-			_buddy_button = b
-			_buddy_label = l
+	_treat = PetCard.pill("treat", PetCard.TREAT)
+	_buddy = PetCard.pill("star", PetCard.BUDDY)
+	row.add_child(_treat.box)
+	row.add_child(_buddy.box)
+	_on_tap(_treat.box, _tap_button.bind(InputFrame.POUND))
+	_on_tap(_buddy.box, _tap_button.bind(InputFrame.CROUCH))
 	return g
 
 
 func _refresh_growth(v: int) -> void:
 	var slot: int = menu.slot
-	var l := PetGrowth.level_of(slot, v)
-	var at := PetGrowth.progress(slot, v)
-	var full := l >= PetGrowth.MAX_LEVEL
-	_grow_level.text = "%s  -  level %d" % [PetGrowth.STAGE_NAMES[PetGrowth.stage_at(l)], l]
-	_grow_bar.max_value = at.y
-	_grow_bar.value = at.x
-	_grow_xp.text = "All grown up!" if full else "%d / %d XP   %s" % [at.x, at.y, PetGrowth.next_words(l)]
-	var tint := PetGrowth.STAGE_COLOURS[PetGrowth.stage_at(l)]
-	_grow_level.modulate = tint
-	_grow_bar.modulate = tint
-	_grow_steps.show_level(l)
-	_treat_label.text = "Treat  x%d" % PetGrowth.treats_of(slot)
-	_treat_button.modulate.a = 1.0 if PetGrowth.treats_of(slot) > 0 and not full else 0.45
-	_buddy_label.text = "Your buddy!" if PetGrowth.buddy_of(slot) == v else "Make buddy"
-	if _grow_shown.x == v and l > _grow_shown.y:
-		_grow_level.pivot_offset = _grow_level.size * 0.5
-		_pop(_grow_level)
-	_grow_shown = Vector2i(v, l)
+	_grow.show_pet(slot, v)
+	_treat.label.text = "Treat  x%d" % PetGrowth.treats_of(slot)
+	_treat.box.modulate.a = 1.0 if PetGrowth.treats_of(slot) > 0 and PetGrowth.level_of(slot, v) < PetGrowth.MAX_LEVEL else 0.45
+	_buddy.label.text = "Your buddy!" if PetGrowth.buddy_of(slot) == v else "Make buddy"
 
 
 ## A pet's level in its box's corner: pink for the buddy.
@@ -647,13 +647,18 @@ var _last_sig := 0  # what the page showed last time (the map calls refresh() ev
 func refresh() -> void:
 	var tab: int = menu.tab
 	var slot: int = menu.slot
+	if int(menu.find_asked) != _find_seen:
+		_find_seen = menu.find_asked
+		open_search()
 	var sig := [tab, menu.sel, Session.coins_of(slot), Session.hat_of(slot), Session.color_index_of(slot),
-		Session.costume_of(slot), Session.trail_of(slot), Session.owned_of(slot).hash(), Session.stored(slot).size(),
+		menu.bar, Session.team_of(slot), Session.costume_of(slot), Session.trail_of(slot), Session.owned_of(slot).hash(), Session.stored(slot).size(),
 		(Session.parade.get(slot, []) as Array).size(), _color, menu.get("stage"), menu.get("target"), Session.queued(slot).size()].hash()
 	if sig == _last_sig:
 		return  # (nothing it shows has changed: redrawing every cell every tick is what made it lag)
 	_last_sig = sig
 	_wallet.text = str(Session.coins_of(menu.slot))
+	PetCard.paint(_find, FIND, menu.bar)
+	_refresh_team()
 	for t in _tabs.size():
 		var on := t == tab
 		_tabs[t].add_theme_color_override("font_color", Color.GOLD if on else Color(0.75, 0.8, 0.95))
@@ -759,6 +764,8 @@ func _refresh_looks() -> void:
 	var kind := "" if cur.has("preset") else (" (your look)" if cur.has("own") else " (saved here)")
 	_preview_name.text = str(cur.look.name) + kind
 	_info.text = ("P%d is wearing it" % (who + 1)) if who >= 0 else ("Wearing it" if menu.wearing_look(menu.sel) else "")
+	if Session.team_of(menu.slot) > 0 and not Session.teams_on():
+		_info.text += ("\n" if _info.text != "" else "") + "Teams are off in the game rules just now"
 	_refresh_hints("Wear")
 
 
@@ -810,8 +817,6 @@ func _refresh_pets() -> void:
 		_info.text = "%s  -  %d / %d following you%s" % ["Following you" if on.has(v) else "Resting at home",
 			on.size(), Followers.MAX_PER_PLAYER, "  (from the shop)" if Followers.shop_only(v)
 			else ("  (yours from the start)" if Followers.starter(v) else "")]
-		var kind := PetGrowth.perk_kind(v)
-		_info.text += "\n%s: %s" % [PetGrowth.POWER_NAMES[kind], PetGrowth.power_size(kind, PetGrowth.stage_of(menu.slot, v) + 1)]
 		if PetGrowth.buddy_of(menu.slot) == v:
 			for two in PetGrowth.helpers_of(menu.slot):
 				var k2 := PetGrowth.perk_kind(two)
@@ -904,6 +909,8 @@ func _refresh_hints(use: String) -> void:
 	hints.append_array([_cap("prev"), _cap("next"), "Tabs", "     ", _cap("back"), "Close"])
 	if menu.tab == MapMenus.Inventory.Tab.POWERS and menu.can_drop_out() and _cap("spin") != "":
 		hints.append_array(["     ", _cap("spin"), "Drop out"])
+	if menu.tab == MapMenus.Inventory.Tab.LOOKS and _team_cap() != "":
+		hints.append_array(["     ", _team_cap(), "Team"])
 	if menu.tab == MapMenus.Inventory.Tab.PETS and _cap("spin") != "":
 		hints.append_array(["     ", _cap("spin"), "All home"])
 	if menu.tab == MapMenus.Inventory.Tab.PETS and menu.owns_pet(menu.sel):
@@ -946,6 +953,30 @@ func _tap(steps: Array[Vector3]) -> void:
 	var device := int(menu.map._devices.get(menu.slot, -1000))
 	if device != -1000 and not steps.is_empty():
 		InputHub.touch_menu(device, steps)
+
+
+## To item `k` of `tab` and use it, from wherever the cursor is (the search's pick): the same presses a pad would make.
+func go_to(tab: int, k: int) -> void:
+	var steps: Array[Vector3] = []
+	var at := int(menu.sel)
+	if menu.bar:
+		steps.append(Vector3(0, 1, 0))
+	if tab != int(menu.tab):
+		var n_tabs := MapMenus.Inventory.TAB_NAMES.size()
+		var d := wrapi(tab - int(menu.tab), 0, n_tabs)
+		for i in mini(d, n_tabs - d):
+			steps.append(Vector3(0, 0, InputFrame.NEXT if d <= n_tabs - d else InputFrame.PREV))
+		at = int(menu._sels.get(tab, menu._start(tab)))
+	if tab != MapMenus.Inventory.Tab.POWERS:
+		var cols := MapMenus.Inventory.GRID_COLS
+		for r in absi(k / cols - at / cols):  # (along first when it's going down to a short last row)
+			steps.append(Vector3(0, signi(k / cols - at / cols), 0))
+		var n := int((_cells[tab] as Array).size())
+		at = clampi(at + (k / cols - at / cols) * cols, 0, n - 1)
+	for c in absi(k - at):
+		steps.append(Vector3(signi(k - at), 0, 0))
+	steps.append(Vector3(0, 0, InputFrame.JUMP))
+	_tap(steps)
 
 
 func _tap_tab(t: int) -> void:

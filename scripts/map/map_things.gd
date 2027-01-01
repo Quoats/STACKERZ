@@ -10,9 +10,9 @@ class_name MapThings extends RefCounted
 
 const TYPES := ["saw", "firebar", "cannon", "mover", "falling", "gate", "plate", "lever", "pswitch", "target", "helper",
 	"quake_block", "heart", "medal", "item_box", "checkpoint", "goal", "goal_interact", "secret_hat", "warp", "sign",
-	"guide", "captive", "seed", "golden_sprout", "spike_trap", "ladder", "blue_switch"]
+	"guide", "captive", "seed", "golden_sprout", "scroll", "spike_trap", "ladder", "blue_switch"]
 const LEVEL_ONLY := ["room", "portal3d"]  # (a 3D portal opens a 3D part from a side-on level)
-const ONCE := ["heart", "medal", "secret_hat", "captive", "seed", "golden_sprout"]  # gone for good once taken
+const ONCE := ["heart", "medal", "secret_hat", "captive", "seed", "golden_sprout", "scroll"]  # gone for good once taken
 const ITEM_BOX := preload("res://scripts/entities/item_box.gd")
 const ITEM_POWERS := ["speed", "jump", "wings", "star", "fire_flower", "magnet"]
 
@@ -141,7 +141,8 @@ func add(type: String, top: Vector3, node: Node3D, entity: Dictionary, key := ""
 			_parent.add_child(label)
 			th.label = label
 		"guide":  # its words in a chat bubble over its head (SpeechBubble)
-			var bubble := SpeechBubble.new("\n".join(entity.get("lines", [])))
+			var bubble := SpeechBubble.new()
+			bubble.set_pages(entity.get("lines", []))
 			bubble.position = top + Vector3(0, SpeechBubble.HEAD, 0)
 			bubble.visible = false
 			_parent.add_child(bubble)
@@ -536,7 +537,7 @@ func _tick_thing(th: Dictionary, dt: float) -> void:
 				(th.body as Node3D).visible = false
 				(th.shape as CollisionShape3D).disabled = true
 				Sfx.play(&"boom", th.at)
-		"heart", "medal", "secret_hat", "seed", "golden_sprout":
+		"heart", "medal", "secret_hat", "seed", "golden_sprout", "scroll":
 			if not th.on:
 				for p: MapPlayer in _near(th.at, TOUCH):
 					if _at(p, th):
@@ -806,6 +807,25 @@ func _seed_get(p: MapPlayer, th: Dictionary, kind: String) -> void:
 	CrownGet.start_seed_3d(world, p, kind, (th.at as Vector3) + Vector3(0, 0.45, 0), MapPlayer.CHEER_TIME)
 
 
+## A verse scroll found, in a level's 3D part (the level's own count) or on an island of your own: held up overhead, its
+## verse read out. (The islands' own six are MapFaith's: one placed by hand there keeps a place of its own after them.)
+func _scroll_get(p: MapPlayer, th: Dictionary, lw: Node) -> void:
+	var n := clampi(int(th.entity.get("n", 1)), 1, 8)
+	var said: Array[String] = []
+	if lw != null:
+		said = lw.scroll_got(n, p.slot)
+	else:
+		var v := MapFaith.level_verse(map.path, n)
+		if map.path != "":
+			Session.faith_add_scroll(map.path, 7 + n)
+		said = ["A verse scroll!\n" + Scripture.line(v), MapFaith.verse_aloud(v)]
+	Sfx.play(&"medal", th.at)
+	Vfx.spawn("sparkle", th.at, -1, {scale = 1.4})
+	p.cheer_t = MapPlayer.CHEER_TIME
+	CrownGet.start_item_3d(world, p, MapFaith.scroll_model(), (th.at as Vector3) + Vector3(0, 0.65, 0), MapPlayer.CHEER_TIME)
+	world.hud.flash_read(said[0], said[1], 5.0, Art.icon("scroll"), Color(1.0, 0.85, 0.4))
+
+
 ## Which island (Session.WORLDS) this map is: -1 for one of your own.
 func _island() -> int:
 	var m: Variant = world.get(&"map")
@@ -825,6 +845,9 @@ static func seed_kind(th: Dictionary) -> String:
 func _take(th: Dictionary, p: MapPlayer) -> void:
 	_gone(th)
 	var lw := _level()
+	if str(th.type) == "scroll":
+		_scroll_get(p, th, lw)
+		return
 	if lw != null and str(th.type) in ["medal", "seed", "golden_sprout"]:  # a level's 3D part: the level's finds
 		var n := int(th.entity.get("n", 1))
 		match str(th.type):

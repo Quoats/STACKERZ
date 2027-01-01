@@ -431,7 +431,7 @@ func _in_3d() -> void:
 	check(Session.parade[0].has(fox), "...and neither sent it home")
 	view.refresh()
 	await get_tree().process_frame
-	check(view._grow_box.visible and "level" in view._grow_level.text and view._treat_label.text == "Treat  x0", "...all of it shown")
+	check(view._grow_box.visible and "level" in view._grow.level.text and view._treat.label.text == "Treat  x0", "...all of it shown")
 	check("Pets met:" in view._info.text and "Rainbow: 1" in view._info.text, "...and how many are met and grown (%s)" % view._info.text)
 	check((_cell(view, bee).icon as Control).material == PetGrowth.coat(4, bee), "...the rainbow one in its coat there too")
 	view.queue_free()
@@ -487,15 +487,43 @@ func _sanctuary() -> void:
 	p.global_position = home.at(fox) + Vector3(1.2, MapPlayer.FEET, 0)
 	check(home.nearest(p) == fox, "walk up to one")
 	home.pets[fox].hi = 0
-	check("Foxy" in home.hello(fox, 0) and "say hello" in home.hello(fox, 0), "...and it says who it is")
+	home.present(0.1)
+	home.present(0.1)
+	var plate: PetPlate = home._plates.get(fox)
+	check(plate != null and plate.visible and plate._face.shown[0] == "Foxy" and "Lv" in plate._face.shown[1], "...and its nameplate says who it is")
+	# looking at it and holding Grab: a ring fills, and a full one's its menu; looking away, or letting go, is nothing
+	var hold := func(way: Vector3, n: int, held: int) -> void:
+		for i in n:
+			p.global_position = home.at(fox) + Vector3(1.2, MapPlayer.FEET, 0)
+			p.face_dir = way
+			p.input = InputFrame.make(0 if i == 0 else held, 0, 0, held, PI * 0.5 if way.x < 0.0 else -PI * 0.5)
+			home._hello(p, 1.0 / 60.0)
+	hold.call(Vector3(1, 0, 0), 80, InputFrame.GRAB)
+	check(home.looked_at(p) != fox and not map._own.is_open(0), "holding Grab with your back to it: nothing")
+	hold.call(Vector3(-1, 0, 0), 30, InputFrame.GRAB)
+	home._talk([p], 0.1)
+	check(home.looked_at(p) == fox and p.greeting and not map._own.is_open(0) and absf(home._plates[fox].ring - 0.5) < 0.06, "looking at it, Grab held: the ring's filling (%.2f)" % home._plates[fox].ring)
+	p.input = InputFrame.make(InputFrame.GRAB, 0, 0, 0, PI * 0.5)
+	home._hello(p, 1.0 / 60.0)
+	check(home._hold.is_empty() and not map._own.is_open(0), "...let go: empty again")
+	hold.call(Vector3(-1, 0, 0), 64, InputFrame.GRAB)
+	check(map._own.is_open(0) and map._own.menus[0].menu is PetSanctuary.PetMenu, "...held for a second: its menu")
+	map._own.close(0)
 	var menu := PetSanctuary.PetMenu.new(map, 0, fox)
 	check(menu.rows() == ["cuddle", "fetch", "treat", "bring", "buddy", "bye"] and menu.lines().size() == menu._head().size() + 6, "...its menu (%s)" % str(menu.lines()))
 	var none := InputFrame.make(0, 0, 0, 0)
 	var ok := InputFrame.make(0, 0, 0, InputFrame.JUMP)
 	var down := InputFrame.make(0, 0, 1, 0)
 	var q := PetGrowth.quarters_of(0, fox)
-	check(not menu.step(ok) and PetGrowth.quarters_of(0, fox) == q + PetSanctuary.CUDDLE_XP * 4, "a cuddle: it learns from it")
+	check(menu.step(ok) and home.pets[fox].play.has("cuddle") and PetGrowth.quarters_of(0, fox) == q + PetSanctuary.CUDDLE_XP * 4, "a cuddle: the menu goes away for it, and it learns from it")
+	var close := INF
+	for i in 170:
+		await get_tree().physics_frame
+		close = minf(close, MapVisitors._flat(home.at(fox), p.global_position))
+	check(close < 1.0 and home.pets[fox].play.is_empty(), "...right up to you, and back (%.2f)" % close)
 	menu.step(ok)
+	for i in 170:
+		await get_tree().physics_frame
 	check(PetGrowth.quarters_of(0, fox) == q + PetSanctuary.CUDDLE_XP * 4, "...once in a while")
 	menu.step(down)
 	check(menu.step(ok) and not home.pets[fox].play.is_empty(), "fetch: off goes the ball")
@@ -523,6 +551,23 @@ func _sanctuary() -> void:
 	home.open_box(0)
 	check(map._own.is_open(0), "the Pet Box opens")
 	map._own.close(0)
+	# the wild ones: a couple a day in each habitat that has any left to meet, a treat to make friends
+	home._count()
+	check(home.wild.size() == 9 and home.wild.all(func(v: int) -> bool: return Followers.wild(v) and home.here.has(v)), "wild pets visit today (%s)" % str(home.wild))
+	var was_wild := home.wild.duplicate()
+	home._count()
+	check(home.wild == was_wild, "...the same ones all day")
+	var shy: int = home.wild[0]
+	Session.owned[0].treats = 0
+	menu = PetSanctuary.PetMenu.new(map, 0, shy)
+	check(menu.rows() == ["friend", "cuddle", "fetch", "bye"] and not menu.step(ok) and not Session.pets_of(0).has(shy), "...shy without a treat")
+	Session.owned[0].treats = 2
+	menu.step(ok)
+	check(Session.pets_of(0).has(shy) and Session.pets_of(1).has(shy) and PetGrowth.treats_of(0) == 1, "...a friend of everyone's for one")
+	check(not home.wild.has(shy) and home.wild.size() == 8 and menu.rows().has("bring"), "...and lives there now")
+	check(range(Followers.VARIANTS).all(func(v: int) -> bool: return Followers.how_to_meet(v) != "") and Followers.how_to_meet(shy).contains("wild"), "...the inventory says how to meet them")
+	var sizes := home.homes.map(func(h: Dictionary) -> int: return h.pets.size())
+	check(sizes.min() >= 13, "no habitat's left short of pets (%s)" % str(sizes))
 	var box := PetSanctuary.BoxMenu.new(map, 0)
 	box.sel = 1
 	Session.map_taken.erase("pet_party")
@@ -530,7 +575,7 @@ func _sanctuary() -> void:
 	for i in 420:
 		await get_tree().physics_frame
 	check(home.here.all(func(v: int) -> bool: return MapVisitors._flat(home.at(v), home.plaza()) < 14.0), "...and everyone's at the plaza")
-	check(home.state_values().size() == 2 + home.here.size() * 2, "...all of it in the state checked online")
+	check(home.state_values().size() == 2 + home.here.size() * 2 + map.players.size() * 2, "...all of it in the state checked online")
 	box.sel = 2
 	box.step(ok)
 	check((Session.parade.get(0, []) as Array).is_empty() and home.here.has(owl), "send them all home")

@@ -11,7 +11,7 @@ func _ready() -> void:
 	var lines: Array[String] = []
 	var read := func(v: Array, before := "") -> String:
 		return ("%s " % before if before != "" else "") + "%s. %s" % [v[1], v[0]]
-	for v: Array in Scripture.VERSES:
+	for v: Array in Scripture.VERSES + Scripture.MORE:  # (the scrolls': an island's, a level's)
 		lines.append(read.call(v))
 	for f: Array in MapFaith.FRUITS:
 		lines.append(read.call(MapFaith.FRUIT_VERSE, "The fruit of the Spirit: %s." % f[0]))

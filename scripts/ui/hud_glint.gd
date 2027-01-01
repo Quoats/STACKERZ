@@ -249,11 +249,14 @@ static func globe(hud: Hud, w: int, px := 34.0) -> HudGlint:
 
 ## A shimmer over a picture already in a plate (a player card's coin): the still one turns see-through, this draws
 ## it live in its place, the same picture, shimmering.
-static func over(hud: Hud, icon: TextureRect, phase := 0.0, tiers := false) -> HudGlint:
+static func over(hud: Node, icon: TextureRect, phase := 0.0, tiers := false) -> HudGlint:
 	var g := HudGlint.new()
 	g.slot = icon
 	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_glint(g)
+	if hud is Hud:
+		(hud as Hud).add_glint(g)
+	else:
+		hud.add_child(g)  # (a menu of its own, over the HUD: the inventory's purse)
 	if _shared == null:  # (one material for them all: every card's coin is drawn in one go)
 		_shared = shine_material(false, 0.0)
 	var t := g._pic(icon.texture, _shared if phase == 0.0 else shine_material(false, phase), Rect2(0, 0, 1, 1))
@@ -268,7 +271,8 @@ static func over(hud: Hud, icon: TextureRect, phase := 0.0, tiers := false) -> H
 			o.texture_filter = t.texture_filter
 			o.name = "Coin%d" % n
 		g.set_meta(&"tiers", true)
-		g.get_parent().move_child(g, 0)  # (every card's coin next to the others', their counts after: drawn in one go each)
+		if hud is Hud:
+			g.get_parent().move_child(g, 0)  # (every card's coin next to the others', their counts after: drawn in one go each)
 	return g
 
 
@@ -537,6 +541,8 @@ func _process(_dt: float) -> void:
 	r = r.grow_individual(r.size.x * (grow - 1.0) * 0.5, r.size.y * (grow - 1.0) * 0.5,
 		r.size.x * (grow - 1.0) * 0.5, r.size.y * (grow - 1.0) * 0.5)
 	position = r.position + nudge * r.size
+	if get_parent() is Control:  # (in a menu that isn't at the corner: its own place in there)
+		position -= (get_parent() as Control).global_position
 	size = r.size
 	modulate.a = a
 	if has_meta(&"copy"):  # (the picture it stands in for may change: a new HUD style)

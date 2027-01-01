@@ -1604,6 +1604,8 @@ def main():
         atlas["sprites"] = make_sprites.build(OUT, Canvas, hexc, shade, SCALE)
         import make_ink_enemies  # noqa: E402  (ink-style enemies/bosses replace their pixel sheets)
         make_ink_enemies.build(OUT, atlas["sprites"])
+        import make_faith_icons  # noqa: E402  (the verse scroll, the fruit and armor: one smooth picture each for both looks)
+        make_faith_icons.build(atlas["sprites"])
     except ImportError as e:
         print("sprites skipped:", e)
     import make_map_art  # noqa: E402  (2.5D world map textures)

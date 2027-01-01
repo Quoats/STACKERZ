@@ -58,6 +58,8 @@
     {"type": "green_coin", "x": 128, "y": 12, "n": 7},
     {"type": "green_coin", "x": 138, "y": 12, "n": 8},
     {"type": "green_coin", "x": 155, "y": 12, "n": 9},
-    {"type": "green_coin", "x": 168, "y": 5, "n": 10}
+    {"type": "green_coin", "x": 168, "y": 5, "n": 10},
+    {"type": "scroll", "x": 26, "y": 8, "n": 1},
+    {"type": "scroll", "x": 166, "y": 5, "n": 2}
   ]
 }

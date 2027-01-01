@@ -2064,6 +2064,8 @@ func _top_row() -> void:
 		for r in plates:
 			clear = clear and not hud.mini_anchor(s).grow(-1.0).intersects(r)
 	check(clear, "...and the top cards fit between the title and the tally")
+	check(hud._time_plate.position == Hud.INFO_AT and (not hud._info_plate.visible or hud._info_plate.position.y >= Hud.INFO_AT.y + hud._time_plate.size.y)
+		and hud._tally_plate.get_child(0).is_ancestor_of(hud._coins) and hud._tally_plate.get_child(0).is_ancestor_of(hud._seeds) and hud._tally_plate.get_child(1).is_ancestor_of(hud._scrolls), "the name and clock over the green coins, the team's coins, crowns and seeds over the finds")
 	for s in [6, 9, 11]:
 		world._mini.open(s, "pause")
 	await ticks(70)
@@ -2257,7 +2259,7 @@ func _mini_colour_keeps_hud() -> void:
 		await ticks(10)
 		check((world.elapsed == t_open) == (n == 1),
 			"%d player%s: the level %s while P1's little menu is open" % [n, "" if n == 1 else "s", "waits" if n == 1 else "plays on for the others"])
-		world._mini._cycle(0, 0, 1)  # the colour
+		world._mini._cycle(0, 1, 1)  # the colour
 		await ticks(20)
 		check(absf(world.hud._chips.scale.x - size_before) < 0.01 and absf(world.hud.bottom_inset() - inset_before) < 1.0,
 			"%d player%s: the HUD cards stay the same size when a colour changes (%.2f then %.2f)" % [n, "" if n == 1 else "s", size_before, world.hud._chips.scale.x])

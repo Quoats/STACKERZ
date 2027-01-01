@@ -22,10 +22,9 @@ class_name MiniPause extends RefCounted
 var host: Node
 var menus: Dictionary = {}   # slot -> {menu, kind: "pause" / "inv", page: "main" / "settings" / "inv"}
 
-const INV_ROWS := ["Colour", "Hat", "Costume", "Trail"]
 const NOTE := "Star or put on things in the full inventory to switch between them here"
 const NOTE_ALL := "Everything you have. Star things in the\nfull inventory to see just those here"
-const KIND_OF_ROW: Array[String] = ["look", "hat", "costume", "trail"]
+const KINDS: Array[String] = ["hat", "look", "costume", "trail", "pet", "team"]  # its rows, top to bottom (no pets: no Pet row)
 ## A costume's little picture: shoulders to thighs, so the outfit fills it (a whole figure is too small to see in a
 ## row), drawn taller than a row's other pictures (`scale`).
 const COSTUME_CROP := Rect2(53, 60, 24, 34)
@@ -248,17 +247,22 @@ func _options(slot: int) -> Array[String]:
 ## colour, the hat, you in the costume, the trail's bit. (Nothing for no hat, costume or trail.)
 static func look_icons(slot: int) -> Dictionary:
 	var look := Session.color_index_of(slot)
-	var out := {0: {texture = SpriteLibrary.crop("idle", 0, SpriteLibrary.PORTRAIT), material = SpriteLibrary.material_for(look)}}
+	var out := {KINDS.find("look"): {texture = SpriteLibrary.crop("idle", 0, SpriteLibrary.PORTRAIT), material = SpriteLibrary.material_for(look)}}
 	var h := Session.hat_of(slot)
 	if h >= 0:
-		out[1] = {texture = Hats.texture(h)}
+		out[KINDS.find("hat")] = {texture = Hats.texture(h)}
 	var c := Session.costume_of(slot)
 	if c != "":
-		out[2] = {texture = SpriteLibrary.crop("idle", 0, COSTUME_CROP), material = SpriteLibrary.material_for(look, c), scale = COSTUME_SCALE}
+		out[KINDS.find("costume")] = {texture = SpriteLibrary.crop("idle", 0, COSTUME_CROP), material = SpriteLibrary.material_for(look, c), scale = COSTUME_SCALE}
 	var t := Session.trail_of(slot)
 	if t != "":
-		out[3] = trail_icon(t, look)
+		out[KINDS.find("trail")] = trail_icon(t, look)
 	return out
+
+
+## The small inventory's rows, top to bottom, by kind.
+func inv_kinds(slot: int) -> Array[String]:
+	return KINDS.filter(func(k: String) -> bool: return k != "pet" or _pet_key(slot) != "")
 
 
 ## A trail's little picture, coloured as `look` would wear it (as the full inventory draws it).
@@ -273,8 +277,8 @@ static func trail_icon(t: String, look: int) -> Dictionary:
 
 func _inv_lines(slot: int) -> Array:
 	var out: Array = []
-	out.append("Colour   < %s >" % Session.look_name(Session.color_index_of(slot)))
 	out.append("Hat   < %s >" % Hats.name_of(Session.hat_of(slot)))
+	out.append("Colour   < %s >" % Session.look_name(Session.color_index_of(slot)))
 	var c := Session.costume_of(slot)
 	out.append("Costume   < %s >" % ("None" if c == "" else Costumes.name_of(c)))
 	var t := Session.trail_of(slot)
@@ -282,6 +286,7 @@ func _inv_lines(slot: int) -> Array:
 	var pet := _pet_key(slot)
 	if pet != "":  # ("Pet   [sprout]   < Sprig  (following) >")
 		out.append("Pet   < %s%s >" % [Favourites.name_of(pet), "  (following)" if Favourites.worn(slot, pet) else ""])
+	out.append("Team   < %s >" % Session.team_name(Session.team_of(slot)))
 	if host.mini_has_full_inventory():
 		out.append("Full inventory")
 	out.append("Back" if menus[slot].page == "inv" and menus[slot].kind == "pause" else "Close")
@@ -305,7 +310,8 @@ func _show(slot: int, sel: int) -> void:
 			var icons := look_icons(slot)
 			var pet := _pet_key(slot)
 			if pet != "":
-				icons[INV_ROWS.size()] = Favourites.icon(slot, pet)
+				icons[KINDS.find("pet")] = Favourites.icon(slot, pet)
+			icons[inv_kinds(slot).find("team")] = {texture = UiKit.team_icon(Session.team_of(slot))}
 			m.set_page("%s Inventory" % who, _inv_lines(slot), sel, icons)
 			m.set_note(NOTE_ALL if Favourites.list(slot).is_empty() else NOTE)
 			return
@@ -352,10 +358,11 @@ func _picked(row: int, slot: int) -> void:
 				_change_setting(slot, row, 1)
 		_:
 			var lines := _inv_lines(slot)
-			if row < INV_ROWS.size():
-				_cycle(slot, row, 1)
-			elif row == INV_ROWS.size() and _pet_key(slot) != "":
+			var kinds := inv_kinds(slot)
+			if row < kinds.size() and kinds[row] == "pet":
 				_wear_fav(slot, row, _pet_key(slot))
+			elif row < kinds.size():
+				_cycle(slot, row, 1)
 			elif lines[row] == "Full inventory":
 				host.mini_full(slot, "inv")
 			elif d.kind == "pause":
@@ -372,9 +379,9 @@ func _adjusted(row: int, dir: int, slot: int) -> void:
 	SettingsRows.group = str(d.get("group", "settings"))
 	if d.page == "settings" and row < SettingsRows.count(slot):
 		_change_setting(slot, row, dir)
-	elif d.page == "inv" and row < INV_ROWS.size():
+	elif d.page == "inv" and row < inv_kinds(slot).size() and inv_kinds(slot)[row] != "pet":
 		_cycle(slot, row, dir)
-	elif d.page == "inv" and row == INV_ROWS.size() and Favourites.pet_keys(slot).size() > 0:
+	elif d.page == "inv" and row < inv_kinds(slot).size():
 		d.pet = wrapi(int(d.get("pet", 0)) + dir, 0, Favourites.pet_keys(slot).size())  # (the next pet along)
 		if is_local(slot):
 			Sfx.play(&"ui_move")
@@ -426,7 +433,14 @@ func _wear_fav(slot: int, row: int, key: String) -> void:
 
 ## Colour, hat, costume or trail to the next of what they have on and their favourites (Favourites.choices).
 func _cycle(slot: int, row: int, dir: int) -> void:
-	var why := Favourites.cycle(slot, KIND_OF_ROW[row], dir)
+	var why := ""
+	var kind := inv_kinds(slot)[row]
+	if kind == "team":
+		Session.cycle_team(slot, dir)
+		if not Session.teams_on() and is_local(slot):
+			MapMenus._toast(host, "Teams are off: turn them on in Game rules", slot, false)
+	else:
+		why = Favourites.cycle(slot, kind, dir)
 	if why != "":
 		if is_local(slot):  # (online: only the player's own machine hears their menu)
 			MapMenus._toast(host, why, slot, false)

@@ -483,7 +483,7 @@ the opener's colour, with their coins in the corner and six tabs (**LB / RB**):
   to get them. See **Costumes** below.
 - **Trails**: every trail, as its little moving bit. Wear any you have (bought at
   the shop or found in a crystal chest), or none; the rest say how to get them.
-- **Pets**: every kind of pet (87), with its icon and name; ones you haven't
+- **Pets**: every kind of pet (119), with its icon and name; ones you haven't
   met yet are dark silhouettes. Freeing a sprout from a cage adds its kind to
   your Pets ("P1 met Pip!"); the shop's own twenty (`Followers.shop_pets`) say
   they're sold in the shop, and once bought, that they came from it. **Tiel the
@@ -1325,7 +1325,7 @@ its sky. (`tests/sky_shots.tscn` photographs them all.)
   eased back out, the enemy shoved where it can move (`_push_player`). An enemy far from the camera (`MapEnemies.MODEL_FAR`) shows its billboard, so
   maps full of them stay quick.
   The map's **friends and props** are 3D models in the same style too (`scripts/map/prop_models.gd`):
-  **every pet** you can collect (all 87, each built from its sprite's colours and features - ears, horns,
+  **every pet** you can collect (all 119, each built from its sprite's colours and features - ears, horns,
   wings, hats, shells, manes, tentacles, crests - round its round body), **the
   seven mounts** (lizard, yak, bat, horse, turtle, camel and the saucer with its pilot), the **guides** (each
   skin: the three wizards, the onion elder, the mole, the owl, the wisp and the knight), the **helper**, the
@@ -2254,7 +2254,7 @@ controller remembers the last name it used on this machine (`Session.saved_name`
 Your lobby card shows your figure in your costume, with up to six of the pets following you
 beside it, left and right in turn (`Lobby._animate_previews`, `PETS_SHOWN`).
 
-Fifty **costumes** (`scripts/game/costumes.gd`) go over your look like an outfit:
+75 **costumes** (`scripts/game/costumes.gd`) go over your look like an outfit:
 Ninja Garb, Space Suit, Knight Armor, Pirate Captain, Super Suit, Skeleton, Zebra,
 Tiger, Bumblebee, Ladybug, Cow, Chef Whites, Scrubs, Fire Gear, Police, Robo Suit,
 Deep Sea Diver, Mummy Wraps, Sheet Ghost, Snow Suit, Cowpoke, Lumberjack, Sailor,
@@ -2484,7 +2484,7 @@ licensing. Edit a recipe and re-run the script:
 | `python tools/build_lava_tower.py` | The Floor Is Lava's endless shaft (the game builds the tower above it) |
 | `python tools/make_mode_icons.py` | the lobby mode picker's icons, `assets/gen/mode_icons/` (one per mode, Battle arena and minigame) |
 | `python tools/make_music.py [names]` | the music tracks and ambience loops into `assets/music/` (`west amb_west` and so on for just some) |
-| `python tools/make_hats.py` | the 80 hats (`make_art.py` runs it too) |
+| `python tools/make_hats.py` | the 101 hats (`make_art.py` runs it too) |
 | `tools/make_bosses.py` | the nine bosses' sheets, at twice the pixel depth, with many in-between frames (`make_sprites.py` runs it) |
 | `python tools/make_trails.py` | the trails' bits, `assets/gen/trails.png` (`make_art.py` runs it too) |
 | `python tools/import_vfx.py` | the effects, chests and UI pieces the game uses, picked out of `../FreeAssestsLibrary` into `assets/vfx/` (+ `vfx.json`) |
@@ -3099,3 +3099,24 @@ Mostly for phones, in the browser.
 - **Far fewer freezes on the islands.** The game used to stop for a moment each time something new came into view: a level's door, a lamp, an enemy. It now gets those ready while the film plays. Coming back from a level to see what you've unlocked, and a boss's entrance, are much smoother too.
 - **Less work for a phone's graphics.** Water, lamps, portals, the touch buttons and the colour settings are all drawn in lighter ways, with nothing made blurrier. Phones that can't keep up run at a steady 30 frames a second instead of a jumpy rate.
 - **Less to get ready in any browser.** The game skips building hundreds of effects it never uses.
+
+## v145 notes
+
+- **A new island in the middle of the sea: the Pet Sanctuary.** Every pet you've ever met lives there, in eight habitats. Walk up to one, look at it and hold Grab till the ring fills: cuddle it, play fetch, give it a treat, bring it along or make it your buddy. It's always open: pick it on the map, or take the new pipe on World 1's beach.
+- **The Pet Box** in the plaza: choose who comes with you, send everyone home, or ring the bell and call all the pets to the plaza.
+- **Three new growth stages:** Crystal (level 65), Starry (80) and Heavenly (100), each with its own coat and something round it, in 2D and 3D.
+- **Six pet powers**, stronger every stage: Coin Pull, Swift Swim, Super Sniffer, Lucky Charm, Wise Friend and Brave Heart. Golden and later buddies lend you more powers from your line, and a mix of powers helps your buddy learn faster.
+- **Buried treasure:** pets with a good nose lead you with a trail of sparkles. Crouch on the spot to dig it up. There's new treasure every day, in the levels and on the islands.
+- Seven new achievements.
+- **20 new pets, wild ones.** Up to two a day visit each home of the Pet Sanctuary that was short of pets: snow, sky, farm, sea and garden. They're shy until you bring a treat; then they're yours for good. Snowball the polar bear, Flutter the butterfly, Pegs the pegasus and 17 more.
+- **20 new trails** (doves, shining crosses, aurora, magma, jellyfish, paper planes...), **10 new hats** (taco, shark, cactus, rainbow cloud...) and **10 new outfits** (Samurai Armor, Phoenix Plumage, Merfolk, Psalm Singer...), from the shop and crystal chests.
+- **Search your inventory.** Type a bit of a name and everything that matches is there to put on. Press F, tap the search bar, or go up from the top row. On a controller you type on on-screen keys, then go up to what it found.
+- **Swap teams from the inventory.** The small inventory has a Team row with your team's shield, and the Looks tab has a team button. The big picture of you wears a border in your team's colour.
+- **Cleaner menus.** No more tinted box behind them: every menu is a clear, solid card in the middle of its part of the screen. Key hints get out of the way while the shop's open.
+- **Pets have nameplates** with their name, stage and level, fading in as you walk up, and the pet menus are all pictures and colours. Growing up looks the same in the sanctuary and in the inventory.
+- **Long chats come a page at a time,** instead of one huge bubble.
+- **The top right corner has two rows now**, like the left: the team's coins, crowns and seeds on top, and the fruit, armor and scrolls under them, in 2D and on the islands. In the levels, the name and clock are on top, with the green coins under them.
+- The coin in the inventory is bigger and turns gold, silver and bronze in step with the ones on the player cards.
+- **Verse scrolls are everywhere now.** Every island hides six (it was three), and every level hides two. Whoever finds one holds it up and its Bible verse is read out, and it's kept in the Book. A new scroll counter at the top right shows how many you've found on the island or in the level you're on.
+- **A fruit and armor counter** sits next to the scrolls: how many of the nine fruit of the Spirit and six pieces of the Armor of God you've found, all together. World 1's two fruit are out where you can find them now, too.
+- Green coins and green crowns share one tab in the Achievements menu, world by world.

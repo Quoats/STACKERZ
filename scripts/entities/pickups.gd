@@ -155,6 +155,14 @@ func setup() -> void:
 			world.seeds_total += 1
 			if world.level_key != "" and Session.has_seed(world.level_key, n):
 				sprite.modulate.a = 0.45  # already found on an earlier run
+		"scroll":
+			position.y -= 4.0
+			size = Vector2(40, 42)
+			n = clampi(int(prop("n", 1)), 1, 8)
+			set_sprite("scroll", "idle")
+			world.scrolls_total += 1
+			if world.has_scroll(n):
+				sprite.modulate.a = 0.45  # already found on an earlier visit
 		"golden_sprout":
 			position.y -= 6.0
 			size = Vector2(40, 40)
@@ -355,6 +363,9 @@ func touch(p: Player) -> void:
 		"seed":
 			alive = false
 			world.collect_seed(n, position + Vector2(0, -16))
+		"scroll":
+			alive = false
+			world.collect_scroll(n, position + Vector2(0, -22), p)
 		"golden_sprout":
 			alive = false
 			world.collect_golden(self, p)

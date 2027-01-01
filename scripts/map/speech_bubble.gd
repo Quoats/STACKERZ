@@ -6,7 +6,9 @@ class_name SpeechBubble extends Sprite3D
 ## a billboard; it only redraws when its text changes. Presentation only.
 
 const HEAD := 1.75          # its tail's tip sits this far over the NPC's feet (just over its head)
-const WRAP := 420.0         # the text's column, in the bubble's pixels
+const WRAP := 520.0         # the text's column, in the bubble's pixels
+const PAGE_TIME := 3.5      # a guide with a lot to say says it a page at a time, this long each (as in the 2D levels: Npc)...
+const PAGE_EACH := 0.045    # ...or this long a letter, if that's longer
 const FONT_SIZE := 30
 const PIXEL := 0.0105       # map units per bubble pixel
 const TAIL_H := 22.0
@@ -21,6 +23,9 @@ var _label: Label
 var _tail: Polygon2D
 var _tail_line: Line2D
 var _text := ""
+var _pages: Array = []
+var _page := 0
+var _page_t := 0.0
 
 
 func _init(text := "") -> void:
@@ -66,6 +71,32 @@ func _init(text := "") -> void:
 	_tail_line.joint_mode = Line2D.LINE_JOINT_ROUND
 	_vp.add_child(_tail_line)
 	set_text(text)
+
+
+## Everything it has to say, a page at a time while it's showing, from the first each time it comes up.
+func set_pages(pages: Array) -> void:
+	_pages = pages.filter(func(p: Variant) -> bool: return str(p).strip_edges() != "")
+	_page = 0
+	_page_t = 0.0
+	set_text(str(_pages[0]) if not _pages.is_empty() else "...")
+	set_process(_pages.size() > 1)
+
+
+func _process(delta: float) -> void:
+	if _pages.size() < 2:
+		set_process(false)
+		return
+	if not is_visible_in_tree():
+		if _page != 0:
+			_page = 0
+			set_text(str(_pages[0]))
+		_page_t = 0.0
+		return
+	_page_t += delta
+	if _page_t >= maxf(PAGE_TIME, _text.length() * PAGE_EACH):
+		_page_t = 0.0
+		_page = (_page + 1) % _pages.size()
+		set_text(str(_pages[_page]))
 
 
 func set_text(text: String) -> void:

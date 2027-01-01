@@ -66,11 +66,11 @@ const POWER_COLOURS := {"pull": Color("#ffd23a"), "swim": Color("#5ac8ff"), "sni
 	"wise": Color("#c8a0ff"), "brave": Color("#ff7a8a")}
 ## The sorts of pet (PropModels.PETS) that are neither fliers nor sea pets, by what they're good at; any not here sniffs.
 const LUCKY_KINDS := ["leaves", "flower", "bigleaf", "sprout", "petal", "crown", "star", "starry", "crystal", "prism", "horn",
-	"bunny", "cat", "peacock", "kingchick", "annabanana", "slime"]
+	"bunny", "cat", "peacock", "kingchick", "annabanana", "slime", "snowflake", "dairycow", "ladybug"]
 const WISE_KINDS := ["hat", "mushroom", "feather", "beanie", "robot", "alien", "koala", "elephant", "monkey", "kitsune", "sphinx",
-	"zorbling", "shell", "lazyllama", "sloth", "bow"]
+	"zorbling", "shell", "lazyllama", "sloth", "bow", "reindeer", "donkey"]
 const BRAVE_KINDS := ["dino", "cactus", "pumpkin", "lion", "tiger", "bear", "antlers", "zebra", "snowman", "slimeking",
-	"frostling", "boneling", "calf", "piratepup"]
+	"frostling", "boneling", "calf", "piratepup", "polarbear", "yeti", "snowleopard", "goat"]
 
 static var _need_to: PackedInt32Array = []  # level - 1 -> the XP (in quarters) it takes to get there
 static var _grew: Array = []                # [slot, pet, its new level]: to show (say)
@@ -280,6 +280,16 @@ static func _own_of(slot: int) -> Dictionary:
 
 static func treats_of(slot: int) -> int:
 	return int(Session.owned_of(slot).get("treats", 0))
+
+
+## Takes one of `slot`'s treats (a wild pet's: PetSanctuary.befriend). False: there aren't any.
+static func spend_treat(slot: int) -> bool:
+	if treats_of(slot) <= 0:
+		return false
+	var o: Dictionary = Session.owned_of(slot).duplicate(true)
+	o.treats = int(o.treats) - 1
+	Session.set_owned(slot, o)
+	return true
 
 
 ## Feeds pet `v` one treat. False: none left, or it's all grown up.

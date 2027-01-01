@@ -847,6 +847,14 @@ PET = {  # feature tokens per kind (see _feature)
     # the secret pets (say their name in chat)
     "lazyllama": ["ears_droopy", "blanket", "hooves", "wool_top", "muzzle_llama", "zzz", "lids"],
     "annabanana": ["peel_flaps", "peel_hood", "bow_side"],
+    # the wild pets
+    "polarbear": ["ears_round", "muzzle", "scarf_blue"], "arcticfox": ["tail_fluff", "ears_pointy", "muzzle"], "reindeer": ["ears_side", "antlers", "muzzle_pale", "nose_red"],
+    "husky": ["tail_fluff", "ears_pointy", "husky_face", "nose_dark"], "yeti": ["shag", "horns", "yeti_face"], "walrus": ["flippers", "muzzle_pale", "nose_dark", "tusks"],
+    "snowleopard": ["tail_spot", "ears_round", "rosettes", "muzzle_pale", "nose_pink"], "snowflake": ["flake_top", "sparkles"], "cloud": ["puffs"],
+    "toucan": ["wings_small", "toucan_face", "bigbill", "crest"], "bluebird": ["wings_small", "belly_warm", "beak", "tuft"], "butterfly": ["wings_butterfly", "antennae"],
+    "pegasus": ["wings_feather", "ears_pointy", "mane_rainbow", "muzzle_pink"], "eagle": ["wings_small", "eagle_head", "beak"], "goat": ["ears_side", "horns_curl", "muzzle_pale", "nose_pink", "beard"],
+    "dairycow": ["patches", "ears_side", "horns", "muzzle_pink", "bell"], "donkey": ["ears_long", "mane_short", "muzzle_pale", "nose_dark"], "pufferfish": ["spikes_all", "flippers", "belly"],
+    "seahorse": ["curl_tail", "crest_fin", "snout_tube"], "ladybug": ["wingcase", "antennae"],
 }
 
 
@@ -1083,6 +1091,114 @@ def _feature(s, kind, tok, cx, top, cy, rx, body, cheek):
         for side in (-1, 1):
             s.part(s.poly([(cx + 3.4, top + 0.6), (cx + 3.4 + side * 2.6, top - 1.2), (cx + 3.4 + side * 2.6, top + 2.2)]), "#ff6aa8", **SOFT)
         s.part(s.blob(cx + 3.4, top + 0.6, 0.8, 0.8, seed=91), "#ffc0dc", **SOFT)
+    elif tok == "scarf_blue":
+        s.part(s.blob(cx, cy + 3.0, rx - 0.6, 1.0, seed=93), "#3f7ad0", **SOFT)
+        s.part(s.poly([(cx + 2.6, cy + 3.0), (cx + 4.4, cy + 3.0), (cx + 4.2, cy + 5.4), (cx + 2.6, cy + 5.2)]), "#3f7ad0", **SOFT)
+        for dx in (-3.0, -0.8, 1.4):
+            s.stroke([(cx + dx, cy + 2.4), (cx + dx + 0.3, cy + 3.6)], 0.5, 0.4, "#e8f2ff")
+    elif tok == "tail_fluff":
+        s.part(s.tube([(cx + rx - 1.0, cy + 3.0), (cx + rx + 1.6, cy + 1.6), (cx + rx + 1.6, cy - 1.6)], 2.6, 3.0), body)
+        s.part(s.blob(cx + rx + 1.4, cy - 2.4, 1.6, 1.7, seed=94), mix(body, "#ffffff", 0.75), **SOFT)
+    elif tok == "tail_spot":
+        s.part(s.tube([(cx + rx - 1.0, cy + 3.0), (cx + rx + 1.8, cy + 1.4), (cx + rx + 1.2, cy - 3.0)], 2.2, 1.8), body)
+        for dy in (1.2, -0.6, -2.4):
+            s.stroke([(cx + rx + 0.7, cy + dy), (cx + rx + 2.4, cy + dy - 0.2)], 0.6, 0.5, "#4a5068")
+    elif tok in ("muzzle_pale", "muzzle_pink"):
+        s.part(s.blob(cx, cy + 1.7, 2.6, 1.7, seed=95), "#ffb8c6" if tok == "muzzle_pink" else mix(body, "#fff6ea", 0.62), **DET)
+        if tok == "muzzle_pink":
+            for side in (-1, 1):
+                s.part(s.blob(cx + side * 1.1, cy + 1.3, 0.3, 0.4, seed=96), "#a85a70", **DET)
+    elif tok == "nose_red":
+        s.glow(cx, cy + 0.8, 3, "#ff6a4a", 0.5)
+        s.part(s.blob(cx, cy + 0.8, 1.2, 1.1, seed=97), "#ff4a3a", **SOFT)
+    elif tok in ("nose_dark", "nose_pink"):
+        s.part(s.blob(cx, cy + 0.8, 0.8, 0.55, seed=98), "#2a2030" if tok == "nose_dark" else "#ff8aa0", **DET)
+    elif tok == "husky_face":
+        for side in (-1, 1):
+            s.part(s.blob(cx + side * 2.1, cy - 0.5, 1.7, 2.1, seed=99), "#f8faff", **DET)
+            s.part(s.blob(cx + side * 1.8, cy - 3.2, 0.6, 0.4, seed=100), "#f8faff", **DET)
+        s.part(s.blob(cx, cy + 1.7, 2.4, 1.7, seed=101), "#f8faff", **DET)
+    elif tok == "yeti_face":
+        s.part(s.blob(cx, cy + 0.2, rx * 0.72, 3.0, seed=102), "#8fb8e8", **DET)
+        for side in (-1, 1):
+            s.part(s.poly([(cx + side * 0.8, cy + 2.6), (cx + side * 1.5, cy + 2.6), (cx + side * 1.15, cy + 1.6)]), BONE, **DET)
+    elif tok == "shag":
+        s.part(s.spikes(cx, cy, rx - 0.8, rx + 1.9, 15, 0.0, math.tau, seed=103), body, **SOFT)
+    elif tok == "tusks":
+        for side in (-1, 1):
+            s.part(s.poly([(cx + side * 0.7, cy + 2.6), (cx + side * 1.8, cy + 2.6), (cx + side * 1.4, cy + 5.6)]), "#fff8e6", **SOFT)
+            s.stroke([(cx + side * 2.0, cy + 1.5), (cx + side * 4.6, cy + 1.2)], 0.25, 0.15)
+    elif tok == "rosettes":
+        for dx, dy in ((-3.6, -2.0), (-1.2, -3.6), (1.6, -3.5), (3.7, -1.8), (-4.3, 1.0), (4.3, 1.0), (-3.2, 3.0), (3.3, 3.0)):
+            s.part(s.blob(cx + dx, cy + dy, 0.75, 0.62, seed=104), "#4a5068", **DET)
+            s.part(s.blob(cx + dx, cy + dy, 0.35, 0.28, seed=105), mix(body, "#a8b0c8", 0.4), **DET)
+    elif tok == "flake_top":
+        for a in (math.pi / 2, math.pi / 6, -math.pi / 6):
+            ux, uy = math.cos(a) * 3.8, math.sin(a) * 3.8
+            s.stroke([(cx - ux, top - 3.4 - uy), (cx + ux, top - 3.4 + uy)], 1.0, 1.0, "#7ac0f4")
+            s.stroke([(cx - ux, top - 3.4 - uy), (cx + ux, top - 3.4 + uy)], 0.5, 0.5, "#f0fbff")
+        s.part(s.blob(cx, top - 3.4, 0.9, 0.9, seed=106), "#eafaff", **DET)
+    elif tok == "puffs":
+        for dx, dy, r in ((-3.4, -3.4, 2.6), (0.2, -4.8, 3.0), (3.6, -3.2, 2.5), (-5.4, 0.4, 2.2), (5.6, 0.4, 2.3), (-3.6, 3.2, 2.1), (3.8, 3.2, 2.1)):
+            s.part(s.blob(cx + dx, cy + dy, r, r * 0.9, seed=107), body, **SOFT)
+    elif tok == "toucan_face":
+        s.part(s.blob(cx, cy + 0.2, rx * 0.72, 3.4, seed=108), "#fff6dc", **DET)
+    elif tok == "bigbill":
+        s.part(s.blob(cx, cy + 2.0, 3.6, 1.7, seed=109), "#ffa02e", **SOFT)
+        for dx in (-1.6, 0.2):
+            s.stroke([(cx + dx, cy + 0.9), (cx + dx + 0.3, cy + 3.1)], 0.7, 0.5, "#ff6a2a")
+        s.part(s.blob(cx + 2.9, cy + 2.2, 0.9, 0.9, seed=110), "#2a2430", **DET)
+    elif tok == "belly_warm":
+        s.part(s.blob(cx, cy + 2.2, rx * 0.68, 2.3, seed=111), "#ff9a5c", **DET)
+    elif tok == "wings_butterfly":
+        for side in (-1, 1):
+            s.part(s.blob(cx + side * (rx - 0.2), cy - 3.0, 2.8, 3.8, seed=112, rot=side * 0.5), "#ff8ad0")
+            s.part(s.blob(cx + side * (rx + 0.2), cy + 2.2, 2.1, 2.2, seed=113), "#ffc04a")
+            s.part(s.blob(cx + side * (rx + 0.5), cy - 3.9, 1.1, 1.3, seed=114), "#8af0ff", **DET)
+            s.part(s.blob(cx + side * (rx + 0.9), cy + 2.4, 0.7, 0.7, seed=115), "#e0508a", **DET)
+    elif tok == "wings_feather":
+        for side in (-1, 1):
+            for i, col in enumerate(("#e4e0ff", "#ffe4f4", "#ffffff")):
+                s.part(s.blob(cx + side * (rx + 1.2), cy + 1.0 - i * 1.5, 2.5, 0.95, seed=116 + i, rot=side * (-0.35 - i * 0.2)), col, **SOFT)
+    elif tok == "mane_rainbow":
+        for i, col in enumerate(("#ff7a9a", "#ffb05a", "#ffe46a", "#8ae08a", "#7ab8ff", "#c08aff")):
+            a = math.pi * (1.22 + i * 0.112)
+            s.part(s.blob(cx + math.cos(a) * 4.6, cy + math.sin(a) * 5.6, 1.5, 1.9, seed=119 + i), col, **SOFT)
+    elif tok == "eagle_head":
+        s.part(s.blob(cx, cy - 1.5, rx * 0.97, 3.5, seed=125), "#fbf8f0", **SOFT)
+        for side in (-1, 1):
+            s.stroke([(cx + side * 1.0, cy - 1.6), (cx + side * 3.4, cy - 2.6)], 0.7, 0.4, "#c89a30")
+    elif tok == "horns_curl":
+        for side in (-1, 1):
+            s.part(s.tube([(cx + side * 1.8, top + 0.8), (cx + side * 3.2, top - 2.4), (cx + side * 5.8, top - 2.2), (cx + side * 6.0, top + 0.2)], 1.8, 0.7), "#c8a878", **SOFT)
+    elif tok == "beard":
+        s.part(s.poly([(cx - 1.3, cy + 3.0), (cx + 1.3, cy + 3.0), (cx + 0.2, cy + 5.8)]), "#d8c8a8", **SOFT)
+    elif tok == "patches":
+        s.part(s.blob(cx + 3.0, cy - 2.6, 2.1, 1.6, seed=126, rot=0.4), "#3a3038", **DET)
+        s.part(s.blob(cx - 4.1, cy + 1.2, 1.2, 1.8, seed=127), "#3a3038", **DET)
+        s.part(s.blob(cx - 1.4, cy - 4.0, 1.1, 0.7, seed=128), "#3a3038", **DET)
+    elif tok == "bell":
+        s.stroke([(cx - 3.8, cy + 3.3), (cx, cy + 4.0), (cx + 3.8, cy + 3.3)], 0.6, 0.6, "#c8443a")
+        s.part(s.blob(cx, cy + 4.3, 1.0, 1.0, seed=129), GOLD, **SOFT)
+    elif tok == "mane_short":
+        s.part(s.spikes(cx, cy, 4.0, 7.0, 5, -math.pi * 0.66, -math.pi * 0.34, seed=130), "#4a4660", **SOFT)
+    elif tok == "spikes_all":
+        s.part(s.spikes(cx, cy, rx - 0.8, rx + 1.9, 13, 0.1, math.tau + 0.1, seed=131), "#f0a04a", **SOFT)
+    elif tok == "curl_tail":
+        s.part(s.tube([(cx + rx - 1.4, cy + 2.6), (cx + rx + 1.0, cy + 3.4), (cx + rx + 2.0, cy + 1.4), (cx + rx + 0.8, cy + 0.6)], 1.9, 0.9), body, **SOFT)
+    elif tok == "crest_fin":
+        for i in range(5):
+            a = math.pi * (1.16 + i * 0.17)
+            s.part(s.blob(cx + math.cos(a) * 5.0, cy + math.sin(a) * 5.2, 1.3, 1.9, seed=132 + i, rot=a + math.pi / 2), "#ffd86a", **SOFT)
+    elif tok == "snout_tube":
+        s.part(s.blob(cx, cy + 1.6, 1.8, 1.3, seed=137), mix(body, "#ffffff", 0.25), **SOFT)
+        s.part(s.blob(cx, cy + 1.7, 0.7, 0.55, seed=138), "#a83a6a", **DET)
+    elif tok == "wingcase":
+        for dx, dy in ((3.6, -2.6), (4.5, 0.8), (1.5, -4.0)):
+            for side in (-1, 1):
+                s.part(s.blob(cx + side * dx, cy + dy, 0.95, 0.85, seed=139), "#2a2030", **DET)
+        s.stroke([(cx, top + 0.3), (cx, top + 2.2)], 0.5, 0.4, "#2a2030")
+        s.part(s.blob(cx, cy + 0.9, rx * 0.66, 3.0, seed=140), "#ffd9b8", **DET)
     elif tok in ("crest", "crest_fire"):
         col = "#ffb43a" if tok == "crest_fire" else dark
         for dx, h in ((-1.0, 2.6), (0.4, 3.4), (1.6, 2.4)):
@@ -1117,7 +1233,8 @@ def _feature(s, kind, tok, cx, top, cy, rx, body, cheek):
 
 def _follower(body_c, cheek_c, kind, h=20, frames=5):
     feats = PET.get(kind, [])
-    behind = {"wings_small", "wings_bat", "wings_bug", "fan", "tails", "mane", "ears_floppy", "flippers", "claws", "gills", "ears_droopy", "peel_flaps"}
+    behind = {"wings_small", "wings_bat", "wings_bug", "fan", "tails", "mane", "ears_floppy", "flippers", "claws", "gills", "ears_droopy", "peel_flaps",
+              "tail_fluff", "tail_spot", "shag", "puffs", "wings_butterfly", "wings_feather", "spikes_all", "curl_tail", "crest_fin", "mane_rainbow", "mane_short"}
 
     def fn(f):
         s = sp(16, h, outer_ink=0.85, inner_ink=0.45)

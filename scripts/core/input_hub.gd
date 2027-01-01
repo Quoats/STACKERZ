@@ -254,8 +254,9 @@ static func device_name(device: int) -> String:
 ## button does comes from Bindings (rebindable in the pause menu's Controls page).
 static func read(device: int, up_jumps := true) -> Vector3:
 	if map_open or (chat_devices.has(device) and device != typing and _chat_holds(device, up_jumps)):
-		return Vector3.ZERO
-	var tapped: Variant = _touch_read(device)
+		var picked: Variant = _touch_read(device) if searching == device and not map_open else null  # (what it found, put on: its own steps)
+		return picked if picked != null else Vector3.ZERO
+	var tapped: Variant = _touch_read(device) if device != typing or device != searching else null  # (the search reading its pad: not its own steps)
 	if tapped != null:
 		return tapped
 	if not Bindings.is_keyboard(device):
@@ -502,6 +503,9 @@ static var map_open := false
 static var chat_devices: Dictionary = {}
 ## The pad whose on-screen keys Chat is reading right now: it alone gets through, as in a menu.
 static var typing := -100000
+## The device whose inventory search is open (InventorySearch): it reads as nothing pressed too, but for the steps the
+## search itself takes in the menu.
+static var searching := -100000
 
 
 static func _chat_holds(device: int, up_jumps: bool) -> bool:

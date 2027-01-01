@@ -1550,6 +1550,8 @@ func _inv_changed(slot: int) -> void:
 		Net.lobby_look(device, {preset = int(r.color)} if (r.get("look", {}) as Dictionary).is_empty() else r.look)
 	if int(r.get("hat", -1)) != int(s.get("hat", -1)):
 		Net.lobby_input(device, Net.HAT, int(r.get("hat", -1)))
+	if int(r.get("team", 0)) != int(s.get("team", 0)):
+		Net.lobby_input(device, Net.TEAM, int(r.get("team", 0)) - int(s.get("team", 0)))
 	_refresh()
 
 

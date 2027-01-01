@@ -1029,6 +1029,12 @@ SPROUTS = [  # (body, cheek, top) for each rescued-friend variant
     ("#ffe066", "#ff9a5a", "kingchick"), ("#7ac85a", "#ffd23a", "slimeking"), ("#bfe8ff", "#ff9ab0", "frostling"), ("#e4dcff", "#c8a0ff", "phantling"), ("#efe6d2", "#ff9a9a", "boneling"), ("#e8484a", "#ffd0a0", "drakeling"), ("#8a5a3a", "#ffb0a0", "calf"), ("#e8c49a", "#ff9a8a", "piratepup"), ("#f0c860", "#ff9a6a", "sphinx"), ("#8af06a", "#c8ffb0", "zorbling"),
     # the secret pets: say their name in chat (Followers.CODE_PETS)
     ("#efdcb8", "#ffa8b0", "lazyllama"), ("#fff2c4", "#ff9ab8", "annabanana"),
+    # the wild pets: they visit the Pet Sanctuary (Followers.WILD_FROM)
+    ("#f2f6ff", "#ffa8b8", "polarbear"), ("#dbe8fb", "#ff9ab8", "arcticfox"), ("#b07a4c", "#ff9a8a", "reindeer"), ("#8296b8", "#ffa8b8", "husky"),
+    ("#e6f4ff", "#8ab8ff", "yeti"), ("#b58a78", "#ff9a8a", "walrus"), ("#e4e9f4", "#ff9ab0", "snowleopard"), ("#bfe6ff", "#ff9ad0", "snowflake"),
+    ("#fbfcff", "#ffb0cc", "cloud"), ("#3c4468", "#ff9a6a", "toucan"), ("#5aaaf2", "#ff9a8a", "bluebird"), ("#c9a4f4", "#ff8ac0", "butterfly"),
+    ("#fff3fb", "#ff9ac8", "pegasus"), ("#8a5c3c", "#ffb08a", "eagle"), ("#efe6da", "#ff9a9a", "goat"), ("#fdfbf6", "#ff9ab0", "dairycow"),
+    ("#9c9fb2", "#ff9aa8", "donkey"), ("#ffd667", "#ff9a6a", "pufferfish"), ("#ff9fc4", "#ff6a9a", "seahorse"), ("#ea473e", "#ffb090", "ladybug"),
 ]
 
 # crowns (they replaced the medals: the sheets keep the medal names): gold, silver, bronze
@@ -1121,6 +1127,204 @@ def seed_frames(k):
             c.px(8, ey + 2, face)
         frames.append(finish(c))
     return frames
+
+
+def _ears(c, t, body, kind="round", inner="#ffb0b8"):
+    for sd in (-1, 1):
+        if kind == "round":
+            c.circle(8 + sd * 4.5, t + 1, 2, body)
+            c.circle(8 + sd * 4.5, t + 1, 1, H(inner))
+        elif kind == "pointy":
+            c.poly([(8 + sd * 1.5, t + 1), (8 + sd * 5, t - 4), (8 + sd * 6, t + 2)], body)
+            c.px(8 + sd * 4.5, t - 1, H(inner))
+        elif kind == "side":
+            c.ellipse(8 + sd * 6.6, t + 2.5, 2, 1.1, body)
+            c.px(8 + sd * 7, t + 2.5, H(inner))
+        else:
+            c.ellipse(8 + sd * 3, t - 3.5, 1.7, 4.3, body)
+            c.ellipse(8 + sd * 3, t - 3.5, 0.7, 2.8, H(inner))
+
+
+def _muzzle(c, cy, col, nose):
+    c.ellipse(8, cy + 2, 3, 2, H(col))
+    c.px(8, cy + 1, H(nose))
+    c.px(7, cy + 1, H(nose))
+
+
+def _w_polarbear(c, t, cy, rx, ry, body):
+    _ears(c, t, body)
+    _muzzle(c, cy, "#ffffff", "#2a2030")
+    c.rect(3, cy + 3, 10, 2, H("#3f7ad0"))
+    c.rect(11, cy + 3, 2, 3, H("#9ac0f4"))
+
+
+def _w_arcticfox(c, t, cy, rx, ry, body):
+    c.ellipse(14, cy + 1, 1.9, 3.4, body)
+    c.ellipse(14, cy - 1, 1.4, 1.5, H("#ffffff"))
+    _ears(c, t, body, "pointy")
+    _muzzle(c, cy, "#ffffff", "#2a2030")
+
+
+def _w_reindeer(c, t, cy, rx, ry, body):
+    _ears(c, t, body, "side")
+    for sd in (-1, 1):
+        c.line(8 + sd * 2, t, 8 + sd * 4, t - 4, H("#7a5230"))
+        c.line(8 + sd * 3, t - 2, 8 + sd * 6, t - 3, H("#7a5230"))
+    c.ellipse(8, cy + 2, 3, 2, H("#f0dcc4"))
+    c.circle(8, cy + 1, 1.3, H("#ff4a3a"))
+
+
+def _w_husky(c, t, cy, rx, ry, body):
+    c.ellipse(14, cy, 1.9, 3, body)
+    c.px(14, cy - 2, H("#ffffff"))
+    _ears(c, t, body, "pointy")
+    for sd in (-1, 1):
+        c.ellipse(8 + sd * 2.6, cy - 0.5, 2.2, 2.4, H("#f8faff"))
+    _muzzle(c, cy, "#f8faff", "#2a2030")
+
+
+def _w_yeti(c, t, cy, rx, ry, body):
+    for sd in (-1, 1):
+        c.poly([(8 + sd * 2, t + 1), (8 + sd * 5, t - 4), (8 + sd * 5, t + 2)], H("#f0e6d0"))
+        for k in range(3):
+            c.poly([(8 + sd * 5, cy - 3 + k * 2.5), (8 + sd * 8, cy - 1 + k * 2.5), (8 + sd * 5, cy + k * 2.5)], body)
+    c.ellipse(8, cy, 4.4, 3, H("#8fb8e8"))
+
+
+def _w_walrus(c, t, cy, rx, ry, body):
+    for sd in (-1, 1):
+        c.ellipse(8 + sd * 6.6, cy + 3, 1.6, 1.1, S(body, 0.85))
+    c.ellipse(8, cy + 2, 3.6, 1.8, H("#ecd4c4"))
+    c.rect(7, cy + 1, 2, 1, H("#2a2030"))
+    for x in (6, 9):
+        c.rect(x, cy + 3, 1, 3, H("#fff8e6"))
+
+
+def _w_snowleopard(c, t, cy, rx, ry, body):
+    c.ellipse(14, cy, 1.5, 3.6, body)
+    c.px(14, cy - 2, H("#5a6078"))
+    c.px(14, cy, H("#5a6078"))
+    _ears(c, t, body)
+    for x, y in ((4, t + 2), (8, t + 1), (11, t + 2), (3, cy + 1), (13, cy + 1), (4, cy + 3), (12, cy + 3)):
+        c.px(x, y, H("#5a6078"))
+    _muzzle(c, cy, "#ffffff", "#ff8aa0")
+
+
+def _w_snowflake(c, t, cy, rx, ry, body):
+    for dx, dy in ((0, 1), (1, 0.5), (1, -0.5)):
+        c.line(8 - dx * 4, t - 4 - dy * 3.5, 8 + dx * 4, t - 4 + dy * 3.5, H("#f0fbff"))
+    c.px(8, t - 4, H("#7ac0f4"))
+    c.px(3, cy - 2, H("#ffffff"))
+    c.px(12, cy + 3, H("#ffffff"))
+
+
+def _w_cloud(c, t, cy, rx, ry, body):
+    for x, y, r in ((4, t + 1, 2.8), (8, t - 1, 3.2), (12, t + 1, 2.7), (2, cy + 1, 2.3), (14, cy + 1, 2.3), (4, cy + 4, 2.2), (12, cy + 4, 2.2)):
+        c.circle(x, y, r, body)
+    c.ellipse(8, cy + 1, 5, 3.6, body)
+    c.line(3, cy + 5, 13, cy + 5, H("#c4dcfa"))
+
+
+def _w_toucan(c, t, cy, rx, ry, body):
+    c.ellipse(8, cy, 4.2, 3.4, H("#fff6dc"))
+    c.poly([(7, t - 3), (6, t + 1), (9, t + 1)], body)
+    c.ellipse(8, cy + 2, 3.6, 1.6, H("#ffa02e"))
+    c.rect(7, cy + 1, 2, 3, H("#ff6a2a"))
+    c.rect(8, cy + 3, 1, 1, H("#2a2430"))
+
+
+def _w_bluebird(c, t, cy, rx, ry, body):
+    for sd in (-1, 1):
+        c.ellipse(8 + sd * 6.6, cy, 1.8, 2.8, S(body, 0.78))
+    c.poly([(7, t - 3), (6, t + 1), (9, t + 1)], body)
+    c.ellipse(8, cy + 3, 4, 2, H("#ff9a5c"))
+    c.poly([(6.5, cy + 1), (9.5, cy + 1), (8, cy + 2.6)], H("#ffc02a"))
+
+
+def _w_butterfly(c, t, cy, rx, ry, body):
+    for sd in (-1, 1):
+        c.line(8 + sd, t, 8 + sd * 3, t - 4, H("#4a2a5a"))
+        c.px(8 + sd * 3, t - 5, H("#ffd23a"))
+        c.ellipse(8 + sd * 6, cy - 3.5, 2.2, 3.4, H("#ff8ad0"))
+        c.px(8 + sd * 6, cy - 4, H("#8af0ff"))
+        c.ellipse(8 + sd * 6.4, cy + 2, 1.8, 2, H("#ffc04a"))
+
+
+def _w_pegasus(c, t, cy, rx, ry, body):
+    _ears(c, t, body, "pointy")
+    for k, col in enumerate(("#ff7a9a", "#ffe46a", "#8ae08a", "#7ab8ff", "#c08aff")):
+        c.circle(6 + k, t - 0.5 - (1 if k in (1, 2, 3) else 0), 1.1, H(col))
+    for sd in (-1, 1):
+        c.ellipse(8 + sd * 6.8, cy - 2, 1.5, 3.2, H("#ffffff"))
+        c.px(8 + sd * 6.8, cy, H("#ffc8e6"))
+    c.ellipse(8, cy + 2, 2.8, 1.6, H("#ffb8c6"))
+
+
+def _w_eagle(c, t, cy, rx, ry, body):
+    for sd in (-1, 1):
+        c.ellipse(8 + sd * 6.6, cy + 1, 1.8, 3, S(body, 0.75))
+    c.ellipse(8, cy - 1.6, 5.4, 3.6, H("#fbf8f0"))
+    for sd in (-1, 1):
+        c.line(8 + sd * 1.5, cy - 2, 8 + sd * 4, cy - 3, H("#c89a30"))
+    c.poly([(6, cy + 1), (10, cy + 1), (8, cy + 3.4)], H("#ffb02a"))
+
+
+def _w_goat(c, t, cy, rx, ry, body):
+    _ears(c, t, body, "side")
+    for sd in (-1, 1):
+        c.line(8 + sd * 2, t, 8 + sd * 4, t - 3, H("#a88858"))
+        c.line(8 + sd * 4, t - 3, 8 + sd * 6, t - 2, H("#a88858"))
+        c.line(8 + sd * 6, t - 2, 8 + sd * 6, t, H("#a88858"))
+    _muzzle(c, cy, "#ffffff", "#ff8aa0")
+    c.poly([(6.5, cy + 3), (9.5, cy + 3), (8, cy + 6)], H("#d8c8a8"))
+
+
+def _w_dairycow(c, t, cy, rx, ry, body):
+    _ears(c, t, body, "side")
+    for sd in (-1, 1):
+        c.poly([(8 + sd * 2, t + 1), (8 + sd * 3.5, t - 3), (8 + sd * 4, t + 1)], H("#efe0c0"))
+    c.ellipse(11, t + 2, 2.6, 1.8, H("#3a3038"))
+    c.ellipse(3.5, cy + 2, 1.8, 2, H("#3a3038"))
+    c.ellipse(8, cy + 2, 3, 1.8, H("#ffb8c6"))
+    c.rect(7, cy + 4, 2, 2, H("#f2c84b"))
+
+
+def _w_donkey(c, t, cy, rx, ry, body):
+    _ears(c, t, body, "long")
+    c.rect(7, t - 2, 2, 4, H("#4a4660"))
+    _muzzle(c, cy, "#ece4e0", "#2a2030")
+
+
+def _w_pufferfish(c, t, cy, rx, ry, body):
+    for k in range(9):
+        a = math.pi * (0.95 + k * 1.1 / 8)
+        x, y = 8 + math.cos(a) * (rx + 1.6), cy + math.sin(a) * (ry + 1.8)
+        c.line(8 + math.cos(a) * (rx - 1), cy + math.sin(a) * (ry - 1), x, y, H("#f0a04a"))
+    for sd in (-1, 1):
+        c.ellipse(8 + sd * 6.6, cy + 1.5, 1.4, 1.2, H("#ffa84a"))
+    c.ellipse(8, cy + 3, 4, 1.8, H("#fff6dc"))
+
+
+def _w_seahorse(c, t, cy, rx, ry, body):
+    for k in range(5):
+        c.ellipse(4 + k * 2, t - (0 if k in (0, 4) else 1.4), 1.1, 1.8, H("#ffd86a"))
+    c.line(14, cy + 3, 15, cy + 1, body)
+    c.px(14, cy, body)
+    c.ellipse(8, cy + 2, 1.9, 1.4, S(body, 0.88))
+    c.px(8, cy + 2, H("#a83a6a"))
+
+
+def _w_ladybug(c, t, cy, rx, ry, body):
+    for sd in (-1, 1):
+        c.line(8 + sd, t, 8 + sd * 3, t - 4, H("#2a2030"))
+        c.px(8 + sd * 3, t - 5, H("#2a2030"))
+        for x, y in ((4, t + 2.5), (5.6, cy)):
+            c.circle(8 + sd * x, y, 1, H("#2a2030"))
+    c.line(8, t, 8, t + 2, H("#2a2030"))
+    c.ellipse(8, cy + 1, 4, 3, H("#ffd9b8"))
+
+
+WILD_TOPS = {k[3:]: f for k, f in list(globals().items()) if k.startswith("_w_")}
 
 
 def sprout_variant_frames(v):
@@ -1234,6 +1438,8 @@ def sprout_variant_frames(v):
                 px, py = 8 + 3 * math.cos(a), t - 3 + 3 * math.sin(a)
                 c.ellipse(px, py, 1.8, 1.2, H("#ff9ac8"))
             c.circle(8, t - 3, 1.5, H("#ffd23a"))
+        elif top in WILD_TOPS:
+            WILD_TOPS[top](c, t, cy, rx, ry, body)
         elif top == "cat":
             for sd in (-1, 1):
                 c.poly([(8 + sd * 2, t + 2), (8 + sd * 6, t - 4), (8 + sd * 6, t + 3)], body)

@@ -796,6 +796,9 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 		sprite.position = top + Vector3(0, 0.65, 0)
 		if seed_kind != "":
 			sprite.set_meta(&"seed_kind", seed_kind)  # (MapProps' model of it, MapThings' show when it's found)
+		if type == "scroll":  # (its own model, rolled up, as the islands' are)
+			sprite.add_child(MapFaith.scroll_model())
+			sprite.layers = 0
 		parent.add_child(sprite)
 		if type == "warp":  # (a warp pad: a little Start pad, its picture hidden - warp_pad)
 			sprite.layers = 0

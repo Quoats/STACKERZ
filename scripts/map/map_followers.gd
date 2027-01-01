@@ -167,9 +167,9 @@ const LIFT_EASE := 16.0     # how closely a pet's height keeps to the one it cop
 ## Sea pets swim down after their leader under the water; winged pets fly up after them as high as they go (a
 ## power-up's big jump, dragon wings) and hover over the water. The rest hop up a jump's height and float.
 const SEA_KINDS := ["squid", "jelly", "penguin", "turtle", "seal", "otter", "crab", "narwhal", "axolotl", "whale",
-	"octopus", "shark", "duckling", "frog"]
+	"octopus", "shark", "duckling", "frog", "walrus", "pufferfish", "seahorse"]
 const FLY_KINDS := ["dragon", "ghost", "bee", "owl", "bat", "phoenix", "parrot", "griffin", "goldragon", "drakeling",
-	"cockatiel", "phantling", "flamingo"]
+	"cockatiel", "phantling", "flamingo", "cloud", "toucan", "bluebird", "butterfly", "pegasus", "eagle"]
 enum Lane { GROUND, SKY, UNDER }  # a line's three lanes: on the ground (afloat on the water); winged pets above it
                                    # always; sea pets under the water, while their leader is in it
 const SKY_H := 1.7           # the sky lane: this high over the ground, or the water
@@ -584,7 +584,7 @@ func _cuddling(p: MapPlayer, line: Array, delta: float) -> void:
 		Sfx.play(&"pop", best.global_position, 1.7)
 
 
-const SMELLS := ["secret_hat", "captive", "golden_sprout", "medal", "seed"]
+const SMELLS := ["secret_hat", "captive", "golden_sprout", "medal", "seed", "scroll"]
 var _nose := {}   # slot -> seconds to its next sniff
 var _smelt := {}  # [slot, what] -> said already
 

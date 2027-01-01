@@ -3976,8 +3976,22 @@ func _faith_tests() -> void:
 	var kinds := {}
 	for u in f.pickups:
 		kinds[str(u.kind)] = int(kinds.get(str(u.kind), 0)) + 1
-	check(int(kinds.get("scroll", 0)) == 3 and int(kinds.get("fruit", 0)) == 1 and int(kinds.get("armor", 0)) == 1 and f.shadows.size() >= 3,
-		"...three verse scrolls, a fruit, a piece of armor and shadows on World 2 (%s, %d shadows)" % [str(kinds), f.shadows.size()])
+	check(int(kinds.get("scroll", 0)) == Session.ISLE_SCROLLS and f.scrolls_here() == Vector2i(0, Session.ISLE_SCROLLS) and int(kinds.get("fruit", 0)) == 1 and int(kinds.get("armor", 0)) == 1 and f.shadows.size() >= 3,
+		"...six verse scrolls, a fruit, a piece of armor and shadows on World 2 (%s, %d shadows)" % [str(kinds), f.shadows.size()])
+	# every island has room for everything to find on it (World 1's full: its finds go in small clearings)
+	var short := ""
+	for i in Session.WORLDS.size():
+		var g := MapFaith.new(map_node, MapData.load_file(str(MapScreen.LAYOUT.keys()[i])))
+		g._place()
+		var n := {}
+		for u in g.pickups:
+			n[str(u.kind)] = int(n.get(str(u.kind), 0)) + 1
+		if n != ({scroll = Session.ISLE_SCROLLS, fruit = 2 if i == 0 else 1, armor = 1} if i >= 1 and i <= MapFaith.ARMOR.size()
+				else {scroll = Session.ISLE_SCROLLS, fruit = 2 if i == 0 else 1}):
+			short += " %d: %s" % [i + 1, n]
+		g.free()
+	MapFaith.current = f
+	check(short == "", "every island has all its scrolls, fruit and armor out%s" % short)
 	var p: MapPlayer = map_node.players[0]
 	for q in map_node.players:
 		if q != p:
@@ -3990,6 +4004,16 @@ func _faith_tests() -> void:
 	await ticks(3)
 	check(bool(scrolls[0].taken) and Session.faith_scrolls() == 1 and int(Session.faith_deeds(0)[0]) == 1,
 		"a scroll picked up: in the Book, and a good deed (%d scrolls, %s)" % [Session.faith_scrolls(), str(Session.faith_deeds(0))])
+	map_node._tally_finds()
+	check(map_node._scroll_label != null and map_node._scroll_label.text == "1/%d" % Session.ISLE_SCROLLS,
+		"...and one more on the corner's count of this island's scrolls (%s)" % (map_node._scroll_label.text if map_node._scroll_label != null else "none"))
+	var gifts: String = map_node._gift_label.text
+	var faith_was: Dictionary = Session.faith.duplicate(true)
+	Session.faith_set_bit("fruit", 1)
+	Session.faith_set_bit("armor", 0)
+	map_node._tally_finds()
+	check(gifts == "0/15" and map_node._gift_label.text == "2/15", "the fruit and the armor count together, by the scrolls (%s, %s)" % [gifts, map_node._gift_label.text])
+	Session.faith = faith_was
 	f.hold = 0.0
 	# a dark deed: a burden - no levels, no fast travel - until you repent and do something good
 	f._dark(0, "")
@@ -4497,7 +4521,7 @@ func _thing_tests() -> void:
 	var map_cards: float = map_node.hud._chips.scale.x
 	await _press(0, InputFrame.STORAGE)
 	check(map_node._mini.is_open(0), "Storage pops up the little inventory")
-	map_node._mini._cycle(0, 0, 1)
+	map_node._mini._cycle(0, 1, 1)
 	await ticks(20)
 	check(absf(map_node.hud._chips.scale.x - map_cards) < 0.01, "...and changing a colour keeps the HUD cards the same size")
 	# one look of their own to another: the same colour number, a new colour

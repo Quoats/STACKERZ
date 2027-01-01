@@ -972,6 +972,251 @@ def nebula():
     return [frames]
 
 
+# ---- twenty more ----
+
+def _still(draw, n=2, edge="#14101c"):
+    """`n` frames of draw(c, i), each with an ink edge."""
+    out = []
+    for i in range(n):
+        c = _cv()
+        draw(c, i)
+        if edge:
+            c.outline(X(edge))
+        out.append(c)
+    return [out]
+
+
+def doves():
+    def d(c, i):
+        w, s = X("#ffffff"), X("#c8d8f0")
+        c.ellipse(8, 9, 4, 2.2, w)
+        c.circle(12, 7.5, 1.8, w)
+        c.px(14, 8, X("#ffb03a"))
+        c.px(12, 7, X("#1f1420"))
+        c.poly([(5, 9), (1, 7), (1, 11)], s)
+        c.poly([(6, 8), (10, 8), (6, 2)], s) if i == 0 else c.poly([(6, 10), (10, 10), (6, 14)], s)
+        c.px(13, 10, X("#5ac85a"))
+    return _still(d)
+
+
+def crosses():
+    frames = []
+    for r in (6, 5, 4, 2):
+        c = _cv()
+        c.circle(8, 7, r, X("#fff0a8", 70))
+        c.rect(7, 2, 2, 12, X("#ffd86a"))
+        c.rect(4, 5, 8, 2, X("#ffd86a"))
+        c.line(7, 2, 7, 13, X("#fffbe0"))
+        c.line(4, 5, 11, 5, X("#fffbe0"))
+        frames.append(c)
+    return [frames]
+
+
+def suns():
+    def d(c, i):
+        for k in range(8):
+            a = k * 45 + i * 22.5
+            c.poly(_rot([(6.5, 4), (9.5, 4), (8, 0.5)], 8, 8, a), X("#ff9a2a"))
+        c.circle(8, 8, 4, X("#ffd23a"))
+        c.circle(7, 7, 1.8, X("#fff6b0"))
+    return _still(d, 2, "#8a3a00")
+
+
+def aurora():
+    frames = []
+    for i in range(3):
+        c = _cv()
+        for x in range(16):
+            y = 8 + 3 * math.sin((x + i * 5) * 0.4)
+            for k in range(8):
+                c.px(x, int(y - k + 3), X("#ffffff", 210 - k * 25))
+        frames.append(c)
+    return [frames]
+
+
+def magma():
+    def d(c, i):
+        r = (5.2, 4.6)[i]
+        c.circle(8, 8, r, X("#e8401a"))
+        c.circle(8, 8, r - 1.5, X("#ff8a1a"))
+        c.circle(7, 7, 1.6, X("#ffe86a"))
+        for x, y in ((4, 9), (11, 6), (9, 12)):
+            c.rect(x, y, 2, 1, X("#5a1410"))
+    return _still(d, 2, "#3a0c0a")
+
+
+def mint():
+    def d(c, i):
+        c.circle(8, 8, 5.5, X("#ffffff"))
+        for k in range(4):
+            a = k * 90 + i * 45
+            c.poly(_rot([(8, 8), (6.5, 2.8), (10.5, 3.2)], 8, 8, a), X("#3ad8a0"))
+        c.circle(8, 8, 1.2, X("#d8fff0"))
+    return _still(d)
+
+
+def berries():
+    def d(c, i):
+        c.circle(8, 9, 5, X("#4a5ae8"))
+        c.circle(6, 7.5, 1.3, X("#c0ccff"))
+        for k in range(5):
+            c.poly(_rot([(8, 8.5), (7, 5.5), (9, 5.5)], 9, 8, k * 72 + i * 36), X("#26308a"))
+        c.poly(_rot([(8, 5), (13, 4), (11, 1)], 8, 5, i * 14), X("#5ad05a"))
+    return _still(d)
+
+
+def lemons():
+    def d(c, i):
+        pts = [(1, 8), (4, 5), (8, 3.5), (12, 5), (15, 8), (12, 11), (8, 12.5), (4, 11)]
+        c.poly(_rot(pts, 8, 8, 25 + i * 50), X("#ffe83a"))
+        c.circle(7, 7, 1.4, X("#fffcc0"))
+        c.px(10, 10, X("#d8b01a"))
+    return _still(d)
+
+
+def melons():
+    def d(c, i):
+        a = i * 30 - 15
+        c.poly(_rot([(1, 5), (15, 5), (12, 11), (8, 13), (4, 11)], 8, 8, a), X("#2a9a4a"))
+        c.poly(_rot([(2.5, 5), (13.5, 5), (11, 9.5), (8, 11.3), (5, 9.5)], 8, 8, a), X("#d8ffc0"))
+        c.poly(_rot([(3.5, 5), (12.5, 5), (10.5, 8.8), (8, 10.2), (5.5, 8.8)], 8, 8, a), X("#ff4a6a"))
+        for x, y in _rot([(6, 7), (8, 8.5), (10, 7)], 8, 8, a):
+            c.px(int(x), int(y), X("#2a1420"))
+    return _still(d)
+
+
+def jellyfish():
+    def d(c, i):
+        c.ellipse(8, 6, 5, 4, X("#ff9af0"))
+        c.rect(3, 6, 10, 2, X("#d86ae0"))
+        c.circle(6, 5, 1.2, X("#ffe0ff"))
+        for k, x in enumerate((4, 7, 10, 12)):
+            c.line(x, 8, x + (1 if (k + i) % 2 else -1), 11, X("#c08aff"))
+            c.line(x + (1 if (k + i) % 2 else -1), 11, x, 14, X("#a06ae8"))
+    return _still(d)
+
+
+def stardust():
+    frames = []
+    for i in range(4):
+        c = _cv()
+        for k, (x, y) in enumerate(((3, 4), (11, 3), (7, 8), (13, 10), (4, 12), (10, 13))):
+            if (k + i) % 4 == 3:
+                continue
+            c.px(x, y, X("#ffffff"))
+            if (k + i) % 4 == 0:
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    c.px(x + dx, y + dy, X("#ffffff", 150))
+        frames.append(c)
+    return [frames]
+
+
+def shells():
+    def d(c, i):
+        base = [(8, 13.5), (2, 8), (3, 4.5), (6, 2.5), (10, 2.5), (13, 4.5), (14, 8)]
+        a = i * 24 - 12
+        c.poly(_rot(base, 8, 8, a), X("#ffb8a0"))
+        for x in (4, 6.5, 9.5, 12):
+            (x0, y0), (x1, y1) = _rot([(8, 12.5), (x, 4.5)], 8, 8, a)
+            c.line(int(x0), int(y0), int(x1), int(y1), X("#f07a7a"))
+    return _still(d)
+
+
+def cupcakes():
+    def d(c, i):
+        c.poly([(4, 9), (12, 9), (11, 14), (5, 14)], X("#5ac8f0"))
+        for x in (6, 8, 10):
+            c.line(x, 10, x, 13, X("#2a8ac0"))
+        c.ellipse(8, 8, 5, 2.4, X("#ff9ad0"))
+        c.ellipse(8, 5.5, 3.3, 2, X("#ffc0e4"))
+        c.circle(8, 3, 1.4, X("#e8304a"))
+        for x, y in (((5, 8), (10, 6)), ((7, 7), (11, 8)))[i]:
+            c.px(x, y, X("#fff06a"))
+    return _still(d)
+
+
+def ladybugs():
+    def d(c, i):
+        c.circle(8, 4, 2.4, X("#2a2030"))
+        c.px(7, 3, X("#ffffff"))
+        c.px(9, 3, X("#ffffff"))
+        if i:  # (wings out)
+            c.ellipse(3, 11, 2, 3.2, X("#e0f0ff"))
+            c.ellipse(13, 11, 2, 3.2, X("#e0f0ff"))
+        c.ellipse(8, 10, 5, 4.6, X("#f03a40"))
+        c.line(8, 6, 8, 14, X("#2a2030"))
+        for x, y in ((5, 8), (10, 8), (5, 11), (10, 11)):
+            c.rect(x, y, 2, 2, X("#2a2030"))
+    return _still(d)
+
+
+def mushrooms():
+    def d(c, i):
+        c.rect(6, 8, 4, 6, X("#fff0d8"))
+        c.ellipse(8, 7, 6, 4, X("#9a4ae0"))
+        c.rect(2, 8, 12, 2, X("#7a30c0"))
+        for x, y in (((5, 5), (9, 4), (11, 7)), ((4, 6), (8, 5), (11, 5)))[i]:
+            c.circle(x, y, 1.1, X("#8affd8"))
+    return _still(d)
+
+
+def puzzle():
+    def d(c, i):
+        w = X("#ffffff")
+        c.rect(2, 6, 9, 9, w)
+        c.rect(5, 4, 3, 2, w)
+        c.rect(4, 2, 5, 3, w)
+        c.rect(11, 9, 2, 3, w)
+        c.rect(12, 8, 3, 5, w)
+        c.rect(2, 9, 2, 3, CLEAR)
+        c.rect(5, 13, 3, 2, CLEAR)
+        c.line(9, 7, 9, 13, X("#c0c0cc"))
+    return _still(d, 1)
+
+
+def planes():
+    def d(c, i):
+        a = -18 + i * 14
+        c.poly(_rot([(1, 5), (15, 7), (6, 9)], 8, 8, a), X("#ffffff"))
+        c.poly(_rot([(6, 9), (15, 7), (8, 13)], 8, 8, a), X("#9ac0f0"))
+        (x0, y0), (x1, y1) = _rot([(6, 9), (14, 7)], 8, 8, a)
+        c.line(int(x0), int(y0), int(x1), int(y1), X("#5a80c0"))
+    return _still(d)
+
+
+def pizza():
+    def d(c, i):
+        a = i * 40 - 20
+        c.poly(_rot([(1.5, 3), (14.5, 3), (8, 15)], 8, 8, a), X("#ffd05a"))
+        c.poly(_rot([(1, 1.5), (15, 1.5), (14, 4.5), (2, 4.5)], 8, 8, a), X("#c87a30"))
+        for x, y in _rot([(6, 7), (10, 6.5), (8, 10.5)], 8, 8, a):
+            c.circle(x, y, 1.3, X("#d8303a"))
+    return _still(d)
+
+
+def ribbons():
+    frames = []
+    for i in range(3):
+        c = _cv()
+        for x in range(1, 15):
+            y = 8 + 4 * math.sin((x + i * 4.5) * 0.52)
+            up = math.cos((x + i * 4.5) * 0.52) > 0
+            c.rect(x, int(y) - 1, 1, 4, X("#ffffff") if up else X("#b8b8c4"))
+        c.outline(_ink())
+        frames.append(c)
+    return [frames]
+
+
+def toxic():
+    def d(c, i):
+        c.circle(8, 9, 4.6, X("#7af03a"))
+        c.circle(6.5, 7.5, 1.4, X("#e8ffc0"))
+        c.circle((12, 11)[i], (4, 3)[i], 1.5, X("#a8ff5a"))
+        c.circle((4, 5)[i], (3, 2)[i], 1, X("#a8ff5a"))
+        c.rect(8, 10, 3, 2, X("#3aa01a"))
+    return _still(d, 2, "#1a4a10")
+
+
 # kind: painter (returns [variant: [frames]], or (side, top) for a trail that lies flat on the map)
 KINDS = [
     ("sparkle", sparkle), ("hearts", hearts), ("bubbles", bubbles), ("fire", fire), ("stars", stars),
@@ -986,6 +1231,10 @@ KINDS = [
     ("gems", gems), ("rings", rings), ("chevrons", chevrons), ("hexes", hexes), ("binary", binary),
     ("planets", planets), ("fish", fish), ("balloons", balloons), ("popcorn", popcorn), ("crowns", crowns),
     ("eyes", eyes), ("fireworks", fireworks), ("bones", bones), ("nebula", nebula),
+    ("doves", doves), ("crosses", crosses), ("suns", suns), ("aurora", aurora), ("magma", magma), ("mint", mint),
+    ("berries", berries), ("lemons", lemons), ("melons", melons), ("jellyfish", jellyfish), ("stardust", stardust),
+    ("shells", shells), ("cupcakes", cupcakes), ("ladybugs", ladybugs), ("mushrooms", mushrooms), ("puzzle", puzzle),
+    ("planes", planes), ("pizza", pizza), ("ribbons", ribbons), ("toxic", toxic),
 ]
 
 

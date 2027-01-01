@@ -22,6 +22,8 @@ const DEFAULT := {life = 0.55, every = 14.0, size = 1.25, vel = Vector2.ZERO, ki
 	sway = 0.0, fps = 0.0, shrink = 1.0, fade = 0.5, alpha = 1.0, spread = 6.0, ground = false, tint = "", glow = false}
 const BRIGHT := [Color(1.0, 0.35, 0.54), Color(0.35, 0.85, 1.0), Color(1.0, 0.82, 0.23), Color(0.54, 1.0, 0.35),
 	Color(0.75, 0.54, 1.0), Color(1.0, 0.54, 0.23)]
+const AURORA := [Color(0.3, 1.0, 0.65), Color(0.3, 0.9, 1.0), Color(0.6, 0.5, 1.0), Color(1.0, 0.5, 0.9)]
+const PASTEL := [Color(1.0, 0.75, 0.88), Color(0.75, 0.9, 1.0), Color(1.0, 0.95, 0.7), Color(0.8, 1.0, 0.82), Color(0.88, 0.78, 1.0)]
 const KINDS := {
 	"sparkle": {glow = true},
 	"hearts": {vel = Vector2(0, -15), shrink = 0.75},
@@ -86,6 +88,26 @@ const KINDS := {
 	"bones": {life = 0.9, every = 26.0, vel = Vector2(0, -100), kick = Vector2(45, 20), grav = 450.0, fps = 10.0},
 	"nebula": {life = 1.0, every = 12.0, vel = Vector2(0, -10), sway = 3.0, shrink = 1.3, tint = "hue", glow = true,
 		alpha = 0.7},
+	"doves": {life = 1.3, every = 34.0, vel = Vector2(0, -42), kick = Vector2(22, 8), sway = 6.0, fps = 7.0, fade = 0.6},
+	"crosses": {life = 0.9, every = 28.0, vel = Vector2(0, -24), glow = true, fade = 0.5},
+	"suns": {life = 0.9, every = 26.0, vel = Vector2(0, -18), fps = 5.0, shrink = 0.5, glow = true},
+	"aurora": {life = 1.1, every = 11.0, vel = Vector2(0, -14), sway = 4.0, fps = 5.0, shrink = 1.3, alpha = 0.75, tint = AURORA, glow = true},
+	"magma": {life = 0.9, every = 20.0, vel = Vector2(0, -95), kick = Vector2(40, 20), grav = 430.0, fps = 6.0, shrink = 0.6, glow = true},
+	"mint": {life = 0.9, every = 24.0, vel = Vector2(0, -85), kick = Vector2(50, 20), grav = 400.0, fps = 9.0},
+	"berries": {life = 0.9, every = 28.0, vel = Vector2(0, -95), kick = Vector2(45, 20), grav = 450.0, fps = 6.0},
+	"lemons": {life = 0.9, every = 28.0, vel = Vector2(0, -100), kick = Vector2(50, 20), grav = 450.0, fps = 8.0},
+	"melons": {life = 0.9, every = 28.0, vel = Vector2(0, -95), kick = Vector2(50, 20), grav = 440.0, fps = 7.0},
+	"jellyfish": {life = 1.4, every = 34.0, vel = Vector2(0, -30), sway = 7.0, fps = 4.0, alpha = 0.9, glow = true},
+	"stardust": {life = 0.9, every = 9.0, vel = Vector2(0, 14), sway = 3.0, fps = 8.0, spread = 12.0, tint = PASTEL, glow = true},
+	"shells": {life = 1.0, every = 28.0, vel = Vector2(0, -60), kick = Vector2(35, 15), grav = 300.0, fps = 5.0},
+	"cupcakes": {life = 1.0, every = 32.0, vel = Vector2(0, -26), sway = 5.0, fps = 5.0},
+	"ladybugs": {life = 1.2, every = 32.0, vel = Vector2(0, -34), kick = Vector2(25, 8), sway = 8.0, fps = 12.0},
+	"mushrooms": {life = 1.6, every = 30.0, ground = true, fps = 3.0, fade = 0.75, spread = 4.0},
+	"puzzle": {life = 0.9, every = 24.0, vel = Vector2(0, -85), kick = Vector2(50, 20), grav = 400.0, tint = BRIGHT},
+	"planes": {life = 1.3, every = 34.0, vel = Vector2(0, -30), kick = Vector2(40, 8), sway = 7.0, fps = 3.0, fade = 0.6},
+	"pizza": {life = 0.9, every = 30.0, vel = Vector2(0, -100), kick = Vector2(50, 20), grav = 450.0, fps = 7.0},
+	"ribbons": {life = 1.0, every = 16.0, vel = Vector2(0, 20), sway = 8.0, fps = 7.0, fade = 0.6, tint = BRIGHT},
+	"toxic": {life = 0.9, every = 20.0, vel = Vector2(0, -32), sway = 5.0, fps = 5.0, shrink = 0.6, glow = true},
 	# copies of the wearer's own figure, in their colour (no art of its own)
 	"afterimage": {life = 0.35, every = 22.0, alpha = 0.6, fade = 0.0, spread = 0.0, tint = "look"},
 }

@@ -9920,6 +9920,554 @@
     ]
    },
    "ink": "res://assets/gen/sprites/ink/medal_4.png"
+  },
+  "sprout_v99": {
+   "path": "res://assets/gen/sprites/sprout_v99.png",
+   "w": 56,
+   "h": 52,
+   "anims": {
+    "idle": [
+     0,
+     2,
+     3,
+     true
+    ],
+    "happy": [
+     2,
+     1,
+     1,
+     false
+    ],
+    "hop": [
+     3,
+     2,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/sprout_v99.png"
+  },
+  "sprout_v100": {
+   "path": "res://assets/gen/sprites/sprout_v100.png",
+   "w": 56,
+   "h": 52,
+   "anims": {
+    "idle": [
+     0,
+     2,
+     3,
+     true
+    ],
+    "happy": [
+     2,
+     1,
+     1,
+     false
+    ],
+    "hop": [
+     3,
+     2,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/sprout_v100.png"
+  },
+  "sprout_v101": {
+   "path": "res://assets/gen/sprites/sprout_v101.png",
+   "w": 56,
+   "h": 52,
+   "anims": {
+    "idle": [
+     0,
+     2,
+     3,
+     true
+    ],
+    "happy": [
+     2,
+     1,
+     1,
+     false
+    ],
+    "hop": [
+     3,
+     2,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/sprout_v101.png"
+  },
+  "sprout_v102": {
+   "path": "res://assets/gen/sprites/sprout_v102.png",
+   "w": 56,
+   "h": 52,
+   "anims": {
+    "idle": [
+     0,
+     2,
+     3,
+     true
+    ],
+    "happy": [
+     2,
+     1,
+     1,
+     false
+    ],
+    "hop": [
+     3,
+     2,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/sprout_v102.png"
+  },
+  "sprout_v103": {
+   "path": "res://assets/gen/sprites/sprout_v103.png",
+   "w": 56,
+   "h": 52,
+   "anims": {
+    "idle": [
+     0,
+     2,
+     3,
+     true
+    ],
+    "happy": [
+     2,
+     1,
+     1,
+     false
+    ],
+    "hop": [
+     3,
+     2,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/sprout_v103.png"
+  },
+  "sprout_v104": {
+   "path": "res://assets/gen/sprites/sprout_v104.png",
+   "w": 56,
+   "h": 52,
+   "anims": {
+    "idle": [
+     0,
+     2,
+     3,
+     true
+    ],
+    "happy": [
+     2,
+     1,
+     1,
+     false
+    ],
+    "hop": [
+     3,
+     2,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/sprout_v104.png"
+  },
+  "sprout_v105": {
+   "path": "res://assets/gen/sprites/sprout_v105.png",
+   "w": 56,
+   "h": 52,
+   "anims": {
+    "idle": [
+     0,
+     2,
+     3,
+     true
+    ],
+    "happy": [
+     2,
+     1,
+     1,
+     false
+    ],
+    "hop": [
+     3,
+     2,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/sprout_v105.png"
+  },
+  "sprout_v106": {
+   "path": "res://assets/gen/sprites/sprout_v106.png",
+   "w": 56,
+   "h": 52,
+   "anims": {
+    "idle": [
+     0,
+     2,
+     3,
+     true
+    ],
+    "happy": [
+     2,
+     1,
+     1,
+     false
+    ],
+    "hop": [
+     3,
+     2,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/sprout_v106.png"
+  },
+  "sprout_v107": {
+   "path": "res://assets/gen/sprites/sprout_v107.png",
+   "w": 56,
+   "h": 52,
+   "anims": {
+    "idle": [
+     0,
+     2,
+     3,
+     true
+    ],
+    "happy": [
+     2,
+     1,
+     1,
+     false
+    ],
+    "hop": [
+     3,
+     2,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/sprout_v107.png"
+  },
+  "sprout_v108": {
+   "path": "res://assets/gen/sprites/sprout_v108.png",
+   "w": 56,
+   "h": 52,
+   "anims": {
+    "idle": [
+     0,
+     2,
+     3,
+     true
+    ],
+    "happy": [
+     2,
+     1,
+     1,
+     false
+    ],
+    "hop": [
+     3,
+     2,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/sprout_v108.png"
+  },
+  "sprout_v109": {
+   "path": "res://assets/gen/sprites/sprout_v109.png",
+   "w": 56,
+   "h": 52,
+   "anims": {
+    "idle": [
+     0,
+     2,
+     3,
+     true
+    ],
+    "happy": [
+     2,
+     1,
+     1,
+     false
+    ],
+    "hop": [
+     3,
+     2,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/sprout_v109.png"
+  },
+  "sprout_v110": {
+   "path": "res://assets/gen/sprites/sprout_v110.png",
+   "w": 56,
+   "h": 52,
+   "anims": {
+    "idle": [
+     0,
+     2,
+     3,
+     true
+    ],
+    "happy": [
+     2,
+     1,
+     1,
+     false
+    ],
+    "hop": [
+     3,
+     2,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/sprout_v110.png"
+  },
+  "sprout_v111": {
+   "path": "res://assets/gen/sprites/sprout_v111.png",
+   "w": 56,
+   "h": 52,
+   "anims": {
+    "idle": [
+     0,
+     2,
+     3,
+     true
+    ],
+    "happy": [
+     2,
+     1,
+     1,
+     false
+    ],
+    "hop": [
+     3,
+     2,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/sprout_v111.png"
+  },
+  "sprout_v112": {
+   "path": "res://assets/gen/sprites/sprout_v112.png",
+   "w": 56,
+   "h": 52,
+   "anims": {
+    "idle": [
+     0,
+     2,
+     3,
+     true
+    ],
+    "happy": [
+     2,
+     1,
+     1,
+     false
+    ],
+    "hop": [
+     3,
+     2,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/sprout_v112.png"
+  },
+  "sprout_v113": {
+   "path": "res://assets/gen/sprites/sprout_v113.png",
+   "w": 56,
+   "h": 52,
+   "anims": {
+    "idle": [
+     0,
+     2,
+     3,
+     true
+    ],
+    "happy": [
+     2,
+     1,
+     1,
+     false
+    ],
+    "hop": [
+     3,
+     2,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/sprout_v113.png"
+  },
+  "sprout_v114": {
+   "path": "res://assets/gen/sprites/sprout_v114.png",
+   "w": 56,
+   "h": 52,
+   "anims": {
+    "idle": [
+     0,
+     2,
+     3,
+     true
+    ],
+    "happy": [
+     2,
+     1,
+     1,
+     false
+    ],
+    "hop": [
+     3,
+     2,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/sprout_v114.png"
+  },
+  "sprout_v115": {
+   "path": "res://assets/gen/sprites/sprout_v115.png",
+   "w": 56,
+   "h": 52,
+   "anims": {
+    "idle": [
+     0,
+     2,
+     3,
+     true
+    ],
+    "happy": [
+     2,
+     1,
+     1,
+     false
+    ],
+    "hop": [
+     3,
+     2,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/sprout_v115.png"
+  },
+  "sprout_v116": {
+   "path": "res://assets/gen/sprites/sprout_v116.png",
+   "w": 56,
+   "h": 52,
+   "anims": {
+    "idle": [
+     0,
+     2,
+     3,
+     true
+    ],
+    "happy": [
+     2,
+     1,
+     1,
+     false
+    ],
+    "hop": [
+     3,
+     2,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/sprout_v116.png"
+  },
+  "sprout_v117": {
+   "path": "res://assets/gen/sprites/sprout_v117.png",
+   "w": 56,
+   "h": 52,
+   "anims": {
+    "idle": [
+     0,
+     2,
+     3,
+     true
+    ],
+    "happy": [
+     2,
+     1,
+     1,
+     false
+    ],
+    "hop": [
+     3,
+     2,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/sprout_v117.png"
+  },
+  "sprout_v118": {
+   "path": "res://assets/gen/sprites/sprout_v118.png",
+   "w": 56,
+   "h": 52,
+   "anims": {
+    "idle": [
+     0,
+     2,
+     3,
+     true
+    ],
+    "happy": [
+     2,
+     1,
+     1,
+     false
+    ],
+    "hop": [
+     3,
+     2,
+     8,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/sprout_v118.png"
+  },
+  "scroll": {
+   "path": "res://assets/gen/sprites/scroll.png",
+   "w": 48,
+   "h": 48,
+   "anims": {
+    "idle": [
+     0,
+     4,
+     5,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/scroll.png"
+  },
+  "fruit_armor": {
+   "path": "res://assets/gen/sprites/fruit_armor.png",
+   "w": 48,
+   "h": 48,
+   "anims": {
+    "idle": [
+     0,
+     4,
+     5,
+     true
+    ]
+   },
+   "ink": "res://assets/gen/sprites/ink/fruit_armor.png"
   }
  },
  "map": {
@@ -25420,7 +25968,17 @@
    "crown_west",
    "crown_pirate",
    "crown_desert",
-   "crown_alien"
+   "crown_alien",
+   "taco",
+   "cactus",
+   "melon",
+   "rainbow_cloud",
+   "bee",
+   "donut",
+   "popcorn",
+   "shark",
+   "present",
+   "sunflower"
   ],
   "names": [
    "Ball Cap",
@@ -25513,7 +26071,17 @@
    "Sheriff's Crown",
    "Pirate King's Crown",
    "Pharaoh's Crown",
-   "Zorbian Crown"
+   "Zorbian Crown",
+   "Taco",
+   "Cactus",
+   "Melon Helmet",
+   "Rainbow Cloud",
+   "Bee Beanie",
+   "Donut",
+   "Popcorn Bucket",
+   "Shark Hat",
+   "Present",
+   "Sunflower"
   ],
   "anchors": [
    [
@@ -25879,6 +26447,46 @@
    [
     12,
     19
+   ],
+   [
+    12,
+    19
+   ],
+   [
+    12,
+    19
+   ],
+   [
+    12,
+    19
+   ],
+   [
+    12,
+    19
+   ],
+   [
+    12,
+    19
+   ],
+   [
+    12,
+    18
+   ],
+   [
+    12,
+    19
+   ],
+   [
+    12,
+    19
+   ],
+   [
+    12,
+    19
+   ],
+   [
+    12,
+    19
    ]
   ],
   "path_ink": "res://assets/gen/hats_ink.png"
@@ -26174,6 +26782,106 @@
    "nebula": {
     "row": 84,
     "frames": 4,
+    "variants": 1
+   },
+   "doves": {
+    "row": 85,
+    "frames": 2,
+    "variants": 1
+   },
+   "crosses": {
+    "row": 86,
+    "frames": 4,
+    "variants": 1
+   },
+   "suns": {
+    "row": 87,
+    "frames": 2,
+    "variants": 1
+   },
+   "aurora": {
+    "row": 88,
+    "frames": 3,
+    "variants": 1
+   },
+   "magma": {
+    "row": 89,
+    "frames": 2,
+    "variants": 1
+   },
+   "mint": {
+    "row": 90,
+    "frames": 2,
+    "variants": 1
+   },
+   "berries": {
+    "row": 91,
+    "frames": 2,
+    "variants": 1
+   },
+   "lemons": {
+    "row": 92,
+    "frames": 2,
+    "variants": 1
+   },
+   "melons": {
+    "row": 93,
+    "frames": 2,
+    "variants": 1
+   },
+   "jellyfish": {
+    "row": 94,
+    "frames": 2,
+    "variants": 1
+   },
+   "stardust": {
+    "row": 95,
+    "frames": 4,
+    "variants": 1
+   },
+   "shells": {
+    "row": 96,
+    "frames": 2,
+    "variants": 1
+   },
+   "cupcakes": {
+    "row": 97,
+    "frames": 2,
+    "variants": 1
+   },
+   "ladybugs": {
+    "row": 98,
+    "frames": 2,
+    "variants": 1
+   },
+   "mushrooms": {
+    "row": 99,
+    "frames": 2,
+    "variants": 1
+   },
+   "puzzle": {
+    "row": 100,
+    "frames": 1,
+    "variants": 1
+   },
+   "planes": {
+    "row": 101,
+    "frames": 2,
+    "variants": 1
+   },
+   "pizza": {
+    "row": 102,
+    "frames": 2,
+    "variants": 1
+   },
+   "ribbons": {
+    "row": 103,
+    "frames": 3,
+    "variants": 1
+   },
+   "toxic": {
+    "row": 104,
+    "frames": 2,
     "variants": 1
    }
   },

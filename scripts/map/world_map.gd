@@ -900,6 +900,11 @@ func _tally_finds() -> void:
 		_seed_label.text = "%d" % Session.island_seeds(_seed_island)
 	if _green_label != null:
 		_green_label.text = "%d/%d" % [green_found(), greens_needed()]
+	if _gift_label != null:
+		_gift_label.text = Session.faith_gifts()
+	if _scroll_label != null:
+		var scrolls := scroll_count()
+		_scroll_label.text = "%d/%d" % [scrolls.x, scrolls.y]
 	if _sprout_label != null:
 		_sprout_label.text = "%d/%d" % [island_sprouts_found(), _island_cages.size()]
 	if _level_tally.is_valid():  # (a level's 3D part: what's been found in this level)
@@ -993,9 +998,13 @@ func _card_compass_top(chip: Control) -> float:
 func _place_hints() -> void:
 	if hud == null:
 		return
-	if _hint_plate != null and Session.phone_web():
+	var menu_up: bool = _own != null and _own.menus.keys().any(func(s: int) -> bool: return _mini.is_local(s)) \
+		or _mini.menus.keys().any(func(s: int) -> bool: return _mini.is_local(s))
+	if _hint_plate != null:  # (and never under an open menu: its keys do other things meanwhile)
 		var vs := get_viewport().get_visible_rect().size
-		_hint_plate.visible = vs.x > vs.y
+		_hint_plate.visible = game == null and not menu_up and (not Session.phone_web() or vs.x > vs.y)
+	if _travel_plate != null and is_instance_valid(_travel_plate):
+		_travel_plate.modulate.a = 0.0 if menu_up else 1.0
 	var view := get_viewport().get_visible_rect().size
 	var top := INF
 	for c: Variant in hud._chips_by_slot.values():
@@ -3514,19 +3523,24 @@ func _build_hud() -> void:
 		minimap = MapMinimap.new(self)
 		minimap.gather(map)
 		hud.add_under_menus(CachedCanvas.new(minimap))
-	var tally_panel := Hud._plate()
-	tally_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	tally_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	tally_panel.offset_left = -14
-	tally_panel.offset_right = -14
-	tally_panel.offset_top = 12
+	# the right corner: the team's coins and crowns and this island's seeds; the fruit, armor and scrolls found on a plate under them
+	var tally_panel := Hud.corner_plates(-14.0, 12.0)
+	var find_plate := Hud._plate()
+	find_plate.size_flags_horizontal = Control.SIZE_SHRINK_END
+	var find_row := HBoxContainer.new()
+	find_row.add_theme_constant_override("separation", 8)
+	find_plate.add_child(find_row)
+	var coins_plate := Hud._plate()
+	coins_plate.size_flags_horizontal = Control.SIZE_SHRINK_END
+	tally_panel.add_child(coins_plate)
+	tally_panel.add_child(find_plate)
 	hud.add_cached(tally_panel)
 	tally_panel.visible = game == null  # (a party game: the island's tallies aren't what it's about)
 	if game == null:
 		hud.avoid_top.append(tally_panel)  # (the top row of cards fits in beside it)
 	var tally := HBoxContainer.new()
 	tally.add_theme_constant_override("separation", 8)
-	tally_panel.add_child(tally)
+	coins_plate.add_child(tally)
 	# the team's coins (every wallet on the map, added up), first in the tally
 	tally.add_child(HudGlint.team(hud, 40).slot)  # (a player's outline with a coin behind: everyone's coins)
 	tally.add_child(_times())
@@ -3545,6 +3559,23 @@ func _build_hud() -> void:
 	ml.text = "%d" % medal_total
 	_crown_label = ml
 	tally.add_child(ml)
+	var seed_row := HBoxContainer.new()  # (after them, with a bar between)
+	seed_row.add_theme_constant_override("separation", 8)
+	seed_row.add_child(_divider())
+	tally.add_child(seed_row)
+	# the fruit of the Spirit and the Armor of God, and the verse scrolls on this island (or in this level)
+	_gift_label = Hud.gifts_part(find_row)
+	var scrolls := scroll_count()
+	find_plate.visible = scrolls.y > 0
+	find_row.add_child(_divider())
+	var sc_icon := Hud._icon(Hud.sprite_icon("scroll"), 40)
+	sc_icon.name = "Scrolls"
+	HudArt.smooth(sc_icon)
+	find_row.add_child(sc_icon)
+	find_row.add_child(_times())
+	_scroll_label = UiKit.text(28)
+	_scroll_label.text = "%d/%d" % [scrolls.x, scrolls.y]
+	find_row.add_child(_scroll_label)
 	var level_w: Node = section.get("world") if in_section() else null
 	# this place's sprouts and green coins: a plate of their own just under the title, on the left -
 	# "<sprout> Sprouts : 1/5 | <green coin> : 9/10"
@@ -3586,28 +3617,25 @@ func _build_hud() -> void:
 			_green_label = UiKit.text(28)
 			_green_label.text = "%d/%d" % [green_found(), greens_needed()]
 			under_row.add_child(_green_label)
-	var first_seed := tally.get_child_count()
-	tally.add_child(_divider())
 	var w := Session.island_of_map(map.path, map.name) if map != null else -1
 	if in_section():  # (a level's 3D section: its level's island)
 		w = _section_island()
 	var sd_name := UiKit.text(22, UiKit.SUB_COLOR)  # "Pinecones : 20" and the seed: this island's own seeds (its shop's)
 	sd_name.text = MapMenus.seed_name(w) + "s"
-	tally.add_child(sd_name)
-	tally.add_child(_colon())
+	seed_row.add_child(sd_name)
+	seed_row.add_child(_colon())
 	var sl := UiKit.text(28)
 	sl.text = "%d" % Session.island_seeds(w)
 	_seed_label = sl
 	_seed_island = w
-	tally.add_child(sl)
+	seed_row.add_child(sl)
 	var seed_key := "seed_" + str(Session.SEED_KINDS[maxi(w, 0)])
 	_seed_icon = Hud._icon(Hud.model_icon(seed_key, seed_key), 42)  # (its 3D model once that's drawn: _hud_tick)
 	_seed_icon.set_meta(&"key", seed_key)
 	HudArt.smooth(_seed_icon)
-	tally.add_child(_seed_icon)
+	seed_row.add_child(_seed_icon)
 	if sanctuary != null:  # (no seeds here, nor a shop to spend them in)
-		for i in range(first_seed, tally.get_child_count()):
-			(tally.get_child(i) as Control).visible = false
+		seed_row.visible = false
 	if level_w != null:  # a level's 3D part: its crowns, seeds and sprouts, as the level's own screen counts them
 		_seed_label = null
 		_level_tally = func() -> void:
@@ -4801,6 +4829,22 @@ var _greens_total := 0          # this place's green coins (a level's 3D part: i
 var _greens_run := 0            # (bits) found this visit, out on an island
 var _green_crown_out := false   # the green crown's out (or taken) this visit
 var _green_label: Label         # the tally's count of them
+var _scroll_label: Label        # ...and of the verse scrolls
+var _gift_label: Label          # ...and of the fruit of the Spirit and the Armor of God, together
+
+
+## The verse scrolls here, found of how many: the island's (MapFaith), a level's 3D part its level's, or the ones placed
+## on an island of your own.
+func scroll_count() -> Vector2i:
+	var lw := _level_world()
+	if lw != null:
+		return Vector2i(int(lw.call(&"scrolls_found")), int(lw.get(&"scrolls_total")))
+	var n := faith.scrolls_here() if faith != null else Vector2i.ZERO
+	if map != null and game == null:
+		for e: Variant in map.entities:
+			if e is Dictionary and str((e as Dictionary).get("type", "")) == "scroll":
+				n += Vector2i(int(Session.faith_scroll(map.path, 7 + clampi(int((e as Dictionary).get("n", 1)), 1, 8))), 1)
+	return n
 
 
 func _coinish(c: Dictionary) -> bool:

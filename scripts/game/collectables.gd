@@ -90,13 +90,18 @@ static func _list(slot: int) -> Array[Dictionary]:
 		crowns.append(_one(3, "Green crowns: " + where, "Find all %d green coins in one of %s levels, or on its island, and its green crown appears where the last one was."
 			% [CoinKinds.GREEN_PER_PLACE, _of(where)], done, levels.size() + 1, _icon("green_crown")))
 	out.append_array(seeds)
-	out.append_array(coins)
-	out.append_array(crowns)
+	for w in coins.size():  # (each world's green coins, then the crowns they bring out)
+		out.append_array([coins[w], crowns[w]])
 	for i in paths.size():
-		for k in 3:
-			var v: Array = MapFaith.scroll_verse(i * 3 + k)
+		for k in Session.ISLE_SCROLLS:
+			var v: Array = MapFaith.scroll_verse(MapFaith.isle_scroll(i, k))
 			out.append(_one(4, "Scroll: " + str(v[1]), "\"%s\"\nHidden on %s island." % [v[0], _of(Session.WORLDS[i].name)],
-				int(Session.faith_scroll(str(paths[i]), k)), 1, _icon("scroll")))
+				int(Session.faith_scroll(str(paths[i]), k)), 1, Art.icon("scroll")))
+	for i in Session.LEVELS.size():
+		for k in Session.LEVEL_SCROLLS:
+			var v: Array = MapFaith.level_verse(Session.LEVELS[i], k + 1)
+			out.append(_one(4, "Scroll: " + str(v[1]), "\"%s\"\nHidden in level %s." % [v[0], Session.level_label(i)],
+				int(Session.faith_scroll(Session.LEVELS[i], k)), 1, Art.icon("scroll")))
 	for f in MapFaith.FRUITS.size():  # (one an island, and the last on the first one too: MapFaith)
 		out.append(_one(5, "Fruit: " + str(MapFaith.FRUITS[f][0]), "One of the fruit the Holy Spirit grows in us (Galatians 5:22-23). Hidden on %s island."
 			% _of(Session.WORLDS[f % paths.size()].name), int(Session.faith_bit("fruit", f)), 1, _icon("fruit%d" % f)))
@@ -172,9 +177,7 @@ static func _icon(key: String) -> Texture2D:
 		return _icons[key]
 	var img := Image.create(PX, PX, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
-	if key == "scroll":
-		_scroll(img)
-	elif key.begins_with("fruit"):
+	if key.begins_with("fruit"):
 		_fruit(img, int(key.trim_prefix("fruit")))
 	elif key.begins_with("armor"):
 		_armor(img, int(key.trim_prefix("armor")))

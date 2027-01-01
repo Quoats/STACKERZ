@@ -19,6 +19,57 @@ const TILE := Color(0.1, 0.11, 0.18)        # a tile / card inside a panel
 const LINE := Color(1, 1, 1, 0.15)          # a tile's quiet edge
 
 static var _skin: Theme
+static var _shade: GradientTexture2D
+static var _shields := {}  # team -> its picture
+
+
+## Team `team`'s sign: a shield in its colour (pale and empty for no team), smooth, with the ink edge.
+static func team_icon(team: int) -> Texture2D:
+	if _shields.has(team):
+		return _shields[team]
+	const N := 56
+	var c := Session.team_color(team)
+	var rim := Session.team_edge(c) if c.get_luminance() < 0.2 else Color("#1f1420")
+	var img := Image.create(N, N, true, Image.FORMAT_RGBA8)
+	for y in N:
+		for x in N:
+			var sum := Color(0, 0, 0, 0)
+			for k in 4:
+				var p := Vector2(x + 0.25 + 0.5 * (k % 2), y + 0.25 + 0.5 * (k / 2)) / N * 2.0 - Vector2.ONE
+				var half := 0.78 if p.y < 0.0 else 0.78 * sqrt(maxf(1.0 - pow(p.y / 0.94, 2.2), 0.0))  # (straight sides, then in to a point)
+				var d := minf(half - absf(p.x), p.y + 0.86)
+				if d <= 0.0:
+					continue
+				var q := rim
+				if d > 0.13:
+					q = c.lightened(0.22) if p.x < 0.0 else c.darkened(0.12)
+					if team == 0 and d > 0.3:
+						q = Color(0.12, 0.14, 0.22)  # (nobody's)
+					elif d > 0.3 and absf(p.x) + absf(p.y + 0.12) < 0.34:
+						q = c.lightened(0.7) if c.get_luminance() < 0.75 else c.darkened(0.45)
+				sum += Color(q.r, q.g, q.b, 1.0) * 0.25
+			if sum.a > 0.0:
+				img.set_pixel(x, y, Color(sum.r / sum.a, sum.g / sum.a, sum.b / sum.a, sum.a))
+	img.generate_mipmaps()
+	_shields[team] = ImageTexture.create_from_image(img)
+	return _shields[team]
+
+
+## A soft dark glow to put behind a picture with no panel of its own: darkest in the middle and nothing at all by its
+## edges, so there's never a line where it stops.
+static func shade() -> GradientTexture2D:
+	if _shade == null:
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
+		g.colors = PackedColorArray([Color(0.03, 0.01, 0.06, 0.6), Color(0.03, 0.01, 0.06, 0.42), Color(0.03, 0.01, 0.06, 0.0)])
+		_shade = GradientTexture2D.new()
+		_shade.gradient = g
+		_shade.width = 256
+		_shade.height = 256
+		_shade.fill = GradientTexture2D.FILL_RADIAL
+		_shade.fill_from = Vector2(0.5, 0.5)
+		_shade.fill_to = Vector2(0.5, 0.0)
+	return _shade
 
 
 ## Text in the game's pixel font (sizes snap to the font's 12 px grid). Coloured markup (player tags,

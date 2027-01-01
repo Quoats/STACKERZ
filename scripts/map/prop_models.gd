@@ -907,6 +907,11 @@ const PETS := [  # (body, cheek, kind) per pet (tools/make_sprites.py SPROUTS, g
 	["#ff8a7a", "#ffe07a", "cactus"], ["#c0f04a", "#ff7ad8", "alien"], ["#a8a5ab", "#ff8a2a", "cockatiel"],
 	["#ffe066", "#ff9a5a", "kingchick"], ["#7ac85a", "#ffd23a", "slimeking"], ["#bfe8ff", "#ff9ab0", "frostling"], ["#e4dcff", "#c8a0ff", "phantling"], ["#efe6d2", "#ff9a9a", "boneling"], ["#e8484a", "#ffd0a0", "drakeling"], ["#8a5a3a", "#ffb0a0", "calf"], ["#e8c49a", "#ff9a8a", "piratepup"], ["#f0c860", "#ff9a6a", "sphinx"], ["#8af06a", "#c8ffb0", "zorbling"],
 	["#efdcb8", "#ffa8b0", "lazyllama"], ["#fff2c4", "#ff9ab8", "annabanana"],  # (the secret pets: Followers.CODE_PETS)
+	# the wild pets (Followers.WILD_FROM)
+	["#f2f6ff", "#ffa8b8", "polarbear"], ["#dbe8fb", "#ff9ab8", "arcticfox"], ["#b07a4c", "#ff9a8a", "reindeer"], ["#8296b8", "#ffa8b8", "husky"], ["#e6f4ff", "#8ab8ff", "yeti"],
+	["#b58a78", "#ff9a8a", "walrus"], ["#e4e9f4", "#ff9ab0", "snowleopard"], ["#bfe6ff", "#ff9ad0", "snowflake"], ["#fbfcff", "#ffb0cc", "cloud"], ["#3c4468", "#ff9a6a", "toucan"],
+	["#5aaaf2", "#ff9a8a", "bluebird"], ["#c9a4f4", "#ff8ac0", "butterfly"], ["#fff3fb", "#ff9ac8", "pegasus"], ["#8a5c3c", "#ffb08a", "eagle"], ["#efe6da", "#ff9a9a", "goat"],
+	["#fdfbf6", "#ff9ab0", "dairycow"], ["#9c9fb2", "#ff9aa8", "donkey"], ["#ffd667", "#ff9a6a", "pufferfish"], ["#ff9fc4", "#ff6a9a", "seahorse"], ["#ea473e", "#ffb090", "ladybug"],
 ]
 
 const FEATURES := {  # each kind's features (tools/ink_props.py PET, generated)
@@ -915,6 +920,13 @@ const FEATURES := {  # each kind's features (tools/ink_props.py PET, generated)
 	"calf": ["horns", "snout"], "piratepup": ["eyepatch", "witchhat"], "sphinx": ["stripes", "crown"],
 	"zorbling": ["antennae", "sparkles"],
 	"lazyllama": ["ears_droopy", "blanket", "hooves", "wool_top", "muzzle_llama", "zzz", "lids"], "annabanana": ["peel_flaps", "peel_hood", "bow_side"],
+	"polarbear": ["ears_round", "muzzle", "scarf_blue"], "arcticfox": ["tail_fluff", "ears_pointy", "muzzle"], "reindeer": ["ears_side", "antlers", "muzzle_pale", "nose_red"],
+	"husky": ["tail_fluff", "ears_pointy", "husky_face", "nose_dark"], "yeti": ["shag", "horns", "yeti_face"], "walrus": ["flippers", "muzzle_pale", "nose_dark", "tusks"],
+	"snowleopard": ["tail_spot", "ears_round", "rosettes", "muzzle_pale", "nose_pink"], "snowflake": ["flake_top", "sparkles"], "cloud": ["puffs"],
+	"toucan": ["wings_small", "toucan_face", "bigbill", "crest"], "bluebird": ["wings_small", "belly_warm", "beak", "tuft"], "butterfly": ["wings_butterfly", "antennae"],
+	"pegasus": ["wings_feather", "ears_pointy", "mane_rainbow", "muzzle_pink"], "eagle": ["wings_small", "eagle_head", "beak"], "goat": ["ears_side", "horns_curl", "muzzle_pale", "nose_pink", "beard"],
+	"dairycow": ["patches", "ears_side", "horns", "muzzle_pink", "bell"], "donkey": ["ears_long", "mane_short", "muzzle_pale", "nose_dark"], "pufferfish": ["spikes_all", "flippers", "belly"],
+	"seahorse": ["curl_tail", "crest_fin", "snout_tube"], "ladybug": ["wingcase", "antennae"],
 	"leaves": ["leaves"], "flower": ["flower"], "bigleaf": ["bigleaf"], "mushroom": ["toadstool"], "acorn": ["acorn"],
 	"bow": ["bow"], "crown": ["crown"], "beanie": ["beanie"], "star": ["startop"], "berries": ["berries"],
 	"sprout": ["babysprout"], "crystal": ["crystal"], "horn": ["unihorn"], "hat": ["witchhat"], "antlers": ["antlers"],
@@ -1043,12 +1055,14 @@ static func pet(v: int) -> Dictionary:
 		"accent": mix(body, SHADE, 0.32), "pattern": "mottle", "cell": 2.4, "amount": 0.32}
 	if kind == "prism":
 		b.merge({"pattern": "facets", "cell": 2.2, "accent": "#9ab8f0", "amount": 0.55}, true)
-	elif kind in ["sheep", "llama", "lazyllama", "koala", "hamster", "lion", "bear", "mole"]:
+	elif kind in ["sheep", "llama", "lazyllama", "koala", "hamster", "lion", "bear", "mole", "polarbear",
+			"arcticfox", "reindeer", "husky", "yeti", "snowleopard", "goat", "donkey", "pegasus", "cloud"]:
 		b.merge({"pattern": "speckle", "cell": 0.9, "amount": 0.3}, true)  # (fur)
-	elif kind in ["dino", "dragon", "goldragon", "turtle", "frog"]:
+	elif kind in ["dino", "dragon", "goldragon", "turtle", "frog", "pufferfish", "seahorse"]:
 		b.merge({"pattern": "scales", "cell": 1.3, "amount": 0.35}, true)
 	var parts: Array = [b]
-	var masked := feats.has("face") or feats.has("mask") or feats.has("mask_white") or feats.has("eyepatch") or feats.has("tiel_face")
+	var masked := feats.has("face") or feats.has("mask") or feats.has("mask_white") or feats.has("eyepatch") or feats.has("tiel_face") \
+		or feats.has("yeti_face") or feats.has("toucan_face") or feats.has("eagle_head") or feats.has("husky_face")
 	var eye_at := _surf(2.2, 0.6, 1.0, -0.32 + (0.55 if masked else 0.0))
 	if feats.has("frogeyes"):
 		eye_at = Vector3(2.1, 4.5, 2.5)
@@ -1116,6 +1130,125 @@ static func _stem(h: float, lean := 0.0) -> Dictionary:
 ## One feature (FEATURES) built onto a pet.
 static func _feature(tok: String, parts: Array, body: String, cheek: String, dark: String) -> void:
 	match tok:
+		"scarf_blue":
+			parts.append(_p("scarf", "ring", [4.45, 0.95, 4.8], [0, -2.6, 0], "#3f7ad0", {"accent": "#e8f2ff", "pattern": "bands", "cell": 0.9, "amount": 0.55}))
+			parts.append(_p("scarf_tail", "box", [0.7, 2.6, 1.3], [2.6, -4.0, 3.6], "#3f7ad0", {"rot": [0, -30, 10], "accent": "#e8f2ff", "pattern": "bands", "cell": 0.9, "amount": 0.55}))
+		"tail_fluff":  # a big soft tail, pale at the tip, curled up behind
+			parts.append(_p("tail_b", "limb", [1.1, 2.1, 3.6], [-4.2, -1.6, 0], body, {"rot": [0, 0, -125], "accent": dark, "pattern": "grain", "cell": 0.6, "amount": 0.35}))
+			parts.append(_p("tail_tip", "sphere", [1.9, 2.3, 1.9], [0, -4.4, 0], mix(body, "#ffffff", 0.75), {"parent": "tail_b", "accent": mix(body, SHADE, 0.12), "pattern": "grain", "cell": 0.5, "amount": 0.35}))
+		"tail_spot":  # a long thick tail, banded
+			parts.append(_p("tail_b", "limb", [1.1, 1.2, 4.2], [-4.4, -2.0, 0], body, {"rot": [0, 0, -120], "accent": "#4a5068", "pattern": "bands", "cell": 1.3, "amount": 0.8}))
+			parts.append(_p("tail_tip", "limb", [1.2, 0.9, 2.6], [0, -4.0, 0], body, {"parent": "tail_b", "rot": [0, 0, -50], "accent": "#4a5068", "pattern": "bands", "cell": 1.3, "amount": 0.8}))
+		"muzzle_pale", "muzzle_pink":
+			var col := mix(body, "#fff6ea", 0.62) if tok == "muzzle_pale" else "#ffb8c6"
+			parts.append(_p("muzzle", "sphere", [1.6, 1.5, 2.5], [3.95, -1.6, 0], col, {"accent": mix(col, SHADE, 0.18), "pattern": "speckle", "cell": 0.5, "amount": 0.25}))
+			if tok == "muzzle_pink":
+				parts.append(_p("nostril", "sphere", [0.25, 0.35, 0.3], [5.42, -1.3, 0.8], "#a85a70", {"mirror": true}))
+		"nose_red":
+			parts.append(_p("nose", "sphere", [0.95, 0.95, 1.0], [5.5, -0.8, 0], "#ff4a3a", {"glow": true}))
+		"nose_dark", "nose_pink":
+			parts.append(_p("nose", "sphere", [0.6, 0.5, 0.8], [5.45, -0.8, 0], "#2a2030" if tok == "nose_dark" else "#ff8aa0", {"accent": "#140a0e" if tok == "nose_dark" else "#c85a74"}))
+		"husky_face":  # the white mask: two arches over the eyes, and a white muzzle
+			parts.append(_p("mask_side", "sphere", [1.0, 2.0, 1.75], _surf(2.0, 0.1, 1.0, -0.5), "#f8faff", {"mirror": true, "accent": "#c8d2e4", "pattern": "speckle", "cell": 0.5, "amount": 0.25}))
+			parts.append(_p("muzzle", "sphere", [1.6, 1.6, 2.3], [3.95, -1.6, 0], "#f8faff", {"accent": "#c8d2e4", "pattern": "speckle", "cell": 0.5, "amount": 0.25}))
+			parts.append(_p("brow", "sphere", [0.4, 0.45, 0.55], _surf(1.9, 2.5, 1.0, 0.0), "#f8faff", {"mirror": true, "accent": "#c8d2e4"}))
+		"yeti_face":
+			parts.append(_p("face", "sphere", [1.6, 2.7, 3.7], [3.8, -0.2, 0], "#8fb8e8", {"accent": "#6a92cc", "pattern": "mottle", "cell": 0.8, "amount": 0.3}))
+			parts.append(_p("fang", "cone", [0.3, 0.75, 0.3], [5.0, -1.9, 1.0], BONE, {"mirror": true}))
+		"shag":  # long shaggy fur, in two rings of tufts
+			for i in 6:
+				var a := deg_to_rad(90.0 - 36.0 * i)
+				var at := Vector3(0.6, (BODY.y - 0.2) * sin(a), (BODY.z - 0.2) * cos(a)) * 0.95
+				parts.append(_p("shag%d" % i, "cone", [1.5, 2.3, 1.3], at, body, {"mirror": i > 0 and i < 5, "rot": _rot_to(Vector3(0.1, sin(a) - 0.35, cos(a))), "accent": "#b8d4f0", "pattern": "grain", "cell": 0.5, "amount": 0.5}))
+			for i in 4:
+				var a := deg_to_rad(70.0 - 40.0 * i)
+				var at := Vector3(-2.8, (BODY.y - 0.7) * sin(a), (BODY.z - 0.7) * cos(a)) * 0.95
+				parts.append(_p("shagb%d" % i, "cone", [1.4, 2.2, 1.2], at, mix(body, "#a8c8f0", 0.3), {"mirror": true, "rot": _rot_to(Vector3(-0.5, sin(a) - 0.35, cos(a))), "accent": "#a0c0e4", "pattern": "grain", "cell": 0.5, "amount": 0.5}))
+		"tusks":
+			parts.append(_p("tusk", "cone", [0.5, 3.0, 0.5], [4.9, -2.2, 1.25], "#fff8e6", {"mirror": true, "rot": [180, 0, 0], "accent": "#d0bf9a", "pattern": "bands", "cell": 0.6, "amount": 0.35}))
+			parts.append(_p("whisk1", "limb", [0.1, 0.07, 2.2], [4.9, -1.5, 2.0], INK, {"mirror": true, "rot": _rot_to(-Vector3(0.25, 0.1, 1.0))}))
+		"rosettes":
+			var where := [[3.2, 2.5, 1.0], [0.0, 3.7, 1.0], [3.6, 2.4, -1.0], [1.4, 3.4, -1.0], [4.7, -0.6, -1.0], [2.2, 0.4, -1.0], [5.1, 1.2, 1.0]]
+			for i in where.size():
+				var w: Array = where[i]
+				var at := _surf(w[0], w[1], w[2], -0.06)
+				parts.append(_p("ros%d" % i, "ring", [0.75, 0.3, 0.68], at, "#4a5068", {"mirror": float(w[0]) > 0.0, "rot": _rot_to(_normal(at)), "accent": "#2a3044"}))
+		"flake_top":  # a six-pointed snowflake on its head
+			parts.append(_p("star_top", "sphere", [0.5, 0.75, 0.75], [0, 7.9, 0], "#eafaff", {"glow": true}))
+			for i in 3:
+				parts.append(_p("arm%d" % i, "gem", [0.42, 6.2, 0.42], [0, -3.1 * cos(i * PI / 3.0), -3.1 * sin(i * PI / 3.0)], "#e0f6ff", {"parent": "star_top", "rot": [i * 60.0, 0, 0], "accent": "#7ac0f4", "pattern": "facets", "cell": 0.6, "amount": 0.5}))
+			parts.append(_p("frost", "gem", [0.7, 1.7, 0.7], _surf(4.6, 1.9, 1.0, -0.5), "#e0f6ff", {"mirror": true, "rot": [50, 0, 0], "accent": "#7ac0f4", "pattern": "facets", "cell": 0.6, "amount": 0.5}))
+		"puffs":  # all cloud: soft puffs the whole way round
+			for w: Array in [[0.0, 88.0, 3.0], [52.0, 48.0, 2.5], [128.0, 48.0, 2.6], [180.0, 44.0, 2.4], [78.0, 4.0, 2.5], [122.0, 0.0, 2.7], [180.0, -6.0, 2.8], [60.0, -38.0, 2.3], [130.0, -38.0, 2.4]]:
+				parts.append(_p("puff%d_%d" % [w[0], w[1]], "sphere", [w[2], float(w[2]) * 0.86, w[2]], _dir(w[0], w[1], -0.7), "#ffffff", {"mirror": w[0] > 0.0 and w[0] < 180.0, "accent": "#c4dcfa", "pattern": "mottle", "cell": 1.1, "amount": 0.4}))
+		"toucan_face":
+			parts.append(_p("face", "sphere", [1.9, 3.1, 3.9], [3.5, -0.3, 0], "#fff6dc", {"accent": "#ffd86a", "pattern": "mottle", "cell": 1.0, "amount": 0.4}))
+		"bigbill":  # banded orange to red, black at the tip
+			parts.append(_p("bill", "sphere", [3.4, 1.35, 1.35], [6.6, -0.9, 0], "#ffa02e", {"rot": [0, 0, -10], "accent": "#ff6a2a", "pattern": "bands", "cell": 1.3, "amount": 0.7}))
+			parts.append(_p("bill_tip", "sphere", [1.0, 0.85, 0.8], [2.7, -0.1, 0], "#2a2430", {"parent": "bill"}))
+			parts.append(_p("bill_low", "sphere", [2.3, 0.6, 1.0], [-0.6, -1.0, 0], "#ffd24a", {"parent": "bill", "accent": "#e89a2a", "pattern": "bands", "cell": 0.9, "amount": 0.4}))
+		"belly_warm":
+			parts.append(_p("belly", "sphere", [2.4, 3.0, 3.8], [3.1, -1.6, 0], "#ff9a5c", {"accent": "#ffe0c0", "pattern": "mottle", "cell": 0.7, "amount": 0.4}))
+		"wings_butterfly":  # two pairs, eyespots and all
+			for w: Array in [["wing_j", 1.8, "#ff8ad0", "#8a3ac8", [3.6, 4.0], 25.0], ["wing_k", -1.4, "#ffc04a", "#e0508a", [2.5, 2.8], 65.0]]:
+				parts.append(_p(w[0], "sphere", [0.5, 0.5, 0.5], [-2.2, w[1], 4.0], "#5a3a7a", {"mirror": true}))
+				parts.append(_p(str(w[0]) + "_w", "sphere", [0.35, w[4][0], w[4][1]], [0, 2.0 if w[1] > 0 else -0.9, 3.2 if w[1] > 0 else 2.3], w[2], {"parent": w[0], "rot": [-w[5], 0, 0], "accent": w[3], "pattern": "bands", "cell": 1.1, "amount": 0.55}))
+				parts.append(_p(str(w[0]) + "_s", "sphere", [0.45, 1.25, 1.25], [0.02, 0.5, 0.5], "#8af0ff", {"parent": str(w[0]) + "_w", "accent": "#3a7ae0", "pattern": "bands", "cell": 0.5, "amount": 0.5}))
+		"wings_feather":  # white wings, three long feathers each
+			parts.append(_p("wing_j", "sphere", [0.8, 1.1, 1.1], [-1.4, 1.6, 4.6], "#ffffff", {"mirror": true, "accent": "#ffc8e6"}))
+			for i in 3:
+				parts.append(_p("plume%d" % i, "sphere", [0.45, 0.95, 3.3 - i * 0.6], [-0.3 * i, 1.5 - 1.25 * i, 2.5 - i * 0.45], ["#ffffff", "#ffe4f4", "#e4e0ff"][i], {"parent": "wing_j", "rot": [-42.0 + 20.0 * i, 0, 0], "accent": "#ffb8e0", "pattern": "bands", "cell": 0.9, "amount": 0.35}))
+		"mane_rainbow":
+			for i in 6:
+				var a := deg_to_rad(62.0 + 24.0 * i)
+				var at := Vector3(BODY.x * cos(a), BODY.y * sin(a), 0) * 0.98
+				parts.append(_p("lock%d" % i, "sphere", [1.25, 1.55, 1.15], at, ["#ff7a9a", "#ffb05a", "#ffe46a", "#8ae08a", "#7ab8ff", "#c08aff"][i], {"rot": [0, 0, rad_to_deg(a) - 90.0], "accent": "#ffffff", "pattern": "bands", "cell": 0.6, "amount": 0.3}))
+		"eagle_head":  # white feathers over its head, and a stern brow
+			parts.append(_p("hood", "sphere", [5.35, 3.6, 5.3], [0.2, 1.9, 0], "#fbf8f0", {"accent": "#d8d0c0", "pattern": "scales", "cell": 1.0, "amount": 0.35}))
+			parts.append(_p("brow", "sphere", [0.45, 0.35, 1.25], _surf(2.2, 2.15, 1.0, 0.35), "#e0b040", {"mirror": true, "rot": [-16, 0, 0], "accent": "#a87420"}))
+			for i in 3:
+				parts.append(_p("nape%d" % i, "cone", [0.9, 2.0, 0.8], [-3.6, 3.2 - i * 1.5, 0], "#fbf8f0", {"rot": [0, 0, 70 + i * 18], "accent": "#d8d0c0", "pattern": "grain", "cell": 0.5}))
+		"horns_curl":  # a ram's, curled back round
+			parts.append(_p("horn", "limb", [0.95, 0.85, 2.4], [-0.2, 3.7, 2.2], "#c8a878", {"mirror": true, "rot": _rot_to(-Vector3(-0.5, 0.9, 0.45)), "accent": "#8a6a42", "pattern": "bands", "cell": 0.6, "amount": 0.55}))
+			parts.append(_p("horn_b", "limb", [0.85, 0.65, 2.2], [-1.3, 5.7, 3.3], "#c8a878", {"mirror": true, "rot": _rot_to(-Vector3(-0.7, -0.5, 0.45)), "accent": "#8a6a42", "pattern": "bands", "cell": 0.6, "amount": 0.55}))
+			parts.append(_p("horn_c", "limb", [0.65, 0.25, 2.0], [-2.8, 4.7, 4.2], "#c8a878", {"mirror": true, "rot": _rot_to(-Vector3(0.7, -0.75, 0.3)), "accent": "#8a6a42", "pattern": "bands", "cell": 0.6, "amount": 0.55}))
+		"beard":
+			parts.append(_p("beard", "cone", [0.8, 2.4, 1.0], [4.4, -2.8, 0], "#fffaf0", {"rot": [180, 0, 8], "accent": "#c8b898", "pattern": "grain", "cell": 0.4, "amount": 0.5}))
+		"patches":  # a dairy cow's
+			for w: Array in [[3.0, 2.2, 1.0, 2.0, 1.7, false], [-3.4, 1.6, -1.0, 2.3, 1.9, false], [2.6, -0.4, -1.0, 2.2, 2.4, false], [-4.6, -1.2, 1.0, 1.3, 1.5, false], [0.4, 3.9, -1.0, 1.8, 1.5, false]]:
+				var at := _surf(w[0], w[1], w[2], -0.1)
+				parts.append(_p("patch%d" % parts.size(), "sphere", [w[3], 0.3, w[4]], at, "#3a3038", {"rot": _rot_to(_normal(at)), "accent": "#5a4a52", "pattern": "speckle", "cell": 0.5, "amount": 0.3}))
+		"bell":
+			parts.append(_p("collar", "ring", [4.35, 0.55, 4.7], [0, -2.9, 0], "#c8443a", {"accent": "#8a2a22", "pattern": "bands", "cell": 0.5, "amount": 0.3}))
+			parts.append(_p("bell", "sphere", [0.95, 1.05, 1.0], [4.5, -3.6, 0], GOLD, {"metal": true, "accent": "#9a6410", "pattern": "bands", "cell": 0.5, "amount": 0.3}))
+		"mane_short":
+			for i in 5:
+				var a := deg_to_rad(64.0 + 24.0 * i)
+				parts.append(_p("bristle%d" % i, "cone", [0.9, 2.0, 0.7], Vector3(BODY.x * cos(a), BODY.y * sin(a), 0) * 0.94, "#4a4660", {"rot": [0, 0, rad_to_deg(a) - 90.0], "accent": "#2a2638", "pattern": "grain", "cell": 0.4}))
+		"spikes_all":
+			for w: Array in [[0, 62, false], [55, 40, true], [115, 40, true], [180, 55, false], [90, 76, true], [72, 4, true], [112, 4, true], [150, 12, true], [70, -30, true], [125, -30, true], [180, 10, false]]:
+				var at := _dir(w[0], w[1], -0.3)
+				parts.append(_p("spike%d" % parts.size(), "cone", [0.55, 1.7, 0.55], at, "#fff0c0", {"mirror": w[2], "rot": _rot_to(_normal(at)), "accent": "#e89a3a", "pattern": "bands", "cell": 0.6, "amount": 0.5}))
+			parts.append(_p("tail_b", "sphere", [1.5, 1.7, 0.4], [-6.0, 0, 0], "#ffa84a", {"accent": "#e0702a", "pattern": "bands", "cell": 0.5, "amount": 0.4}))
+		"curl_tail":  # down behind it and curled up at the end
+			parts.append(_p("tail_b", "limb", [1.5, 1.1, 3.0], [-3.8, -1.6, 0], body, {"rot": [0, 0, -60], "accent": "#ffd86a", "pattern": "bands", "cell": 0.8, "amount": 0.5}))
+			parts.append(_p("tail_c", "limb", [1.1, 0.8, 2.0], [0, -2.8, 0], body, {"parent": "tail_b", "rot": [0, 0, -75], "accent": "#ffd86a", "pattern": "bands", "cell": 0.8, "amount": 0.5}))
+			parts.append(_p("tail_d", "limb", [0.8, 0.5, 1.6], [0, -1.9, 0], body, {"parent": "tail_c", "rot": [0, 0, -85], "accent": "#ffd86a", "pattern": "bands", "cell": 0.8, "amount": 0.5}))
+		"crest_fin":
+			for i in 5:
+				var a := deg_to_rad(58.0 + 27.0 * i)
+				parts.append(_p("fin%d" % i, "sphere", [0.9, 1.9, 0.4], Vector3(BODY.x * cos(a), BODY.y * sin(a), 0) * 1.08, "#ffd86a", {"rot": [0, 0, rad_to_deg(a) - 90.0], "accent": "#ff8a5a", "pattern": "bands", "cell": 0.5, "amount": 0.5}))
+			parts.append(_p("flipper", "sphere", [1.3, 1.2, 0.35], [-0.6, 0.2, 5.6], "#ffe49a", {"rot": [0, 30, 0], "mirror": true, "accent": "#ff8a5a", "pattern": "bands", "cell": 0.5, "amount": 0.5}))
+		"snout_tube":
+			parts.append(_p("tube", "limb", [1.15, 0.8, 3.0], [4.2, -0.9, 0], body, {"rot": [0, 0, 82], "accent": "#ffd86a", "pattern": "bands", "cell": 0.8, "amount": 0.45}))
+			parts.append(_p("tube_end", "ring", [0.85, 0.35, 0.85], [7.2, -1.3, 0], "#ff7aa8", {"rot": [0, 0, 90]}))
+		"wingcase":  # a dark head, and the wing cases' seam and spots
+			parts.append(_p("seam", "sphere", [5.3, 4.95, 0.3], [-0.5, 0.1, 0], "#2a2030", {}))
+			parts.append(_p("shell_front", "sphere", [1.6, 3.9, 4.6], [3.55, -0.1, 0], "#ffd9b8", {"accent": "#ffb890", "pattern": "mottle", "cell": 0.9, "amount": 0.3}))
+			parts.append(_p("shell_edge", "ring", [3.9, 0.5, 4.55], [3.0, -0.1, 0], "#2a2030", {"rot": [0, 0, 90]}))
+			for w: Array in [[2.4, 3.3, -1.0], [4.4, 1.2, -1.0], [2.2, 0.9, -1.0], [3.8, -1.7, -1.0], [2.6, 3.6, 1.0]]:
+				var at := _surf(w[0], w[1], w[2], -0.06)
+				parts.append(_p("dot%d" % parts.size(), "sphere", [1.0, 0.25, 0.95], at, "#2a2030", {"mirror": true, "rot": _rot_to(_normal(at)), "accent": "#4a3a50"}))
 		"leaves":
 			parts.append(_stem(3.6))
 			parts.append(_p("leaf", "sphere", [1.1, 0.42, 2.5], [0, 8.0, 2.4], LEAF, {"rot": [-28, 0, 0], "mirror": true, "accent": "#2f6a2a", "pattern": "bands", "cell": 0.9, "amount": 0.35}))

@@ -7,7 +7,7 @@ class_name Awards extends MapMenu
 
 const COLS := 10
 const TABS := [["Goals", ["Today's challenges", "Team goals"]], ["All", []], ["Achievements", ["Achievements"]], ["Crowns", ["Crowns"]], ["Seeds", ["Seeds"]],
-	["Green coins", ["Green coins"]], ["Green crowns", ["Green crowns"]], ["Scrolls", ["Verse scrolls"]],
+	["Green coins & crowns", ["Green coins", "Green crowns"]], ["Scrolls", ["Verse scrolls"]],
 	["Fruit & armor", ["Fruit of the Spirit", "The Armor of God"]], ["Thank-yous", ["Thank-you stickers"]], ["Remix badges", ["Remix badges"]]]
 
 var tab := 0

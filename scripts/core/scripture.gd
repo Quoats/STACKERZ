@@ -61,8 +61,8 @@ const VERSES: Array[Array] = [
 	["The Spirit who lives in you is greater than the spirit who lives in the world.", "1 John 4:4"],
 ]
 
-## More of them, for the loading screen, the day's verse and the results (apart from VERSES: the scrolls and the
-## crosses go by their place in that one).
+## More of them, for the loading screen, the day's verse, the results and the levels' scrolls (apart from
+## VERSES: the islands' scrolls and the crosses go by their place in that one).
 const MORE: Array[Array] = [
 	["For I know the plans I have for you, says the LORD. They are plans for good and not for disaster, to give you a future and a hope.", "Jeremiah 29:11"],
 	["A friend is always loyal, and a brother is born to help in time of need.", "Proverbs 17:17"],

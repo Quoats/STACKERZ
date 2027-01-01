@@ -2269,8 +2269,8 @@ func _costume_and_name_tests(sandbox: int) -> void:
 		if kept == null or kept.get_data() != now.get_data():
 			stale.append(id)
 	check(stale.is_empty(), "the HUD's ready-painted pictures are up to date (else run tools/bake_hud_pics.tscn): %s" % str(stale))
-	check(Costumes.count() == 65 and bad.is_empty() and Costumes.ids().size() == 65,
-		"65 costumes, every part group and pattern known (%s)" % str(bad))
+	check(Costumes.count() == 75 and bad.is_empty() and Costumes.ids().size() == 75,
+		"75 costumes, every part group and pattern known (%s)" % str(bad))
 	check(str(Art.atlas().get("chars2d", {}).get("parts", "")) != "" and str(Art.atlas().get("mapchars", {}).get("parts", "")) != "",
 		"the figures have parts sheets for costumes")
 	var pieces := 0
@@ -2306,7 +2306,7 @@ func _trail_tests(sandbox: int) -> void:
 	var drawn: Dictionary = Trail.info().get("kinds", {})
 	var missing: Array = MapMenus.TRAILS.keys().filter(func(t: String) -> bool:
 		return not Trail.KINDS.has(t) or (t != "afterimage" and not drawn.has(t)))
-	check(missing.is_empty() and MapMenus.TRAILS.size() >= 58 and Hats.count() >= 70,
+	check(missing.is_empty() and MapMenus.TRAILS.size() == 78 and Hats.count() == 101,
 		"every trail has its bits drawn and its way of moving (%d trails, %d hats; missing %s)"
 		% [MapMenus.TRAILS.size(), Hats.count(), str(missing)])
 	var at := Vector2(6.5 * Level.TILE, ground_y() - 2.0)
@@ -3055,6 +3055,41 @@ func _coin_kinds_tests() -> void:
 	Session.greens.erase(place)
 	p(0).cheer_t = 0.0
 
+	# a level's verse scrolls: counted on the HUD, held up by whoever finds one, in the Book for good
+	for own: Variant in of_type("scroll"):
+		own.alive = false
+	await ticks(1)
+	var faith0: Dictionary = Session.faith.duplicate(true)
+	Session.faith.erase("scrolls")
+	world.scrolls_total = 0
+	world.scrolls_run = 0
+	var rolls: Array[Entity] = []
+	for n in [1, 2]:
+		rolls.append(world.spawn("scroll", p(0).position + Vector2(-900 - n * 50, -300), {"n": n}))
+	world._show_totals()
+	check(world.hud._gifts.text == Session.faith_gifts(), "...and the fruit and armor found, by the scrolls (%s)" % world.hud._gifts.text)
+	check(world.hud.scrolls_text() == "0/2", "a level counts its verse scrolls, on the HUD (%s)" % world.hud.scrolls_text())
+	rolls[1].position = p(0).position + Vector2(0, -10)
+	await ticks(2)
+	check(world.hud.scrolls_text() == "1/2" and world.has_scroll(2) and not world.has_scroll(1) and p(0).cheer_t > 0.0
+		and (place == "" or Session.faith_scroll(place, 1)), "a scroll found is held up, counted and kept (%s, %s)" % [world.hud.scrolls_text(), place])
+	p(0).cheer_t = 0.0
+	Session.faith = faith0
+	var verses := {}
+	for i in Session.WORLDS.size():
+		for k in Session.ISLE_SCROLLS:
+			verses[MapFaith.scroll_verse(MapFaith.isle_scroll(i, k))[1]] = true
+	check(verses.size() == Session.WORLDS.size() * Session.ISLE_SCROLLS, "every island scroll has a verse of its own (%d)" % verses.size())
+	var mute := ""
+	for l in Session.LEVELS:
+		for k in Session.LEVEL_SCROLLS:
+			var v := MapFaith.level_verse(l, k + 1)
+			verses[v[1]] = true
+			if Voice.clips(MapFaith.verse_aloud(v), []).is_empty():
+				mute += " " + str(v[1])
+	check(verses.size() == Scripture.VERSES.size() + Scripture.MORE.size() and mute == "",
+		"between them the scrolls tell every verse in the game, each with its recording (%d%s)" % [verses.size(), mute])
+
 	# the shipped levels: ten green coins each; blue switches with their coins in World 1 and World 2
 	var bad: Array[String] = []
 	var blue_levels := 0
@@ -3065,6 +3100,9 @@ func _coin_kinds_tests() -> void:
 		if not d is Dictionary or not (d as Dictionary).has("tiles"):
 			continue
 		var ns := {}
+		var rolls_in := (d.entities as Array).filter(func(e: Variant) -> bool: return e is Dictionary and str(e.get("type", "")) == "scroll").size()
+		if rolls_in != Session.LEVEL_SCROLLS:
+			bad.append("%s: %d scrolls" % [f, rolls_in])
 		var sw_sets := {}
 		var blue_sets := {}
 		for e: Variant in d.entities:

@@ -34,7 +34,7 @@ const POWER_INFO := {"speed": "Run faster.", "jump": "Jump higher.",
 const POWER_HOWTO := "Bought ones wait in your inventory: open it, pick one and who gets it, and they start the next level with it."
 const HAT_PRICE := 150
 const RARE_HATS := {"crown": 400, "halo": 300, "dragon": 300, "wizard": 250, "knight": 250, "unicorn": 300,
-	"samurai": 250, "cake": 200}
+	"samurai": 250, "cake": 200, "rainbow_cloud": 300, "sunflower": 200, "shark": 200}
 ## Trails (Trail.KINDS: how they look): name, price. Also found in crystal chests.
 const TRAILS := {"sparkle": ["Sparkle Trail", 100], "hearts": ["Heart Trail", 120], "bubbles": ["Bubble Trail", 120],
 	"fire": ["Fire Trail", 150], "stars": ["Star Trail", 200], "rainbow": ["Rainbow Trail", 250],
@@ -55,7 +55,12 @@ const TRAILS := {"sparkle": ["Sparkle Trail", 100], "hearts": ["Heart Trail", 12
 	"chevrons": ["Speed Trail", 220], "hexes": ["Hex Trail", 220], "binary": ["Binary Trail", 250],
 	"planets": ["Planet Trail", 280], "fish": ["Fish Trail", 180], "balloons": ["Balloon Trail", 200],
 	"popcorn": ["Popcorn Trail", 150], "crowns": ["Crown Trail", 350], "eyes": ["Eyeball Trail", 180],
-	"fireworks": ["Firework Trail", 300], "bones": ["Bone Trail", 160], "nebula": ["Nebula Trail", 320]}
+	"fireworks": ["Firework Trail", 300], "bones": ["Bone Trail", 160], "nebula": ["Nebula Trail", 320],
+	"doves": ["Dove Trail", 250], "crosses": ["Shining Cross Trail", 300], "suns": ["Sunshine Trail", 220], "aurora": ["Aurora Trail", 320],
+	"magma": ["Magma Trail", 240], "mint": ["Mint Swirl Trail", 150], "berries": ["Blueberry Trail", 150], "lemons": ["Lemon Trail", 130],
+	"melons": ["Watermelon Trail", 150], "jellyfish": ["Jellyfish Trail", 240], "stardust": ["Stardust Trail", 280], "shells": ["Seashell Trail", 150],
+	"cupcakes": ["Cupcake Trail", 180], "ladybugs": ["Ladybug Trail", 180], "mushrooms": ["Mushroom Trail", 160], "puzzle": ["Puzzle Trail", 180],
+	"planes": ["Paper Plane Trail", 200], "pizza": ["Pizza Trail", 180], "ribbons": ["Ribbon Trail", 220], "toxic": ["Goo Bubble Trail", 220]}
 ## Toad house prizes.
 const CHEST_PRIZES: Array[String] = ["speed", "jump", "triple_jump", "wings", "parrot", "moon_boots", "jetpack",
 	"magnet", "twin", "star"]
@@ -178,6 +183,8 @@ class Inventory extends MapMenu:
 	var _sels := {}  # tab -> where its cursor was, while you look at another
 	var _own := {}   # their own look when the menu opened (it stays on offer)
 	var _saved: Array[Dictionary] = []  # offline: the looks saved on this machine
+	var bar := false   # the cursor's up on the search bar
+	var find_asked := 0  # goes up each time they ask for the search: their own machine's view opens it (InventorySearch)
 	var drop_ask := 0  # Power-ups tab: Spin once asks "drop out?", again within a few seconds leaves (map ticks)
 
 	func _init(p_map, p_slot: int) -> void:
@@ -473,6 +480,16 @@ class Inventory extends MapMenu:
 	func step(f: InputFrame) -> bool:
 		if tab == Tab.POWERS and stage == Stage.GIVE:
 			return _step_give(f)
+		var still := f.move_x == 0.0 and f.move_y == 0.0  # (a D-pad direction may be bound to an action too: then it just moves)
+		if still and f.just(InputFrame.GRAB) and not f.just(InputFrame.NEXT) and not f.just(InputFrame.PREV):  # (F; a pad's RB is Grab and Next both: Next)
+			bar = false
+			find_asked += 1
+			return false
+		if bar:
+			return _step_bar(f)
+		if still and tab == Tab.LOOKS and (f.just(InputFrame.SPIN) or f.just(InputFrame.CROUCH)) and not f.just(InputFrame.NEXT):  # (Y, C, or the team button)
+			next_team(1)
+			return false
 		drop_ask = maxi(drop_ask - 1, 0)
 		if tab == Tab.POWERS and f.just(InputFrame.SPIN) and can_drop_out():  # Drop out (offline couch play)
 			if drop_ask > 0:
@@ -509,7 +526,10 @@ class Inventory extends MapMenu:
 		var n := count()
 		var dx := _horizontal(f)
 		var dy := _vertical(f)
-		if n > 0 and (dx != 0 or dy != 0):
+		if dy < 0 and dx == 0 and (n == 0 or sel < (1 if tab == Tab.POWERS else GRID_COLS)):  # (up off the top: the search bar)
+			bar = true
+			MapMenus.sfx(&"ui_move")
+		elif n > 0 and (dx != 0 or dy != 0):
 			if tab == Tab.POWERS:
 				sel = wrapi(sel + dx + dy, 0, n)
 			else:
@@ -518,6 +538,29 @@ class Inventory extends MapMenu:
 		elif _confirm(f) and n > 0:
 			_use()
 		return false
+
+	## On the search bar: Jump opens it, down goes back to the things, LB / RB still change tab.
+	func _step_bar(f: InputFrame) -> bool:
+		if f.just(InputFrame.PREV) or f.just(InputFrame.NEXT):
+			bar = false
+			return step(f)
+		if f.just(InputFrame.JUMP):
+			find_asked += 1
+			bar = false
+		elif _back(f):
+			MapMenus.sfx(&"ui_back")
+			return true
+		elif _vertical(f) > 0:
+			bar = false
+			MapMenus.sfx(&"ui_move")
+		_horizontal(f)
+		return false
+
+	## The team they're on, one along (Session.TEAMS).
+	func next_team(dir: int) -> void:
+		Session.cycle_team(slot, dir)
+		map.on_cosmetics_changed(slot)
+		MapMenus.sfx(&"ui_confirm")
 
 	func _use() -> void:
 		match tab:

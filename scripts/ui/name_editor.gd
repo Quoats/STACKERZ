@@ -32,7 +32,8 @@ const REPEAT_EVERY := 0.08
 
 var device := 0
 var lobby_index := 0
-var field: Dictionary = {}   # typing into something else: {title, text, max, done: Callable(text)}
+var field: Dictionary = {}   # typing into something else: {title, text, max, done: Callable(text)}, and for a search (InventorySearch)
+                             # changed: Callable(text), up: Callable (past the top row of keys), no_keys, help
 var chat := false            # ...the chat: its keys, Back with nothing typed closes it, and it never takes the keyboard
 var _layout: Array = KEYS
 var _box: LineEdit
@@ -88,8 +89,9 @@ func _build() -> void:
 		_box.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_box.add_theme_font_size_override("font_size", 28)
 	_box.text_submitted.connect(func(_t: String) -> void: _done())
+	_box.text_changed.connect(func(_t: String) -> void: _changed())
 	col.add_child(_box)
-	for r in _layout.size():
+	for r in (0 if field.has("no_keys") else _layout.size()):
 		var line := HBoxContainer.new()
 		line.alignment = BoxContainer.ALIGNMENT_CENTER
 		line.add_theme_constant_override("separation", 6)
@@ -108,6 +110,8 @@ func _build() -> void:
 		_keys.append(row)
 	var help := UiKit.text(20, UiKit.HINT_COLOR)
 	help.text = "Jump: type   Back: delete (nothing typed: close)   Spin: space   Pause: send" if chat else "Stick: pick a key   Jump: type   Back: delete   Pause: done        Keyboard: just type, Enter"
+	if field.has("help"):
+		help.text = str(field.help)
 	if chat:  # (two lines: no wider than the keys, so they're as big as they can be in a small part of the screen)
 		help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -144,7 +148,20 @@ func _type(key: String) -> bool:
 	_box.caret_column = _box.text.length()
 	Sfx.play(&"ui_move")
 	_mark()
+	_changed()
 	return false
+
+
+func _changed() -> void:
+	if field.has("changed"):
+		(field.changed as Callable).call(_box.text)
+
+
+## No key marked while the cursor's off them (up in a search's results).
+func unmark() -> void:
+	for row: Array in _keys:
+		for b: Button in row:
+			b.modulate = Color.WHITE
 
 
 func _add(s: String) -> void:
@@ -171,13 +188,14 @@ func nav(fr: InputFrame, delta: float) -> bool:
 	if fr.just(InputFrame.PAUSE):
 		return _done()
 	if fr.just(InputFrame.BACK):
-		if chat and _box.text == "":
+		if (chat or field.has("changed")) and _box.text == "":
 			Sfx.play(&"ui_back")
 			closed.emit()
 			return true
 		_box.text = _box.text.left(-1)
 		_box.caret_column = _box.text.length()
 		Sfx.play(&"ui_back")
+		_changed()
 	if chat and fr.just(InputFrame.SPIN):
 		return _type("Space")
 	if fr.just(InputFrame.JUMP):
@@ -186,6 +204,9 @@ func nav(fr: InputFrame, delta: float) -> bool:
 
 
 func _move(d: Vector2i) -> void:
+	if d.y < 0 and _row == 0 and field.has("up") and (field.up as Callable).call():
+		unmark()
+		return
 	if d.y != 0:
 		# Keep roughly the same spot across rows of different widths.
 		var frac := (float(_col) + 0.5) / float((_layout[_row] as Array).size())

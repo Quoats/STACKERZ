@@ -110,6 +110,13 @@ func area_of(slot: int, busy: Array = menus.keys()) -> Rect2:
 		rect = tile(rect, n, col)
 	if host.has_method(&"minimap_rect"):
 		var mm: Rect2 = host.minimap_rect()
+		if here.size() <= 1 and mm.size.x > 1.0 and mm.end.x > rect.get_center().x and mm.position.x > rect.get_center().x:
+			# (the minimap in the corner: as much room left free on the other side, so the menu's in the middle of the
+			# screen - unless it'd be a lot smaller for it)
+			var in_ := rect.end.x - mm.position.x
+			var mid := Rect2(rect.position.x + in_, rect.position.y, rect.size.x - in_ * 2.0, rect.size.y)
+			if minf(mid.size.x / 1240.0, rect.size.y / 880.0) > minf((rect.size.x - in_) / 1240.0, rect.size.y / 880.0) * 0.86:
+				return mid
 		if mm.size.x > 1.0 and rect.intersects(mm):
 			var best := Rect2()
 			for r: Rect2 in [Rect2(rect.position, Vector2(mm.position.x - rect.position.x, rect.size.y)),
@@ -225,6 +232,3 @@ class PanelView extends Control:
 
 	static func _busy(f: InputFrame) -> bool:
 		return f != null and (f.held != 0 or f.pressed != 0 or f.move_x != 0.0 or f.move_y != 0.0)
-
-	func _draw() -> void:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.01, 0.06, 0.4))

@@ -2498,6 +2498,7 @@ func _show_totals() -> void:
 	hud.set_totals(team, medals, rescued, rescue_total)
 	hud.set_seeds(_seed_bits_count(), seeds_total, Session.seed_sheet(level_key))
 	hud.set_greens(green_found(), greens_total)
+	hud.set_scrolls(scrolls_found(), scrolls_total)
 
 
 const CROWN_NAMES := ["Gold", "Silver", "Bronze"]  # a level's three crowns (the save still calls them medals)
@@ -2526,6 +2527,8 @@ func _count_section_finds() -> void:
 			match str((e as Dictionary).get("type", "")):
 				"green_coin":
 					greens_total += 1
+				"scroll":
+					scrolls_total += 1
 				"captive":
 					rescue_total += 1
 					var v := int((e as Dictionary).get("sprout", -1))
@@ -2704,6 +2707,47 @@ func green_got(n: int, slot: int) -> String:
 
 
 var _green_crown_out := false   # the green crown's out (or taken) this run
+
+var scrolls_total := 0  # the level's verse scrolls (its 2D part's and its 3D sections')
+var scrolls_run := 0    # (bits, by n) found this run: a playtest keeps them only here
+
+
+func has_scroll(n: int) -> bool:
+	return scrolls_run & (1 << (n - 1)) != 0 or (green_place() != "" and Session.faith_scroll(green_place(), n - 1))
+
+
+func scrolls_found() -> int:
+	var c := 0
+	for i in 8:
+		c += int(has_scroll(i + 1))
+	return mini(c, scrolls_total)
+
+
+## Verse scroll `n` found (here, or in a 3D section: MapThings) by `slot`: into the Book, and a good deed. Returns what
+## to say, and the verse read aloud.
+func scroll_got(n: int, slot: int) -> Array[String]:
+	var fresh := not has_scroll(n)
+	scrolls_run |= 1 << (n - 1)
+	if green_place() != "":
+		Session.faith_add_scroll(green_place(), n - 1)
+	if fresh:
+		faith_deed(_player(slot), true, "")
+	_show_totals()
+	var v := MapFaith.level_verse(level_key, n)
+	return ["%s  (%d / %d in this level)\n%s" % ["A verse scroll!" if fresh else "A verse scroll", scrolls_found(), scrolls_total, Scripture.line(v)],
+		MapFaith.verse_aloud(v)]
+
+
+func collect_scroll(n: int, at: Vector2, p: Player) -> void:
+	if p != null:
+		SoulLight.lift(p.slot, SoulLight.FIND)
+	var said := scroll_got(n, p.slot if p != null else -1)
+	Sfx.play(&"medal", at)
+	effect("sparkle", at)
+	if p != null and not p.dead:  # held up overhead a moment, as a crown is
+		p.cheer_t = Player.CHEER_TIME
+		CrownGet.start_item_2d(self, p, Art.icon("scroll"), at, Player.CHEER_TIME)
+	hud.flash_read(said[0], said[1], 5.0, Art.icon("scroll"), Color(1.0, 0.85, 0.4))
 
 
 ## A deed in a level (as MapFaith's on an island): kept, a dark one a burden till they repent at a chapel and do
@@ -4138,7 +4182,7 @@ func state_values() -> PackedFloat64Array:
 	var v := PackedFloat64Array([tick_count, state, _checkpoint_pos.x, _finish_order.size(), _countdown,
 		_results_t, elapsed, entities.size(), _popped, cams.size(),
 		coins, rescued, _ch_now.size(), room.position.x, _warp_t, coin_meter, _wipe_t, int(_game_over), boss_intro,
-		int(medals[0]) | int(medals[1]) << 1 | int(medals[2]) << 2, seeds_found, greens_run])  # (what a 3D section found counts too)
+		int(medals[0]) | int(medals[1]) << 1 | int(medals[2]) << 2, seeds_found, greens_run, scrolls_run])  # (what a 3D section found counts too)
 	for peer: int in _cam_order():
 		var c: StageCamera = cams[peer]
 		v.append_array(PackedFloat64Array([peer, c.position.x, c.position.y, c.zoom.x]))

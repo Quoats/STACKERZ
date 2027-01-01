@@ -191,7 +191,7 @@ func _cheer() -> void:
 # ---- drawing
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.01, 0.06, 0.62))
+	draw_texture_rect(UiKit.shade(), Rect2(Vector2.ZERO, size), false)  # (a soft shade behind it, gone by the edges)
 
 
 func _draw_bits() -> void:

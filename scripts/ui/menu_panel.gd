@@ -49,8 +49,11 @@ func _init() -> void:
 	font = Hud.toast_font()
 	Hud.sharp(self)
 	style = StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.06, 0.12, 0.88)
-	style.set_corner_radius_all(18)
+	style.bg_color = UiKit.BG  # (solid: the world behind showed through the words)
+	style.border_color = Color(0.36, 0.4, 0.58)
+	style.set_border_width_all(3)
+	style.set_corner_radius_all(22)
+	style.anti_aliasing = true
 
 
 ## Shows a menu: `lines` under `heading`, `selected` picked (-1: none), the first `notes` lines small
