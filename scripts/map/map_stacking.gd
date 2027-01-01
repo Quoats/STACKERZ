@@ -99,6 +99,7 @@ static func attach(rider: MapPlayer, base: MapPlayer, climb_time := SNAP_TIME) -
 	rider.climb_t = climb_time
 	rider.climb_dur = climb_time
 	rider.carrier = base
+	rider.landed_head = -1
 	base.carried = rider
 	rider._set_collider_height(MapPlayer.BODY_HEIGHT)
 	rider.shape.set_deferred(&"disabled", true)

@@ -117,6 +117,9 @@ var bot_owners := 0          # a bot: who manages and signals it (BotBrain.answe
 var bot_skill := 5           # a bot: how good it is, 1 to 9
 var bot_traits := BotBrain.DEFAULT_TRAITS  # a bot: what it cares about (BotBrain.TRAITS)
 var bot_warp := BotBrain.WARP_DEFAULT  # a bot: how many tiles away from the leader it warps to them
+var bot_follow: int:
+	get: return BotBrain.follow_of(bot_traits)          # a bot: who it goes with (BotMind.AUTO, NEAREST, NOBODY, or PICK + a slot)
+var bot_mind: RefCounted = null  # a bot: what it has in mind (BotMind; only on the machine that thinks for it)
 var bot_order := ""          # a bot: what it was signalled to do ("attack", "stack")...
 var bot_order_t := 0.0       # ...for how much longer...
 var bot_from := -1           # ...by which slot

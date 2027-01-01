@@ -126,6 +126,7 @@ func _run() -> void:
 	await _bot_pile()
 	await _bot_flag()
 	await _bot_rolling()
+	await _bot_sums()
 	await _bots_in_a_level()
 	await _bot_achievements()
 	await _bot_teams()
@@ -1694,6 +1695,14 @@ func _bots_in_a_level() -> void:
 	page.bot_set(1, 1, 8, BotBrain.RIVAL, 30)
 	check(p(1).bot_skill == 8 and p(1).bot_traits == BotBrain.RIVAL and p(1).bot_owners == 1 and p(1).bot_warp == 30,
 		"...and a change reaches the bot out there right away")
+	page.bot_set(1, 1, 8, BotBrain.with_follow(BotBrain.RIVAL, BotMind.PICK), 30)
+	check(p(1).bot_follow == BotMind.PICK and p(1).bot_traits & BotBrain.RIVAL != 0
+		and page.panel.find_child("follow1", true, false) is OptionButton, "...and who it follows")
+	check(BotBrain.follow_of(BotBrain.moved_follow(BotBrain.with_follow(1, BotMind.PICK + 2), {0: 0, 2: 1})) == BotMind.PICK + 1
+		and BotBrain.moved_follow(BotBrain.with_follow(1, BotMind.PICK + 2), {0: 0, 1: 1}) == 1
+		and BotBrain.moved_follow(BotBrain.with_follow(1, BotMind.NOBODY), {}) == BotBrain.with_follow(1, BotMind.NOBODY),
+		"...which moves along with that player's slot, and lets go once they've left")
+	page.bot_set(1, 1, 8, BotBrain.RIVAL, 30)
 	var hat := Session.next_hat(1, -1, 1)
 	page.bot_hat(1)
 	check(p(1).hat == hat, "...hats too")
@@ -1711,6 +1720,42 @@ func _bots_in_a_level() -> void:
 		"...closing it goes back to the pause menu")
 	world._resume()
 	await ticks(2)
+
+
+## What a bot reckons a jump will do, against the jump: on foot, the second and third in a row, and with what it's riding.
+func _bot_sums() -> void:
+	print("== bots' jump sums")
+	for kind: String in ["on foot", "second in a row", "third in a row", "lizard", "bat", "yak", "horse", "moon_boots"]:
+		await boot(1)
+		if kind in ["lizard", "bat", "yak", "horse"]:
+			await _ride(0, kind, 30)
+		else:
+			await put(0, 30)
+		if kind == "moon_boots":
+			p(0).give(kind)
+		press(0, RUN, 1.0)
+		await ticks(35)
+		for i in {"second in a row": 1, "third in a row": 2}.get(kind, 0):
+			press(0, RUN | J, 1.0); await ticks(14)
+			press(0, RUN, 1.0)
+			await until(func() -> bool: return p(0).grounded, 120)
+		BotRun.body(p(0))
+		var at := BotRun.feet(p(0))
+		var sum := BotRun.fly(world.level, at, p(0).velocity, true, 9, 30, at.x + 9000.0, true, [])
+		var again := BotRun._again != 0.0 or BotRun._hang > 0
+		BotRun.plain_body()
+		var t := 0
+		while t < 160:
+			press(0, RUN | (J if t <= 9 or (again and t >= 29 and (t < 48 or kind == "lizard")) else 0), 1.0)
+			await ticks(1)
+			t += 1
+			if t > 3 and p(0).grounded:
+				break
+		press(0, 0)
+		var on: Vector2 = sum.get("land", Vector2.INF)
+		check(absf(BotRun.feet(p(0)).x - on.x) < 30.0 and absi(t - int(sum.get("t", 0))) <= 3,
+			"%s: a bot knows where its jump will land (%.1f tiles on, and it's %.1f; %d ticks, and it's %d)"
+			% [kind, (on.x - at.x) / 64.0, (BotRun.feet(p(0)).x - at.x) / 64.0, int(sum.get("t", 0)), t])
 
 
 ## The bot achievements: each counts what it says.
@@ -2885,9 +2930,10 @@ func _dances() -> void:
 	await ticks(30)
 	check(p(1)._idle_t == 0.0, "the setting turns it off")
 	Session.settings.idle_dances = true
-	check(BotBrain.TRAITS.any(func(t: Array) -> bool: return int(t[0]) == BotBrain.DANCER) and BotBrain.TRAITS.size() == 12
-		and BotBrain.TRAITS.any(func(t: Array) -> bool: return int(t[0]) == BotBrain.AGGRESSIVE),
-		"Dancer, Cautious, Daredevil and Aggressive are bot toggles")
+	check(BotBrain.TRAITS.any(func(t: Array) -> bool: return int(t[0]) == BotBrain.DANCER) and BotBrain.TRAITS.size() == 13
+		and BotBrain.TRAITS.any(func(t: Array) -> bool: return int(t[0]) == BotBrain.AGGRESSIVE)
+		and BotBrain.TRAITS.any(func(t: Array) -> bool: return int(t[0]) == BotBrain.ROAMER),
+		"Dancer, Cautious, Daredevil, Aggressive and Free roaming are bot toggles")
 	check(BotBrain.TRAITS.all(func(t: Array) -> bool: return BotBrain.TRAIT_HELP.has(int(t[0]))), "...and every toggle says what it does")
 	p(1).bot_traits = BotBrain.CAUTIOUS | BotBrain.DAREDEVIL | BotBrain.HELPER
 	p(1).bot_skill = 4

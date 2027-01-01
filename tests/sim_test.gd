@@ -4030,6 +4030,16 @@ func _level3d_tests() -> void:
 	check(world.medals[1] and world.seed_found() == 1 and world.rescued == 1,
 		"a crown, a seed and a sprout found in 3D are the level's")
 	await ticks(60)
+	var flag: Dictionary = (sec.things.things as Array).filter(func(t: Dictionary) -> bool: return str(t.type).begins_with("goal"))[0]
+	var was_at: Vector3 = sec.players[1].global_position
+	sec._devices[1] = BotBrain.DEVICE
+	sec.players[1].global_position = (flag.at as Vector3) + Vector3(0, MapPlayer.FEET + 0.05, 0)
+	sec.players[1].velocity = Vector3.ZERO
+	await ticks(3)
+	check(not flag.on and not p(1).finished and world.state == World.State.PLAYING, "a bot that lands on the goal leaves it to the people")
+	sec._devices[1] = 101
+	sec.players[1].global_position = was_at
+	await ticks(1)
 	sec.reach_goal(sec.players[0])
 	await ticks(3)
 	check(world.section == sec and p(0).finished and p(1).finished and world.state == World.State.RESULTS, "its goal flag clears the level")

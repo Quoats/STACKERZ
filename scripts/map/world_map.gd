@@ -838,6 +838,7 @@ func drop_out(slot: int) -> void:
 	for p in players:
 		p.slot = remap[p.slot]
 		p.bot_owners = Session.remap_owners(p.bot_owners, remap)
+		p.bot_traits = BotBrain.moved_follow(p.bot_traits, remap)
 		p.tag.text = Session.tag_of(p.slot)
 	for d: Dictionary in [_devices, _provided_prev, _wire]:
 		var moved := {}
@@ -2468,6 +2469,7 @@ func _player_contacts(dt := 1.0 / 60.0) -> void:
 			var d := flat.length()
 			if rides and d < HEAD_LAND and was >= head - 0.05 and feet <= head + 0.3:
 				MapStacking.attach(a, MapStacking.top_of(b), MapStacking.SNAP_TIME)
+				a.landed_head = tick
 				Sfx.play(&"ride", a.global_position)
 				pull = null
 				break

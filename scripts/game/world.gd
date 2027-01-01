@@ -606,6 +606,7 @@ func drop_out(slot: int) -> void:
 	for q in players:
 		q.slot = remap[q.slot]
 		q.bot_owners = Session.remap_owners(q.bot_owners, remap)
+		q.bot_traits = BotBrain.moved_follow(q.bot_traits, remap)
 	_pause_by = int(remap.get(_pause_by, _pause_by))
 	followers.renumber(slot, remap)  # (their sprouts leave with them)
 	for d: Dictionary in [_devices, _provided_prev, _out_seen, _wire]:
@@ -1951,7 +1952,7 @@ var _lists_n := -1
 func bot_list(kind: String) -> Array:
 	if _lists_n != entities.size():
 		_lists_n = entities.size()
-		_lists = {"enemy": [], "hazard": [], "coin": [], "boss": [], "spring": [], "switch": [], "dodgeball": [], "goal": []}
+		_lists = {"enemy": [], "hazard": [], "coin": [], "boss": [], "spring": [], "switch": [], "dodgeball": [], "goal": [], "mover": [], "falling": []}
 		for e in entities:
 			if e is Enemy:
 				_lists.enemy.append(e)
@@ -1963,6 +1964,8 @@ func bot_list(kind: String) -> Array:
 				"plate", "lever": _lists.switch.append(e)
 				"dodgeball": _lists.dodgeball.append(e)
 				"goal_interact": _lists.goal.append(e)
+				"mover": _lists.mover.append(e)
+				"falling": _lists.falling.append(e)
 			if e.type.begins_with("boss_"):
 				_lists.boss.append(e)
 	return _lists[kind]

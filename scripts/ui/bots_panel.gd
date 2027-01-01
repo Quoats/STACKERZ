@@ -275,6 +275,28 @@ func _bot_rows(slot: int, s: Dictionary, humans: Array[Dictionary], me: int) -> 
 		managed.add_child(own)
 	right.add_child(managed)
 
+	var with := HBoxContainer.new()  # (who it goes along with)
+	with.add_theme_constant_override("separation", 14)
+	var with_head := UiKit.text(24, UiKit.SUB_COLOR)
+	with_head.text = "Follows"
+	with.add_child(with_head)
+	var who := OptionButton.new()
+	who.name = "follow%d" % slot
+	who.focus_mode = Control.FOCUS_NONE
+	who.add_theme_font_size_override("font_size", 22)
+	var kinds: Array[int] = [BotMind.AUTO, BotMind.NEAREST, BotMind.NOBODY]
+	for t: String in ["Its managers", "Whoever's nearest", "Nobody: on its own"]:
+		who.add_item(t)
+	for h: Dictionary in humans:
+		who.add_item(str(h.tag))
+		kinds.append(BotMind.PICK + int(h.slot))
+	who.selected = maxi(kinds.find(BotBrain.follow_of(int(traits.call()))), 0)
+	who.disabled = not mine
+	who.item_selected.connect(func(k: int) -> void:
+		host.bot_set(slot, owners.call(), int(s.get("bot_skill", 5)), BotBrain.with_follow(int(traits.call()), kinds[k]), warp.call()))
+	with.add_child(who)
+	right.add_child(with)
+
 	var dress := HBoxContainer.new()
 	dress.add_theme_constant_override("separation", 10)
 	var parts: Array[Button] = []

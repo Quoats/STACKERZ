@@ -1761,7 +1761,8 @@ Settings).
   per bot; a dodge's blocked / edge checks once per way). An enemy's route check only runs for one that would
   win, routes are remembered per nav (`BotNav`), and a band's signature is only hashed again once a cell changed
   (`Level.rev`). `tests/bot_equiv.tscn` proves it changes nothing: 23 bots of every trait and skill on six
-  levels, every input every tick into a digest - the same before and after (`-- --prof` times each lookup).
+  levels, every input every tick into a digest - the same before and after (`-- --prof` times each lookup). (v149's
+  new ways of getting about change the digests, on purpose.)
 - **Islands made ahead**: `tools/bake_islands.gd` (run by every export, into `assets/gen/islands`, not in git) makes
   each island's ground, collision and shores, and the flowers', mushrooms' and level doorways' shapes; `IslandBake`
   reads them in an exported build. Each island's file has the key of what it was made from, so one that's changed
@@ -2144,9 +2145,10 @@ more than sprites on an RX 9060 XT.
 Add AI players from the lobby menu's **Bots** page (online too: they're the host's players and come
 along when it hosts; joining someone else's game leaves this machine's bots behind). They count as ready, and play through the same `InputFrame`s as a
 controller (`scripts/game/bot_brain.gd`), so they get stacked on, carried and thrown
-like anyone. By default a bot trails the first human, jumps walls, gaps and hazards,
-spins enemies, pops you out of a bubble, warps over if stuck or left behind, and on
-the map walks along. It's a real teammate:
+like anyone. By default a bot goes with whoever manages it (the people share out the public
+ones), finds its own way over walls, gaps and hazards, stands at a spot of its own by you,
+spins enemies, pops you out of a bubble, warps over if there's no way or it's left behind, and
+does the same on the map. It's a real teammate:
 
 - **Lifts:** push against something you can't clear, or hold Grab (hands up), and the
   nearest bot picks you up and throws you: high over a wall, long over a gap, working
@@ -2194,11 +2196,14 @@ coming. Traits are what it cares about, in any mix (`BotBrain.TRAITS`):
 - On the Bots page the note at the bottom says what the toggle you're on does.
 - **Dancer:** with nothing to do it stands and dances (players start dancing after 7 s of
   standing still, everyone on the same beat; a Dancer bot after 1.5 s). Settings > Idle dances.
+- **Free roaming:** wanders about near you and looks around, instead of standing by you.
 - **Cautious:** always watching for trouble: it dodges what's coming at any skill.
 - **Daredevil:** rolls and boosts its way about even at low skill (from 3).
 - **Warps to you:** warps over when it's left behind (the slider: 5 to 40 tiles, 17 by
   default) or stuck for 3 s. Off, it stays where it is, stuck or not. A Speedrunner is
   never pulled back for being ahead of you, only for being stuck.
+
+**Follows** says who it goes with: its managers, one player, whoever's nearest, or nobody (it goes its own way).
 
 New bots are Helpers, Protectors and Clowns that warp to you. Signals work whatever the traits.
 
@@ -3104,6 +3109,39 @@ Mostly for phones, in the browser.
 - **Far fewer freezes on the islands.** The game used to stop for a moment each time something new came into view: a level's door, a lamp, an enemy. It now gets those ready while the film plays. Coming back from a level to see what you've unlocked, and a boss's entrance, are much smoother too.
 - **Less work for a phone's graphics.** Water, lamps, portals, the touch buttons and the colour settings are all drawn in lighter ways, with nothing made blurrier. Phones that can't keep up run at a steady 30 frames a second instead of a jumpy rate.
 - **Less to get ready in any browser.** The game skips building hundreds of effects it never uses.
+
+## v149 notes
+
+The first of three bot updates: finding their way, keeping you company, and who they go with.
+
+- **Bots know the way** (`BotNav` and `BotRun` in a level, `MapNav` and `BotWalk` on an island and in 3D levels). A bot
+  tries each jump out in its head first, with the player's own sums (`BotRun.fly`): the smallest one that gets it onto
+  the next ledge and clear of the spikes, the saws and people's heads; single or double, up the side of a wall, off an
+  enemy's back, across a wide gap with a run-up, or onto a moving platform where it'll be by then. The sums know what
+  it's riding, its power-ups, and that the third quick jump in a row is the high one with no other after it
+  (`BotRun.body`). In the air it looks again every few ticks and mends it: steer, its other jump, a kick off the wall.
+  In 3D the ways between every two cells
+  (walk, drop, hop, double jump, ride) are worked out a few cells a tick from the players outwards, and it picks up ways
+  it sees people take. Warping to you is for when there's really no way.
+- **A place of its own by you** (`_pick_spot`): a free bit of ground round you, clear of everyone else's, never in a goal,
+  on a platform that falls or by something that hurts. It stays there till you've gone a few steps, notices a moment later
+  (a 9 hardly, a 1 most of a second), eases its stick in and out, and looks about while it stands. Bots share out the
+  people there are, walk round each other and wait their turn at a jump.
+- **Who it goes with** is yours to say (**Follows** on the Bots page; `Player.bot_follow`, kept in `bot_traits` from bit
+  16): whoever manages it, one player you pick, whoever's nearest, or nobody. Also a **Free roaming** toggle: it pokes
+  about near you instead of standing by you.
+- **It's the people who finish a 3D level**: a bot that lands on the goal doesn't end it for you (`BotBrain.leaves_goal`).
+- Calm bots think every other tick: five of them take 0.9 ms a tick in a level and 0.9 in 3D.
+- `tests/bot_follow.tscn` measures it: someone runs a level or an island start to finish, stopping now and then, with five
+  bots (skill 5) along. v148 to v149, on 18 levels from the side, 6 in 3D and 6 islands:
+
+  | | from the side | 3D levels | islands |
+  |---|---|---|---|
+  | near you while you stand | 84% to 93% | 34% to 97% | 10% to 92% |
+  | far behind | 4.0% to 3.6% | 28% to 7% | 57% to 4% |
+  | bunched up while you stand | 25% to 6% | 5% to 1% | 1% to 3% |
+  | with you at the end, never having warped | 53% to 59% | 27% to 47% | 7% to 70% |
+  | knocked out (a bot, a minute) | 2.6 to 0.9 | 1.8 to 0.4 | 0 to 0.1 |
 
 ## v148 notes
 

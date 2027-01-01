@@ -626,7 +626,9 @@ func _on_peer_disconnected(id: int) -> void:
 	_asks.erase(id)
 	if away.erase(id):
 		_away_state.rpc(away.keys())
-	lobby.assign(lobby.filter(func(e: Dictionary) -> bool: return e.peer != id))
+	for i in range(lobby.size() - 1, -1, -1):
+		if int(lobby[i].peer) == id:
+			_take_out(i)
 	if lockstep != null:
 		var slots: Array[int] = []
 		for slot in _slot_peer:
@@ -767,9 +769,9 @@ func _apply(peer: int, device: int, action: int, arg: int) -> void:
 				if s.ready:
 					s.ready = false
 				else:
-					lobby.remove_at(i)
+					_take_out(i)
 			LEAVE:  # (the menu's Drop out: gone, ready or not)
-				lobby.remove_at(i)
+				_take_out(i)
 			COLOR:
 				if s.ready:
 					return
@@ -958,10 +960,25 @@ func remove_bot() -> bool:
 		return lobby.any(func(e: Dictionary) -> bool: return BotBrain.is_bot(int(e.device)))
 	for i in range(lobby.size() - 1, -1, -1):
 		if BotBrain.is_bot(int(lobby[i].device)):
-			lobby.remove_at(i)
+			_take_out(i)
 			_sync_lobby()
 			return true
 	return false
+
+
+## Entry `i` leaves the lobby's list: everyone after it moves up a slot, and what the bots know by slot
+## (who manages them, who they follow) moves with them.
+func _take_out(i: int) -> void:
+	lobby.remove_at(i)
+	var remap := {}
+	for k in lobby.size() + 1:
+		if k != i:
+			remap[k] = k if k < i else k - 1
+	for e: Dictionary in lobby:
+		if e.has("bot_owners"):
+			e.bot_owners = Session.remap_owners(int(e.bot_owners), remap)
+		if e.has("bot_traits"):
+			e.bot_traits = BotBrain.moved_follow(int(e.bot_traits), remap)
 
 
 ## Joining someone else's game: this machine's bots stay behind (the host's are everyone's).
@@ -1391,7 +1408,7 @@ func roster_joined(entry: Dictionary) -> void:
 func roster_left(peer: int, device: int) -> void:
 	var i := slot_of(peer, device)
 	if i >= 0:
-		lobby.remove_at(i)
+		_take_out(i)
 
 
 ## One local device's name (NameEditor; "" for "P1"). The host applies it; a guest forwards it.

@@ -2918,6 +2918,8 @@ func drop_from_roster(slot: int) -> Dictionary:
 	for e in keep:
 		if e.has("bot_owners"):
 			e.bot_owners = remap_owners(int(e.bot_owners), remap)
+		if e.has("bot_traits"):
+			e.bot_traits = BotBrain.moved_follow(int(e.bot_traits), remap)
 	roster = keep
 	for dict: Dictionary in [parade, next_powers, lives, map_powers, night.get("points", {})]:
 		var moved := {}

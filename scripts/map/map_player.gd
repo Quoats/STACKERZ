@@ -133,6 +133,7 @@ const LADDER_SPEED := 2.6     # units a second, up or down
 var climb_dur := 0.0
 var grab_cd := 0.0
 var pickup_cd := 0.0
+var landed_head := -1  # riding on someone it came down on (not picked up): since this tick (a bot hops off again)
 var grab_t := 0.0
 var held_item := -1        # the loose prop held overhead (MapCarry.items index), -1 none
 var held_weight := 0.0     # ...how heavy it is (heavier: slower to carry)
@@ -172,6 +173,9 @@ var bot_owners := 0          # (as Player) a bot: who manages and signals it (0:
 var bot_skill := 5
 var bot_traits := BotBrain.DEFAULT_TRAITS
 var bot_warp := BotBrain.WARP_DEFAULT
+var bot_follow: int:
+	get: return BotBrain.follow_of(bot_traits)          # a bot: who it goes with (BotMind.AUTO, NEAREST, NOBODY, or PICK + a slot)
+var bot_mind: RefCounted = null  # a bot: what it has in mind (BotMind; only on the machine that thinks for it)
 var bot_order := ""
 var bot_order_t := 0.0
 var bot_from := -1

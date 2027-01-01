@@ -37,6 +37,9 @@ var map: MapData
 var world: Node
 var things: Array[Dictionary] = []
 var spike_traps: Array[Dictionary] = []  # (the spike traps among them: what a bot hops over, BotBrain)
+var movers: Array[Dictionary] = []       # (...the moving platforms, the crumbling ones, the saws and fire bars: BotWalk)
+var falls: Array[Dictionary] = []
+var burns: Array[Dictionary] = []
 var channels := {}           # channel -> on, this tick
 var _parent: Node3D
 
@@ -150,8 +153,11 @@ func add(type: String, top: Vector3, node: Node3D, entity: Dictionary, key := ""
 	if type == "lever":
 		th.on = bool(entity.get("start_on", false))
 	things.append(th)
-	if type == "spike_trap":
-		spike_traps.append(th)
+	match type:
+		"spike_trap": spike_traps.append(th)
+		"mover": movers.append(th)
+		"falling": falls.append(th)
+		"saw", "firebar": burns.append(th)
 	return th
 
 
@@ -606,6 +612,8 @@ func _tick_thing(th: Dictionary, dt: float) -> void:
 				var there := _at(p, th, TOUCH * 1.3)
 				if there and (th.type == "goal" or p.input.just(InputFrame.GRAB)) and not th.on:
 					var game: MapGame = world.get("game")
+					if game == null and BotBrain.leaves_goal(p, world):
+						continue  # (it's the people who finish a level: a bot that lands on the goal doesn't end it for them)
 					th.on = game == null or game.mode != "race"  # (a race's finish line takes everyone)
 					world.reach_goal(p.who())
 		"warp":
