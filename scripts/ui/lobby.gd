@@ -1224,7 +1224,7 @@ func bot_list() -> Array:
 
 
 func bot_me() -> int:
-	return Net.slot_of(Net.my_peer(), _nav_device if _nav_device != NO_NAV else _menu_device())
+	return Net.slot_of(Net.my_peer(), bot_device())
 
 
 func bot_set(slot: int, bot_owners: int, skill: int, traits: int, warp: int) -> void:
@@ -1235,18 +1235,20 @@ func bot_team(slot: int, team: int) -> void:
 	Net.set_bot_team(slot, team)
 
 
-func bot_hat(slot: int) -> void:
-	Net.lobby_input(int(Net.lobby[slot].device), Net.HAT, Session.next_hat(slot, int(Net.lobby[slot].get("hat", -1)), 1))
-	Sfx.play(&"ui_move")
-	_reopen_bots()
+func bot_device() -> int:
+	return _nav_device if _nav_device != NO_NAV else _menu_device()
 
 
 func bot_look(slot: int) -> void:
-	_open_look_editor(slot, int(Net.lobby[slot].device), _nav_device)
+	_open_look_editor(slot, int(Net.lobby[slot].device), bot_device())
+
+
+func bot_things(slot: int) -> void:
+	_open_lobby_inventory(slot, bot_device())
 
 
 func bot_name(slot: int) -> void:
-	_edit_bot_name(slot, _nav_device)
+	_edit_bot_name(slot, bot_device())
 
 
 func bot_add() -> void:
@@ -1254,8 +1256,8 @@ func bot_add() -> void:
 	_reopen_bots()
 
 
-func bot_remove() -> void:
-	Sfx.play(&"ui_back" if Net.remove_bot() else &"ui_move")
+func bot_remove(slot := -1) -> void:
+	Sfx.play(&"ui_back" if Net.remove_bot(slot) else &"ui_move")
 	_reopen_bots()
 
 
@@ -1494,24 +1496,32 @@ func _lobby_roster() -> Array:
 	return roster
 
 
-## The full inventory (the button on their card, and the inventory key: in the lobby it's always the full one).
-func _open_lobby_inventory(i: int) -> void:
+## The full inventory (the button on their card, and the inventory key: in the lobby it's always the full one). `by`: a bot's,
+## from the Bots page, steered with this (the page waits behind it).
+func _open_lobby_inventory(i: int, by := NO_NAV) -> void:
 	if _inv_menu != null or _look_editor != null or _name_editor != null or Net.lobby[i].ready:
 		return
-	_end_pad_menu()
+	var page := get_node_or_null("BotsPanel") as Control if by != NO_NAV else null
+	if page != null:
+		page.visible = false
+	else:
+		_end_pad_menu()
+	_inv_device = int(Net.lobby[i].device)
+	if BotBrain.is_bot(_inv_device):  # (a bot's things: whoever manages it goes through them)
+		_inv_device = by if by != NO_NAV else _bot_driver(i)
+		if _inv_device == NO_NAV:
+			return
 	var roster := _lobby_roster()
 	_inv_host = InvHost.new()
 	_inv_host.lobby = self
 	for e: Dictionary in roster:
 		_inv_host.players.append({slot = int(e.slot)})
 		_inv_host._devices[int(e.slot)] = int(e.device)
-	_inv_device = int(Net.lobby[i].device)
-	if BotBrain.is_bot(_inv_device):  # (a bot's things: whoever manages it goes through them)
-		_inv_device = _bot_driver(i)
+	var who := Net.slot_of(Net.my_peer(), _inv_device)
+	if who < 0:  # (worked by someone who hasn't joined: the mouse)
+		who = i
 		_inv_host._devices[i] = _inv_device
-		if _inv_device == NO_NAV:
-			return
-	_inv_menu = MapMenus.Inventory.new(_inv_host, i)
+	_inv_menu = MapMenus.Inventory.new(_inv_host, i, who)
 	_inv_view = _inv_menu.make_view()
 	Sfx.play(&"ui_confirm")
 	if _inv_view != null:
@@ -1525,7 +1535,8 @@ func _open_lobby_inventory(i: int) -> void:
 
 func _close_lobby_inventory() -> void:
 	if _inv_menu != null:
-		Net.economy_edit(_inv_menu.slot)  # (a guest: what it changed goes to the host's save)
+		for s: int in (_inv_menu as MapMenus.Inventory).been:
+			Net.economy_edit(s)  # (a guest: what it changed goes to the host's save)
 	var layer := get_node_or_null("InventoryLayer")
 	if layer != null:
 		layer.queue_free()
@@ -1533,6 +1544,10 @@ func _close_lobby_inventory() -> void:
 	_inv_menu = null
 	_inv_host = null
 	_refresh()
+	var page := get_node_or_null("BotsPanel") as Control
+	if page != null:  # (back to the Bots page it was opened from)
+		page.visible = true
+		_reopen_bots()
 
 
 ## Something worn changed in the inventory: its look and hat go back to the lobby entry (the

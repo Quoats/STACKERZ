@@ -59,7 +59,7 @@ var bot_reader := Callable()
 ## Roster changes mid-round (someone drops in or out, a bot joins or changes): the host picks the tick
 ## and tells everyone, and every machine makes the change at the start of that tick (events_at).
 const EVENT_MARGIN := 8          # ticks past the last frame the host has made: everyone hears in time
-const EVENT_OPS := ["join", "leave", "bot_add", "bot_dup", "bot_remove", "bot_set", "bot_team", "bot_hat", "bot_name", "travel"]
+const EVENT_OPS := ["join", "leave", "bot_add", "bot_dup", "bot_remove", "bot_set", "bot_team", "bot_name", "bot_things", "travel"]
 var _events: Dictionary = {}     # tick -> [event]
 ## > 0: every round uses this input delay in ticks, not one picked from the ping (tests, --delay=N).
 var delay_override := 0
@@ -953,22 +953,25 @@ func duplicate_bot(i: int) -> int:
 	return lobby.size() - 1
 
 
-## The newest bot leaves. True if there was one.
-func remove_bot() -> bool:
+## Bot `i` leaves (-1: the newest one). True if there was one to go.
+func remove_bot(i := -1) -> bool:
+	if i < 0:
+		i = Session.seats_of(lobby).rfind(true)
+	if i < 0 or i >= lobby.size() or not BotBrain.is_bot(int(lobby[i].device)):
+		return false
 	if mode == Mode.JOINED:
-		_bot_request.rpc_id(1, "remove", -1, [])
-		return lobby.any(func(e: Dictionary) -> bool: return BotBrain.is_bot(int(e.device)))
-	for i in range(lobby.size() - 1, -1, -1):
-		if BotBrain.is_bot(int(lobby[i].device)):
-			_take_out(i)
-			_sync_lobby()
-			return true
-	return false
+		_bot_request.rpc_id(1, "remove", i, [])
+		return true
+	_take_out(i)
+	_sync_lobby()
+	return true
 
 
 ## Entry `i` leaves the lobby's list: everyone after it moves up a slot, and what the bots know by slot
 ## (who manages them, who they follow) moves with them.
 func _take_out(i: int) -> void:
+	if not in_round:  # (mid-round the roster does it, on every machine on the same tick: Session.drop_from_roster)
+		Session.move_things(i, Session.seats_of(lobby))
 	lobby.remove_at(i)
 	var remap := {}
 	for k in lobby.size() + 1:
@@ -994,7 +997,7 @@ func _bot_request(op: String, i: int, args: Array) -> void:
 		return
 	match op:
 		"add": add_bot()
-		"remove": remove_bot()
+		"remove": remove_bot(i)
 		"dup": duplicate_bot(i)
 		"set":
 			if args.size() == 4:
@@ -1281,8 +1284,8 @@ var _pending_bots: Array[int] = []  # host: bot devices handed out, not in the r
 
 func _host_event(from: int, ev: Dictionary) -> void:
 	var op := str(ev.op)
-	if op == "leave":
-		ev.peer = from  # (a machine only takes its own players out, never someone else's)
+	if op == "leave" or op == "bot_things":
+		ev.peer = from  # (a machine only takes its own players out, never someone else's; and opens a bot's things for its own)
 	if op == "join" or op == "bot_add" or op == "bot_dup":
 		if Session.roster.size() + _pending_joins >= Session.MAX_PLAYERS:
 			return

@@ -122,7 +122,7 @@ func _look(typed: String) -> void:
 	found.clear()
 	if _typed == "":  # (nothing typed yet: their favourites)
 		for it in _all:
-			if str(it.key) != "" and Favourites.has(view.menu.slot, it.key):
+			if str(it.key) != "" and Favourites.has(view.menu.driver, it.key):
 				found.append(it)
 	else:
 		for it in _all:

@@ -19,11 +19,14 @@ func is_open() -> bool:
 	return page != null
 
 
-func open(slot: int) -> void:
+## `on_bot`: the page of the bot with this device, straight away.
+func open(slot: int, on_bot := -1) -> void:
 	if page != null:
 		return
 	device = int(host._devices.get(slot, 0))
 	page = BotsPage.new(host, slot)
+	if on_bot >= 0:
+		page.panel.show_bot(RosterEvents.slot_of(1, on_bot))
 	_layer = CanvasLayer.new()
 	_layer.layer = host.hud.layer + 1
 	_layer.process_mode = Node.PROCESS_MODE_ALWAYS

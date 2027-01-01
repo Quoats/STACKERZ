@@ -8,6 +8,7 @@ class_name OwnMenus extends RefCounted
 
 var host: Node
 var menus: Dictionary = {}  # slot -> {menu: MapMenu, view: Control or null (another machine's player's)}
+var after: Dictionary = {}  # slot -> what to do once they've closed theirs (this machine's own business: where it was opened from)
 
 
 func _init(p_host: Node) -> void:
@@ -49,6 +50,10 @@ func step() -> void:
 		MapMenus.quiet = false
 		if done:
 			close(slot)
+			var then: Variant = after.get(slot)
+			after.erase(slot)
+			if then is Callable:
+				(then as Callable).call_deferred()
 		else:
 			_draw(slot)
 		for s in _held(slot):
@@ -110,23 +115,24 @@ func area_of(slot: int, busy: Array = menus.keys()) -> Rect2:
 		rect = tile(rect, n, col)
 	if host.has_method(&"minimap_rect"):
 		var mm: Rect2 = host.minimap_rect()
-		if here.size() <= 1 and mm.size.x > 1.0 and mm.end.x > rect.get_center().x and mm.position.x > rect.get_center().x:
+		if mm.size.x <= 1.0 or not rect.intersects(mm):
+			return rect
+		if here.size() <= 1 and mm.position.x > rect.get_center().x:
 			# (the minimap in the corner: as much room left free on the other side, so the menu's in the middle of the
 			# screen - unless it'd be a lot smaller for it)
 			var in_ := rect.end.x - mm.position.x
 			var mid := Rect2(rect.position.x + in_, rect.position.y, rect.size.x - in_ * 2.0, rect.size.y)
 			if minf(mid.size.x / 1240.0, rect.size.y / 880.0) > minf((rect.size.x - in_) / 1240.0, rect.size.y / 880.0) * 0.86:
 				return mid
-		if mm.size.x > 1.0 and rect.intersects(mm):
-			var best := Rect2()
-			for r: Rect2 in [Rect2(rect.position, Vector2(mm.position.x - rect.position.x, rect.size.y)),
-					Rect2(Vector2(mm.end.x, rect.position.y), Vector2(rect.end.x - mm.end.x, rect.size.y)),
-					Rect2(rect.position, Vector2(rect.size.x, mm.position.y - rect.position.y)),
-					Rect2(Vector2(rect.position.x, mm.end.y), Vector2(rect.size.x, rect.end.y - mm.end.y))]:
-				if minf(r.size.x, r.size.y) > 0.0 and minf(r.size.x / 1240.0, r.size.y / 880.0) > minf(best.size.x / 1240.0, best.size.y / 880.0):
-					best = r
-			if best.size.x > 1.0:
-				rect = best
+		var best := Rect2()
+		for r: Rect2 in [Rect2(rect.position, Vector2(mm.position.x - rect.position.x, rect.size.y)),
+				Rect2(Vector2(mm.end.x, rect.position.y), Vector2(rect.end.x - mm.end.x, rect.size.y)),
+				Rect2(rect.position, Vector2(rect.size.x, mm.position.y - rect.position.y)),
+				Rect2(Vector2(rect.position.x, mm.end.y), Vector2(rect.size.x, rect.end.y - mm.end.y))]:
+			if minf(r.size.x, r.size.y) > 0.0 and minf(r.size.x / 1240.0, r.size.y / 880.0) > minf(best.size.x / 1240.0, best.size.y / 880.0):
+				best = r
+		if best.size.x > 1.0:
+			rect = best
 	return rect
 
 
@@ -158,6 +164,7 @@ func close(slot: int) -> void:
 
 
 func close_all() -> void:
+	after.clear()
 	for slot: int in menus.keys():
 		close(slot)
 

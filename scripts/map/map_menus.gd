@@ -163,6 +163,9 @@ class Bots extends MapMenu:
 ##   Power-ups  NSMBW-style: pick a stored one, then who starts the next level
 ##              with it. The cursor starts on you, set apart from everyone else,
 ##              so sharing is always a deliberate move (alone, it's yours at once).
+##              Down from them is everyone playing: a bot you manage, picked, and
+##              it's that bot's things you're going through (visit), on every tab.
+##              It can wear whatever you could. Back: your own again.
 ##   Looks      the colours (one a friend wears is theirs), your own look from
 ##              the look editor, and offline the looks saved on this machine.
 ##   Hats       every hat: wear one you have; the rest say how to get them.
@@ -186,21 +189,67 @@ class Inventory extends MapMenu:
 	var bar := false   # the cursor's up on the search bar
 	var find_asked := 0  # goes up each time they ask for the search: their own machine's view opens it (InventorySearch)
 	var drop_ask := 0  # Power-ups tab: Spin once asks "drop out?", again within a few seconds leaves (map ticks)
+	var driver := 0    # whose controls work it: yours, also in a bot's things (`slot`: whose things they are)
+	var home := 0      # whose it was opened on (Back goes there, then closes)
+	var been: Array[int] = []  # everyone whose things were looked through
+	var people := false  # Power-ups tab: the cursor's down among the players...
+	var person := 0      # ...on this one (recipients())
 
-	func _init(p_map, p_slot: int) -> void:
+	func _init(p_map, p_slot: int, p_driver := -1, p_tab := Tab.POWERS) -> void:
 		super(p_map, p_slot)
-		var mine := int(_entry().get("color", 0))
-		if mine >= Session.COLORS.size():
-			_own = Session.look(mine).duplicate()
+		driver = p_driver if p_driver >= 0 else p_slot
+		home = p_slot
+		tab = p_tab
 		if not Net.is_online():
 			_saved = LookEditor.saved()
+		_learn()
+		sel = _start(tab)
+
+	## What to remember about whoever's things these are.
+	func _learn() -> void:
+		if not been.has(slot):
+			been.append(slot)
+		var mine := int(_entry().get("color", 0))
+		_own = Session.look(mine).duplicate() if mine >= Session.COLORS.size() else {}
+		person = 0
+		var r := recipients()
+		for i in range(r.size() - 1, 0, -1):  # (the cursor starts on the first of your bots)
+			if may_change(r[i]):
+				person = i
+
+	func owner_slot() -> int:
+		return driver
+
+	## Going through a bot's things, not your own.
+	func visiting() -> bool:
+		return slot != driver
+
+	## Are player `s`'s things yours to go through? Your own, and the bots you manage.
+	func may_change(s: int) -> bool:
+		if s == driver:
+			return true
+		for e in Session.roster:
+			if int(e.slot) == s:
+				return BotBrain.is_bot(int(e.device)) and BotBrain.answers_to(int(e.get("bot_owners", 0)), driver)
+		return false
+
+	## Over to player `s`'s things.
+	func visit(s: int, on := Tab.LOOKS) -> void:
+		slot = s
+		tab = on
+		stage = Stage.PICK
+		people = false
+		bar = false
+		_sels.clear()
+		_learn()
+		sel = _start(tab)
 
 	func title() -> String:
 		return "%s's inventory" % Session.tag_of(slot)
 
 	## Drop in / out, as in couch play (online too: the host says when), and never the last player.
 	func can_drop_out() -> bool:
-		return map.players.size() > 1
+		return map.players.size() > 1 and not visiting()
 
 	func can_drop_in() -> bool:
 		return map.can_drop_in()
@@ -260,7 +309,16 @@ class Inventory extends MapMenu:
 		return out
 
 	func can_wear(hat: int) -> bool:
-		return hat < 0 or Session.hats_for(slot).has(hat)
+		return hat < 0 or hats_had().has(hat)
+
+	## The hats there are to put on (a bot: whatever you have too).
+	func hats_had() -> Array[int]:
+		var out := Session.hats_for(slot)
+		if visiting():
+			for h in Session.hats_for(driver):
+				if not out.has(h):
+					out.append(h)
+		return out
 
 	## How to get a hat you don't have yet.
 	func how_to_get(hat: int) -> String:
@@ -283,7 +341,7 @@ class Inventory extends MapMenu:
 		return out
 
 	func owns_costume(c: String) -> bool:
-		return c == "" or Session.owns_costume(slot, c)
+		return c == "" or Session.owns_costume(slot, c) or (visiting() and Session.owns_costume(driver, c))
 
 	func costume_name(c: String) -> String:
 		return "No costume" if c == "" else Costumes.name_of(c)
@@ -302,7 +360,7 @@ class Inventory extends MapMenu:
 		return out
 
 	func owns_trail(t: String) -> bool:
-		return t == "" or Session.owns_trail(slot, t)
+		return t == "" or Session.owns_trail(slot, t) or (visiting() and Session.owns_trail(driver, t))
 
 	func trail_name(t: String) -> String:
 		return "No trail" if t == "" else str(MapMenus.TRAILS[t][0])
@@ -322,7 +380,7 @@ class Inventory extends MapMenu:
 		return out
 
 	func owns_pet(v: int) -> bool:
-		return Session.pets_of(slot).has(v)
+		return Session.pets_of(slot).has(v) or (visiting() and Session.pets_of(driver).has(v))
 
 	func pet_name(v: int) -> String:
 		return Followers.NAMES[v]  # (a pet you haven't met shows its name too: it just can't come along)
@@ -333,7 +391,7 @@ class Inventory extends MapMenu:
 
 	## The Favourites tab: everything starred (Favourites keys), grouped by kind.
 	func favs() -> Array[String]:
-		return Favourites.list(slot)
+		return Favourites.list(driver)  # (yours, in a bot's things too: to put on it)
 
 	## The favourite key of item `k` on tab `t` ("" for none: power-ups, "no hat", your own unsaved look).
 	func fav_key(t: int, k: int) -> String:
@@ -378,7 +436,7 @@ class Inventory extends MapMenu:
 				else ("Get it first, then it can be a favourite" if key != "" else "Pick something to favourite")), slot, false)
 			MapMenus.sfx(&"ui_back")
 			return
-		var on := Favourites.toggle(slot, key)
+		var on := Favourites.toggle(driver, key)
 		MapMenus.sfx(&"pop" if on else &"ui_back")
 		if tab == Tab.FAVS:
 			sel = clampi(sel, 0, maxi(count() - 1, 0))
@@ -473,7 +531,7 @@ class Inventory extends MapMenu:
 				for i in f.size():
 					var row := "%s: %s" % [Favourites.KIND_NAMES[Favourites.kind_of(f[i])], Favourites.name_of(f[i])]
 					out.append(("> %s <" if i == sel else "%s") % row)
-		if tab != Tab.POWERS and Favourites.has(slot, fav_key(tab, sel)):
+		if tab != Tab.POWERS and Favourites.has(driver, fav_key(tab, sel)):
 			out.append("(a favourite)")
 		return out
 
@@ -516,16 +574,30 @@ class Inventory extends MapMenu:
 			_sels[tab] = sel
 			tab = wrapi(tab + (1 if f.just(InputFrame.NEXT) else -1), 0, Tab.size()) as Tab
 			sel = int(_sels.get(tab, _start(tab)))
+			people = false
 			_axis = 0
 			_side = 0
 			MapMenus.sfx(&"ui_move")
 			return false
 		if _back(f):
 			MapMenus.sfx(&"ui_back")
-			return true
+			if slot == home:
+				return true
+			var was := slot
+			visit(home, Tab.POWERS)  # (back to where they came from)
+			people = true
+			person = maxi(recipients().find(was), 0)
+			return false
 		var n := count()
 		var dx := _horizontal(f)
 		var dy := _vertical(f)
+		if people:
+			_step_people(dx, dy, _confirm(f))
+			return false
+		if tab == Tab.POWERS and dy > 0 and dx == 0 and recipients().size() > 1:  # (down: everyone playing)
+			people = true
+			MapMenus.sfx(&"ui_move")
+			return false
 		if dy < 0 and dx == 0 and (n == 0 or sel < (1 if tab == Tab.POWERS else GRID_COLS)):  # (up off the top: the search bar)
 			bar = true
 			MapMenus.sfx(&"ui_move")
@@ -538,6 +610,39 @@ class Inventory extends MapMenu:
 		elif _confirm(f) and n > 0:
 			_use()
 		return false
+
+	## Down among the players: along them, up again, and Jump goes through that one's things, if they're yours to change.
+	func _step_people(dx: int, dy: int, picked: bool) -> void:
+		var r := recipients()
+		person = clampi(person, 0, r.size() - 1)
+		if dx != 0:
+			person = wrapi(person + dx, 0, r.size())
+			MapMenus.sfx(&"ui_move")
+		elif dy < 0:
+			people = false
+			MapMenus.sfx(&"ui_move")
+		elif picked:
+			var s := r[person]
+			if s == slot:  # (these are theirs)
+				people = false
+				MapMenus.sfx(&"ui_move")
+			elif may_change(s):
+				visit(s, Tab.POWERS if s == driver else Tab.LOOKS)
+				MapMenus.sfx(&"ui_confirm")
+			else:
+				MapMenus._toast(map, not_yours(s), slot, false)
+				MapMenus.sfx(&"ui_back")
+
+	## Why `s`'s things aren't yours to change.
+	func not_yours(s: int) -> String:
+		for e in Session.roster:
+			if int(e.slot) == s and BotBrain.is_bot(int(e.device)):
+				var who := PackedStringArray()
+				for o in Session.roster:
+					if int(e.get("bot_owners", 0)) & (1 << int(o.slot)) != 0:
+						who.append(Session.tag_of(int(o.slot)))
+				return "Only %s can change %s's things" % [" and ".join(who), Session.tag_of(s)]
+		return "%s's things are their own to change" % Session.tag_of(s)
 
 	## On the search bar: Jump opens it, down goes back to the things, LB / RB still change tab.
 	func _step_bar(f: InputFrame) -> bool:
@@ -741,7 +846,8 @@ class Inventory extends MapMenu:
 			MapMenus._toast(map, "%s will start the next level with %s!" % [Session.tag_of(slot), what], slot)
 		else:
 			MapMenus._toast(map, "%s gave %s to %s!" % [Session.tag_of(slot), what, Session.tag_of(to)], slot)
-			Goals.kind("gift", slot, to, int(map.get("tick")) if map.get("tick") != null else int(map.get("tick_count")))
+			if not visiting():  # (out of a bot's storage: no gift of yours)
+				Goals.kind("gift", slot, to, int(map.get("tick")) if map.get("tick") != null else int(map.get("tick_count")))
 		Session.save_economy()
 
 

@@ -7,7 +7,8 @@ class_name PadNav extends RefCounted
 ##                      or an option list instead
 ##   Jump ............. press it (a toggle flips, a list steps, a text box asks for
 ##                      text: on_text)
-##   Back ............. close (step() returns true)
+##   LB / RB .......... a page with tabs: the next one (root.nav_tab)
+##   Back ............. close (step() returns true), or a page back if it has one (root.nav_back)
 ## The picked control is tinted and outlined (a tint alone vanished on a button already that colour). The list of controls is read afresh every step,
 ## so ones that appear, hide or get disabled just work.
 
@@ -58,11 +59,15 @@ func _collect(c: Control, out: Array[Control]) -> void:
 			_collect(k, out)
 
 
-## A redrawn page: the control with the name the cursor was on, else the first.
+## A redrawn page: the control with the name the cursor was on, else where the page says to start, or the first.
 func _same_as_before(list: Array[Control]) -> Control:
 	for c in list:
 		if c.name == _cur_name:
 			return c
+	if root.has_method(&"nav_start"):
+		var at: Variant = root.call(&"nav_start")
+		if at is Control and list.has(at):
+			return at
 	return list[0]
 
 
@@ -93,9 +98,11 @@ func step(f: InputFrame, delta: float) -> bool:
 		elif not _change(d.x):
 			_move(list, Vector2(d.x, 0))
 	if f.just(InputFrame.BACK):
-		return true
+		return not (root.has_method(&"nav_back") and root.call(&"nav_back"))
 	if f.just(InputFrame.JUMP):
 		_press()
+	elif (f.just(InputFrame.NEXT) or f.just(InputFrame.PREV)) and root.has_method(&"nav_tab"):
+		root.call(&"nav_tab", 1 if f.just(InputFrame.NEXT) else -1)
 	return false
 
 
@@ -170,7 +177,8 @@ func _pick(c: Control) -> void:
 	_cur = c
 	_cur_name = c.name
 	_plain = c.modulate
-	c.modulate = TINT
+	if not c.has_meta(&"nav_plain"):  # (one with colours of its own: the outline says it)
+		c.modulate = TINT
 	var mark := Panel.new()  # (an outline round it: plain to see whatever colour the control is)
 	mark.name = MARK
 	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE

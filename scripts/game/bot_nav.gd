@@ -574,6 +574,69 @@ static func span_at(lv: Level, at: Vector2) -> Vector2i:
 	return Vector2i(_span_under(nav, lv, at.x, at.y + 4.0), int(nav.sig))
 
 
+## About `d` px on along the way from `at` to `goal`, somewhere firm with room to stand: where someone showing the way waits.
+## No way all the way there it knows: as far as it does know. Vector2.INF: nowhere.
+static func on_the_way(lv: Level, at: Vector2, goal: Vector2, d: float) -> Vector2:
+	const T := float(Level.TILE)
+	var nav := _nav(lv, int(at.y / T))
+	if nav.is_empty():
+		return Vector2.INF
+	var s := _span_under(nav, lv, at.x, at.y + 4.0)
+	if s < 0:
+		return Vector2.INF
+	var to := _span_under(nav, lv, goal.x, goal.y + 4.0)
+	if to < 0 or (s != to and _ways(nav, to, 1)[s] < 0):
+		to = _furthest(nav, s, int(goal.x / T))
+		if to == s:
+			return Vector2.INF
+	var ways := _ways(nav, to, 1)
+	var x := at.x
+	for k in 80:
+		var span: Array = nav.spans[s]
+		var off := goal.x
+		var g: Array = []
+		if s != to:
+			if ways[s] < 0:
+				return Vector2.INF
+			g = nav.edges[s][ways[s]]
+			off = (int(g[3]) + 0.5) * T
+		var walk := absf(off - x)
+		if s == to or (d <= walk and nav.loose[s] == 0 and int(span[2]) - int(span[1]) >= 2):
+			x = clampf(move_toward(x, off, maxf(d, 40.0)), (int(span[1]) + 0.5) * T, (int(span[2]) + 0.5) * T)
+			var y := lv.surface_y(x, int(span[0]) * T)
+			return Vector2(x, y if is_finite(y) else int(span[0]) * T)
+		x = (int(g[4]) + 0.5) * T
+		d -= walk + absf(x - off) + 30.0  # (the jump counts too)
+		s = int(g[0])
+	return Vector2.INF
+
+
+## The span that gets nearest to column `gx` of all those there's a way to from span `s`.
+static func _furthest(nav: Dictionary, s: int, gx: int) -> int:
+	var key := Vector2i(s, gx)
+	if nav.routes.has(key):
+		return nav.routes[key][0]
+	var seen := {s: true}
+	var on := PackedInt32Array([s])
+	var best := s
+	var best_d := maxi(maxi(int(nav.spans[s][1]) - gx, gx - int(nav.spans[s][2])), 0)
+	var i := 0
+	while i < on.size():
+		for g: Array in nav.edges[on[i]]:
+			var v := int(g[0])
+			if seen.has(v):
+				continue
+			seen[v] = true
+			on.append(v)
+			var d := maxi(maxi(int(nav.spans[v][1]) - gx, gx - int(nav.spans[v][2])), 0)
+			if d < best_d and nav.loose[v] == 0:
+				best_d = d
+				best = v
+		i += 1
+	nav.routes[key] = PackedInt32Array([best])
+	return best
+
+
 ## A span's ends in px, and its top: [x0, x1, y].
 static func span_box(lv: Level, span: Vector2i, at: Vector2) -> Array:
 	var nav := _nav(lv, int(at.y / Level.TILE))

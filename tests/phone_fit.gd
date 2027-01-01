@@ -172,6 +172,7 @@ func _phone_menu() -> void:
 		for i in 3:
 			await get_tree().process_frame
 	# no button's words cut off (Save slots showed "Playin")
+	Net.add_bot()
 	for pair: Array in [["_toggle_slots", "SlotsPanel"], ["_toggle_stickers", "StickersPanel"], ["_toggle_bots", "BotsPanel"]]:
 		lb.call(pair[0])
 		for i in 8:

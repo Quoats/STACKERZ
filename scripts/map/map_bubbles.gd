@@ -287,7 +287,7 @@ func _fly_dark(p: MapPlayer, dt: float) -> void:
 	elif off.length() > TETHER:
 		off = off.normalized() * maxf(TETHER, off.length() - DRIFT * dt)
 		at = Vector3(home.x + off.x, at.y, home.z + off.y)
-	at.y = lerpf(at.y, home.y + 0.12 * sin(p.bubble_t * 1.7), 1.0 - DetMath.exp(-3.0 * dt))
+	at.y = lerpf(at.y, home.y + 0.12 * DetMath.sin(p.bubble_t * 1.7), 1.0 - DetMath.exp(-3.0 * dt))
 	p.global_position = at
 	p.velocity = Vector3.ZERO
 

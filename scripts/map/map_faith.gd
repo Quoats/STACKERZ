@@ -9,7 +9,7 @@ class_name MapFaith extends Node3D
 ##   Shadows .......... dark things that whisper lies. Nothing you hit them with hurts them; the light does
 ##                      (a lantern near them, or the Sword of the Spirit's spin). They can't touch whoever
 ##                      carries the light, and they flee from it.
-##   Verse scrolls .... six on every island, each with its verse, gathered in the Book (pause: Book). Two more are
+##   Verse scrolls .... six on every island, each with its verse, kept in the achievements' Faith tab. Two more are
 ##                      hidden in every level (the "scroll" entity).
 ##   Fruit of the Spirit  nine fruits (Galatians 5:22-23), one on each island and two on the first; picked with a
 ##                      friend near, both get coins.
@@ -1622,82 +1622,3 @@ void fragment() {
 		m.set_shader_parameter(&"col", col)
 		m.set_shader_parameter(&"strength", strength)
 		material_override = m
-
-
-# ============================================================================
-# The Book (pause: Book): your light and dark, the armor, the fruit, the verses found
-# ============================================================================
-
-class Book extends MapMenu:
-	func title() -> String:
-		return "The Book"
-
-	func _rows() -> Array:
-		var out: Array = []
-		var d: Array = Session.faith_deeds(slot)
-		out.append(("%s   Light: %d    Dark: %d" if Session.experimental() else "%s   Good deeds: %d    Sins: %d")
-			% [Session.tag_of(slot), int(d[0]), int(d[1])])
-		var s := MapFaith.soul(slot)
-		var mark := clampi(roundi((s + 1.0) * 0.5 * 20.0), 0, 20)
-		if Session.experimental():  # (the scale and burdens: the experimental update's)
-			out.append("Dark [%s|%s] Light" % ["-".repeat(mark), "-".repeat(20 - mark)])
-		if not Session.experimental():
-			out.append("\"God is light, and there is no darkness in him at all.\" - 1 John 1:5")
-		elif Session.faith_burdened(slot):
-			out.append("A heavy heart: %s" % ("repented - now do something good" if Session.faith_repented(slot)
-				else "repent at a chapel, and do something good"))
-		else:
-			out.append("Walking in the light. Fear not: the light is always greater than the dark.")
-		out.append("")
-		out.append("The Armor of God  (%d / 6)" % Session.faith_count("armor", 6))
-		for a in ARMOR.size():
-			out.append(("  %s - %s" % ARMOR[a]) if Session.faith_armor(a) else "  ???")
-		out.append("")
-		var fruit: Array[String] = []
-		for f in FRUITS.size():
-			fruit.append(str(FRUITS[f][0]) if Session.faith_bit("fruit", f) else "?")
-		out.append("Fruit of the Spirit  (%d / 9):  %s" % [Session.faith_count("fruit", 9), ", ".join(fruit)])
-		out.append("")
-		var lc := 0
-		var dc := 0
-		var exp_on := Session.experimental()
-		for place: String in (Session.faith.get("realm_coins", {}) as Dictionary):
-			lc += Session.realm_coins_found(place, false)
-			dc += Session.realm_coins_found(place, true)
-		if exp_on:
-			out.append("Light coins found: %d     Dark coins found: %d     (three of each in every level)" % [lc, dc])
-			out.append("It's %s now: %s" % [Session.clock_text(), "night - the levels are in the Dark, and the shadows are out"
-				if Session.is_night() else "day - the levels are in the Light"])
-			out.append("")
-		out.append("Verse scrolls  (%d / %d)" % [Session.faith_scrolls(), Session.faith_scrolls_all()])
-		var told := {}  # (the same verse can be on two of them: once is enough here)
-		var paths := MapScreen.LAYOUT.keys().slice(0, Session.WORLDS.size())
-		for i in paths.size():
-			for k in Session.ISLE_SCROLLS:
-				if Session.faith_scroll(str(paths[i]), k):
-					told[Scripture.line(MapFaith.scroll_verse(MapFaith.isle_scroll(i, k)))] = true
-		for l in Session.LEVELS:
-			for k in Session.LEVEL_SCROLLS:
-				if Session.faith_scroll(l, k):
-					told[Scripture.line(MapFaith.level_verse(l, k + 1))] = true
-		for v: String in told:
-			out.append("  " + v)
-		out.append("")
-		out.append("Scripture quotations: Holy Bible, New Living Translation, Catholic Edition (Tyndale).")
-		return out
-
-	func lines() -> Array:
-		return _rows()
-
-	func selected() -> int:
-		return sel
-
-	func step(f: InputFrame) -> bool:
-		if _back(f) or _confirm(f):
-			MapMenus.sfx(&"ui_back")
-			return true
-		var dy := _vertical(f)
-		if dy != 0:
-			sel = clampi(sel + dy, 0, _rows().size() - 1)
-			MapMenus.sfx(&"ui_move")
-		return false

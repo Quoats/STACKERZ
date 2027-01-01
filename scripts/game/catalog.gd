@@ -142,7 +142,7 @@ const TYPES := {
 	"seed": {"script": "pickups.gd", "group": "Items", "icon": "seed_acorn",
 		"help": "A seed of the level's world, found once and kept: its island's shop takes them for pets. Every 25 found hatch a pet.", "props": {}},
 	"scroll": {"script": "pickups.gd", "group": "Items", "icon": "scroll",
-		"help": "A verse scroll: n = 1, 2... once each per level. Whoever finds it holds it up and its Bible verse is read out, and it's kept in the Book.", "props": {"n": 1}},
+		"help": "A verse scroll: n = 1, 2... once each per level. Whoever finds it holds it up and its Bible verse is read out, and it's kept in the achievements (Faith).", "props": {"n": 1}},
 	"golden_sprout": {"script": "pickups.gd", "group": "Items", "icon": "sprout_v78",
 		"help": "The world's hidden pet (world = 0-7): one per world, hide it well. It joins whoever finds it.", "props": {"world": 0}},
 	"powerup": {"script": "pickups.gd", "group": "Items", "icon": "power_speed",

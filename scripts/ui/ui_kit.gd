@@ -123,6 +123,60 @@ static func button(words: String, act := Callable(), size := 24) -> Button:
 	return b
 
 
+## A flat rounded button: a sign (MenuGlyph, "" for none) in its `tint` and words, or just the sign. Greyed while it's
+## disabled. Like button(): no keyboard focus, and thumb-sized on a phone.
+static func pill(words: String, sign: String, tint: Color, act := Callable(), size := 24) -> Button:
+	return Pill.new(words, sign, tint, act, size)
+
+
+## Gives any button (a list to pick from, say) the pill() look: flat and rounded, in `tint`, `left` px before its words.
+static func dress(b: Button, tint: Color, left := 16.0) -> void:
+	for look: Array in [["normal", 0.8, 0.55, 2], ["hover", 0.66, 0.9, 2], ["pressed", 0.55, 1.0, 3], ["hover_pressed", 0.55, 1.0, 3], ["disabled", 0.88, 0.16, 2]]:
+		var st := box(tint.darkened(look[1]), Color(tint, look[2]), look[3], 14, 7)
+		st.content_margin_left = left
+		st.content_margin_right = 16
+		b.add_theme_stylebox_override(look[0], st)
+	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(k, tint.lightened(0.55))
+	b.add_theme_color_override("font_disabled_color", Color(tint.lightened(0.3), 0.35))
+
+
+class Pill extends Button:
+	const PAD := 16.0
+	const SIGN := 30.0
+	var tint := Color.WHITE
+	var _sign: MenuGlyph
+
+	func _init(words: String, sign: String, colour: Color, act: Callable, px: int) -> void:
+		tint = colour
+		text = words
+		if words != "":
+			name = words.validate_node_name()  # (PadNav finds its place on a redrawn page by this)
+		focus_mode = FOCUS_NONE
+		var phone := Session.phone_web()
+		add_theme_font_override("font", Hud.toast_font())
+		add_theme_font_size_override("font_size", px + 4 if phone else px)
+		var only := words == "" and sign != ""
+		if sign != "":
+			_sign = MenuGlyph.new(sign, colour, SIGN)
+			_sign.name = "Sign"
+			_sign.set_anchors_preset(PRESET_CENTER if only else PRESET_CENTER_LEFT)
+			_sign.offset_left = -SIGN * 0.5 if only else PAD - 4.0
+			_sign.offset_right = _sign.offset_left + SIGN
+			_sign.offset_top = -SIGN * 0.5
+			_sign.offset_bottom = SIGN * 0.5
+			add_child(_sign)
+			alignment = HORIZONTAL_ALIGNMENT_CENTER
+		custom_minimum_size = Vector2(58.0 if only else 0.0, THUMB_H if phone else 50.0)
+		UiKit.dress(self, colour, PAD + (SIGN + 4.0 if sign != "" and not only else 0.0))
+		if act.is_valid():
+			pressed.connect(act)
+
+	func _draw() -> void:
+		if _sign != null:
+			_sign.modulate.a = 0.35 if disabled else 1.0  # (drawn again whenever that changes)
+
+
 ## A framed panel (the theme's) named `node_name`, and the column inside it: [panel, column].
 static func panel(node_name: String, gap := 10) -> Array:
 	var p := PanelContainer.new()

@@ -13,6 +13,8 @@ class_name InventoryView extends Control
 ##   Favourites everything starred on the other tabs (Run, or the star button under
 ##              the try-on figure; a right click on a box), to put on from here and in
 ##              the little inventory (Favourites). A starred box has a gold star.
+## Down among the players (Power-ups), a bot you manage has a pencil on its card: picked, and it's built again with that
+## bot's things in it.
 ## Only a view: the menu (driven by lockstep input) holds all the state, and
 ## the map calls refresh() every tick it's open.
 
@@ -77,15 +79,35 @@ var _fav_grid: GridContainer  # the Favourites tab: rebuilt when what's starred 
 var _fav_empty: Label
 var _fav_keys: Array[String] = []
 var _fav_shown := -1  # (-1: the Favourites grid hasn't been built yet)
+var _of := -1  # whose things it was built for
 
 
 func _init(p_menu) -> void:
 	menu = p_menu
-	_color = Session.color_of(menu.slot)
 	set_anchors_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
-	_build()
 	refresh()
+
+
+## Built (again) for whoever's things these are now.
+func _rebuild() -> void:
+	for c in get_children():
+		remove_child(c)
+		c.queue_free()
+	for a: Array in [_tabs, _tab_boxes, _pages, _slots, _slot_styles, _slot_icons, _figures, _fav_keys]:
+		a.clear()
+	for d: Dictionary in [_first_row, _cells, _preview_mats]:
+		d.clear()
+	_fav_shown = -1
+	_preview_trail = null
+	_pet_3d = null
+	_pet_view = null
+	search = null
+	_hint_key = ""
+	_last_sig = 0
+	_of = menu.slot
+	_color = Session.color_of(menu.slot)
+	_build()
 
 
 func _build() -> void:
@@ -105,6 +127,10 @@ func _build() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 12)
 	col.add_child(head)
+	if menu.visiting():
+		var badge := Hud.bot_badge(40, _color)
+		badge.size_flags_vertical = SIZE_SHRINK_CENTER
+		head.add_child(badge)
 	var title := UiKit.text(48, _color.lightened(0.3))
 	title.text = menu.title()
 	title.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -299,7 +325,7 @@ func _team_cap() -> String:
 func open_search() -> void:
 	if search != null or menu.stage == MapMenus.Inventory.Stage.GIVE:
 		return
-	var device := int(menu.map._devices.get(menu.slot, -1000))
+	var device := int(menu.map._devices.get(menu.driver, -1000))
 	if device == -1000 or BotBrain.is_bot(device):
 		return
 	search = InventorySearch.new(self, device)
@@ -406,13 +432,13 @@ func _build_powers() -> Control:
 	col.add_child(people)
 	var who: Array[int] = menu.recipients()
 	var px := 128 if who.size() <= 7 else 92
-	people.add_child(_group("You", who.slice(0, 1), px, _color.lightened(0.3)))
+	people.add_child(_group("This bot" if menu.visiting() else "You", who.slice(0, 1), px, _color.lightened(0.3)))
 	if who.size() > 1 or menu.can_drop_in():
 		var bar := ColorRect.new()
 		bar.color = Color(1, 1, 1, 0.18)
 		bar.custom_minimum_size = Vector2(3, 0)
 		people.add_child(bar)
-		var friends := _group("Friends", who.slice(1), px, Color(0.75, 0.85, 1.0))
+		var friends := _group("You and the others" if menu.visiting() else "Friends", who.slice(1), px, Color(0.75, 0.85, 1.0))
 		if menu.can_drop_in():  # drop in: an empty card for a new controller
 			(friends.get_child(1) as HBoxContainer).add_child(_join_card(px))
 		people.add_child(friends)
@@ -627,7 +653,7 @@ func _figure(slot: int, px: int) -> PanelContainer:
 	hat.mouse_filter = MOUSE_FILTER_IGNORE
 	tex.add_child(hat)
 	var tag := UiKit.text(24, c.lightened(0.3))
-	tag.text = Session.tag_of(slot)  # (their name, or P1)
+	tag.text = "You" if menu.visiting() and slot == menu.driver else Session.tag_of(slot)  # (their name, or P1)
 	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(tag)
 	var queued := HBoxContainer.new()  # what they start the next level with
@@ -636,6 +662,17 @@ func _figure(slot: int, px: int) -> PanelContainer:
 	queued.custom_minimum_size = Vector2(0, 26)
 	v.add_child(queued)
 	_on_tap(card, _tap_give.bind(slot))
+	if slot != menu.slot and menu.may_change(slot):  # (a bot of yours: its things are yours to sort out)
+		var over := Control.new()
+		over.mouse_filter = MOUSE_FILTER_IGNORE
+		card.add_child(over)
+		var pen := MenuGlyph.new("pencil" if slot != menu.driver else "bag", Color("#8ab8ff"), 32.0)
+		pen.set_anchors_preset(PRESET_TOP_RIGHT)
+		pen.offset_left = -30.0
+		pen.offset_right = 2.0
+		pen.offset_top = -2.0
+		pen.offset_bottom = 30.0
+		over.add_child(pen)
 	_figures.append({slot = slot, card = card, style = st, tex = tex, hat = hat, held = held, queued = queued,
 		shown = -1, cheer = 0.0, aimed = false, base = c.darkened(0.15)})
 	return card
@@ -647,12 +684,15 @@ var _last_sig := 0  # what the page showed last time (the map calls refresh() ev
 func refresh() -> void:
 	var tab: int = menu.tab
 	var slot: int = menu.slot
+	if slot != _of:
+		_rebuild()
 	if int(menu.find_asked) != _find_seen:
 		_find_seen = menu.find_asked
 		open_search()
 	var sig := [tab, menu.sel, Session.coins_of(slot), Session.hat_of(slot), Session.color_index_of(slot),
 		menu.bar, Session.team_of(slot), Session.costume_of(slot), Session.trail_of(slot), Session.owned_of(slot).hash(), Session.stored(slot).size(),
-		(Session.parade.get(slot, []) as Array).size(), _color, menu.get("stage"), menu.get("target"), Session.queued(slot).size()].hash()
+		(Session.parade.get(slot, []) as Array).size(), _color, menu.get("stage"), menu.get("target"), Session.queued(slot).size(),
+		menu.people, menu.person].hash()
 	if sig == _last_sig:
 		return  # (nothing it shows has changed: redrawing every cell every tick is what made it lag)
 	_last_sig = sig
@@ -699,7 +739,7 @@ func _refresh_stars(tab: int) -> void:
 	var cells: Array = _cells.get(tab, [])
 	for k in cells.size():
 		var c: Dictionary = cells[k]
-		var on := Favourites.has(menu.slot, menu.fav_key(tab, k))
+		var on := Favourites.has(menu.driver, menu.fav_key(tab, k))
 		var star: TextureRect = c.star
 		if on and not star.visible:
 			star.visible = true
@@ -707,7 +747,7 @@ func _refresh_stars(tab: int) -> void:
 		elif not on and star.visible:
 			star.visible = false
 	var key: String = menu.fav_key(tab, menu.sel)
-	var fav := Favourites.has(menu.slot, key)
+	var fav := Favourites.has(menu.driver, key)
 	_fav_button.visible = key != "" and menu.owns_fav(key)
 	if _fav_star.texture != Favourites.star(fav):
 		_fav_star.texture = Favourites.star(fav)
@@ -773,12 +813,12 @@ func _refresh_hats() -> void:
 	var hats: Array = menu.hats()
 	var cells: Array = _cells[MapMenus.Inventory.Tab.HATS]
 	var worn := Session.hat_of(menu.slot)
-	var wearable := Session.hats_for(menu.slot)  # (once, not once per hat)
+	var wearable: Array[int] = menu.hats_had()  # (once, not once per hat)
 	for k in cells.size():
 		var hk := int(hats[k])
 		_mark(cells[k], k == menu.sel, hk == worn, not (hk < 0 or wearable.has(hk)))
 	var h := int(hats[clampi(menu.sel, 0, hats.size() - 1)])
-	var can := h < 0 or wearable.has(h)
+	var can: bool = h < 0 or wearable.has(h)
 	_preview_name.text = "No hat" if h < 0 else Hats.name_of(h)
 	_info.text = ("Wearing it" if h == worn else "") if can else menu.how_to_get(h)
 	_refresh_hints("Wear" if can else "How to get it")
@@ -852,7 +892,7 @@ func _refresh_powers() -> void:
 	var s := Session.stored(menu.slot)
 	var giving: bool = menu.stage == MapMenus.Inventory.Stage.GIVE
 	for i in _slots.size():
-		var on: bool = i == menu.sel and i < s.size()
+		var on: bool = i == menu.sel and i < s.size() and not menu.people
 		_slot_icons[i].texture = PowerLooks.icon(str(s[i])) if i < s.size() else null
 		var st := _slot_styles[i]
 		st.bg_color = Color(_color.darkened(0.55), 0.95) if on else Color(0.1, 0.11, 0.18, 0.9)
@@ -866,10 +906,11 @@ func _refresh_powers() -> void:
 	for i in _figures.size():
 		var f: Dictionary = _figures[i]
 		f.aimed = giving and i == menu.target
+		var on: bool = f.aimed or (menu.people and i == menu.person)
 		var st: StyleBoxFlat = f.style
-		st.border_color = Color.GOLD if f.aimed else f.base
-		st.set_border_width_all(5 if f.aimed else 3)
-		(f.card as Control).modulate.a = 1.0 if giving else 0.8
+		st.border_color = Color.GOLD if on else f.base
+		st.set_border_width_all(5 if on else 3)
+		(f.card as Control).modulate.a = 1.0 if giving or menu.people else 0.8
 		(f.held as TextureRect).texture = PowerLooks.icon(menu.selected_kind()) if f.aimed else null
 		var q := Session.queued(int(f.slot))
 		if q.size() != int(f.shown):
@@ -886,10 +927,20 @@ func _refresh_powers() -> void:
 			_set_hints(["Tap who gets it, tap again:", "Give", "     ", "BACK", "Back"])
 		else:
 			_set_hints(["< >", "Who gets it", "     ", _cap("jump"), "Give", "     ", _cap("back"), "Back"])
+	elif menu.people and not TouchPad.active():
+		var r: Array[int] = menu.recipients()
+		var who: int = r[clampi(menu.person, 0, r.size() - 1)]
+		var hints := ["< >", "Pick", "     "]
+		if who != menu.slot and menu.may_change(who):
+			hints.append_array([_cap("jump"), "Your things" if who == menu.driver else "%s's things" % Session.tag_of(who), "     "])
+		hints.append_array([_cap("back"), _back_word()])
+		_set_hints(hints)
 	elif s.is_empty() and TouchPad.active():
-		_set_hints(["Tap a tab to look at it", "     ", "BACK", "Close"])
+		_set_hints([("Tap a bot to change its things" if _has_bots() else "Tap a tab to look at it"), "     ", "BACK", _back_word()])
 	elif s.is_empty():
-		var hints := [_cap("prev"), _cap("next"), "Tabs", "     ", _cap("back"), "Close"]
+		var hints := [_cap("prev"), _cap("next"), "Tabs", "     ", _cap("back"), _back_word()]
+		if _has_bots():
+			hints = ["v", "Your bots", "     "] + hints
 		if menu.can_drop_out() and _cap("spin") != "":
 			hints.append_array(["     ", _cap("spin"), "Drop out"])
 		_set_hints(hints)
@@ -897,15 +948,27 @@ func _refresh_powers() -> void:
 		_refresh_hints("Use" if menu.recipients().size() == 1 else "Choose")
 
 
+## What Back does: closes it, or goes back to whose it was opened on.
+func _back_word() -> String:
+	return "Close" if menu.slot == menu.home else ("Your things" if menu.home == menu.driver else "Back")
+
+
+## Is there a bot here whose things they may change?
+func _has_bots() -> bool:
+	return (menu.recipients() as Array[int]).any(func(s: int) -> bool: return s != menu.driver and s != menu.slot and menu.may_change(s))
+
+
 func _refresh_hints(use: String) -> void:
 	if TouchPad.active():
-		_set_hints(["Tap a box to pick it, tap again:", use, "     ", "BACK", "Close"])
+		_set_hints(["Tap a box to pick it, tap again:", use, "     ", "BACK", _back_word()])
 		return
 	var hints := ["< >", "Pick", "     "] + ([_cap("jump"), use, "     "] if use != "" else [])
 	var fav_key: String = menu.fav_key(menu.tab, menu.sel)
 	if fav_key != "" and menu.owns_fav(fav_key) and _cap("run") != "":  # (only on something that can be starred)
-		hints.append_array([_cap("run"), "Unfavourite" if Favourites.has(menu.slot, fav_key) else "Favourite", "     "])
-	hints.append_array([_cap("prev"), _cap("next"), "Tabs", "     ", _cap("back"), "Close"])
+		hints.append_array([_cap("run"), "Unfavourite" if Favourites.has(menu.driver, fav_key) else "Favourite", "     "])
+	if menu.tab == MapMenus.Inventory.Tab.POWERS and _has_bots():
+		hints.append_array(["v", "Your bots", "     "])
+	hints.append_array([_cap("prev"), _cap("next"), "Tabs", "     ", _cap("back"), _back_word()])
 	if menu.tab == MapMenus.Inventory.Tab.POWERS and menu.can_drop_out() and _cap("spin") != "":
 		hints.append_array(["     ", _cap("spin"), "Drop out"])
 	if menu.tab == MapMenus.Inventory.Tab.LOOKS and _team_cap() != "":
@@ -949,7 +1012,7 @@ func _on_right_click(c: Control, act: Callable) -> void:
 
 
 func _tap(steps: Array[Vector3]) -> void:
-	var device := int(menu.map._devices.get(menu.slot, -1000))
+	var device := int(menu.map._devices.get(menu.driver, -1000))
 	if device != -1000 and not steps.is_empty():
 		InputHub.touch_menu(device, steps)
 
@@ -960,6 +1023,8 @@ func go_to(tab: int, k: int) -> void:
 	var at := int(menu.sel)
 	if menu.bar:
 		steps.append(Vector3(0, 1, 0))
+	elif menu.people:
+		steps.append(Vector3(0, -1, 0))
 	if tab != int(menu.tab):
 		var n_tabs := MapMenus.Inventory.TAB_NAMES.size()
 		var d := wrapi(tab - int(menu.tab), 0, n_tabs)
@@ -994,8 +1059,10 @@ func _tap_item(tab: int, k: int) -> void:
 	if k >= n:
 		return
 	var steps: Array[Vector3] = []
+	if menu.people:
+		steps.append(Vector3(0, -1, 0))
 	var at: int = menu.sel
-	if k == at:
+	if k == at and not menu.people:
 		steps.append(Vector3(0, 0, InputFrame.JUMP))
 	else:
 		if tab != MapMenus.Inventory.Tab.POWERS:
@@ -1034,15 +1101,25 @@ func _tap_star_item(tab: int, k: int) -> void:
 	_tap(steps)
 
 
-## Giving a power-up: a friend's card tapped picks them; tapped again, they get it.
+## Giving a power-up: a friend's card tapped picks them; tapped again, they get it. Otherwise a bot of theirs tapped: its things.
 func _tap_give(to: int) -> void:
-	if menu.stage != MapMenus.Inventory.Stage.GIVE:
-		return
 	var r: Array[int] = menu.recipients()
 	var i := r.find(to)
 	if i < 0:
 		return
 	var steps: Array[Vector3] = []
+	if menu.stage != MapMenus.Inventory.Stage.GIVE:
+		if to == menu.slot or r.size() < 2:
+			return
+		if menu.bar:
+			steps.append(Vector3(0, 1, 0))
+		if not menu.people:
+			steps.append(Vector3(0, 1, 0))
+		for k in absi(i - int(menu.person)):
+			steps.append(Vector3(signi(i - int(menu.person)), 0, 0))
+		steps.append(Vector3(0, 0, InputFrame.JUMP))
+		_tap(steps)
+		return
 	var at := clampi(int(menu.target), 0, r.size() - 1)
 	if i == at:
 		steps.append(Vector3(0, 0, InputFrame.JUMP))
@@ -1053,7 +1130,7 @@ func _tap_give(to: int) -> void:
 
 ## The opener's own first bind for `action` as a keycap ("[Space]", "[A]").
 func _cap(action: String) -> String:
-	var device := int(menu.map._devices.get(menu.slot, -1000))
+	var device := int(menu.map._devices.get(menu.driver, -1000))
 	if device == -1000:  # not on this machine (online): the default pad names
 		return "[%s]" % {"jump": "A", "prev": "LB", "next": "RB", "run": "X", "spin": "Y", "pound": "RT", "crouch": "LT"}.get(action, "B")
 	var b := Bindings.hint_bind(device, action, true)
@@ -1071,7 +1148,7 @@ func _process(delta: float) -> void:
 	for f in _figures:
 		f.cheer = maxf(float(f.cheer) - delta, 0.0)
 		var anim := &"double_jump" if float(f.cheer) > 0.0 else (&"walk" if f.aimed else &"idle")
-		_pose(f.tex, f.hat, anim, frame, SpriteLibrary.material_for(Session.color_index_of(int(f.slot)),
+		pose(f.tex, f.hat, anim, frame, SpriteLibrary.material_for(Session.color_index_of(int(f.slot)),
 			Session.costume_of(int(f.slot))), Session.hat_of(int(f.slot)))
 	if _preview_box.visible:
 		# the try-on figure: the look or hat under the cursor, else what's worn
@@ -1098,7 +1175,7 @@ func _process(delta: float) -> void:
 					"costume":
 						mat = SpriteLibrary.material_for(Session.color_index_of(menu.slot), id)
 		var walking := _trail_under() != ""
-		_pose(_preview, _preview_hat, &"walk" if walking else &"idle", int(_anim_t * (12.0 if walking else 7.0)) % 12, mat, hat)
+		pose(_preview, _preview_hat, &"walk" if walking else &"idle", int(_anim_t * (12.0 if walking else 7.0)) % 12, mat, hat)
 	_try_on_trail()
 	_show_pet()
 	if menu.tab == MapMenus.Inventory.Tab.TRAILS:  # the icons play their bits' frames
@@ -1197,7 +1274,7 @@ func _try_on_trail() -> void:
 
 
 ## One figure (cropped to CROP) in `anim`, in a look, with a hat on its head.
-func _pose(tex: TextureRect, hat: TextureRect, anim: StringName, frame: int, mat: Material, hi: int) -> void:
+static func pose(tex: TextureRect, hat: TextureRect, anim: StringName, frame: int, mat: Material, hi: int) -> void:
 	var sf := SpriteLibrary.frames()
 	if not sf.has_animation(anim):
 		return

@@ -73,7 +73,7 @@ func show_menu(heading: String, lines: Array, p_selected := -1, notes := 0, icon
 		var note := i < notes
 		var base := note_color if note else (PICK if i == selected else Color.WHITE)
 		var r := _row(i, str(lines[i]), NOTE if note else ROW, base, note, icons.get(i, {}) if not note else {})
-		r.folds = not note and i >= lines.size() - keep.y and i != selected and (r.icon as Dictionary).is_empty()  # (the words under a list)
+		r.folds = not note and (i < keep.x or i >= lines.size() - keep.y) and i != selected and (r.icon as Dictionary).is_empty()  # (the words over and under a list)
 		all.append(r)
 	_fit(all, notes, keep)
 	_place()
@@ -291,6 +291,9 @@ func _wrap(words: String, px: int, width: float) -> Array:
 	return out
 
 
+const APART := "     "  # (between the controls on a line of them: where it's folded, if that's enough)
+
+
 ## Coloured lines, folded where they're wider than `width`.
 func _fold(lines: Array, px: int, width: float) -> Array:
 	var out: Array = []
@@ -298,6 +301,19 @@ func _fold(lines: Array, px: int, width: float) -> Array:
 		if UiText.line_width(line, font, px) <= width:
 			out.append(line)
 			continue
+		if line.size() == 1 and str(line[0][0]).contains(APART):
+			var parts := str(line[0][0]).split(APART, false)
+			if not Array(parts).any(func(s: String) -> bool: return _w(s, px) > width):
+				var row := ""
+				for s in parts:
+					var tried := s if row == "" else row + APART + s
+					if row != "" and _w(tried, px) > width:
+						out.append([[row, line[0][1]]])
+						row = s
+					else:
+						row = tried
+				out.append([[row, line[0][1]]])
+				continue
 		var now: Array = []
 		var used := 0.0
 		for piece: Array in line:

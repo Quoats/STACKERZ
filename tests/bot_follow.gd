@@ -15,6 +15,8 @@ extends Node
 ##   turns   times they swung right round and back again inside half a second (a minute)
 ##   presses button presses a second
 ##   home    how many of them got to the end on foot, without one warp on the way
+##   down    how much of the time they were knocked out (in a bubble)
+##   done    how many finished the level themselves, and how long they took (speedrunners: --traits=8)
 
 const LEVELS_2D := ["w1_1", "w2_1", "w3_1", "w3_7", "roost_1", "w5_1", "w5_3", "w6_3", "w7_1", "w7_2", "w7_3", "w8_1", "w8_2"]
 const LEVELS_3D := ["meadow_run_3d", "clover_climb_3d", "frost_run_3d", "castle_run_3d"]
@@ -25,6 +27,8 @@ const T := 64.0
 var skill := 5
 var secs := 75.0
 var traits := BotBrain.DEFAULT_TRAITS
+var alone := false              # --norescue: nobody goes back for anyone in a bubble (3D), to compare
+var only := 0                   # only the first so many of the bots have --traits; the rest are as they come (0: all of them)
 var trace := ""
 var step2 := 6
 var rows: Array = []
@@ -53,6 +57,10 @@ func _ready() -> void:
 			secs = float(a.get_slice("=", 1))
 		elif a.begins_with("--traits="):
 			traits = int(a.get_slice("=", 1))
+		elif a == "--norescue":
+			alone = true
+		elif a.begins_with("--only="):
+			only = int(a.get_slice("=", 1))
 		elif a.begins_with("--trace="):
 			trace = a.get_slice("=", 1)
 	for lv: String in levels:
@@ -71,7 +79,7 @@ func _roster() -> void:
 	Session.roster.clear()
 	Session.roster.append({slot = 0, device = 100, color = 0})
 	for i in BOTS:
-		Session.roster.append({slot = i + 1, device = BotBrain.DEVICE + i, color = i + 2, bot_skill = skill, bot_traits = traits,
+		Session.roster.append({slot = i + 1, device = BotBrain.DEVICE + i, color = i + 2, bot_skill = skill, bot_traits = traits if only == 0 or i < only else BotBrain.DEFAULT_TRAITS,
 			bot_warp = BotBrain.WARP_DEFAULT})
 
 
@@ -88,13 +96,14 @@ var m_bunch := 0
 var m_turns := 0
 var m_press := 0
 var m_fuss := 0.0
+var m_down := 0
 var was: Array = []         # per bot: {at: where it was each tick of the last second, dir, turned, held, dead, warped}
 var standing := false       # the person's stopped
 var stood := 0              # ...for this many ticks
 
 
 func _reset() -> void:
-	n_ticks = 0; stand = 0; m_near = 0; m_lost = 0; m_warps = 0; m_deaths = 0; m_stuck = 0; m_bunch = 0; m_turns = 0; m_press = 0; m_fuss = 0.0
+	n_ticks = 0; stand = 0; m_near = 0; m_lost = 0; m_warps = 0; m_deaths = 0; m_stuck = 0; m_bunch = 0; m_turns = 0; m_press = 0; m_fuss = 0.0; m_down = 0
 	stood = 0
 	was.clear()
 	for i in BOTS:
@@ -118,6 +127,7 @@ func _measure(i: int, at: Vector3, lead: Vector3, others: Array, inp: InputFrame
 	if w.at.size() > 60:
 		w.at.pop_front()
 	if dead:
+		m_down += 1
 		return
 	if d > 11.0:
 		m_lost += 1
@@ -152,9 +162,12 @@ func _measure(i: int, at: Vector3, lead: Vector3, others: Array, inp: InputFrame
 func _row(lv: String, home: int, bots_ms: float) -> void:
 	var per := maxf(float(n_ticks) * BOTS, 1.0)
 	var mins := per / 3600.0
-	rows.append("FOLLOW %-16s %4.0fs  near %3.0f%%  lost %3.0f%%  warps %5.2f  deaths %5.2f  stuck %5.1f  bunched %3.0f%%  fuss %5.1f  turns %5.1f  presses %4.1f  home %d/%d  %.2f ms" % [
+	var done := was.filter(func(b: Dictionary) -> bool: return b.has("done")).map(func(b: Dictionary) -> float: return b.done)
+	if not done.is_empty():
+		print("DONE %s: %d of %d in %.0f s" % [lv, done.size(), BOTS, done.reduce(func(a: float, b: float) -> float: return a + b) / done.size()])
+	rows.append("FOLLOW %-16s %4.0fs  near %3.0f%%  lost %3.0f%%  warps %5.2f  deaths %5.2f  stuck %5.1f  bunched %3.0f%%  fuss %5.1f  turns %5.1f  presses %4.1f  home %d/%d  down %4.1f%%  %.2f ms" % [
 		lv, n_ticks / 60.0, 100.0 * m_near / maxf(stand, 1.0), 100.0 * m_lost / per, m_warps / mins, m_deaths / mins,
-		m_stuck / 60.0 / mins, 100.0 * m_bunch / maxf(stand, 1.0), m_fuss / maxf(stand / 3600.0, 0.001), m_turns / mins, m_press / (per / 60.0), home, BOTS, bots_ms])
+		m_stuck / 60.0 / mins, 100.0 * m_bunch / maxf(stand, 1.0), m_fuss / maxf(stand / 3600.0, 0.001), m_turns / mins, m_press / (per / 60.0), home, BOTS, 100.0 * m_down / per, bots_ms])
 	print(rows[-1])
 
 
@@ -216,6 +229,8 @@ func _level2d(lv: String) -> void:
 					others.append(Vector3(q.position.x / T, q.position.y / T, 0.0))
 			_measure(b, Vector3(p.position.x / T, p.position.y / T, 0.0), Vector3(lead.position.x / T, lead.position.y / T, 0.0),
 				others, p.input, p.dead, 0.75)
+			if p.finished and not was[b].has("done"):
+				was[b].done = i / 60.0
 			if trace != "" and i % step2 == 0:
 				var m := p.bot_mind as BotMind
 				var by := ""
@@ -225,7 +240,7 @@ func _level2d(lv: String) -> void:
 				print("M %d b%d %.1f,%.1f P %.1f,%.1f v %d,%d g%d j%d in %.1f,%d hop %s plan %s spot %s mv%s still %d shuts %d %s" % [i, b, p.position.x / T, p.position.y / T, lead.position.x / T, lead.position.y / T,
 					int(p.velocity.x), int(p.velocity.y), int(p.grounded), p.jumps_used, p.input.move_x, p.input.held,
 					"-" if p.bot_hop.is_empty() else ("none" if p.bot_hop.has("none") else "k%d L%.1f>%.1f,%.1f" % [p.bot_hop.kind, p.bot_hop.launch / T, p.bot_hop.land.x / T, p.bot_hop.land.y / T]),
-					("-" if m.plan.is_empty() else "t%d h%d s%d x%.1f" % [world.tick_count - int(m.plan.t0), m.plan.hold, m.plan.second, m.plan.tx / T]) if m else "", str((m.spot as Vector2) / T) if m and m.spot is Vector2 else "-", m.moving if m else false, m.still if m else 0, m.shuts if m else 0, "DEAD" if p.dead else ("UP" if p.carrier else ("LOAD" if p.carried else ("" if m == null else m.doing))) + ("" if m == null or m.board == null or not is_instance_valid(m.board) else " BOARD@%.1f,%.1f %s" % [m.board.position.x / T, m.board.position.y / T, m.hop_how]) + by])
+					("-" if m.plan.is_empty() else "t%d h%d s%d x%.1f" % [world.tick_count - int(m.plan.t0), m.plan.hold, m.plan.second, m.plan.tx / T]) if m else "", str((m.spot as Vector2) / T) if m and m.spot is Vector2 else ("-" if m == null or not m.ahead is Vector2 else "ahead%.1f,%.1f" % [(m.ahead as Vector2).x / T, (m.ahead as Vector2).y / T]), m.moving if m else false, m.still if m else 0, m.shuts if m else 0, "DEAD" if p.dead else ("UP" if p.carrier else ("LOAD" if p.carried else ("" if m == null else m.doing))) + ("" if m == null or m.board == null or not is_instance_valid(m.board) else " BOARD@%.1f,%.1f %s" % [m.board.position.x / T, m.board.position.y / T, m.hop_how]) + by])
 			if trace == "2" and i % 15 == 0:
 				print("TRACE %s t %d bot %d at (%.1f, %.1f) person (%.1f, %.1f) plan '%s' hop %s stuck %.1f in (%.2f, %d)" % [lv, i, b, p.position.x / T, p.position.y / T,
 					lead.position.x / T, lead.position.y / T, p.bot_plan, str(p.bot_hop), p.bot_stuck, p.input.move_x, p.input.held])
@@ -594,11 +609,20 @@ func _walk3d(lv: String) -> void:
 		var u := BotBrain.MAP_TILES
 		for b in BOTS:
 			var p: MapPlayer = map.players[b + 1]
+			if alone and p.bot_mind != null:
+				p.bot_mind.leave_be = 1 << 30
 			var others: Array = []
 			for q: MapPlayer in map.players:
 				if q != p and not q.bubble and not q.out:
 					others.append(q.global_position / u)
 			_measure(b, p.global_position / u, (map.players[0] as MapPlayer).global_position / u, others, p.input, p.bubble or p.splashed, 1.1)
+			if trace == "3" and b < maxi(only, 1) and p.bot_mind != null:  # (every tick of the ones with --traits)
+				var m3: BotMind = p.bot_mind
+				var nav3 := MapNav.of(map)
+				var on3 := m3.i > 0 and m3.i < m3.path.size()
+				print("W %d b%d %.2f,%.2f,%.2f v %.1f,%.1f,%.1f g%d in %.2f,%.2f,%d i%d/%d %s from %s to %s direct%d still%d shuts%d" % [i, b, p.global_position.x, p.global_position.y, p.global_position.z,
+					p.velocity.x, p.velocity.y, p.velocity.z, int(p.grounded()), p.input.move_x, p.input.move_y, p.input.held, m3.i, m3.path.size(),
+					["walk", "up", "down", "gap", "ride", "?", "?", "?"][clampi(nav3.how(m3.path[m3.i - 1], m3.path[m3.i]), 0, 7)] if on3 else "-", nav3.spot(m3.path[m3.i - 1]) if on3 else "-", nav3.spot(m3.path[m3.i]) if on3 else "-", int(m3.direct), m3.still, m3.shuts])
 			if trace != "" and i % 15 == 0:
 				var lead: Vector3 = (map.players[0] as MapPlayer).global_position
 				print("TRACE %s t %d bot %d at (%.1f, %.1f, %.1f) person (%.1f, %.1f, %.1f) plan '%s' stuck %.1f walled %s in (%.2f, %.2f, %d)" % [lv, i, b, p.global_position.x, p.global_position.y,

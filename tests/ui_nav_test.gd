@@ -695,6 +695,49 @@ func _lobby_inventory(lb: Node, i: int) -> void:
 		check(not lb._cards[b].look.visible, "someone else's bot: no buttons for you")
 		Net.remove_bot()
 		await ticks(3)
+	await _bots_pages(lb)
+
+
+## The Bots page and a bot's own, with this control: everything on them can be reached, and Back goes back a page at a time.
+func _bots_pages(lb: Node) -> void:
+	for k in 2:
+		Net.add_bot()
+	lb._open_pad_menu(ctl.device)
+	await ticks(3)
+	if not await _go_to(lb, "Bots"):
+		return
+	await press("ok")
+	await ticks(3)
+	var page := lb.get_node_or_null("BotsPanel") as BotsPanel
+	check(page != null, "Bots opens its page")
+	if page == null:
+		return
+	on_screen(page, "Bots page")
+	await _walk(lb, "Bots page")
+	check(str(lb._nav.selected().name).begins_with("edit"), "its cursor starts on the first bot's Edit (%s)" % lb._nav.selected().name)
+	await press("ok")
+	await ticks(3)
+	check(page.page != -1, "Edit opens that bot's page")
+	for t in BotsPanel.TABS.size():
+		if page.tab != t and ctl.has("next"):
+			await press("next")
+		elif page.tab != t:
+			page._show_tab(t)
+		await ticks(2)
+		check(page.tab == t, "a bot's page: %s" % BotsPanel.TABS[t])
+		on_screen(page, "A bot's page: " + BotsPanel.TABS[t])
+		await _walk(lb, "a bot's page, " + BotsPanel.TABS[t])
+	page._show_tab(0)
+	await press("back")
+	await ticks(3)
+	check(lb.get_node_or_null("BotsPanel") == page and page.page == -1, "Back from there is the list")
+	await press("back")
+	await ticks(3)
+	check(lb.get_node_or_null("BotsPanel") == null, "...and Back again closes it")
+	await press("back")  # (the lobby's menu)
+	for k in 2:
+		Net.remove_bot()
+	await ticks(3)
 
 
 # ---- a level, and the map: the same two pause menus ------------------------------------

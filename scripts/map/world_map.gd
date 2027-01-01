@@ -4284,7 +4284,6 @@ func _pause_options() -> Array[String]:
 		options.insert(1, "Back to the level")
 	if faith != null:
 		options.append("The Good News")  # (the road to salvation, a page at a time)
-		options.append("Book")  # (light and dark, the armor, the fruit, the verses found)
 	options.append("Back to island editor" if Session.map_test else "Back to lobby")
 	return options
 
@@ -4358,8 +4357,6 @@ func _pause_run(option: String) -> void:
 			Chat.open(by)
 		"The Good News":
 			_open_menu(GoodNews.new(self, maxi(_pause_by, 0)), true)
-		"Book":
-			_open_menu(MapFaith.Book.new(self, maxi(_pause_by, 0)), true)
 		"Controls":
 			_open_controls()
 		"Bots":

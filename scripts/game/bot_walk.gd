@@ -10,6 +10,10 @@ const NEAR := 2.0            # how far from the person the first ring of spots i
 const RING := 0.85           # ...and each ring after that
 const LEASH := 3.1           # they've gone this far from where they stood: after them
 const LOST := 300            # ticks getting nowhere at all: it's really stuck
+const AHEAD := 6.5           # how far in front of them someone who leads the way goes, and waits...
+const BECKON := 160          # ...with a hop every so many ticks ("this way!")
+const COIN_FAR := 9.0        # how far off a Collector goes after a coin...
+const COIN_LEASH := 11.0     # ...and never further than this from who it's with
 
 
 static func mind(p: MapPlayer) -> BotMind:
@@ -409,7 +413,17 @@ static func _advance(nav: MapNav, m: BotMind, at: Vector3, steady: bool, tick: i
 		if near < (1.1 if hop else CLOSE) and (not hop or (steady and at.y > s.y - 0.7)) and m.i < m.path.size() - 1:
 			m.i += 1
 			continue
-		break
+		var on := 0
+		if hop and steady:  # (it ran on past where it came down: on from there, not over that gap again)
+			for j in range(m.i + 1, mini(m.i + 4, m.path.size())):
+				if nav.how(m.path[j - 1], m.path[j]) != MapNav.WALK:
+					break
+				var q := nav.spot(m.path[j])
+				if Vector2(q.x - at.x, q.z - at.z).length() < 1.6 and absf(q.y - at.y) < 0.9:
+					on = j
+		if on == 0:
+			break
+		m.i = on
 	if steady and (tick + m.goal_id) % 5 == 0 and _walks(nav, m):
 		var best := m.i
 		for j in range(m.i + 1, mini(m.i + 8, m.path.size())):
@@ -685,7 +699,8 @@ static func follow(p: MapPlayer, map: Node, lead: MapPlayer, others: Array, bots
 		m.lead = lead.slot
 		m.spot = null
 	var pace := Vector2(lead.velocity.x, lead.velocity.z).length()
-	var gone: bool = m.anchor == null or (la - (m.anchor as Vector3)).length() > (LEASH if pace < 4.5 else 1.5)  # (running off: sooner)
+	var apart := 2.4 if p.bot_traits & BotBrain.ROOMY != 0 else 0.0
+	var gone: bool = m.anchor == null or (la - (m.anchor as Vector3)).length() > (LEASH if pace < 4.5 else 1.5) + apart  # (running off: sooner)
 	if gone and m.anchor != null and m.start_at == 0:
 		m.start_at = tick + BotMind.reaction(p.slot, p.bot_skill, tick)  # (a moment to notice)
 	if gone and tick >= m.start_at:
@@ -726,7 +741,157 @@ static func follow(p: MapPlayer, map: Node, lead: MapPlayer, others: Array, bots
 	for b: MapPlayer in bots:
 		if b != p and b.bot_mind != null and (b.bot_mind as BotMind).lead == lead.slot and b.slot < p.slot:
 			rank += 1
-	return go(p, map, la, 1.7 + 0.55 * (rank % 6), (la - at).length() > 7.0, others)
+	return go(p, map, la, 1.7 + 0.55 * (rank % 6) + (apart if apart > 0.0 else -0.45 if p.bot_traits & BotBrain.CLOSE != 0 else 0.0),
+		(la - at).length() > 7.0 + apart, others)
+
+
+static var _next := {}   # a person's slot -> [the next place to go for them, looked up again at this tick]
+
+
+## Where there's to go for `lead`: a 3D level's goal, or on an island the nearest level that's open and not cleared yet.
+## Vector3.INF: nowhere.
+static func goal_at(map: Node, nav: MapNav, lead: MapPlayer) -> Vector3:
+	if not nav._ends.is_empty():
+		return nav._ends[0]
+	var tick := int(map.tick)
+	var had: Array = _next.get(lead.slot, [Vector3.INF, -1, 0])
+	if tick < int(had[1]) and int(had[2]) == nav.get_instance_id():
+		return had[0]
+	var best := Vector3.INF
+	var best_d := INF
+	for n: Dictionary in nav.md.nodes:
+		if str(n.get("type", "")) != "level" or nav.md.is_cleared(n) or not nav.md.is_unlocked(n):
+			continue
+		var at := nav.md.cell_top(nav.md.node_cell(n))
+		var d := (at - lead.global_position).length()
+		if d < best_d:
+			best_d = d
+			best = at
+	_next[lead.slot] = [best, tick + 150, nav.get_instance_id()]
+	return best
+
+
+## On ahead of them towards it, and wait there where they can see it, with a hop now and then: "this way!" (Nowhere to go, or
+## no way there: just along with them.)
+static func lead_on(p: MapPlayer, map: Node, lead: MapPlayer, others: Array, bots: Array) -> Vector3:
+	var m: BotMind = mind(p)
+	var nav := MapNav.of(map)
+	var tick := int(map.tick)
+	var at := feet(p)
+	var la := feet(lead)
+	var trod := int((BotBrain._map_trail.get(lead.slot, [-1]) as Array)[0])
+	if trod >= 0 and nav.open(trod) and (not lead.grounded() or not _deck_under(map, la).is_empty()):
+		la = nav.spot(trod)
+	if tick >= m.ahead_at and not MapNav.busy(tick):
+		m.ahead_at = tick + 22 + p.slot % 5
+		var goal := goal_at(map, nav, lead)
+		m.ahead = null
+		if goal.is_finite():
+			var rank := 0  # (two of them showing the way: one a bit further on)
+			for b: MapPlayer in bots:
+				rank += int(b.slot < p.slot and b.bot_traits & BotBrain.GUIDE != 0)
+			m.ahead = _on_the_way(map, nav, la, goal, minf(AHEAD + 1.5 * (rank % 4), p.bot_warp * BotBrain.MAP_TILES * 0.7), tick)
+	if m.ahead == null or not m.boat.is_empty() or not _deck_under(map, at).is_empty():
+		return follow(p, map, lead, others, bots)  # (a moving platform: across it as they'd go)
+	var to: Vector3 = m.ahead
+	m.spot = null
+	m.anchor = null
+	if Vector2(to.x - at.x, to.z - at.z).length() < (0.45 if m.moving else 1.1) and absf(to.y - at.y) < 1.6 and (p.grounded() or p.in_water):
+		m.moving = false
+		m.still = 0
+		m.shuts = 0
+		m.path.clear()
+		var back := Vector2(la.x - at.x, la.z - at.z)
+		if back.length() > 3.0 and p.grounded() and (tick + p.slot * 37) % BECKON < 3:
+			return _out(m, Vector2.ZERO, InputFrame.JUMP)
+		if back.length() > 1.0 and back.normalized().dot(Vector2(p.face_dir.x, p.face_dir.z)) < 0.8:
+			m.stick = back.normalized() * 0.24
+			return Vector3(m.stick.x, m.stick.y, 0)
+		return _out(m, Vector2.ZERO, 0)
+	m.moving = true
+	return go(p, map, to, 0.3, true, others)
+
+
+## About `reach` on along the way from `from` to `goal`: dry, level ground with nothing nasty by it, not in the goal itself.
+## null: no way there.
+static func _on_the_way(map: Node, nav: MapNav, from: Vector3, goal: Vector3, reach: float, tick: int) -> Variant:
+	var way := nav.path(nav.under(from), nav.under(goal), tick)
+	var last := from
+	var far := 0.0
+	var best: Variant = null
+	for k in range(1, way.size()):
+		var s := nav.spot(way[k])
+		far += Vector2(s.x - last.x, s.z - last.z).length() + absf(s.y - last.y)
+		last = s
+		if nav.kind(way[k]) != MapNav.LAND or nav.by_goal(s) or not crumbling(map, s).is_empty() or nav.how(way[k - 1], way[k]) == MapNav.RIDE:
+			continue
+		var ok := true
+		for g: Array in dangers(map):
+			if Vector2(g[0].x - s.x, g[0].z - s.z).length() < float(g[2]) + 1.6:
+				ok = false
+				break
+		if ok and far >= reach:
+			return s if best == null or far < reach * 1.5 else best  # (not a long way on, out of their sight)
+		if ok and far > 2.5:
+			best = s
+		if far > reach * 2.5:
+			break
+	return best
+
+
+## The nearest coin worth going after for a Collector (not far off, on the way to nowhere bad), or null. Looked for now and
+## then; kept till it's gone.
+static func coin_for(p: MapPlayer, map: Node, lead: MapPlayer) -> Variant:
+	var m: BotMind = mind(p)
+	var tick := int(map.tick)
+	if m.coin is Dictionary:
+		var c: Dictionary = m.coin
+		if is_instance_valid(c.get("node")) and not (c.node as Node).is_queued_for_deletion() and m.shuts < 2 \
+				and (c.node as Node3D).position.distance_to(lead.global_position) < COIN_LEASH + 3.0:
+			return c
+		if m.shuts >= 2 and is_instance_valid(c.get("node")):
+			m.shuts = 0
+			m.skip[(c.node as Node).get_instance_id()] = tick + 900  # (no way to it: not that one for a while)
+		m.coin = null
+		m.coin_at = tick
+	if tick < m.coin_at:
+		return null
+	m.coin_at = tick + 18 + p.slot % 7
+	var nav := MapNav.of(map)
+	var at := p.global_position
+	var best: Variant = null
+	var best_d := COIN_FAR
+	for c: Dictionary in map._coins:
+		var sp: Node3D = c.node
+		var off := sp.position - at
+		if absf(off.x) > best_d or absf(off.z) > best_d or c.has("pop") or str(c.get("kind", "coin")) in ["powerup", "green_crown"] \
+				or (str(c.get("kind", "")) == "blue" and not bool(c.get("on", false))):
+			continue
+		var d := Vector2(off.x, off.z).length() + absf(off.y) * 1.5
+		if d >= best_d or sp.position.distance_to(lead.global_position) > COIN_LEASH or int(m.skip.get(sp.get_instance_id(), 0)) > tick:
+			continue
+		var id := nav.id_of(nav.md.cell_of(sp.position))
+		if not nav.open(id) or sp.position.y - nav.spot(id).y > 3.4:  # (out over nothing, or too high up)
+			continue
+		var taken := false
+		for b: MapPlayer in BotBrain._map_bots:  # (one of them after each)
+			taken = taken or (b != p and b.bot_mind != null and is_same((b.bot_mind as BotMind).coin, c))
+		if not taken:
+			best_d = d
+			best = c
+	m.coin = best
+	return best
+
+
+## After coin `c`: over to it, and up for it if it's off the ground.
+static func take(p: MapPlayer, map: Node, c: Dictionary, others: Array) -> Vector3:
+	var nav := MapNav.of(map)
+	var spot: Vector3 = (c.node as Node3D).position
+	var at := feet(p)
+	var off := Vector2(spot.x - at.x, spot.z - at.z)
+	if off.length() < 1.0 and spot.y > at.y + 1.3:
+		return _out(mind(p), off * 1.2, InputFrame.JUMP if p.grounded() and not p.input.is_held(InputFrame.JUMP) or p.velocity.y > 0.0 else 0)
+	return go(p, map, Vector3(spot.x, nav.spot(nav.id_of(nav.md.cell_of(spot))).y, spot.z), 0.2, false, others)
 
 
 ## Standing about: a look round now and then, mostly at who it's with.
@@ -749,6 +914,8 @@ static func _stand(p: MapPlayer, m: BotMind, lead: MapPlayer, tick: int) -> Vect
 ## as near as can be to where it already is.
 static func _pick_spot(p: MapPlayer, nav: MapNav, la: Vector3, others: Array, bots: Array) -> Vector3:
 	var at := feet(p)
+	var close := p.bot_traits & BotBrain.CLOSE != 0
+	var first := 1.3 if close else NEAR + (2.4 if p.bot_traits & BotBrain.ROOMY != 0 else 0.0)
 	var taken: Array[Vector2] = []
 	for q: MapPlayer in others:
 		if q == p:
@@ -765,14 +932,14 @@ static func _pick_spot(p: MapPlayer, nav: MapNav, la: Vector3, others: Array, bo
 		if best_d < ring * 1.2:
 			break  # (no nearer one to come)
 		for k in 12:
-			var off := turn.rotated(k * TAU / 12.0 + ring * 0.26) * (NEAR + RING * ring)
+			var off := turn.rotated(k * TAU / 12.0 + ring * 0.26) * (first + RING * ring)
 			var s := la + Vector3(off.x, 0.0, off.y)
 			var d := Vector2(s.x - at.x, s.z - at.z).length() + ring * 1.2
 			if d >= best_d:
 				continue
 			var ok := true
 			for t in taken:
-				if t.distance_to(Vector2(s.x, s.z)) < ROOM:
+				if t.distance_to(Vector2(s.x, s.z)) < (1.1 if close else ROOM):
 					ok = false
 					break
 			if not ok or not nav.straight(la, s):

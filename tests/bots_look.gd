@@ -1,0 +1,185 @@
+extends Node
+
+## A look at the Bots page, a bot's inventory, the achievements and a five-way split's shops in the browser (not one of
+## run_tests' suites), as goals_look.gd:
+##   python tools/web_bench.py --scene=res://tests/bots_look.tscn   then each window.__shot is a picture to take (window.__next goes on).
+## `?only=bots` / `things` / `awards` / `shops`; `?x=phone`: phone settings.
+
+const NAMES := ["Robin", "Sky", "Alex"]
+
+
+func _ready() -> void:
+	if name != "Look":
+		var r := Node.new()
+		r.set_script(get_script())
+		r.name = "Look"
+		get_tree().root.add_child.call_deferred(r)
+		return
+	get_viewport().transparent_bg = false
+	get_window().transparent = false
+	Session.persist = false
+	Session.skip_intros = true
+	Session.settings = Session.DEFAULT_SETTINGS.duplicate()
+	var q := str(JavaScriptBridge.eval("location.search", true))
+	if q.contains("phone"):
+		for k in Session.PHONE_DEFAULTS:
+			Session.settings[k] = Session.PHONE_DEFAULTS[k]
+	_save()
+	var all := not q.contains("only=")
+	if all or q.contains("only=bots") or q.contains("only=things"):
+		await _lobby(all or q.contains("only=bots"), all or q.contains("only=things"))
+	if all or q.contains("only=awards"):
+		await _awards()
+	if all or q.contains("only=shops"):
+		await _shops()
+	JavaScriptBridge.eval("window.__shot = 'done'", true)
+
+
+## A save about half played.
+func _save() -> void:
+	Goals.day = "2027-05-04"
+	Goals.daily = [Goals.today()[0][1], int(Goals.today()[1][1]) / 2, 0]
+	Goals.team[0][1] = 9
+	for i in Session.LEVELS.size():
+		if i % 5 != 4:
+			Session.stats[Session.LEVELS[i]] = {"medals": [7, 3, 1, 5][i % 4], "best": 30.0, "clears": 2}
+			Session.faith_add_scroll(Session.LEVELS[i], i % 2)
+			for n in i % 6:
+				Session.add_green(Session.LEVELS[i], n)
+	for i in Achievements.LIST.size():
+		if i % 3 != 2:
+			Achievements.done[Achievements.LIST[i][0]] = true
+			Achievements.stats[Achievements.LIST[i][3]] = maxi(int(Achievements.stats.get(Achievements.LIST[i][3], 0)), int(Achievements.LIST[i][4]))
+	for w in 4:
+		for k in 4:
+			Session.faith_add_scroll(str(MapScreen.LAYOUT.keys()[w]), k)
+	for f in [0, 1, 2, 4, 5]:
+		Session.faith_set_bit("fruit", f)
+	for a in [0, 1, 3]:
+		Session.faith_set_bit("armor", a)
+	for n in 14:
+		Session.faith_deed(0, n % 5 != 0)
+	Session.earn_remix(Session.level_path(0), "moon")
+
+
+func shot(key: String, wait := 30) -> void:
+	for i in wait:
+		await get_tree().process_frame
+	JavaScriptBridge.eval("window.__shot = '%s'" % key, true)
+	while str(JavaScriptBridge.eval("String(window.__next)", true)) != key:
+		await get_tree().process_frame
+
+
+func _lobby(page: bool, things: bool) -> void:
+	var lb: Node = load("res://scenes/lobby.tscn").instantiate()
+	get_tree().root.add_child(lb)
+	for i in 5:
+		await get_tree().process_frame
+	while Net.lobby.size() < 3:
+		Net.lobby_input(40 + Net.lobby.size(), Net.JOIN)
+	for i in 3:
+		Net.lobby[i].name = NAMES[i]
+	var looks := [["Rusty", 4, 5, BotBrain.HELPER | BotBrain.PROTECTOR | BotBrain.CLOWN | BotBrain.WARPS, 0], ["Bolt", 6, 8, BotBrain.SPEEDRUNNER | BotBrain.DAREDEVIL, 1],
+		["Pip", 8, 3, BotBrain.DANCER | BotBrain.HELPER | BotBrain.CLOSE | BotBrain.WARPS, 0], ["Captain Waffles", 9, 9, BotBrain.GUIDE | BotBrain.HUNTER | BotBrain.ROAMER | BotBrain.WARPS, 3],
+		["Moss", 11, 6, BotBrain.COLLECTOR | BotBrain.ROAMER | BotBrain.WARPS, 2]]
+	for b: Array in looks:
+		Net.add_bot()
+		var i: int = Net.lobby.size() - 1
+		Net.lobby[i].name = b[0]
+		Net.lobby[i].color = b[1]
+		Net.set_bot(i, int(b[4]), b[2], b[3], 17)
+		Session.owned[i] = {"hats": [], "trails": [], "trail": "", "costumes": [Costumes.ids()[i]], "costume": Costumes.ids()[i] if i % 2 == 0 else "", "pets": [3, 9]}
+		Net.lobby[i].hat = [2, 9, -1, 5, 14][i - 3]
+	lb._refresh()
+	lb._open_bots_shortcut()
+	await get_tree().process_frame
+	var panel: BotsPanel = lb.get_node("BotsPanel")
+	panel.rebuild()
+	lb._center_bots()
+	await get_tree().process_frame
+	lb._nav._pick(panel.nav_start())
+	if page:
+		await shot("list")
+		panel._roll(3, Net.lobby[3])
+		panel._redraw()
+		await shot("rolled", 12)
+		panel.show_bot(3)
+		for t in BotsPanel.TABS.size():
+			panel._show_tab(t)
+			await get_tree().process_frame
+			lb._nav._pick(panel.nav_start() if t == 0 else panel.find_children("trait3_*", "", true, false)[1])
+			await shot("bot%d" % t, 12)
+		panel.show_bot(7)
+		panel._show_tab(0)
+		await shot("locked", 12)
+		panel.show_bot(-1)
+	if things:
+		lb.bot_things(3)
+		await shot("things", 20)
+		var inv: MapMenus.Inventory = lb._inv_menu
+		inv.people = true
+		inv.person = inv.recipients().find(0)
+		lb._inv_view.refresh()
+		await shot("things_people", 12)
+		inv.visit(0, MapMenus.Inventory.Tab.POWERS)
+		inv.people = true
+		inv.person = inv.recipients().find(5)
+		lb._inv_view.refresh()
+		await shot("yours_people", 12)
+		inv.visit(5)
+		lb._inv_view.refresh()
+		await shot("things_looks", 20)
+		inv.tab = MapMenus.Inventory.Tab.COSTUMES
+		lb._inv_view.refresh()
+		await shot("things_costumes", 20)
+		lb._close_lobby_inventory()
+	lb.queue_free()
+	await get_tree().process_frame
+
+
+func _people(n: int) -> void:
+	Session.roster.clear()
+	for i in n:
+		Session.roster.append({slot = i, device = 100 + i, color = i * 2, hat = i, name = ""})
+		Session.wallets[i] = 1234
+
+
+func _island(n: int) -> Node:
+	_people(n)
+	Session.map_path = "res://maps/world_1.json"
+	Session.seen_maps = {"opening": true, "res://maps/world_1.json": true}
+	var m: Node = load("res://scenes/map.tscn").instantiate()
+	get_tree().root.add_child(m)
+	for i in 60:
+		await get_tree().process_frame
+	return m
+
+
+func _awards() -> void:
+	var m := await _island(1)
+	var aw := Awards.new(m, 0)
+	m._open_menu(aw)
+	for t in Awards.TABS.size():
+		aw.tab = t
+		aw.sel = [0, 7, 9, 2][t]
+		await shot("awards%d" % t, 30)
+	aw.sel = aw.count() - 30
+	await shot("awards_scroll", 40)
+	Session.settings.experimental = true
+	await shot("awards_exp", 30)
+	m.queue_free()
+	await get_tree().process_frame
+
+
+func _shops() -> void:
+	var m := await _island(5)
+	for i in 5:
+		m._own.open(MapMenus.Shop.new(m, i))
+	await shot("shops", 60)
+	m._own.close_all()
+	for i in 5:
+		m._own.open(Awards.new(m, i))
+		(m._own.menus[i].menu as Awards).tab = i % 4
+	await shot("awards_split", 60)
+	m.queue_free()
+	await get_tree().process_frame

@@ -2471,8 +2471,8 @@ func faith_deed(slot: int, light: bool) -> void:
 	_save_faith()
 
 
-## (Burdens - and lifting them by praying at a chapel - are the experimental update's: off, a sin is still kept in
-## the Book, but it weighs on nothing.)
+## (Burdens - and lifting them by praying at a chapel - are the experimental update's: off, a sin is still counted
+## (the achievements' Faith tab), but it weighs on nothing.)
 func faith_burdened(slot: int) -> bool:
 	return experimental() and (faith.get("burden", {}) as Dictionary).has(slot)
 
@@ -2906,7 +2906,44 @@ func remap_owners(owners: int, remap: Dictionary) -> int:
 	return moved
 
 
+## Which of these entries (the roster, the lobby) are bots, in order.
+static func seats_of(list: Array) -> Array[bool]:
+	var out: Array[bool] = []
+	for e: Dictionary in list:
+		out.append(BotBrain.is_bot(int(e.device)))
+	return out
+
+
+## Seat `gone` empties and whoever sits after it moves up one (`bots`: has each seat a bot in it, in order). Wardrobes, wallets
+## and storage are kept by seat: each bot takes its own along, people's stay in the order they sit in (the second person here has
+## the second person's), and what's left over waits in the last seat, for whoever's next to join.
+func move_things(gone: int, bots: Array[bool]) -> void:
+	if gone < 0 or gone >= bots.size() or not bots.has(true):
+		return
+	var people: Array[int] = []
+	for s in bots.size():
+		if not bots[s]:
+			people.append(s)
+	var whose: Array[int] = []  # (whose things each seat has from now on)
+	var next := 0
+	for s in bots.size():
+		if s == gone:
+			continue
+		whose.append(s if bots[s] else people[next])
+		next += int(not bots[s])
+	whose.append(gone if bots[gone] else people[-1])
+	for d: Dictionary in [owned, wallets, storage]:
+		var was := d.duplicate()
+		for s in whose.size():
+			if was.has(whose[s]):
+				d[s] = was[whose[s]]
+			else:
+				d.erase(s)
+	save_economy()
+
+
 func drop_from_roster(slot: int) -> Dictionary:
+	move_things(slot, seats_of(roster))
 	var keep: Array[Dictionary] = []
 	for e in roster:
 		if int(e.slot) != slot:

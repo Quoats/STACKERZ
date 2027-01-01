@@ -10,6 +10,8 @@ class_name BotsPage extends Control
 var nav := PadNav.new()
 var panel: BotsPanel
 var keys: NameEditor  # typing a bot's name
+var things: MapMenu   # a bot's inventory, open over the page
+var _things_view: Control
 var screen: Node
 var me: int           # the slot of whoever opened it
 var _closing := false
@@ -43,6 +45,12 @@ func _fit() -> void:
 
 ## A frame of the opener's input. True when the page closes.
 func step(f: InputFrame, dt: float) -> bool:
+	if things != null:
+		if things.step(f):
+			_close_things()
+		else:
+			_things_view.call(&"refresh")
+		return false
 	if keys != null:
 		if keys.nav(f, dt):
 			_close_keys()
@@ -149,31 +157,57 @@ static func set_fields(on: Node, s: int, bot_owners: int, skill: int, traits: in
 		q.bot_warp = int(e.bot_warp)
 
 
-func bot_hat(s: int) -> void:
-	Sfx.play(&"ui_move")
+## What whoever opened it steers with.
+func bot_device() -> int:
+	return int(screen._devices.get(me, InputHub.KB_A))
+
+
+func bot_look(s: int) -> void:
+	_open_things(s, MapMenus.Inventory.Tab.LOOKS)
+
+
+func bot_things(s: int) -> void:
+	_open_things(s, MapMenus.Inventory.Tab.POWERS)
+
+
+## Bot `s`'s inventory, over the page. Online it's a menu of its manager's own (OwnMenus: what they do in it happens on every
+## machine), and this page is back when they're done.
+func _open_things(s: int, tab: int) -> void:
 	if _online():
-		Net.roster_event({op = "bot_hat", device = _device_of(s)})
+		Net.roster_event({op = "bot_things", device = _device_of(s), by = bot_device(), tab = tab})
+		_closing = true
 		return
-	next_hat(screen, s)
+	things = MapMenus.Inventory.new(screen, s, me, tab)
+	_things_view = things.make_view()
+	var over := CanvasLayer.new()  # (between them: the page's theme isn't the inventory's)
+	over.name = "Things"
+	over.layer = int(screen.hud.layer) + 2
+	over.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(over)
+	over.add_child(_things_view)
+	panel.visible = false
+	Sfx.play(&"ui_confirm")
+
+
+func _close_things() -> void:
+	things = null
+	_things_view = null
+	var over := get_node_or_null("Things")
+	if over != null:
+		remove_child(over)
+		over.queue_free()
+	panel.visible = true
 	panel.rebuild()
-
-
-static func next_hat(on: Node, s: int) -> void:
-	var e := _entry_in(s)
-	e.hat = Session.next_hat(s, int(e.get("hat", -1)), 1)
-	_remember(e)
-	on.on_cosmetics_changed(s)
 
 
 func bot_name(s: int) -> void:
 	var e := _entry_of(s)
-	var device := int(screen._devices.get(me, InputHub.KB_A))
-	var bot_device := _device_of(s)
-	keys = NameEditor.new(0, device, {title = "Bot's name", text = str(e.get("name", "")), max = Session.NAME_MAX,
+	var bot := _device_of(s)
+	keys = NameEditor.new(0, bot_device(), {title = "Bot's name", text = str(e.get("name", "")), max = Session.NAME_MAX,
 		done = func(t: String) -> void:
 			Achievements.add("bot_names")
 			if _online():
-				Net.roster_event({op = "bot_name", device = bot_device, name = Session.clean_name(t)})
+				Net.roster_event({op = "bot_name", device = bot, name = Session.clean_name(t)})
 				return
 			e.name = Session.clean_name(t)
 			_remember(e)
@@ -259,27 +293,22 @@ static func copy_bot(on: Node, src: Dictionary, e: Dictionary) -> void:
 	on.on_cosmetics_changed(int(e.slot))
 
 
-func bot_remove() -> void:
-	if bot_locked():
+## That bot goes (-1: the newest).
+func bot_remove(s := -1) -> void:
+	if s < 0:
+		s = Session.seats_of(Session.roster).rfind(true)
+	if bot_locked() or not BotBrain.is_bot(_device_of(s)):
 		Sfx.play(&"ui_back")
 		return
+	Sfx.play(&"ui_back")
 	if _online():
-		if Session.roster.any(func(e: Dictionary) -> bool: return BotBrain.is_bot(int(e.device))):
-			Sfx.play(&"ui_back")
-			Net.roster_event({op = "bot_remove"})
-		else:
-			Sfx.play(&"ui_move")
+		Net.roster_event({op = "bot_remove", device = _device_of(s)})
 		return
 	var opener = _player_of(me)
-	for i in range(Session.roster.size() - 1, -1, -1):
-		if BotBrain.is_bot(int(Session.roster[i].device)):
-			screen.drop_out(int(Session.roster[i].slot))
-			if opener != null:
-				me = opener.slot  # (everyone after it moved up a slot)
-			Sfx.play(&"ui_back")
-			panel.rebuild()
-			return
-	Sfx.play(&"ui_move")
+	screen.drop_out(s)
+	if opener != null:
+		me = opener.slot  # (everyone after it moved up a slot)
+	panel.rebuild()
 
 
 func bot_close() -> void:

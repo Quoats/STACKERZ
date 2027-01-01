@@ -3089,7 +3089,7 @@ func _coin_kinds_tests() -> void:
 	Session.greens.erase(place)
 	p(0).cheer_t = 0.0
 
-	# a level's verse scrolls: counted on the HUD, held up by whoever finds one, in the Book for good
+	# a level's verse scrolls: counted on the HUD, held up by whoever finds one, kept for good
 	for own: Variant in of_type("scroll"):
 		own.alive = false
 	await ticks(1)

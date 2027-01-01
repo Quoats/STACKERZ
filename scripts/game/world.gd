@@ -1952,7 +1952,8 @@ var _lists_n := -1
 func bot_list(kind: String) -> Array:
 	if _lists_n != entities.size():
 		_lists_n = entities.size()
-		_lists = {"enemy": [], "hazard": [], "coin": [], "boss": [], "spring": [], "switch": [], "dodgeball": [], "goal": [], "mover": [], "falling": []}
+		_lists = {"enemy": [], "hazard": [], "coin": [], "boss": [], "spring": [], "switch": [], "dodgeball": [], "goal": [], "mover": [], "falling": [],
+			"jet": []}
 		for e in entities:
 			if e is Enemy:
 				_lists.enemy.append(e)
@@ -1966,13 +1967,17 @@ func bot_list(kind: String) -> Array:
 				"goal_interact": _lists.goal.append(e)
 				"mover": _lists.mover.append(e)
 				"falling": _lists.falling.append(e)
-			if e.type.begins_with("boss_"):
+			if e.type in JETS:
+				_lists.jet.append(e)
+			elif e.type.begins_with("boss_"):
 				_lists.boss.append(e)
 	return _lists[kind]
 
 
 ## Entities that aren't enemies but hurt (their scripts override Entity.bot_hazard).
 const HAZARD_TYPES := ["saw", "firebar", "spike_trap"]
+## ...and what throws whoever's standing there up in the air.
+const JETS := ["spring", "geyser", "fan", "bumper"]
 
 
 ## Nearest spot to `pos` where a standing player's body overlaps no solid cell: close by first (a few tiles up,
@@ -2801,7 +2806,7 @@ func scrolls_found() -> int:
 	return mini(c, scrolls_total)
 
 
-## Verse scroll `n` found (here, or in a 3D section: MapThings) by `slot`: into the Book, and a good deed. Returns what
+## Verse scroll `n` found (here, or in a 3D section: MapThings) by `slot`: kept (the achievements' Faith tab), and a good deed. Returns what
 ## to say, and the verse read aloud.
 func scroll_got(n: int, slot: int) -> Array[String]:
 	var fresh := not has_scroll(n)

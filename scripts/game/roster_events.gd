@@ -43,11 +43,19 @@ static func apply(on: Node, ev: Dictionary) -> void:
 			var s := slot_of(int(ev.get("peer", 1)), int(ev.get("device", -1)))
 			if s >= 0:
 				on.drop_out(s)
-		"bot_remove":
-			for i in range(Session.roster.size() - 1, -1, -1):
-				if BotBrain.is_bot(int(Session.roster[i].device)):
-					on.drop_out(int(Session.roster[i].slot))
-					break
+		"bot_remove":  # (the one asked for, or the newest)
+			var s := slot_of(1, int(ev.device)) if ev.has("device") else Session.seats_of(Session.roster).rfind(true)
+			if s >= 0:
+				on.drop_out(s)
+		"bot_things":  # (someone who manages it goes through its things: like their own inventory, on every machine)
+			var s := slot_of(1, int(ev.get("device", -1)))
+			var who := slot_of(int(ev.get("peer", 1)), int(ev.get("by", -100)))
+			if s >= 0 and who >= 0 and BotBrain.answers_to(int(BotsPage._entry_in(s).get("bot_owners", 0)), who) and not on._own.is_open(who):
+				var bot := int(ev.device)
+				on._mini.close(who)
+				on._own.open(MapMenus.Inventory.new(on, s, who, clampi(int(ev.get("tab", 0)), 0, MapMenus.Inventory.Tab.size() - 1)))
+				if on._mini.is_local(who):
+					on._own.after[who] = func() -> void: on._net_bots.open(who, bot)  # (then back to the page it came from)
 		"bot_set":
 			var s := slot_of(1, int(ev.get("device", -1)))
 			if s >= 0:
@@ -57,10 +65,6 @@ static func apply(on: Node, ev: Dictionary) -> void:
 			var s := slot_of(1, int(ev.get("device", -1)))
 			if s >= 0:
 				BotsPage.set_team(on, s, int(ev.get("team", 0)))
-		"bot_hat":
-			var s := slot_of(1, int(ev.get("device", -1)))
-			if s >= 0:
-				BotsPage.next_hat(on, s)
 		"bot_name":
 			var s := slot_of(1, int(ev.get("device", -1)))
 			if s >= 0:

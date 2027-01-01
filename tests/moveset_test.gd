@@ -852,29 +852,35 @@ func _lobby_keys() -> void:
 	lobby._open_pad_menu(InputHub.KB_A)
 	lobby._nav_panel(lobby._toggle_bots, "BotsPanel")
 	await ticks(2)
+	var page: BotsPanel = lobby.get_node("BotsPanel")
+	check((page.find_child("looks%d" % bot_i, true, false) as Button).disabled and (page.find_child("roll%d" % bot_i, true, false) as Button).disabled
+		and not (page.find_child("edit%d" % bot_i, true, false) as Button).disabled, "...so its card's Looks and dice are greyed out for everyone else")
+	page.show_bot(bot_i)
 	var locked := true
-	for c: Control in lobby.get_node("BotsPanel").find_children("*", "BaseButton", true, false):
-		if c is Button and (c as Button).text != "Close" and (c as Button).text != "Add a bot" and (c as Button).text != "Remove a bot":
-			locked = locked and (c as BaseButton).disabled
-	check(locked, "...so its controls are greyed out for everyone else")
+	for t in BotsPanel.TABS.size():
+		page._show_tab(t)
+		for c: Control in page._tab_page.find_children("*", "BaseButton", true, false) + page._tab_page.find_children("*", "Slider", true, false):
+			if not str(c.name).begins_with("on%d_" % bot_i):  # (what's switched on: each just goes to its tab)
+				locked = locked and ((c as BaseButton).disabled if c is BaseButton else not (c as Slider).editable)
+	check(locked and (page.find_child("things%d" % bot_i, true, false) as Button).disabled and (page.find_child("remove%d" % bot_i, true, false) as Button).disabled,
+		"...and they can look through its page, but not change it")
 	Net.lobby[bot_i].bot_owners = 0
-	lobby._reopen_bots()
-	await ticks(2)
+	page._show_tab(0)
+	await _bot_page_tests(lobby, page, bot_i, me)
 	# a lot of bots: the page scrolls and stays on the screen, and the pad can reach the last one
-	for k in 9:
+	for k in 18:
 		Net.add_bot()
 	lobby._reopen_bots()
 	await ticks(4)
 	var big_panel: Control = lobby.get_node("BotsPanel")
 	var screen_h := lobby.get_viewport().get_visible_rect().size.y
-	check(big_panel.size.y <= screen_h, "ten bots: the Bots page fits the screen (%.0f of %.0f)" % [big_panel.size.y, screen_h])
+	check(big_panel.size.y <= screen_h, "nineteen bots: the Bots page fits the screen (%.0f of %.0f)" % [big_panel.size.y, screen_h])
 	var rows_scroll: ScrollContainer = big_panel.find_child("BotRows", true, false)
 	check(rows_scroll != null and rows_scroll.get_v_scroll_bar().max_value > rows_scroll.size.y, "...its rows scroll")
-	var last_toggle: Control = big_panel.find_children("trait*_%d" % BotBrain.WARPS, "CheckButton", true, false).back()
-	lobby._nav._pick(last_toggle)
+	lobby._nav._pick(big_panel.find_children("roll*", "Button", true, false).back())
 	await ticks(2)
-	check(rows_scroll.scroll_vertical > 0, "...and picking the last bot's controls scrolls to them")
-	for k in 9:
+	check(rows_scroll.scroll_vertical > 0, "...and picking the last bot's buttons scrolls to them")
+	for k in 18:
 		Net.remove_bot()
 	lobby._reopen_bots()
 	await ticks(3)
@@ -1673,6 +1679,83 @@ func _bot_flag() -> void:
 	await ticks(5)
 
 
+## A bot's page in the lobby: its tabs, its toggles, the dice, and its things.
+func _bot_page_tests(lobby: Node, page: BotsPanel, bot: int, me: int) -> void:
+	var device := int(Net.lobby[bot].device)
+	page.show_bot(-1)
+	lobby._nav._pick(page.find_child("edit%d" % bot, true, false))
+	check(lobby._nav.selected() != null and lobby._nav.step(InputFrame.make(0, 0, 0, 0), 0.016) == false, "the cursor's on a bot's Edit")
+	lobby._nav._press()
+	lobby._nav.step(InputFrame.make(0, 0, 0, 0), 0.016)
+	check(page.page == device and str(lobby._nav.selected().name) == "tab0", "Edit opens that bot's own page, the cursor on its tabs (%s)" % lobby._nav.selected().name)
+	lobby._nav.step(InputFrame.make(0, 0, 0, InputFrame.NEXT), 0.016)
+	lobby._nav.step(InputFrame.make(0, 0, 0, 0), 0.016)
+	check(page.tab == 1, "RB is the next tab")
+	lobby._nav.step(InputFrame.make(0, 0, 0, InputFrame.PREV), 0.016)
+	lobby._nav.step(InputFrame.make(0, 0, 0, 0), 0.016)
+	check(page.tab == 0, "...LB the one before")
+	# only one way to get about at a time
+	page._show_tab(4)
+	var flip := func(bit: int) -> void:
+		var b: BaseButton = page.find_child("trait%d_%d" % [bot, bit], true, false)
+		b.button_pressed = not b.button_pressed
+	flip.call(BotBrain.CLOSE)
+	await ticks(2)
+	var one := int(Net.lobby[bot].bot_traits)
+	flip.call(BotBrain.ROOMY)
+	await ticks(2)
+	var two := int(Net.lobby[bot].bot_traits)
+	check(one & BotBrain.CLOSE != 0 and two & BotBrain.ROOMY != 0 and two & BotBrain.CLOSE == 0 and (page.find_child("trait%d_%d" % [bot, BotBrain.ROOMY], true, false) as BaseButton).button_pressed,
+		"Gives you room turns Sticks close off")
+	check(BotBrain.switched(BotBrain.GUIDE, BotBrain.SPEEDRUNNER, true) == BotBrain.SPEEDRUNNER and BotBrain.switched(BotBrain.HELPER, BotBrain.CLOWN, true) == BotBrain.HELPER | BotBrain.CLOWN,
+		"...and Speedrunner Leads the way; the rest go together")
+	# the dice, and Undo
+	var was := BotBrain.with_follow(BotBrain.HELPER | BotBrain.WARPS, BotMind.NEAREST)
+	Net.lobby[bot].bot_traits = was
+	page.rebuild()
+	check((page.find_child("undo%d" % bot, true, false) as Button).disabled, "nothing to undo before the dice")
+	for k in 3:
+		(page.find_child("roll%d" % bot, true, false) as Button).pressed.emit()
+		await ticks(1)
+	var rolled := int(Net.lobby[bot].bot_traits)
+	check(rolled != was and BotBrain.follow_of(rolled) == BotMind.NEAREST and rolled & BotBrain.WARPS != 0 and not (page.find_child("undo%d" % bot, true, false) as Button).disabled,
+		"the dice: another mix of toggles, but who it goes with and its warping stay")
+	(page.find_child("undo%d" % bot, true, false) as Button).pressed.emit()
+	await ticks(1)
+	check(int(Net.lobby[bot].bot_traits) == was, "...and Undo puts back what it had before the first of them")
+	var mixes := {}
+	var sound := true
+	for k in 200:
+		var t := BotBrain.roll(BotBrain.DEFAULT_TRAITS)
+		mixes[t] = true
+		for g: Array in BotBrain.EITHER:
+			sound = sound and g.filter(func(b: int) -> bool: return t & b != 0).size() <= 1
+		sound = sound and t & (BotBrain.RIVAL | BotBrain.AGGRESSIVE) == 0 and BotBrain.title_of(t) != BotBrain.title_of(BotBrain.DEFAULT_TRAITS)
+	check(mixes.size() > 40 and sound, "...they come up all sorts, never two that don't go together, and no fighters without PvP (%d mixes)" % mixes.size())
+	# its things, from its page, and back to it
+	(page.find_child("things%d" % bot, true, false) as Button).pressed.emit()
+	await ticks(2)
+	var inv: MapMenus.Inventory = lobby._inv_menu
+	check(inv != null and inv.slot == bot and inv.driver == me and not page.visible and lobby.get_node_or_null("BotsPanel") == page, "Inventory: that bot's things, the page behind them")
+	if inv != null:
+		inv.visit(me, MapMenus.Inventory.Tab.POWERS)
+		check(inv.slot == me and not inv.visiting(), "your own card there: your things")
+		inv.step(InputFrame.make(0, 0, 0, InputFrame.BACK))
+		check(inv.slot == bot and inv.people and inv.recipients()[inv.person] == me, "...and Back is the bot's again")
+		lobby._close_lobby_inventory()
+	await ticks(2)
+	check(page.visible and page.page == device, "...closed, its page is back")
+	# Remove asks first
+	(page.find_child("remove%d" % bot, true, false) as Button).pressed.emit()
+	await ticks(1)
+	check(Net.lobby.size() > bot and (page.find_child("remove%d" % bot, true, false) as Button).text == "Sure?", "Remove asks first")
+	lobby._nav.step(InputFrame.make(0, 0, 0, InputFrame.BACK), 0.016)
+	lobby._nav.step(InputFrame.make(0, 0, 0, 0), 0.016)
+	check(page.page == -1 and lobby.get_node_or_null("BotsPanel") == page and str(lobby._nav.selected().name) == "edit%d" % bot, "Back from a bot's page is the list, the cursor on that bot")
+	Net.lobby[bot].bot_traits = BotBrain.DEFAULT_TRAITS
+	page.rebuild()
+
+
 ## The Bots page, from a paused level.
 func _bots_in_a_level() -> void:
 	print("== the Bots page mid-level")
@@ -1688,13 +1771,14 @@ func _bots_in_a_level() -> void:
 	press(0, 0)
 	await ticks(2)
 	var page: BotsPage = world._bots_page
-	check(page != null and not world.hud._panel.visible and page.panel.find_child("skill1", true, false) != null,
+	check(page != null and not world.hud._panel.visible and page.panel.find_child("edit1", true, false) != null,
 		"...it opens the Bots page over the paused level")
 	if page == null:
 		return
 	page.bot_set(1, 1, 8, BotBrain.RIVAL, 30)
 	check(p(1).bot_skill == 8 and p(1).bot_traits == BotBrain.RIVAL and p(1).bot_owners == 1 and p(1).bot_warp == 30,
 		"...and a change reaches the bot out there right away")
+	page.panel.show_bot(1)
 	page.bot_set(1, 1, 8, BotBrain.with_follow(BotBrain.RIVAL, BotMind.PICK), 30)
 	check(p(1).bot_follow == BotMind.PICK and p(1).bot_traits & BotBrain.RIVAL != 0
 		and page.panel.find_child("follow1", true, false) is OptionButton, "...and who it follows")
@@ -1703,16 +1787,38 @@ func _bots_in_a_level() -> void:
 		and BotBrain.moved_follow(BotBrain.with_follow(1, BotMind.NOBODY), {}) == BotBrain.with_follow(1, BotMind.NOBODY),
 		"...which moves along with that player's slot, and lets go once they've left")
 	page.bot_set(1, 1, 8, BotBrain.RIVAL, 30)
-	var hat := Session.next_hat(1, -1, 1)
-	page.bot_hat(1)
-	check(p(1).hat == hat, "...hats too")
+	# its things, over the page: like your own inventory, with the bot's in it, and whatever you have to put on it
+	Session.owned[0] = {"hats": [], "trails": [], "trail": "", "costumes": [Costumes.ids()[1]], "costume": ""}
+	Session.owned[1] = {"hats": [], "trails": [], "trail": ""}
+	page.bot_look(1)
+	await ticks(2)
+	var inv := page.things as MapMenus.Inventory
+	check(inv != null and not page.panel.visible and inv.slot == 1 and inv.driver == 0 and inv.visiting() and inv.tab == MapMenus.Inventory.Tab.LOOKS
+		and not inv.can_drop_out(), "its Looks: the inventory, at the looks, with the bot's things in it")
+	inv.tab = MapMenus.Inventory.Tab.COSTUMES
+	inv.sel = 2
+	press(0, InputFrame.JUMP)
+	await ticks(2)
+	press(0, 0)
+	await ticks(2)
+	check(inv.owns_costume(Costumes.ids()[1]) and not inv.owns_costume(Costumes.ids()[2]) and Session.costume_of(1) == Costumes.ids()[1] and Session.costume_of(0) == "",
+		"...it can wear a costume of yours, and you don't (%s)" % Session.costume_of(1))
+	press(0, InputFrame.BACK)
+	await ticks(2)
+	press(0, 0)
+	await ticks(2)
+	check(page.things == null and page.panel.visible and world._bots_page == page, "...and Back is the page again")
 	page.bot_add()
 	await ticks(2)
 	check(world.players.size() == 3 and p(2).is_a_bot() and p(2).bot_traits == BotBrain.DEFAULT_TRAITS,
 		"...it can add a bot")
-	page.bot_remove()
+	p(2).bot_skill = 7
+	Session.owned[2] = {"hats": [], "trails": [], "trail": "", "costumes": [Costumes.ids()[3]], "costume": Costumes.ids()[3]}
+	page.bot_remove(1)
 	await ticks(2)
-	check(world.players.size() == 2 and page.me == 0, "...and take one away")
+	check(world.players.size() == 2 and page.me == 0 and p(1).bot_skill == 7 and Session.costume_of(1) == Costumes.ids()[3]
+		and str(Session.owned_of(2).get("costume", "")) == Costumes.ids()[1], "...and take that one away: the other one keeps its own things")
+	page.bot_set(1, 0, 5, BotBrain.DEFAULT_TRAITS, 17)
 	page.bot_close()
 	press(0, 0)
 	await ticks(3)
@@ -1904,18 +2010,19 @@ func _bot_teams() -> void:
 	Session.roster[3].bot_traits = BotBrain.DEFAULT_TRAITS
 	var page := BotsPage.new(world, 0)
 	world.add_child(page)
+	page.panel.show_bot(3)
 	await ticks(2)
 	check(page.panel.find_child("team3", true, false) != null and (page.panel.find_child("team3", true, false) as OptionButton).disabled,
 		"the page shows its team, greyed out for a non-owner")
-	check((page.panel.find_child("own3_1", true, false) as CheckButton).button_pressed
-		and not (page.panel.find_child("own3_0", true, false) as CheckButton).button_pressed, "...and who owns it")
+	check((page.panel.find_child("own3_1", true, false) as Button).button_pressed
+		and not (page.panel.find_child("own3_0", true, false) as Button).button_pressed, "...and who owns it")
 	page.me = 1
 	page.panel.rebuild()
 	await ticks(1)
-	check(not (page.panel.find_child("own3_2", true, false) as CheckButton).disabled, "an owner can change who else owns it")
+	check(not (page.panel.find_child("own3_2", true, false) as Button).disabled, "an owner can change who else owns it")
 	page.bot_team(3, 2)
 	check(p(3).team == 2, "...and its team, at once")
-	(page.panel.find_child("own3_1", true, false) as CheckButton).button_pressed = false
+	(page.panel.find_child("own3_1", true, false) as Button).button_pressed = false
 	await ticks(2)
 	check(p(3).bot_owners == 1 << 2 and (page.panel.find_child("skill3", true, false) as Slider).editable == false,
 		"giving up your share of it greys it out for you")
@@ -2930,11 +3037,14 @@ func _dances() -> void:
 	await ticks(30)
 	check(p(1)._idle_t == 0.0, "the setting turns it off")
 	Session.settings.idle_dances = true
-	check(BotBrain.TRAITS.any(func(t: Array) -> bool: return int(t[0]) == BotBrain.DANCER) and BotBrain.TRAITS.size() == 13
-		and BotBrain.TRAITS.any(func(t: Array) -> bool: return int(t[0]) == BotBrain.AGGRESSIVE)
-		and BotBrain.TRAITS.any(func(t: Array) -> bool: return int(t[0]) == BotBrain.ROAMER),
-		"Dancer, Cautious, Daredevil, Aggressive and Free roaming are bot toggles")
-	check(BotBrain.TRAITS.all(func(t: Array) -> bool: return BotBrain.TRAIT_HELP.has(int(t[0]))), "...and every toggle says what it does")
+	var grouped := 0
+	for g: String in BotBrain.GROUPS:
+		grouped += (BotBrain.GROUPS[g] as Array).size()
+		check(BotsPanel.TABS.has(g), "the %s toggles have a tab" % g)
+	var told := func(t: Array) -> bool:
+		return BotBrain.TRAIT_HELP.has(int(t[0])) and BotBrain.SIGNS.has(int(t[0])) and BotBrain.GROUPS.values().any(func(g: Array) -> bool: return g.has(int(t[0])))
+	check(BotBrain.TRAITS.size() == 16 and grouped == 16 and BotBrain.TRAITS.all(told),
+		"sixteen bot toggles, each with a sign, a tab and what it does")
 	p(1).bot_traits = BotBrain.CAUTIOUS | BotBrain.DAREDEVIL | BotBrain.HELPER
 	p(1).bot_skill = 4
 	await put(0, 20)

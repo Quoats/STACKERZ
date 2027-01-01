@@ -1644,6 +1644,10 @@ func _ready() -> void:
 			for i in 12:
 				await get_tree().process_frame
 			get_viewport().get_texture().get_image().save_png(out + "/bots_page.png")
+			lb.get_node("BotsPanel").show_bot(2)
+			for i in 12:
+				await get_tree().process_frame
+			get_viewport().get_texture().get_image().save_png(out + "/bots_page_own.png")
 			Session.settings.teams = false
 			lb.queue_free()
 			Net.lobby.clear()

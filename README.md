@@ -2193,7 +2193,8 @@ coming. Traits are what it cares about, in any mix (`BotBrain.TRAITS`):
   right there). In Battle it goes for humans before other bots.
 - **Aggressive:** with PvP on, fights anyone not on its team (with Teams on, never a
   teammate), in levels and minigames, the game first.
-- On the Bots page the note at the bottom says what the toggle you're on does.
+- **Guide:** goes on ahead towards the goal, and waits for you there with a hop now and then.
+- **Sticks close** / **Gives you room:** right beside you, or a few steps back. (One or the other, or Free roaming.)
 - **Dancer:** with nothing to do it stands and dances (players start dancing after 7 s of
   standing still, everyone on the same beat; a Dancer bot after 1.5 s). Settings > Idle dances.
 - **Free roaming:** wanders about near you and looks around, instead of standing by you.
@@ -2205,17 +2206,17 @@ coming. Traits are what it cares about, in any mix (`BotBrain.TRAITS`):
 
 **Follows** says who it goes with: its managers, one player, whoever's nearest, or nobody (it goes its own way).
 
-New bots are Helpers, Protectors and Clowns that warp to you. Signals work whatever the traits.
+New bots are Helpers, Protectors, Clowns and Dancers that warp to you. Signals work whatever the traits.
 
-The page also has each bot's **Look**, **Name**, **Hat** and **Duplicate**, which adds a copy
-with the same owners, skill, traits, warp, team and hat, a numbered name ("Bot 2") and a colour
-of its own. The page scrolls when there are more bots than fit.
+The page is a list of cards (`scripts/ui/bots_panel.gd`): each bot, what it's like in two words (`BotBrain.title_of`), how good
+it is and who it goes with. **Edit** opens its own page: skill, who manages it, who it follows, its toggles under Helping,
+Fighting, Fun and Moving (what each does is written by it), **Looks**, **Inventory**, **Name**, **Copy** (the same bot again,
+with a numbered name and a colour of its own) and **Remove**. The **dice** give it new toggles, and undo puts the old ones back.
 
-The page also has each bot's **Look**, **Name** and **Hat**. A public bot is anyone's
-to change; an owned one only its owners', and the rest see it greyed out. The same
+A public bot is anyone's to change; an owned one only its owners', and the rest see it locked. The same
 page is in the pause menus of the world map and of a level (`scripts/ui/bots_page.gd`),
 where changes apply at once and you can add or remove bots mid-run. During a minigame
-the crew stays as it is (scores are per player), and Look stays in the lobby.
+the crew stays as it is (scores are per player).
 
 ### Teams
 
@@ -3109,6 +3110,33 @@ Mostly for phones, in the browser.
 - **Far fewer freezes on the islands.** The game used to stop for a moment each time something new came into view: a level's door, a lamp, an enemy. It now gets those ready while the film plays. Coming back from a level to see what you've unlocked, and a boss's entrance, are much smoother too.
 - **Less work for a phone's graphics.** Water, lamps, portals, the touch buttons and the colour settings are all drawn in lighter ways, with nothing made blurrier. Phones that can't keep up run at a steady 30 frames a second instead of a jumpy rate.
 - **Less to get ready in any browser.** The game skips building hundreds of effects it never uses.
+
+## v150 notes
+
+The second of three bot updates: the Bots page, bots' looks and inventories, and the achievements screen with The Book in it.
+
+- **The Bots page** (`scripts/ui/bots_panel.gd`, `bots_page.gd`): a card for every bot, and **Edit** opens a page of its
+  own, a few settings at a time under tabs (Basics, Helping, Fighting, Fun, Moving: `BotBrain.GROUPS`). The **dice** roll its
+  toggles (`BotBrain.roll`: a handful that go together, never two that don't, `BotBrain.EITHER`), with an undo till the page
+  is closed. **Looks** is the players' own looks screen. LB / RB change tabs, B goes
+  back a page at a time (`PadNav.nav_tab`, `nav_back`).
+- **Bots' inventories**: from the Bots page, or from your own inventory's Friends cards (the pencil's on the bots you manage).
+  `MapMenus.Inventory` takes whose it is and who's driving; what a bot has is kept by seat and moves along when someone
+  leaves (`Session.move_things`).
+- **More toggles**: Guide (on ahead, and waits for you: `BotRun.lead_on`, `BotWalk.lead_on`), Sticks close, Gives you room. A
+  guide with no whole way to the goal goes as far as it knows (`BotNav._furthest`).
+- **Nobody's left behind in 3D**: the nearest free bot goes back for anyone in a bubble, two for a person
+  (`BotBrain._map_mate_in_bubble`); only from close by while you're running off, or it'd be left behind too.
+- **Warps land on ground with room** (`BotBrain._by`): never inside a wall (it could stick there for ten seconds), over a pit
+  or on spikes. No bot picks a spot on a geyser, a fan, a mushroom, a belt or a bounce block to stand on (`BotRun.stays`).
+  And one that ran on past its landing in 3D goes on from there, not over the same gap for ever (`BotWalk._advance`).
+- **One achievements screen** (`scripts/ui/awards.gd`, `awards_view.gd`): Goals, Achievements, Collection and Faith. The Faith
+  tab is The Book's: a verse, good deeds and sins, the Armor of God, the fruit of the Spirit and the scrolls, each readable again, with
+  the translation's credit. What isn't found yet is a dark shape with a hint. The Book itself is gone; The Good News stays in
+  the pause menu.
+- **Menus in a split screen keep to their own part** (`OwnMenus.area_of`, `MenuPanel`'s top lines fold): the shop was up to
+  1.4 times as wide as a fifth of the screen, and the first player's made room for a minimap that wasn't in their part.
+- `tests/bots_look.tscn` draws all of these for a look in a browser (`python tools/web_bench.py --scene=res://tests/bots_look.tscn`).
 
 ## v149 notes
 

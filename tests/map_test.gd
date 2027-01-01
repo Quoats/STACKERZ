@@ -1824,39 +1824,52 @@ func _inventory_tests() -> void:
 	map_node.on_cosmetics_changed(0)
 
 
-## The Achievements menu: the achievements and everything to find, one list with a tab for each kind.
+## The Achievements menu: goals, achievements, everything to find, and faith (what The Book had), a tab each.
 func _awards_tests() -> void:
 	var aw := Awards.new(map_node, 0)
 	var col := Collectables.list(0)
-	aw.tab = 1  # (All)
-	var pr := aw.progress()
 	var goals := col.filter(func(e: Dictionary) -> bool: return e.has("pay")).size()
-	check(goals == 6 and aw.count() == col.size() - goals and col.size() > Achievements.LIST.size() + 50 and pr.y > col.size() and pr.x <= pr.y,
-		"the Achievements menu lists every achievement and everything to find together (%d / %d; %d, %d of %d, %d goals)" % [pr.x, pr.y, Achievements.LIST.size(), aw.count(), col.size(), goals])
-	check(map_node._pause_options().has("Achievements") and not MapMenus.Inventory.TAB_NAMES.has("Collectables"),
-		"...from the pause menu (and the inventory has no Collectables tab now)")
-	aw.tab = 0
+	check(map_node._pause_options().has("Achievements") and map_node._pause_options().has("The Good News") == (map_node.faith != null) and not map_node._pause_options().has("The Book")
+		and not MapMenus.Inventory.TAB_NAMES.has("Collectables"), "the Achievements menu is in the pause menu, and The Book's in it now")
 	var view: AwardsView = aw.make_view()
 	map_node.hud.add_child(view)
-	var seen := 0
+	var seen := {}
 	var parts := Vector2i.ZERO
 	for t in Awards.TABS.size():
-		if not str(Awards.TABS[t][0]) in ["Goals", "All"]:
-			seen += aw.count()
+		check(aw.tab == t and aw.count() > 0, "...its %s tab" % Awards.TABS[t][0])
+		for k: int in aw.items():
+			check(not seen.has(k), "(%s is under two tabs)" % col[k].name) if seen.has(k) else seen.set(k, true)
+		if t != Awards.GOALS:
 			parts += aw.progress()
 		for r: Rect2 in [Rect2(0, 0, 1920, 1080), Rect2(960, 0, 960, 540), Rect2(0, 540, 640, 540)]:
 			view.fit(r)
 			aw.sel = aw.count() - 1
+			view._jump = true
 			view.refresh()
+			await ticks(3)
 			view._process(0.0)
 			var card := Rect2(view.position + view._card.position, view._card.size * view._card.scale)
-			if t == 0 or not r.encloses(card):
-				check(r.encloses(card) and card.size.x > r.size.x * 0.4, "...all of it inside its player's part of the screen (%s in %s)" % [card, r])
-			var on: Array = view._cells.filter(func(c: Dictionary) -> bool: return c.box.visible)
-			if not view._cells[aw.items()[aw.sel]].box.visible or on.size() > view._rows * aw.cols():
-				check(false, "...the one under the cursor is always in view (tab %d)" % t)
+			check(r.encloses(card) and card.size.x > r.size.x * 0.4, "...%s: all of it inside its player's part of the screen (%s in %s)" % [Awards.TABS[t][0], card, r])
+			if t != Awards.GOALS:
+				var page: Dictionary = view._pages[t]
+				var box: Control = page.cells[aw.items()[aw.sel]].box
+				check((page.scroll as Control).get_global_rect().grow(1.0).encloses(box.get_global_rect()), "...%s: the one under the cursor is in view (%s in %s)"
+					% [Awards.TABS[t][0], box.get_global_rect(), (page.scroll as Control).get_global_rect()])
 		aw.step(InputFrame.make(0, 0, 0, InputFrame.NEXT))
-	check(aw.tab == 0 and seen == col.size() - goals and parts == pr, "...its tabs share all of them out between them")
+	check(aw.tab == 0 and seen.size() == col.size() and goals == 6 and parts == Collectables.progress(0),
+		"...they share everything out between them: %d things, %d goals, %d of %d" % [seen.size(), goals, parts.x, parts.y])
+	# up, down and along: a section starts a new line, and a tap goes where it's tapped
+	aw.tab = Awards.FAITH
+	aw.sel = 1
+	aw.step(InputFrame.make(0, 0, 1, 0))
+	check(col[aw.items()[aw.sel]].group == "Fruit of the Spirit" and str(col[aw.items()[aw.sel]].name) == "Fruit: " + str(MapFaith.FRUITS[1][0]), "down from the Armor of God is the fruit under it")
+	var all_there := true
+	for to: int in [0, 5, 6, 14, 15, aw.count() - 1]:
+		var at := aw.sel
+		for s: Vector3 in aw.way_to(to):
+			at = aw.moved(at, int(s.x), 0) if s.x != 0.0 else aw.moved(at, 0, int(s.y))
+		all_there = all_there and at == to
+	check(all_there, "...and the presses a tap makes end on what's tapped")
 	check(aw.step(InputFrame.make(0, 0, 0, InputFrame.BACK)), "...and Back closes it")
 	view.free()
 	# what's only earned: costumes and trails too
@@ -4103,7 +4116,7 @@ func _faith_tests() -> void:
 	take.call(scrolls[0])
 	await ticks(3)
 	check(bool(scrolls[0].taken) and Session.faith_scrolls() == 1 and int(Session.faith_deeds(0)[0]) == 1,
-		"a scroll picked up: in the Book, and a good deed (%d scrolls, %s)" % [Session.faith_scrolls(), str(Session.faith_deeds(0))])
+		"a scroll picked up: kept, and a good deed (%d scrolls, %s)" % [Session.faith_scrolls(), str(Session.faith_deeds(0))])
 	map_node._tally_finds()
 	check(map_node._scroll_label != null and map_node._scroll_label.text == "1/%d" % Session.ISLE_SCROLLS,
 		"...and one more on the corner's count of this island's scrolls (%s)" % (map_node._scroll_label.text if map_node._scroll_label != null else "none"))
@@ -4238,9 +4251,16 @@ func _faith_tests() -> void:
 	check(Sins.unkind("you are so stupid") and Sins.unkind("OMG no") and not Sins.unkind("hello class, nice pass")
 		and Sins.censor("you are stupid!") == "you are ******!", "unkind words are found and starred out (%s)" % Sins.censor("you are stupid!"))
 	Session.faith["burden"] = {}
-	var book := MapFaith.Book.new(map_node, 0)
-	check(str(book.lines()[0]).contains("Light: ") and book.lines().any(func(l) -> bool: return str(l).contains("Belt of Truth")),
-		"the Book shows your light and dark, and the armor")
+	var aw := Awards.new(map_node, 0)
+	aw.tab = Awards.FAITH
+	var faith_view: AwardsView = aw.make_view()
+	map_node.hud.add_child(faith_view)
+	faith_view.refresh()
+	var deeds: Array = Session.faith_deeds(0)
+	var said := " ".join(faith_view.find_children("*", "Label", true, false).filter(func(l: Label) -> bool: return l.visible).map(func(l: Label) -> String: return l.text))
+	check(said.contains("Light  %d" % deeds[0]) and said.contains("Dark  %d" % deeds[1]) and said.contains("The Armor of God") and said.contains("Belt of Truth")
+		and said.contains("God is light") and said.contains("New Living Translation"), "the achievements' Faith tab has your light and dark, the armor, a verse, and whose translation it is")
+	faith_view.free()
 	# the Deceiver in the desert: his chest is a dark deed, a stomp hurts him
 	await _load_map(MapFaith.DESERT)
 	f = map_node.faith
@@ -4271,7 +4291,7 @@ func _faith_tests() -> void:
 		"Experimental off: the chapel (its still parts one mesh), but no shadows, circles or clock")
 	Session.faith_deed(0, false)
 	check(not Session.faith_burdened(0) and Session.faith_deeds(0)[1] >= 1 and not Session.is_night(),
-		"...a sin is kept in the Book but weighs on nothing, and there's no night")
+		"...a sin is kept but weighs on nothing, and there's no night")
 	Session.settings["experimental"] = true
 	Session.map_path = keep[0]
 	Session.map_arrive = keep[1]
@@ -4981,7 +5001,10 @@ func _bot_signal_tests() -> void:
 	map_node._open_menu(MapMenus.Bots.new(map_node, 0), true)
 	await ticks(3)
 	var menu := map_node._menu as MapMenus.Bots
-	check(menu != null and menu.page.panel.find_child("skill1", true, false) != null, "map: ...the same Bots page as the lobby")
+	check(menu != null and menu.page.panel.find_child("edit1", true, false) != null, "map: ...the same Bots page as the lobby")
+	menu.page.panel.show_bot(1)
+	check(menu.page.panel.find_child("skill1", true, false) != null, "map: ...and each bot's own")
+	menu.page.panel._show_tab(BotsPanel.TABS.find("Moving"))
 	menu.page.bot_set(1, 1, 8, BotBrain.HELPER | BotBrain.COLLECTOR, 30)
 	check(b.bot_owners == 1 and b.bot_skill == 8 and b.bot_traits == BotBrain.HELPER | BotBrain.COLLECTOR and b.bot_warp == 30
 		and int(Session.roster[1].bot_skill) == 8, "map: changing a bot there changes it now, and it stays changed")
@@ -5006,9 +5029,16 @@ func _bot_signal_tests() -> void:
 	check(Session.roster.size() == n_before + 1 and int(twin.bot_skill) == 8 and int(twin.bot_traits) == int(Session.roster[1].bot_traits)
 		and str(twin.name) == "Rusty 2" and int(twin.color) != int(Session.roster[1].color),
 		"map: Duplicate makes a copy of a bot, with a numbered name and a colour of its own (%s)" % str(twin.name))
+	# its things there: the island's own inventory, and back
+	menu.page.bot_things(1)
+	await ticks(3)
+	var inv := menu.page.things as MapMenus.Inventory
+	check(inv != null and inv.slot == 1 and inv.driver == 0 and not menu.page.panel.visible, "map: its Inventory opens over the page")
+	await _press(0, InputFrame.BACK)
+	await ticks(3)
+	check(menu.page.things == null and menu.page.panel.visible and map_node._menu == menu, "map: ...and Back is the page again")
 	menu.page.bot_remove()
 	await ticks(3)
-	var hat := int(Session.roster[1].get("hat", -1))
 	menu.page.bot_close()
 	await ticks(3)
 	check(map_node._menu == null and map_node._paused, "map: Close goes back to the pause menu")
@@ -6080,10 +6110,57 @@ func _aim_catch_tests(p: MapPlayer, q: MapPlayer) -> void:
 	q.bonk_t = 0.0
 
 
+## A stand-in for the island in a five-way split: its parts, and the minimap in the middle.
+class FiveWays extends Node:
+	var players: Array = []
+	var _devices := {}
+	var _mini := self
+	var hud: Node = null
+	const PARTS := [Rect2(0, 0, 640, 540), Rect2(640, 0, 640, 540), Rect2(1280, 0, 640, 540), Rect2(0, 540, 960, 540), Rect2(960, 540, 960, 540)]
+	func _init() -> void:
+		for i in 5:
+			players.append({slot = i})
+			_devices[i] = i
+	func is_local(_slot: int) -> bool: return true
+	func view_rect(slot: int) -> Rect2: return PARTS[slot]
+	func view_mates(slot: int) -> Array: return [players[slot]]
+	func minimap_rect() -> Rect2: return Rect2(842, 422, 236, 236)
+	func island_index() -> int: return 0
+
+
+## Everyone's own menu stays in their part of a splitscreen, and the shop's words fit a small one.
+func _five_ways_tests() -> void:
+	var host := FiveWays.new()
+	host.hud = map_node.hud
+	var own := OwnMenus.new(host)
+	for i in 5:
+		own.menus[i] = {menu = null, view = null}
+	for i in 5:
+		var r := own.area_of(i)
+		check((FiveWays.PARTS[i] as Rect2).encloses(r) and r.size.x > 300.0 and not r.grow(-1.0).intersects(host.minimap_rect()), "five ways: P%d's menus stay in their own part, clear of the minimap (%s)" % [i + 1, r])
+	var keep := [Session.roster.duplicate(), Session.coins_of(2)]
+	Session.roster.clear()
+	for i in 5:
+		Session.roster.append({slot = i, device = i, color = i, name = "Wwwwwwwwwwww", hat = -1})
+	Session.wallets[2] = 99999
+	var shop := MapMenus.Shop.new(host, 2)
+	for part: Vector2 in [Vector2(640, 540), Vector2(480, 540), Vector2(384, 540)]:
+		var panel := MenuPanel.new()
+		panel.room = Vector2(part.x * 0.94, part.y - 2.0 * minf(part.y * 0.13, 130.0))
+		panel.show_menu(shop.title(), shop.lines(), shop.selected(), 0, shop.icons(), shop.kept_rows())
+		check(panel.size.x <= panel.room.x + 1.0 and panel.size.y <= panel.room.y + 1.0, "...and the shop fits a part %d wide (%s of %s, text at %.2f)" % [part.x, panel.size, panel.room, panel.k])
+		panel.free()
+	Session.roster = keep[0]
+	Session.wallets[2] = keep[1]
+	own.menus.clear()
+	host.free()
+
+
 ## Splitscreen on one machine: always a window each, P1's on the left and P2's on the right, near or far apart,
 ## each turning only their own camera - and nobody changes side when anyone turns.
 func _split_tests() -> void:
 	print("== splitscreen")
+	_five_ways_tests()
 	var a: MapPlayer = map_node.players[0]
 	var b: MapPlayer = map_node.players[1]
 	for q: MapPlayer in [a, b]:

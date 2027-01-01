@@ -10,6 +10,8 @@ const SPOT := 74.0           # how far from the person the first spot is, either
 const ROOM := 62.0           # ...and how far apart they are after that
 const LEASH := 150.0         # they've gone this far from where they stood: after them
 const LEASH_RUN := 45.0      # ...(running off: sooner)
+const AHEAD := 340.0         # how far in front of them someone who leads the way goes, and waits...
+const BECKON := 150          # ...with a hop every so many ticks ("this way!")
 const HOLDS := [5, 9, 13, 18]
 const HIGH := [18, 11]       # ...and the first of a double jump's, for somewhere high up
 const HIGH_LESS := [9, 18]   # (or not so high)
@@ -1242,7 +1244,8 @@ static func follow(p: Player, w: World, lead: Player) -> Vector3:
 		if was.get("solid") is Vector2:  # (else by where they got on)
 			return go(p, w, was.solid, 24.0 + 34.0 * (p.slot % 5), true)
 		return _stand(p, m, lead, tick) if steady(p) else go(p, w, at, 20.0, false)
-	var gone: bool = m.anchor == null or absf(la.x - float(m.anchor.x)) > (LEASH if pace < 260.0 and absf(la.x - at.x) < 330.0 else LEASH_RUN) or absf(la.y - float(m.anchor.y)) > 90.0
+	var apart := _apart(p)
+	var gone: bool = m.anchor == null or absf(la.x - float(m.anchor.x)) > (LEASH + apart if pace < 260.0 and absf(la.x - at.x) < 330.0 + apart else LEASH_RUN + apart) or absf(la.y - float(m.anchor.y)) > 90.0
 	if gone and m.anchor != null and m.start_at == 0:
 		m.start_at = tick + int(BotMind.reaction(p.slot, p.bot_skill, tick) * (1.0 if pace < 260.0 else 0.6))
 	if gone and tick >= m.start_at:
@@ -1279,7 +1282,116 @@ static func follow(p: Player, w: World, lead: Player) -> Vector3:
 	for b in BotBrain._lv_bots:
 		if b.bot_mind != null and (b.bot_mind as BotMind).lead == lead.slot and b.slot < p.slot:
 			rank += 1
-	return go(p, w, la, 70.0 + 40.0 * (rank % 6), absf(la.x - at.x) > 320.0)
+	return go(p, w, la, 70.0 + 40.0 * (rank % 6) + (apart if apart > 0.0 else -22.0 if p.bot_traits & BotBrain.CLOSE != 0 else 0.0), absf(la.x - at.x) > 320.0 + apart)
+
+
+## How much further off than most it keeps (the Gives you room toggle).
+static func _apart(p: Player) -> float:
+	return 150.0 if p.bot_traits & BotBrain.ROOMY != 0 else 0.0
+
+
+static var _goal := Vector2.INF   # the level's goal...
+static var _goal_of := [0, 0.0]   # ...of this one
+
+
+## The ground at the level's goal - a green flag's post, or a red one to grab (INF: it hasn't one, or everyone's off in a side room).
+static func goal_at(w: World) -> Vector2:
+	if w.room.size.x != 0.0:
+		return Vector2.INF
+	var gx := w.goal_x if is_finite(w.goal_x) and w.goal_x > 0.0 else 0.0
+	var red: Entity = BotBrain._red_flag(w) if gx == 0.0 else null
+	if red != null:
+		gx = red.position.x
+	if gx == 0.0:
+		return Vector2.INF
+	if int(_goal_of[0]) != w.level.get_instance_id() or float(_goal_of[1]) != gx:
+		_goal_of = [w.level.get_instance_id(), gx]
+		_goal = Vector2.INF
+		for e in w.entities:
+			if (e.type != "goal" and e.type != "goal_interact") or absf(e.position.x - gx) > 1.0:
+				continue
+			for dx: float in ([0.0, -24.0, 24.0] if red != null else [-24.0, -56.0, 8.0]):
+				var y := w.level.surface_y(gx + dx, e.position.y)
+				if is_finite(y) and Nav.span_at(w.level, Vector2(gx + dx, y)).x >= 0:
+					_goal = Vector2(gx + dx, y)
+					break
+	return _goal
+
+
+## On ahead of them towards the goal, and wait there where they can see it, with a hop now and then: "this way!" However far
+## they get, it's that far in front; they turn back, and it comes back too. (No goal, or no way there: just along with them.)
+static func lead_on(p: Player, w: World, lead: Player) -> Vector3:
+	var m := mind(p)
+	var tick := w.tick_count
+	var at := feet(p)
+	var was: Dictionary = _trod.get(lead.slot, {})
+	var la: Vector2 = feet(lead) if steady(lead) and deck_under(feet(lead)) == null or not was.get("solid") is Vector2 else was.solid
+	if tick >= m.ahead_at:
+		m.ahead_at = tick + 8 + p.slot % 4
+		var goal := goal_at(w)
+		var rank := 0  # (two of them showing the way: one a bit further on)
+		for b in BotBrain._lv_bots:
+			rank += int(b.slot < p.slot and b.bot_traits & BotBrain.GUIDE != 0)
+		var far := minf(AHEAD + 76.0 * (rank % 5), p.bot_warp * Level.TILE * 0.7)
+		m.ahead = null
+		if goal.is_finite() and absf(goal.x - la.x) > 420.0:  # (by the finish, just along with them: it's theirs)
+			for k: float in [1.0, 0.6, 0.2]:  # (nowhere good to wait till a long way on: nearer, then, where they can see it)
+				var spot: Variant = _waits_at(w, Nav.on_the_way(w.level, la, goal, far * k), la)
+				if spot is Vector2 and (spot as Vector2).distance_to(la) < maxf(far + 120.0, 640.0):
+					m.ahead = spot
+					break
+	if m.ahead == null:
+		return follow(p, w, lead)
+	var to: Vector2 = m.ahead
+	m.spot = null
+	m.anchor = null
+	if steady(p) and absf(to.x - at.x) < (20.0 if m.moving else 64.0) and absf(to.y - at.y) < 50.0:
+		m.moving = false
+		m.still = 0
+		m.shuts = 0
+		var back := signf(la.x - at.x)
+		if back != 0.0 and int(back) != p.facing:
+			return Vector3(back * 0.35, 0.0, 0)
+		if (tick + p.slot * 37) % BECKON < 4 and absf(la.x - at.x) > 200.0 and p.grounded:
+			return Vector3(0.0, 0.0, InputFrame.JUMP)
+		return Vector3.ZERO
+	m.moving = true
+	return go(p, w, to, 14.0, true)
+
+
+## Where to wait for them near `at`, on the way ahead of `la`: a bit back (or on) from anything that wouldn't let it stand there.
+static func _waits_at(w: World, at: Vector2, la: Vector2) -> Variant:
+	if not at.is_finite():
+		return null
+	var back := signf(la.x - at.x)
+	for k: int in [0, 1, 2, -1, 3, -2, 4, -3, 5]:
+		var x := at.x + back * k * 34.0
+		var y := w.level.surface_y(x, at.y)
+		if is_finite(y) and absf(y - at.y) < 44.0 and w.level.can_stand_at(Vector2(x, y + 4.0)) and stays(w, Vector2(x, y)):
+			return Vector2(x, y)
+	return null
+
+
+## Standing here (`at`: feet), does it stay put? Not on a bounce block, a belt or a mushroom, over a geyser or a fan, on ground
+## that drops away, or by something that hurts.
+static func stays(w: World, at: Vector2) -> bool:
+	var lv := w.level
+	for dx: float in [-HALF, HALF]:
+		var c := Level.cell_of(at + Vector2(dx, 8.0))
+		if "NX<>".contains(lv.ch_str(c.x, c.y)) or Nav._falls.has(c) or "^~".contains(lv.ch_str(c.x, c.y - 1)):
+			return false
+	for e: Entity in w.bot_list("jet"):
+		if not e.alive or absf(e.position.x - at.x) > 800.0:
+			continue
+		var r := Rect2(e.position + Vector2(-34.0, -70.0), Vector2(68.0, 76.0))
+		if e.type == "geyser" or e.type == "fan":
+			r = e.call(&"column" if e.type == "geyser" else &"zone")
+		if r.grow(HALF + 4.0).has_point(at + Vector2(0.0, -8.0)):
+			return false
+	for r: Rect2 in BotBrain._lv_hazards:
+		if r.grow(20.0).has_point(at + Vector2(0.0, -20.0)):
+			return false
+	return true
 
 
 static func _stand(p: Player, m: BotMind, lead: Player, tick: int) -> Vector3:
@@ -1296,6 +1408,8 @@ static func _stand(p: Player, m: BotMind, lead: Player, tick: int) -> Vector3:
 static func _pick_spot(p: Player, w: World, lead: Player, la: Vector2) -> Vector2:
 	var lv := w.level
 	var at := feet(p)
+	var close := p.bot_traits & BotBrain.CLOSE != 0
+	var least := 42.0 if close else 58.0 + _apart(p)
 	var taken: Array[Vector2] = []
 	for q in w.players:
 		if q == p or q.dead:
@@ -1323,22 +1437,17 @@ static func _pick_spot(p: Player, w: World, lead: Player, la: Vector2) -> Vector
 			if Nav._solid(lv, cell.x, cell.y) or "^~".contains(lv.ch_str(cell.x, cell.y)):
 				break
 			y = s
-			if out < 58.0 or (w.goal_x > 0.0 and is_finite(w.goal_x) and x > w.goal_x - 110.0 and not lead.finished):
+			if out < least or (w.goal_x > 0.0 and is_finite(w.goal_x) and x > w.goal_x - 110.0 and not lead.finished):
 				continue
 			var d := absf(x - at.x) * 0.4 + out
 			if d >= best_d:
 				continue
 			var ok := true
 			for t in taken:
-				if absf(t.x - x) < ROOM and absf(t.y - s) < 50.0:
+				if absf(t.x - x) < (40.0 if close else ROOM) and absf(t.y - s) < 50.0:
 					ok = false
 					break
-			if ok:
-				for r: Rect2 in BotBrain._lv_hazards:
-					if r.grow(20.0).has_point(Vector2(x, s - 20.0)):
-						ok = false
-						break
-			if ok:
+			if ok and stays(w, Vector2(x, s)):
 				best_d = d
 				best = Vector2(x, s)
 	if best.is_finite():
