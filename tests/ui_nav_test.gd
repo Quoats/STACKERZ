@@ -48,6 +48,8 @@ func _ready() -> void:
 	InputHub.test_pads = [PAD]
 	await _announce_boards()
 	_nav_geometry()
+	_shop_list_checks()
+	_menu_click_checks()
 	for c in _controllers():
 		ctl = c
 		print("== ", c.name)
@@ -59,6 +61,46 @@ func _ready() -> void:
 	print("%d passed, %d failed" % [passed, failed])
 	get_tree().quit(1 if failed > 0 else 0)
 
+
+
+## The click that closes a menu is the menu's: it doesn't spin the player behind it.
+## The Shop's list keeps its rows at every item, in a wide room, a narrow one and a low one: a long line under it
+## once left only the picked row showing.
+func _shop_list_checks() -> void:
+	var panel := MenuPanel.new()
+	add_child(panel)
+	var least := 99
+	for room: Vector2 in [Vector2(1240, 560), Vector2(1000, 800), Vector2(900, 480), Vector2(1240, 420)]:
+		panel.room = room
+		for sel in range(1, 9):
+			var lines := ["QUOATS has 105284 coins.", "< Power-ups >", "Left / right: category    Up / down: browse    Jump: buy / equip"]
+			for i in 10:
+				lines.append("Bubble Blaster %d:  60 coins  (you have 0)" % i)
+			lines.append(Hud.tint("Bubble Blaster:  ", Color.RED) + "Spin blows bubbles that trap enemies. Land on an empty one to bounce high.")
+			lines.append(Hud.hint(MapMenus.POWER_HOWTO))
+			panel.show_menu("Shop", lines, 3 + sel, 0, {}, Vector2i(3, 2))
+			var shown := 0
+			for r in panel.shown_rows():
+				shown += int(int(r.line) >= 3 and int(r.line) < 13)
+			least = mini(least, shown)
+			check(panel.size.x <= room.x + 1.0 and panel.size.y <= room.y + 1.0, "the shop fits its room (%s in %s)" % [panel.size, room])
+	check(least >= 4, "...and always shows a list, not just the one picked (%d at the least)" % least)
+	panel.queue_free()
+
+
+func _menu_click_checks() -> void:
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	InputHub.note_event(press)
+	check(not InputHub._menu_click, "a click in play is the player's")
+	InputHub.touch_menu(-4242, [] as Array[Vector3])
+	check(InputHub._menu_click and not InputHub.key_or_mouse(InputHub.KB_A, Bindings.MOUSE + MOUSE_BUTTON_LEFT), "a click a menu took: nobody spins with it")
+	press.pressed = false
+	InputHub.note_event(press)
+	check(not InputHub._menu_click, "...let go: clicks are the player's again")
+	check([59.94, 59.0, 60.0, 143.98, 75.0, -1.0].map(Session.pace_for) == [60, 60, 60, 144, 75, 0],
+		"a PC keeps to its own screen's rate (%s)" % str([59.94, 59.0, 60.0, 143.98, 75.0, -1.0].map(Session.pace_for)))
 
 func _controllers() -> Array[Dictionary]:
 	var w := WiimoteBridge

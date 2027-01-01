@@ -65,6 +65,9 @@ var pet_lucky := 0
 var pet_wise := 0
 var pet_brave := 0
 var luck_n := 0    # coins since its Lucky Charm's last extra one (PetGrowth.lucky)
+var skills := {}   # the buddy's other skills: {which: its rank} (PetGrowth.SKILLS)
+var skill_n: Array[int] = [0, 0, 0, 0]  # their counts (PetGrowth.Count)
+var guard_t := 0.0  # till its Guardian Bubble's back (s)
 ## The newest power-up ("" for none). Setting it means "just this one" (or none).
 var power: String:
 	get:
@@ -505,6 +508,7 @@ func tick(dt: float) -> void:
 		if drop_t <= 0.0:
 			set_collision_mask_value(4, true)
 	star_t = maxf(star_t - dt, 0.0)
+	guard_t = maxf(guard_t - dt, 0.0)
 	power_cd = maxf(power_cd - dt, 0.0)
 	dash_t = maxf(dash_t - dt, 0.0)
 	flip_t = maxf(flip_t - dt, 0.0)
@@ -580,8 +584,8 @@ func step(dt: float) -> void:
 		if velocity.y > -Tuning.CLAW_CLIMB:
 			velocity.y = Tuning.CLAW_CLIMB * (-1.0 if input.move_y < -0.5 else (1.5 if input.move_y > 0.5 else 0.0))
 	elif wall_dir != 0 and velocity.y > Tuning.WALL_SLIDE_SPEED:  # on a wall: slowed to a slide (as the spin's cap)
-		velocity.y = maxf(lerpf(velocity.y, Tuning.WALL_SLIDE_SPEED, Tuning.WALL_SLIDE_GRIP) - Tuning.GRAVITY * dt,
-			Tuning.WALL_SLIDE_SPEED)
+		var slide := Tuning.WALL_SLIDE_SPEED * PetGrowth.less(skills, "sticky")
+		velocity.y = maxf(lerpf(velocity.y, slide, Tuning.WALL_SLIDE_GRIP) - Tuning.GRAVITY * dt, slide)
 	if wind != 0.0:  # a fan blowing up: lifts against gravity, up to a gentle rise
 		velocity.y = maxf(velocity.y - wind * dt, minf(velocity.y, Tuning.FAN_MAX_RISE))
 		if velocity.y < 0.0:
@@ -706,7 +710,7 @@ func step(dt: float) -> void:
 	if mount == "yak":
 		floor_friction = 1.0  # hooves grip the ice
 	if grounded:
-		coyote_t = Tuning.COYOTE_TIME
+		coyote_t = Tuning.COYOTE_TIME * PetGrowth.more(skills, "cloud")
 		flutter_t = 0.0
 		dashed = false
 		if carrier == null:
@@ -1068,7 +1072,7 @@ func _swim() -> void:
 	if swim and velocity.y > Tuning.TURTLE_DIVE:  # (rising faster: jumping out)
 		var sink := Tuning.TURTLE_SINK if mount == "turtle" else Tuning.PADDLE_SINK
 		velocity.y = lerpf(velocity.y, (sink - depth) * Tuning.TURTLE_SPRING, 0.25)
-		coyote_t = Tuning.COYOTE_TIME
+		coyote_t = Tuning.COYOTE_TIME * PetGrowth.more(skills, "cloud")
 		jumps_used = 0
 		flutter_t = 0.0
 		dashed = false
@@ -1192,7 +1196,7 @@ func bonk(from_x: float) -> void:
 ## Into a roll on the ground at `speed` (at least), the way you face.
 func _start_roll(speed: float) -> void:
 	_set_mode(Mode.ROLL)
-	mode_t = Tuning.ROLL_TIME
+	mode_t = roll_time()
 	velocity.x = facing * maxf(absf(velocity.x) if signf(velocity.x) == facing else 0.0, speed)
 	Vfx.sound(&"roll_boost", position, color, 1.0, facing)
 
@@ -1202,7 +1206,7 @@ func _boost_roll() -> void:
 	var sp := absf(velocity.x) if signf(velocity.x) == facing else 0.0
 	var top := StackSync.roll_top(self)  # (riders rolling with you: further, and faster)
 	velocity.x = facing * maxf(sp, minf(sp + Tuning.ROLL_BOOST * top, Tuning.ROLL_BOOST_MAX * top))
-	mode_t = Tuning.ROLL_TIME
+	mode_t = roll_time()
 	Vfx.sound(&"roll_boost", position, color, 0.9 + 0.3 * clampf(sp / Tuning.ROLL_BOOST_MAX, 0.0, 1.0), facing)
 
 
@@ -1256,7 +1260,7 @@ func _update_mode(dt: float) -> void:
 			var stalled := downhill() == -facing and absf(velocity.x) < Tuning.ROLL_STALL
 			if mode_t <= 0.0 and not stalled and StackSync.rollers(self) > 0 and input.is_held(InputFrame.CROUCH) \
 					and input.is_held(InputFrame.RUN) and absf(input.move_x) >= Tuning.CRAWL_STICK:
-				mode_t = Tuning.ROLL_TIME  # (rolling in step: held, it rolls on and on)
+				mode_t = roll_time()  # (rolling in step: held, it rolls on and on)
 			if mode_t <= 0.0 or stalled:
 				mode = Mode.RECOVER
 				mode_t = Tuning.RECOVER_TIME
@@ -1273,7 +1277,7 @@ func _update_mode(dt: float) -> void:
 			and input.is_held(InputFrame.RUN) and absf(velocity.x) > Tuning.ROLL_ENTRY_SPEED \
 			and absf(input.move_x) >= Tuning.CRAWL_STICK:
 		_set_mode(Mode.ROLL)
-		mode_t = Tuning.ROLL_TIME
+		mode_t = roll_time()
 		return
 	var want_crouch := grounded and holding_down() and carried == null and mount == ""
 	if want_crouch:
@@ -1284,7 +1288,7 @@ func _update_mode(dt: float) -> void:
 		var roll_button := input.is_held(InputFrame.CROUCH)
 		if running and roll_button and speed > Tuning.ROLL_ENTRY_SPEED and stick >= Tuning.CRAWL_STICK and mode == Mode.NORMAL:
 			_set_mode(Mode.ROLL)
-			mode_t = Tuning.ROLL_TIME
+			mode_t = roll_time()
 		elif roll_button and input.just(InputFrame.RUN) and (mode == Mode.CROUCH or mode == Mode.CRAWL):
 			# Crouched (the button), RUN rolls off from a standstill, the way you face or push.
 			if stick >= Tuning.CRAWL_STICK:
@@ -1353,7 +1357,7 @@ func _move_horizontal(dt: float) -> void:
 				if sp <= Tuning.ROLL_TURN_SPEED:
 					facing = -facing
 					sp = Tuning.ROLL_TURN_SPEED
-					mode_t = maxf(mode_t, Tuning.ROLL_TIME * 0.6)
+					mode_t = maxf(mode_t, roll_time() * 0.6)
 			elif hill == facing:
 				# Rolling with gravity: speed up down the slope.
 				sp = minf(maxf(sp, Tuning.ROLL_SPEED) + Tuning.ROLL_SLOPE_ACCEL * steep * dt, maxf(sp, Tuning.ROLL_SLOPE_MAX * StackSync.roll_top(self)))
@@ -1472,7 +1476,7 @@ func _landed(speed: float) -> void:
 		if absf(velocity.x) > Tuning.ROLL_ENTRY_SPEED:
 			facing = 1 if velocity.x > 0.0 else -1
 			_set_mode(Mode.ROLL)  # keep the momentum rolling along the ground
-			mode_t = Tuning.ROLL_TIME
+			mode_t = roll_time()
 	land_t = 0.3 if hard_land else 0.12
 	air_jumped = false
 	if speed > 150.0:
@@ -1548,7 +1552,7 @@ func give(kind: String) -> void:
 		if world != null:
 			world.add_twin(self)
 	elif kind == "star":
-		star_t = Tuning.STAR_TIME
+		star_t = Tuning.STAR_TIME * PetGrowth.more(skills, "glow")
 	elif kind != "":
 		if kind in WEAPONS:  # one spin-button weapon at a time
 			powers.assign(powers.filter(func(k: String) -> bool: return not k in WEAPONS))
@@ -1570,6 +1574,11 @@ func weapon() -> String:
 	return ""
 
 
+## How long a roll goes on by itself.
+func roll_time() -> float:
+	return Tuning.ROLL_TIME * PetGrowth.more(skills, "roll")
+
+
 func speed_mult() -> float:
 	var m := Tuning.SPEED_MULT if has_power("speed") or star_t > 0.0 else 1.0
 	match mount:
@@ -1578,6 +1587,8 @@ func speed_mult() -> float:
 		"": m *= Tuning.PADDLE_SPEED if swim else 1.0  # treading water
 	if in_water:
 		m *= Tuning.SWIM_SPEED * PetGrowth.swim_mult(pet_swim)
+	else:
+		m *= PetGrowth.more(skills, "zoom")
 	if Session.twist == "speedy":
 		m *= Remix.SPEEDY
 	return m * StackSync.speed_power(self)  # (the bottom of a stack: faster with every rider, more so in sync)
@@ -1608,13 +1619,13 @@ func sync_kick(action: int) -> void:
 	Vfx.spawn("sparkle", position + Vector2(0, Tuning.FEET_Y), color)
 
 
-## Moon Boots: low gravity.
+## Moon Boots: low gravity. (And a pet's Feather Fall, on the way down.)
 func grav_mult() -> float:
-	return (Tuning.MOON_GRAVITY if has_power("moon_boots") else 1.0) * (Remix.MOON_GRAV if Session.twist == "moon" else 1.0)
+	return (PetGrowth.less(skills, "feather") if velocity.y > 0.0 and not thrown else 1.0) * (Tuning.MOON_GRAVITY if has_power("moon_boots") else 1.0) * (Remix.MOON_GRAV if Session.twist == "moon" else 1.0)
 
 
 func jump_mult() -> float:
-	var m := (Tuning.JUMP_MULT if has_power("jump") else 1.0) * (Tuning.MOON_JUMP if has_power("moon_boots") else 1.0)
+	var m := PetGrowth.more(skills, "spring") * (Tuning.JUMP_MULT if has_power("jump") else 1.0) * (Tuning.MOON_JUMP if has_power("moon_boots") else 1.0)
 	match mount:
 		"lizard": m *= Tuning.LIZARD_JUMP
 		"yak": m *= Tuning.YAK_JUMP
@@ -1657,6 +1668,11 @@ func hurt() -> void:
 		return
 	if twin_of != null:  # a copy pops at the first hit
 		die(true)
+		return
+	if PetGrowth.guarded(self):
+		invuln = Tuning.HURT_INVULN * PetGrowth.brave_mult(pet_brave)
+		Sfx.play(&"pop", position)
+		Vfx.spawn("sparkle_pop", position, color, {scale = 1.6})
 		return
 	if world != null and is_a_bot():
 		BotTactics.record_hurt(self, world)  # (every bot learns from it)
@@ -1719,7 +1735,7 @@ func die(pop: bool) -> void:
 			lives = 0
 			out = true  # that was the last one
 	break_chain()
-	dead_t = Tuning.DEATH_TIME if pop else Tuning.PIT_TIME
+	dead_t = (Tuning.DEATH_TIME if pop else Tuning.PIT_TIME) * PetGrowth.less(skills, "comeback")
 	shape.set_deferred(&"disabled", true)
 	velocity = Vector2(0, -850) if pop else Vector2.ZERO
 	powers.clear()
@@ -1743,7 +1759,7 @@ func stomp_bounce(v := -560.0) -> void:
 	stomp_chain += 1
 	if stomp_chain >= Tuning.STOMP_1UP:
 		pending_1up += 1
-	velocity.y = v * (1.3 if input.is_held(InputFrame.JUMP) else 1.0)
+	velocity.y = v * (1.3 if input.is_held(InputFrame.JUMP) else 1.0) * PetGrowth.more(skills, "boing")
 	jumps_used = 1
 	jump_t = 0.0
 	air_jumped = false

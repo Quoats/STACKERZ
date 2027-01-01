@@ -849,6 +849,7 @@ func _tick_twins(dt: float) -> void:
 			t.input = InputFrame.empty()
 		t.powers.assign(o.powers)
 		t.star_t = o.star_t
+		t.skills = o.skills  # (the same jumps and falls as the one it copies)
 		t.tick(dt)
 
 
@@ -1468,7 +1469,7 @@ func _interact() -> void:
 					break
 		if not p.dead and p.spin_t > Tuning.SPIN_TIME - SPIN_HIT_TIME:
 			var cut := p.has_power("cutlass")  # a sword: further, and it beats anything a star would
-			var r := SPIN_REACH * (Tuning.CUTLASS_REACH if cut else 1.0)
+			var r := SPIN_REACH * (Tuning.CUTLASS_REACH if cut else 1.0) * PetGrowth.more(p.skills, "whirl")
 			var reach := Rect2(p.position.x - r, p.position.y - r - 20.0, r * 2.0, r * 2.0)
 			for e in entities:
 				if e.alive and e.active and reach.intersects(e.hit_rect()):
@@ -1628,10 +1629,10 @@ func _update_bubbles(dt: float) -> void:
 			if p.velocity.length() > 20.0:
 				p.bubble_heading = rotate_toward(p.bubble_heading, DetMath.angle(p.velocity), 2.0 * dt)
 			var target := _bubble_target(p)
-			if target != null and p.bubble_idle_t > Tuning.BUBBLE_IDLE_DRIFT:  # left alone a while: off to a friend
+			if target != null and p.bubble_idle_t > Tuning.BUBBLE_IDLE_DRIFT * PetGrowth.less(p.skills, "comeback"):  # left alone a while: off to a friend
 				var to := target.position + Vector2(0, -70) - p.position
 				var d := to.length()
-				var drift := to / d * minf(d * 1.6, Tuning.BUBBLE_SPEED) if d > 1.0 else Vector2.ZERO
+				var drift := to / d * minf(d * 1.6, Tuning.BUBBLE_SPEED) * PetGrowth.more(p.skills, "comeback") if d > 1.0 else Vector2.ZERO
 				p.velocity = p.velocity.lerp(drift, Tuning.BUBBLE_STEER)
 		p.velocity = p.velocity.limit_length(Tuning.BUBBLE_FLY_SPEED * 1.2)
 		var moved := p.position + p.velocity * dt
@@ -2336,10 +2337,13 @@ func _on_block_broken(at: Vector2) -> void:
 ## away and stunned (Pvp.pound_beside).
 func _pound_shock(p: Player) -> void:
 	var feet := p.position + Vector2(0, Tuning.FEET_Y)
-	var zone := Rect2(feet.x - Tuning.POUND_REACH, feet.y - 44.0, Tuning.POUND_REACH * 2.0, 52.0)
+	var wide := Tuning.POUND_REACH * PetGrowth.more(p.skills, "quake")
+	var zone := Rect2(feet.x - wide, feet.y - 44.0, wide * 2.0, 52.0)
 	for e in entities:
 		if e.alive and e.active and e is Enemy and not e.dying and zone.intersects(e.hit_rect()):
 			e.hit("bump", feet.x)
+			if (e as Enemy).dying:
+				pay_bounty(p, e)
 		elif e.alive and e.active and (e.has_method("free_it") or e is Chest) and zone.intersects(e.hit_rect()):
 			e.hit("pound", feet.x)  # (frees a caged friend, opens a chest)
 	for o in players:
@@ -2404,6 +2408,18 @@ func credit_kill(p: Player, e: Entity) -> void:
 		e.credited = true
 		if minigame != null:
 			minigame.on_enemy_kill(p, e)
+		pay_bounty(p, e)
+
+
+## `p` beat this one: counted for its Bounty Hunter, once.
+func pay_bounty(p: Player, e: Enemy) -> void:
+	if e.paid:
+		return
+	e.paid = true
+	var owed := PetGrowth.bounty(p)
+	if owed > 0:
+		add_coins(owed, e.position, p)
+		float_text("+%d" % owed, e.position + Vector2(0, -40), Color.GOLD)
 
 
 ## The bot achievements a knockout can count for.
@@ -2439,7 +2455,15 @@ func on_player_down(p: Player) -> void:
 
 ## `kind`: the coin's look (CoinKinds): a red one dings higher with a bigger sparkle.
 func add_coins(n: int, at: Vector2, by: Player = null, kind := "coin") -> void:
-	var extra := PetGrowth.lucky(by, n) if by != null else 0
+	var extra := PetGrowth.extra_coins(by, n) if by != null else 0
+	var each := PetGrowth.shared(by, n) if by != null else 0  # (Share the Love: a coin for every friend - or for you, alone)
+	if each > 0 and players.size() < 2:
+		extra += each
+	elif each > 0 and not from_editor:
+		for q in players:
+			if q.slot != by.slot:
+				Session.add_coins(q.slot, each)
+				Vfx.spawn("sparkle_pop", q.position + Vector2(0, -24), q.color, {scale = 0.8})
 	if extra > 0:
 		n += extra
 		Vfx.spawn("sparkle_pop", at + Vector2(0, -24), -1, {scale = 0.9})
@@ -4204,7 +4228,7 @@ func state_values() -> PackedFloat64Array:
 			p.power_cd, p.dash_t, int(p.dashed), p.last_ground.x, p.last_ground.y, p.paddle_t,
 			p.knock_t, p.last_hit_by, p.last_hit_t, p.wall_dir, p.wall_side, p.wall_t, p.wall_lock, p.kicked_side, p.jet_fuel, int(p.jet_on),
 			p.roll_jump_t, p.pound_land_t, int(p.pound_run), int(p.pound_jump_armed), p.bonk_t, p.spin_age, int(p.spin_hold), int(p.stun_on_land),
-			p.stack_sync, p.sync_wait[0] + p.sync_wait[2] * 16 + int(p.sync_roll) * 256, p.luck_n]))
+			p.stack_sync, p.sync_wait[0] + p.sync_wait[2] * 16 + int(p.sync_roll) * 256, p.luck_n, p.skill_n, p.guard_t]))
 	for e in entities:
 		e.snapshot(v)
 	for t in twins:

@@ -785,10 +785,31 @@ func _show_upright_cover(on: bool) -> void:
 		box.add_child(l)
 
 
+## On a PC the game keeps to the screen's own rate itself. Mostly vsync does that already, but a graphics driver can be
+## set to let frames past it (Radeon's Enhanced Sync, with a frame limit of 65 on a 60 Hz screen): then five frames a second
+## are drawn and never seen, which looks choppy, and the driver holds its limit by keeping a processor core busy.
+static func pace_for(hz: float) -> int:
+	if hz <= 1.0:
+		return 0  # (not known: nothing held back)
+	for std: int in [24, 30, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 170, 180, 200, 240, 280, 300, 360, 480, 500]:
+		if absf(hz - std) <= 1.01:  # (59.94, or cut short to 59: a 60 Hz screen)
+			return std
+	return ceili(hz)
+
+
+func _pace_tick() -> void:
+	if OS.has_feature("web") or OS.has_feature("movie") or DisplayServer.get_name() == "headless":
+		return
+	var want := pace_for(DisplayServer.screen_get_refresh_rate(DisplayServer.window_get_current_screen()))
+	if Engine.max_fps != want:
+		Engine.max_fps = want
+
+
 func _display_tick(dt: float) -> void:
 	_view_t -= dt
 	if _view_t <= 0.0:
 		_view_t = 0.5
+		_pace_tick()  # (the window may have moved to another screen)
 		# (asking the page for its size makes the browser lay it out again: only when the window changed)
 		var win := DisplayServer.window_get_size()
 		var upright := phone_web() and win.y > win.x * 1.1

@@ -2064,8 +2064,8 @@ func _top_row() -> void:
 		for r in plates:
 			clear = clear and not hud.mini_anchor(s).grow(-1.0).intersects(r)
 	check(clear, "...and the top cards fit between the title and the tally")
-	check(hud._time_plate.position == Hud.INFO_AT and (not hud._info_plate.visible or hud._info_plate.position.y >= Hud.INFO_AT.y + hud._time_plate.size.y)
-		and hud._tally_plate.get_child(0).is_ancestor_of(hud._coins) and hud._tally_plate.get_child(0).is_ancestor_of(hud._seeds) and hud._tally_plate.get_child(1).is_ancestor_of(hud._scrolls), "the name and clock over the green coins, the team's coins, crowns and seeds over the finds")
+	check(hud._info_plate.position == Hud.INFO_AT and hud._time_plate.position.y >= Hud.INFO_AT.y + (hud._info_plate.size.y if hud._info_plate.visible else 0.0)
+		and hud._tally_plate.get_child(0).is_ancestor_of(hud._coins) and hud._tally_plate.get_child(0).is_ancestor_of(hud._seeds) and hud._tally_plate.get_child(1).is_ancestor_of(hud._scrolls), "the sprouts and green coins over the name and clock, the team's coins, crowns and seeds over the finds")
 	for s in [6, 9, 11]:
 		world._mini.open(s, "pause")
 	await ticks(70)

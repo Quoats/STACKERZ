@@ -81,6 +81,8 @@ const ECHO_MS := 120
 ## Every input event (Session._input): key presses and pad presses that come together.
 static func note_event(event: InputEvent) -> void:
 	var now := Time.get_ticks_msec()
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		_menu_click = false  # (a menu that takes this press says so after: touch_menu)
 	if event is InputEventKey and event.pressed and not event.echo:
 		_key_ms = now
 		for d: int in _pad_ms.keys():
@@ -409,6 +411,8 @@ static func _down_action_mask(down_pressed: bool, down_is_action: bool) -> int:
 ## A keyboard binding held on this keyboard (KeyboardBridge says whose keys are whose).
 static func key_or_mouse(device: int, k: int) -> bool:
 	if k >= Bindings.MOUSE:
+		if _menu_click and k - Bindings.MOUSE == MOUSE_BUTTON_LEFT:
+			return false
 		return KeyboardBridge.mouse_held(device, k - Bindings.MOUSE)
 	return KeyboardBridge.key_held(device, k)
 
@@ -464,9 +468,13 @@ static var _touch_steps: Array[Vector3] = []
 static var _touch_device := -100000
 static var _touch_frame := -1
 static var _touch_now := Vector3.ZERO
+## The left click down now was a menu row's (touch_menu): nothing else reads it till it's let go or pressed again, or the
+## click that closes a menu would spin the player behind it (Spin's on the left button).
+static var _menu_click := false
 
 
 static func touch_menu(device: int, steps: Array[Vector3]) -> void:
+	_menu_click = true
 	_touch_device = device
 	_touch_steps.clear()
 	for s in steps:

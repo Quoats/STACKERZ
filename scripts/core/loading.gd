@@ -160,6 +160,8 @@ func _process(delta: float) -> void:
 				# list's in - left alone a while, the far ones turn into their billboards)
 				_warm = ShaderWarm.build(get_tree().current_scene)
 				_warm_left = WARM_FRAMES if _warm != null else 0
+				if _warm == null and get_tree().current_scene is World:
+					ShaderWarm.flat(get_tree().current_scene as World)
 			elif _warm != null and not ShaderWarm.step(_warm):
 				return  # (a few looks more each frame, as many as keep frames short: ShaderWarm.reveal)
 			elif _warm_left > 0:

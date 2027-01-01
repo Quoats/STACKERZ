@@ -199,6 +199,10 @@ func _open(p: Player) -> void:
 			else:
 				world.hud.flash("%s opened a crystal chest: the %s!" % [Session.tag_of(p.slot), wearable_name(got)], 2.6,
 					wearable_icon(got), who)
+	var more := PetGrowth.chest_more(p)
+	if more > 0:  # (a Treasure Hunter's nose for the last few)
+		world.add_coins(more, top, p)
+		world.float_text("+%d" % more, top + Vector2(0, -52), PetGrowth.POWER_COLOURS.chest)
 	Achievements.add("chests")
 	if p.is_a_bot():
 		Achievements.add("bot_chests")

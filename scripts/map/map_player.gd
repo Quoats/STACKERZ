@@ -190,6 +190,9 @@ var pet_lucky := 0
 var pet_wise := 0
 var pet_brave := 0
 var luck_n := 0    # coins since its Lucky Charm's last extra one (PetGrowth.lucky)
+var skills := {}   # the buddy's other skills: {which: its rank} (PetGrowth.SKILLS)
+var skill_n: Array[int] = [0, 0, 0, 0]  # their counts (PetGrowth.Count)
+var guard_t := 0.0  # till its Guardian Bubble's back (s)
 ## Riding a mount (MapMounts; as Player.mount): its kind, "" on foot.
 var mount := ""
 var flutter_t := 0.0            # the lizard's flutter / the saucer's hover used up this jump
@@ -665,7 +668,7 @@ var star_seen := false
 
 
 func give_star() -> void:
-	star_t = Tuning.STAR_TIME
+	star_t = Tuning.STAR_TIME * PetGrowth.more(skills, "glow")
 	star_seen = true
 
 
@@ -673,8 +676,15 @@ func has_star() -> bool:
 	return star_t > 0.0
 
 
+## How long a roll goes on by itself (as Player).
+func roll_time() -> float:
+	return ROLL_TIME * PetGrowth.more(skills, "roll")
+
+
 func speed_mult() -> float:
 	var m := (Tuning.SPEED_MULT if has_power("speed") or has_star() else 1.0) * faith_speed
+	if not in_water:
+		m *= PetGrowth.more(skills, "zoom")
 	match mount:
 		"yak": m *= Tuning.YAK_SPEED
 		"horse": m *= Tuning.HORSE_SPEED
@@ -711,11 +721,11 @@ func sync_kick(action: int) -> void:
 
 
 func grav_mult() -> float:
-	return (Tuning.MOON_GRAVITY if has_power("moon_boots") else 1.0) * (Remix.MOON_GRAV if Session.twist == "moon" else 1.0)
+	return (PetGrowth.less(skills, "feather") if velocity.y < 0.0 and not thrown else 1.0) * (Tuning.MOON_GRAVITY if has_power("moon_boots") else 1.0) * (Remix.MOON_GRAV if Session.twist == "moon" else 1.0)
 
 
 func jump_mult() -> float:
-	var m := (Tuning.JUMP_MULT if has_power("jump") else 1.0) * (Tuning.MOON_JUMP if has_power("moon_boots") else 1.0)
+	var m := PetGrowth.more(skills, "spring") * (Tuning.JUMP_MULT if has_power("jump") else 1.0) * (Tuning.MOON_JUMP if has_power("moon_boots") else 1.0)
 	match mount:
 		"lizard": m *= Tuning.LIZARD_JUMP
 		"yak": m *= Tuning.YAK_JUMP
@@ -796,7 +806,7 @@ func _turtle_float(surface: float) -> bool:
 		return false
 	if velocity.y < -Tuning.TURTLE_DIVE * MAP_SCALE:  # (rising faster: jumping out)
 		velocity.y = lerpf(velocity.y, (depth - Tuning.TURTLE_SINK * MAP_SCALE) * Tuning.TURTLE_SPRING, 0.25)
-	coyote_t = COYOTE
+	coyote_t = COYOTE * PetGrowth.more(skills, "cloud")
 	jumps_used = 0
 	flutter_t = 0.0
 	return true
@@ -909,6 +919,7 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 	if jump_t >= 0.0:
 		jump_t += dt
 	coyote_t = maxf(coyote_t - dt, 0.0)
+	guard_t = maxf(guard_t - dt, 0.0)
 	buffer_t = maxf(buffer_t - dt, 0.0)
 	land_t = maxf(land_t - dt, 0.0)
 	bounce_t = maxf(bounce_t - dt, 0.0)
@@ -957,7 +968,7 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 		_start_pound()
 
 	if on_floor and pound == Pound.NONE:
-		coyote_t = COYOTE
+		coyote_t = COYOTE * PetGrowth.more(skills, "cloud")
 	if not frozen and f.just(InputFrame.JUMP):
 		if air_roll:
 			_air_dodge(dir)
@@ -1026,7 +1037,7 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 						if sp <= Tuning.ROLL_TURN_SPEED * MAP_SCALE:
 							sp = Tuning.ROLL_TURN_SPEED * MAP_SCALE
 							roll_dir = want
-							mode_t = maxf(mode_t, ROLL_TIME * 0.6)
+							mode_t = maxf(mode_t, roll_time() * 0.6)
 					else:
 						var quick := clampf((sp - ROLL_SPEED) / (ROLL_BOOST_MAX - ROLL_SPEED), 0.0, 1.0)
 						var was := roll_dir
@@ -1072,8 +1083,9 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 		_mount_air(dt, on_floor)
 		if gliding() and velocity.y < -GLIDE_FALL:  # Dragon Wings: hold Jump while falling to glide (as Player)
 			velocity.y = lerpf(velocity.y, -GLIDE_FALL, 0.25)
-	if not in_water and wall_normal != Vector3.ZERO and velocity.y < -WALL_SLIDE:  # on a wall: slowed to a slide (as the levels)
-		velocity.y = minf(lerpf(velocity.y, -WALL_SLIDE, ease_by(Tuning.WALL_SLIDE_GRIP, dt)) + GRAVITY * dt, -WALL_SLIDE)
+	var slide := WALL_SLIDE * PetGrowth.less(skills, "sticky")
+	if not in_water and wall_normal != Vector3.ZERO and velocity.y < -slide:  # on a wall: slowed to a slide (as the levels)
+		velocity.y = minf(lerpf(velocity.y, -slide, ease_by(Tuning.WALL_SLIDE_GRIP, dt)) + GRAVITY * dt, -slide)
 	if air_roll and not on_floor and pound == Pound.NONE:
 		velocity.y = move_toward(velocity.y, -AIR_ROLL_FALL, AIR_ROLL_PULL * dt)
 	if spin_t > 0.0 and velocity.y < -SPIN_MAX_FALL:
@@ -1177,7 +1189,7 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 			roll_jump_t = 0.0
 			if air_roll and Vector2(velocity.x, velocity.z).length() > ROLL_ENTRY_SPEED:
 				mode = Mode.ROLL  # an air roll lands rolling, momentum kept
-				mode_t = ROLL_TIME
+				mode_t = roll_time()
 				roll_dir = Vector3(velocity.x, 0, velocity.z).normalized()
 				face_dir = roll_dir
 				_set_collider_height(CROUCH_HEIGHT)
@@ -1359,7 +1371,7 @@ func _start_roll(along: Vector3, speed: float) -> void:
 	velocity.x = roll_dir.x * sp
 	velocity.z = roll_dir.z * sp
 	mode = Mode.ROLL
-	mode_t = ROLL_TIME
+	mode_t = roll_time()
 	_set_collider_height(CROUCH_HEIGHT)
 	Vfx.sound(&"roll_boost", global_position, color, 1.0, facing)
 
@@ -1382,12 +1394,12 @@ func _update_mode(dt: float, dir: Vector3, horizontal: Vector3, on_floor: bool, 
 				roll_dir = turn_toward(roll_dir, dir.normalized(), ROLL_AIM)
 			velocity.x = roll_dir.x * boosted
 			velocity.z = roll_dir.z * boosted
-			mode_t = ROLL_TIME
+			mode_t = roll_time()
 			Vfx.sound(&"roll_boost", global_position, color, 0.9 + 0.3 * clampf(sp / ROLL_BOOST_MAX, 0.0, 1.0), facing)
 		mode_t -= dt
 		if mode_t <= 0.0:
 			if not frozen and dir.length() > 0.25 and input.is_held(InputFrame.CROUCH) and input.is_held(InputFrame.RUN):
-				mode_t = ROLL_TIME  # sprint + crouch + a direction held: keep rolling (it used to stop, recover, then crawl, over and over)
+				mode_t = roll_time()  # sprint + crouch + a direction held: keep rolling (it used to stop, recover, then crawl, over and over)
 			else:
 				mode = Mode.RECOVER
 				mode_t = RECOVER_TIME
@@ -1422,7 +1434,7 @@ func _update_mode(dt: float, dir: Vector3, horizontal: Vector3, on_floor: bool, 
 		else:
 			next = Mode.CROUCH
 	if next == Mode.ROLL:
-		mode_t = ROLL_TIME
+		mode_t = roll_time()
 		roll_dir = dir.normalized()  # (moving, always: where the stick points, not where the run was still drifting)
 		face_dir = roll_dir
 	mode = next

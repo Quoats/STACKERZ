@@ -182,8 +182,8 @@ static func throw_velocity(p: MapPlayer, rider: MapPlayer, players: Array[MapPla
 			(to.y - from.y) / flight + 0.5 * MapPlayer.GRAVITY * flight,
 			(to.z - from.z) / flight).limit_length(PASS_MAX_SPEED)
 	if p.input.move_y < -0.5:
-		return p.face_dir * THROW_UP_SPEED + Vector3.UP * THROW_UP_LIFT + momentum(p)
-	return p.face_dir * THROW_SPEED + Vector3.UP * THROW_LIFT + momentum(p)
+		return (p.face_dir * THROW_UP_SPEED + Vector3.UP * THROW_UP_LIFT) * PetGrowth.more(p.skills, "throw") + momentum(p)
+	return (p.face_dir * THROW_SPEED + Vector3.UP * THROW_LIFT) * PetGrowth.more(p.skills, "throw") + momentum(p)
 
 
 ## What the thrower's own motion adds to a throw: all their ground speed, part of a jump's rise.

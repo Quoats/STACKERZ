@@ -89,7 +89,7 @@ var _seed_part: Array = []        # the seeds' bar, name, colon, number and icon
 var _under: Control               # the title plate's second line: sprouts and green coins (a level's own)
 var _time_plate: PanelContainer
 var _time_box: VBoxContainer
-var _title_down := false          # a 2D level: its name sits over the clock, and its sprouts and green coins are on the plate under those
+var _title_down := false          # a 2D level: its name sits over the clock, under the plate its sprouts and green coins are on
 var _sprout_part: Array = []
 var _green_part: Array = []
 var _find_plate: Control        # what's found of the fruit, armor and scrolls (hidden where there are no scrolls)
@@ -574,29 +574,21 @@ func _process(delta: float) -> void:
 	var sig := "%s %s %d %d %s %s %d" % [str(_root.size), str(_top_span()), _chips.get_child_count(), _chips_top.get_child_count(),
 		str(_chips.get_combined_minimum_size()), str(_chips_top.get_combined_minimum_size()), roundi(_top_plates_bottom())]
 	_glide_cards(delta)
-	if _under_title != null and is_instance_valid(_under_title):
-		var at := Vector2(_info_plate.position.x, _info_plate.position.y + _info_plate.size.y + 6.0)
-		if not windows.is_empty() and _beside(_info_plate, _under_title) != Vector2.INF:  # (splitscreen: one line of plates
-			at = _beside(_info_plate, _under_title)  # along the top, when they all fit: more room for the windows under it)
-		if _under_title.position != at:  # (only on a change: a move makes the HUD's picture again)
-			_under_title.position = at
-	var below: Control = _under_title if _under_title != null and is_instance_valid(_under_title) and _under_title.visible else _info_plate
-	var t_at := Vector2(_info_plate.position.x, below.position.y + below.size.y + 6.0)
-	if not below.visible:  # (a level with no sprouts or green coins: its name and clock up in the corner)
-		t_at.y = _info_plate.position.y
-	elif not windows.is_empty() and _beside(below, _time_plate) != Vector2.INF:
-		t_at = _beside(below, _time_plate)
-	if _title_down:  # (a 2D level: its name and clock on top, its sprouts and green coins under them)
-		t_at = INFO_AT
-		var i_at := INFO_AT
-		if _time_plate.visible:
-			i_at.y += _time_plate.size.y + 6.0
-			if not windows.is_empty() and _beside(_time_plate, _info_plate) != Vector2.INF:
-				i_at = _beside(_time_plate, _info_plate)
-		if _info_plate.position != i_at:
-			_info_plate.position = i_at
-	if _time_plate.position != t_at:
-		_time_plate.position = t_at
+	# the top left corner, downward: the sprouts and green coins, then the name, then the clock (a 2D level's sprouts
+	# and coins are in _info_plate, its name over its clock); one that isn't shown leaves no gap
+	var next := INFO_AT
+	var over: Control = null
+	for plate: Control in [_under_title, _info_plate, _time_plate]:
+		if plate == null or not is_instance_valid(plate):
+			continue
+		var at := next
+		if over != null and plate.visible and not windows.is_empty() and _beside(over, plate) != Vector2.INF:  # (splitscreen: one
+			at = _beside(over, plate)  # line of plates along the top, when they all fit: more room for the windows under it)
+		if plate.position != at:  # (only on a change: a move makes the HUD's picture again)
+			plate.position = at
+		if plate.visible:
+			over = plate
+			next = Vector2(INFO_AT.x, maxf(next.y, at.y + plate.size.y + 6.0))
 	if sig != _layout_sig:  # (a plate changed size, the window did, a card came or went)
 		_layout_sig = sig
 		_layout_player_chips()
@@ -982,7 +974,7 @@ func update_chips(players: Array[Player], scores: Minigame = null, followers: Fo
 func _top_span() -> Vector2:
 	var left := 24.0
 	var right := _root.size.x - 24.0
-	var plates: Array[Control] = [_info_plate, _tally_plate, _time_plate]
+	var plates: Array[Control] = [_info_plate, _tally_plate, _time_plate, _under_title]
 	plates.append_array(avoid_top)
 	for c in plates:
 		if c == null or not is_instance_valid(c) or not c.visible:
@@ -1002,7 +994,7 @@ func _top_span() -> Vector2:
 func top_free() -> Vector3:
 	var left := _root.offset_left + 12.0
 	var right := _root.offset_left + _root.size.x - 12.0
-	var plates: Array[Control] = [_info_plate, _tally_plate, _time_plate]
+	var plates: Array[Control] = [_info_plate, _tally_plate, _time_plate, _under_title]
 	plates.append_array(avoid_top)
 	for c in plates:
 		if c == null or not is_instance_valid(c) or not c.visible:
@@ -1044,7 +1036,7 @@ func _toast_room(top: float) -> float:
 ## The lowest edge of the corner plates the top row would have to fit between.
 func _top_plates_bottom() -> float:
 	var bottom := 14.0
-	var plates: Array[Control] = [_info_plate, _tally_plate, _time_plate]
+	var plates: Array[Control] = [_info_plate, _tally_plate, _time_plate, _under_title]
 	plates.append_array(avoid_top)
 	for c in plates:
 		if c != null and is_instance_valid(c) and c.visible:

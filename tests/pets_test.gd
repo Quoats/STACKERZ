@@ -188,11 +188,110 @@ func _fair() -> void:
 	var of := {}
 	for v in Followers.VARIANTS:
 		of[PetGrowth.perk_kind(v)] = int(of.get(PetGrowth.perk_kind(v), 0)) + 1
-	check(of.size() == 6 and of.values().all(func(n: int) -> bool: return n >= 12), "every power has a good few pets (%s)" % of)
+	check(of.size() == PetGrowth.POWERS.size() and of.values().all(func(n: int) -> bool: return n >= 3 and n <= 8), "every power has a few pets (%s)" % of)
+	var sorts: Array = PropModels.PETS.map(func(r: Array) -> String: return str(r[2]))
+	var listed: Array = []
+	for k: String in PetGrowth.KINDS_OF:
+		listed.append_array(PetGrowth.KINDS_OF[k])
+	check(sorts.all(func(s: String) -> bool: return listed.count(s) == 1) and listed.all(func(s: String) -> bool: return sorts.has(s)),
+		"each sort of pet has one power (without: %s; no such pet: %s)" % [sorts.filter(func(s: String) -> bool: return listed.count(s) != 1),
+		listed.filter(func(s: String) -> bool: return not sorts.has(s))])
 	for k in PetGrowth.POWERS:
 		check(PetGrowth.power_size(k, 1) != "" and PetGrowth.power_size(k, 1) != PetGrowth.power_size(k, 8) and PetGrowth.POWER_NAMES.has(k), "...%s: %s, up to %s" % [
 			PetGrowth.POWER_NAMES[k], PetGrowth.power_size(k, 1), PetGrowth.power_size(k, 8)])
+		check(PetGrowth.POWER_WORDS.has(k) and PetGrowth.POWER_COLOURS.has(k) and PetGrowth.KINDS_OF.has(k), "...and its words, its colour, its pets")
 	_powers()
+	_skills()
+
+
+## The twenty skills, by their numbers, on a level's player and an island's alike.
+func _skills() -> void:
+	for p: Node in [Player.new(), MapPlayer.new()]:
+		var on := "2D" if p is Player else "3D"
+		var down := 1.0 if p is Player else -1.0  # (falling: a level's y goes down)
+		if p is Player:
+			p.input = InputFrame.empty()
+		var fall: Variant = Vector2(0, 300) if p is Player else Vector3(0, -3, 0)
+		p.velocity = fall
+		p.skills = {}
+		var was := [p.jump_mult(), p.speed_mult(), p.grav_mult(), p.roll_time()]
+		p.skills = {"spring": 8, "zoom": 8, "feather": 8, "roll": 8}
+		check(is_equal_approx(p.jump_mult(), was[0] * 1.12) and is_equal_approx(p.speed_mult(), was[1] * 1.12) and is_equal_approx(p.grav_mult(), was[2] * 0.68)
+			and is_equal_approx(p.roll_time(), was[3] * 1.8), "%s: Spring Paws, Zoomies, Feather Fall, Rolling Star" % on)
+		p.velocity = -fall
+		check(is_equal_approx(p.grav_mult(), was[2]), "...Feather Fall only on the way down")
+		p.velocity = fall * 0.0
+		p.skills = {"jackpot": 8}
+		var got := 0
+		for i in 80:
+			got += PetGrowth.extra_coins(p, 1)
+		check(got == 20, "%s: a Jackpot of 10 every 40 coins (%d in 80)" % [on, got])
+		p.skills = {"sky": 8}
+		got = 0
+		for i in 10:
+			got += PetGrowth.extra_coins(p, 1)
+		check(got == 5, "%s: Sky Coins, caught in the air (%d in 10)" % [on, got])
+		p.skills = {"share": 2, "bounty": 8}
+		check(PetGrowth.shared(p, 25) == 2 and PetGrowth.shared(p, 5) == 1, "%s: Share the Love: one for each friend every 10" % on)
+		check(PetGrowth.bounty(p) == 0 and PetGrowth.bounty(p) == 5 and PetGrowth.bounty(p) == 0, "%s: a bounty for every second enemy" % on)
+		p.skills = {"guard": 1}
+		check(PetGrowth.guarded(p) and p.guard_t == 60.0 and not PetGrowth.guarded(p), "%s: a Guardian Bubble blocks one hit, then needs a minute" % on)
+		p.skills = {}
+		p.guard_t = 0.0
+		check(not PetGrowth.guarded(p) and PetGrowth.extra_coins(p, 50) == 0 and PetGrowth.chest_more(p) == 0 and down != 0.0, "...none of it without the pet")
+		p.free()
+	var cap := _kind("beanie")
+	_fresh(1, [cap])
+	Session.owned[0].pet_xp = {cap: _xp_for(100) - 1}
+	check(PetGrowth.ranks_of(0).study == 7, "a Star Student, seven stages in")
+	Session.owned[0].pet_xp = {}
+	Achievements.add("clears")
+	check(PetGrowth.quarters_of(0, cap) == 259, "...learns more itself (%d)" % PetGrowth.quarters_of(0, cap))
+	var snack := _kind("hamster")
+	_fresh(1, [snack])
+	var had := PetGrowth.treats_of(0)
+	PetGrowth.treat_all(6)
+	check(PetGrowth.treats_of(0) == had + 7, "a Snack Finder: one more treat in every six")
+	var p2 := Player.new()
+	PetGrowth.give_perk(p2, 0, false)
+	check(p2.skills == {"snack": 1} and p2.pet_perk == "snack", "a buddy's skill is on the player")
+	PetGrowth.give_perk(p2, 0, true)
+	check(p2.skills.is_empty(), "...not in a party game")
+	p2.free()
+	PetGrowth.round_starts()
+
+
+## Skills at work in a level: a hit blocked, a fuller chest, a paid bounty, a friend's share.
+func _skills_2d(w: World, p: Player) -> void:
+	p.invuln = 0.0
+	p.star_t = 0.0
+	p.powers.clear()
+	p.guard_t = 0.0
+	p.skills = {"guard": 8}
+	p.hurt()
+	check(not p.dead and p.invuln > 0.0 and p.guard_t == 18.0, "in a level: the Guardian Bubble takes the hit")
+	p.skills = {"chest": 4}
+	var c := w.spawn("chest", p.position + Vector2(200, 0)) as Chest
+	if c != null:
+		c.tier = "wood"
+		var had := Session.coins_of(0)
+		var n := 10 + c._roll(2) % 11
+		c._open(p)
+		check(Session.coins_of(0) == had + n + 12, "...Treasure Hunter: 12 more in the chest (%d)" % (Session.coins_of(0) - had - n))
+	p.skills = {"bounty": 8}
+	p.skill_n = [0, 0, 0, 1]
+	var foe := w.spawn("walker", p.position + Vector2(300, 0)) as Enemy
+	if foe != null:
+		var had2 := Session.coins_of(0)
+		foe.hit("star", p.position.x)
+		w.credit_kill(p, foe)
+		w.pay_bounty(p, foe)
+		check(foe.dying and Session.coins_of(0) == had2 + 5, "...Bounty Hunter: paid, once (%d)" % (Session.coins_of(0) - had2))
+	var awake := w.find_children("*", "", true, false).filter(func(n: Node) -> bool: return n is GroundTilt and n.is_processing())
+	var all := w.find_children("*", "", true, false).filter(func(n: Node) -> bool: return n is GroundTilt)
+	check(awake.size() * 4 < all.size(), "what isn't moving rests: %d of %d leaning things awake" % [awake.size(), all.size()])
+	w.on_cosmetics_changed(0)
+	p.invuln = 0.0
 
 
 ## What each of the newer powers does, what's lent, and good company.
@@ -289,6 +388,7 @@ func _in_2d() -> void:
 	check(line[0].sprite.material == PetGrowth.coat(4, bee) and line[1].sprite.material == PetGrowth.coat(3, seal) and line[2].sprite.material == null,
 		"...rainbow, golden, and its own colours")
 	check(line[0].grown == 1.25 and line[2].grown == 1.16, "...and bigger")
+	_skills_2d(w, p)
 	var coin := w.spawn("coin", p.position)
 	if coin != null:
 		var at := p.position + Vector2(150, -60)
@@ -378,6 +478,13 @@ func _in_3d() -> void:
 	var line: Array = map.followers._lines[p]
 	check(line[0].stage == 4 and line[1].stage == 3 and line[2].stage == 1, "...the line's as grown")
 	check(p.pet_swim == 4 and p.pet_sniff == 0, "...the rainbow one lends the seal's swimming too")
+	p.invuln = 0.0
+	p.guard_t = 0.0
+	p.skills = {"guard": 8}
+	map.hurt_player(p, p.global_position + Vector3.RIGHT)
+	check(not p.bubble and p.invuln > 0.0 and p.guard_t == 18.0, "...a Guardian Bubble takes a hit here as well")
+	p.skills = {}
+	p.invuln = 0.0
 	var cuddles := 0
 	p.mode = MapPlayer.Mode.CROUCH
 	if p.grounded():
@@ -500,14 +607,14 @@ func _sanctuary() -> void:
 			home._hello(p, 1.0 / 60.0)
 	hold.call(Vector3(1, 0, 0), 80, InputFrame.GRAB)
 	check(home.looked_at(p) != fox and not map._own.is_open(0), "holding Grab with your back to it: nothing")
-	hold.call(Vector3(-1, 0, 0), 30, InputFrame.GRAB)
+	hold.call(Vector3(-1, 0, 0), 18, InputFrame.GRAB)
 	home._talk([p], 0.1)
 	check(home.looked_at(p) == fox and p.greeting and not map._own.is_open(0) and absf(home._plates[fox].ring - 0.5) < 0.06, "looking at it, Grab held: the ring's filling (%.2f)" % home._plates[fox].ring)
 	p.input = InputFrame.make(InputFrame.GRAB, 0, 0, 0, PI * 0.5)
 	home._hello(p, 1.0 / 60.0)
 	check(home._hold.is_empty() and not map._own.is_open(0), "...let go: empty again")
 	hold.call(Vector3(-1, 0, 0), 64, InputFrame.GRAB)
-	check(map._own.is_open(0) and map._own.menus[0].menu is PetSanctuary.PetMenu, "...held for a second: its menu")
+	check(map._own.is_open(0) and map._own.menus[0].menu is PetSanctuary.PetMenu, "...held till it's full: its menu")
 	map._own.close(0)
 	var menu := PetSanctuary.PetMenu.new(map, 0, fox)
 	check(menu.rows() == ["cuddle", "fetch", "treat", "bring", "buddy", "bye"] and menu.lines().size() == menu._head().size() + 6, "...its menu (%s)" % str(menu.lines()))

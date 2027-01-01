@@ -243,7 +243,7 @@ static func throw_velocity(p: Player) -> Vector2:
 	if not aim.is_empty():  # locked on: an arc that lands on them
 		return Aim2D.lob(from, aim, GRAVITY)
 	var up := p.input != null and p.input.move_y < -0.5
-	return Vector2((THROW_UP.x if up else THROW.x) * p.facing, THROW_UP.y if up else THROW.y) + Vector2(p.velocity.x * 0.4, 0.0)
+	return Vector2((THROW_UP.x if up else THROW.x) * p.facing, THROW_UP.y if up else THROW.y) * PetGrowth.more(p.skills, "throw") + Vector2(p.velocity.x * 0.4, 0.0)
 
 
 ## Where a throw by its holder would fly, step by step as tick() moves it, until it would land or

@@ -303,10 +303,10 @@ func _fly(p: MapPlayer, dt: float) -> void:
 		want = dir.limit_length(1.0) * FLY
 	else:
 		p.bubble_idle += dt
-		if friend != null and p.bubble_idle > IDLE_DRIFT:
+		if friend != null and p.bubble_idle > IDLE_DRIFT * PetGrowth.less(p.skills, "comeback"):
 			var to := friend.global_position - p.global_position
 			to.y = 0.0
-			want = to.normalized() * minf(to.length() * 1.5, DRIFT) if to.length() > 0.3 else Vector3.ZERO
+			want = to.normalized() * minf(to.length() * 1.5, DRIFT) * PetGrowth.more(p.skills, "comeback") if to.length() > 0.3 else Vector3.ZERO
 	p.bubble_vel = p.bubble_vel.move_toward(want, (THRUST if want != Vector3.ZERO else GLIDE * 4.0) * dt)
 	var at := p.global_position + p.bubble_vel * dt
 	if friend != null:  # kept near the friend it follows (on screen), floating a little over them

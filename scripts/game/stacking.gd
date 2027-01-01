@@ -194,8 +194,8 @@ static func throw_velocity(p: Player, r: Player, players: Array[Player]) -> Vect
 	if not aim.is_empty():
 		return Aim2D.lob(r.position, aim, Tuning.GRAVITY).limit_length(Tuning.PASS_MAX_SPEED)
 	if p.input.move_y < -0.5:
-		return Vector2(Tuning.THROW_UP.x * p.facing, Tuning.THROW_UP.y)
-	return Vector2(Tuning.THROW.x * p.facing, Tuning.THROW.y)
+		return Vector2(Tuning.THROW_UP.x * p.facing, Tuning.THROW_UP.y) * PetGrowth.more(p.skills, "throw")
+	return Vector2(Tuning.THROW.x * p.facing, Tuning.THROW.y) * PetGrowth.more(p.skills, "throw")
 
 
 ## The nearest free friend holding GRAB in front of you, within passing range.

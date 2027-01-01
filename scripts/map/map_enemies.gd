@@ -1356,6 +1356,14 @@ func _boss_hit(f: Foe) -> void:
 
 func _credit(p: MapPlayer) -> void:
 	Achievements.add("stomps")
+	var owed := PetGrowth.bounty(p)
+	if owed > 0:
+		Session.add_coins(p.slot, owed)
+		Achievements.add("coins", owed)
+		Sfx.play(&"coin", p.global_position)
+		Vfx.spawn("sparkle_pop", p.global_position + Vector3(0, 0.8, 0), -1, {scale = 1.2})
+		if world.get("hud") != null:
+			world.hud.refresh_roster_card(p.slot, p.powers)
 	SoulLight.kill(p.slot)  # (brighter round them)
 	if BotBrain.is_bot(int(world._devices.get(p.slot, 0))):
 		Achievements.add("bot_stomps")
@@ -1501,7 +1509,7 @@ func _pound_shock(p: MapPlayer) -> void:
 	for f in foes:
 		if not f.alive or f.state == State.DYING or f.state == State.HIDDEN or f.ai == AI.BOSS or not f.on_floor:
 			continue
-		if _flat(f.at - p.global_position) < POUND_SHOCK + f.reach and absf(f.at.y - feet) < 1.0:
+		if _flat(f.at - p.global_position) < POUND_SHOCK * PetGrowth.more(p.skills, "quake") + f.reach and absf(f.at.y - feet) < 1.0:
 			_credit(p)
 			_down(f, Vector3.ZERO)
 
@@ -1522,13 +1530,14 @@ func _contact(f: Foe, p: MapPlayer) -> void:
 	# a spin attacks for its first SPIN_HIT_TIME, its box SPIN_REACH round you, against the foe's own size (World's).
 	# The Cutlass: further (CUTLASS_REACH), and it beats anything, as a power-up's hit.
 	var cut := p.has_power("cutlass")
-	var box := SPIN_BOX * (Tuning.CUTLASS_REACH if cut else 1.0)
+	var spin_box := SPIN_BOX * PetGrowth.more(p.skills, "whirl")
+	var box := spin_box * (Tuning.CUTLASS_REACH if cut else 1.0)
 	if cut and p.spin_t > Tuning.SPIN_TIME - SPIN_HIT_TIME and _inside(f, at, box) and feet < f.at.y + f.tall + box \
 			and at.y + box > f.at.y and f.state != State.STUNNED:
 		power_hit(f, p)
 		return
-	var spun := p.spin_t > Tuning.SPIN_TIME - SPIN_HIT_TIME and _inside(f, at, SPIN_BOX) \
-		and feet < f.at.y + f.tall + SPIN_BOX and at.y + SPIN_BOX > f.at.y
+	var spun := p.spin_t > Tuning.SPIN_TIME - SPIN_HIT_TIME and _inside(f, at, spin_box) \
+		and feet < f.at.y + f.tall + spin_box and at.y + spin_box > f.at.y
 	if spun and f.type == "werewolf" and f.state != State.RUSH:  # (werewolf.gd) shoved back, not beaten
 		f.dir = _toward(at, f.at)
 		f.vel = f.dir * 320.0 * PX
@@ -1559,7 +1568,7 @@ func _contact(f: Foe, p: MapPlayer) -> void:
 		_credit(p)                                         # the lizard stomps anything, spikes and all
 		_down(f, Vector3.ZERO)
 		if from_above:
-			p.bounce(STOMP_BOUNCE)
+			p.bounce(STOMP_BOUNCE * PetGrowth.more(p.skills, "boing"))
 		Sfx.play(&"stomp", f.at)
 		return
 	if p.has_star() or p.thrown or (pounding and from_above and (f.stompable or f.spin_kills or f.ai == AI.BOSS)):
@@ -1584,9 +1593,9 @@ func _contact(f: Foe, p: MapPlayer) -> void:
 	if from_above:
 		if f.stompable:
 			_stomp(f, p)
-			p.bounce(STOMP_BOUNCE)
+			p.bounce(STOMP_BOUNCE * PetGrowth.more(p.skills, "boing"))
 		elif f.type == "shellback":
-			p.bounce(STOMP_BOUNCE)  # its shell shrugs it off
+			p.bounce(STOMP_BOUNCE * PetGrowth.more(p.skills, "boing"))  # its shell shrugs it off
 		else:
 			world.hurt_player(p, f.at)
 		return

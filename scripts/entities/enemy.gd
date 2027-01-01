@@ -23,6 +23,7 @@ var dying := false
 var flipping := false
 var death_t := 0.0
 var credited := false  # a player has been given the point for beating it (World.credit_kill)
+var paid := false  # its bounty's been counted (World.pay_bounty)
 var stun_t := 0.0      # bonked by a roll: frozen and harmless this long (World skips its tick)
 var chips := 0         # a boss: power-up attacks landed toward its next real hit (power_hit())
 var chip_tick := -1000 # when the last one landed (World.tick_count)

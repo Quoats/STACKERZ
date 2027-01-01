@@ -1833,8 +1833,12 @@ hungry or loses anything while you're away.
 - **Eight stages** (`PetGrowth.STAGE_FROM`): Baby, Kid 10, Grown 20, Golden 35, Rainbow 50, **Crystal 65, Starry 80, Heavenly 100**. Levels up to 50
   cost what they did; every one after costs the same. The last three have a coat of their own (`PetGrowth.COAT`) and something round
   them in 2D and 3D (`PetAura`: ice shards, stars, a halo and wings), and more tricks.
-- **Six powers** (`PetGrowth.POWERS`), by what sort of pet your buddy is, a rank stronger each stage: Coin Pull, Swift Swim, Super Sniffer, Lucky
-  Charm (an extra coin in so many), Wise Friend (the rest of the line learns more) and Brave Heart (safe longer after a hit). A Golden buddy lends
+- **Twenty-six powers** (`PetGrowth.POWERS`; which pets have which: `KINDS_OF`), a rank stronger each stage. The first six: Coin Pull, Swift Swim,
+  Super Sniffer, Lucky Charm (an extra coin in so many), Wise Friend (the rest of the line learns more) and Brave Heart (safe longer after a hit).
+  Twenty **skills** (`SKILLS`): Sky Coins, Jackpot, Share the Love, Treasure Hunter, Spring Paws, Zoomies, Feather Fall, Cloud Step, Rolling Star,
+  Sticky Paws, Bounty Hunter, Boing Boots, Big Boom, Whirlwind, Mighty Throw, Guardian Bubble, Comeback Kid, Star Glow, Star Student, Snack Finder.
+  They're on the player as `skills` {which: rank}, in levels and 3D alike; most are a number made bigger or smaller (`STEP`, `more`, `less`), the
+  rest keep a count (`skill_n`, `guard_t`: in the online state hash). Each has a sign in `PetGlyph`. A Golden buddy lends
   you one more power from the line, a Starry one two, a Heavenly one three (`helpers_of`).
 - **Good company**: three different powers in the line and the buddy learns 25% faster; five, 50%.
 - **Sniffing** (`Followers._sniff`, `MapFollowers._sniff`): a trail of sparkles runs toward the nearest secret or buried treasure, quicker and higher the
@@ -3105,7 +3109,7 @@ Mostly for phones, in the browser.
 - **A new island in the middle of the sea: the Pet Sanctuary.** Every pet you've ever met lives there, in eight habitats. Walk up to one, look at it and hold Grab till the ring fills: cuddle it, play fetch, give it a treat, bring it along or make it your buddy. It's always open: pick it on the map, or take the new pipe on World 1's beach.
 - **The Pet Box** in the plaza: choose who comes with you, send everyone home, or ring the bell and call all the pets to the plaza.
 - **Three new growth stages:** Crystal (level 65), Starry (80) and Heavenly (100), each with its own coat and something round it, in 2D and 3D.
-- **Six pet powers**, stronger every stage: Coin Pull, Swift Swim, Super Sniffer, Lucky Charm, Wise Friend and Brave Heart. Golden and later buddies lend you more powers from your line, and a mix of powers helps your buddy learn faster.
+- **26 pet powers,** stronger every stage. The first six are Coin Pull, Swift Swim, Super Sniffer, Lucky Charm, Wise Friend and Brave Heart. The other twenty: Sky Coins, Jackpot, Share the Love, Treasure Hunter, Spring Paws, Zoomies, Feather Fall, Cloud Step, Rolling Star, Sticky Paws, Bounty Hunter, Boing Boots, Big Boom, Whirlwind, Mighty Throw, Guardian Bubble, Comeback Kid, Star Glow, Star Student and Snack Finder. Each pet's card says what its power does. Golden and later buddies lend you more powers from your line, and a mix of powers helps your buddy learn faster.
 - **Buried treasure:** pets with a good nose lead you with a trail of sparkles. Crouch on the spot to dig it up. There's new treasure every day, in the levels and on the islands.
 - Seven new achievements.
 - **20 new pets, wild ones.** Up to two a day visit each home of the Pet Sanctuary that was short of pets: snow, sky, farm, sea and garden. They're shy until you bring a treat; then they're yours for good. Snowball the polar bear, Flutter the butterfly, Pegs the pegasus and 17 more.
@@ -3115,8 +3119,12 @@ Mostly for phones, in the browser.
 - **Cleaner menus.** No more tinted box behind them: every menu is a clear, solid card in the middle of its part of the screen. Key hints get out of the way while the shop's open.
 - **Pets have nameplates** with their name, stage and level, fading in as you walk up, and the pet menus are all pictures and colours. Growing up looks the same in the sanctuary and in the inventory.
 - **Long chats come a page at a time,** instead of one huge bubble.
-- **The top right corner has two rows now**, like the left: the team's coins, crowns and seeds on top, and the fruit, armor and scrolls under them, in 2D and on the islands. In the levels, the name and clock are on top, with the green coins under them.
+- **The top right corner has two rows now**, like the left: the team's coins, crowns and seeds on top, and the fruit, armor and scrolls under them, in 2D and on the islands. On the left, the sprouts and green coins are on top, with the name and clock under them.
 - The coin in the inventory is bigger and turns gold, silver and bronze in step with the ones on the player cards.
 - **Verse scrolls are everywhere now.** Every island hides six (it was three), and every level hides two. Whoever finds one holds it up and its Bible verse is read out, and it's kept in the Book. A new scroll counter at the top right shows how many you've found on the island or in the level you're on.
 - **A fruit and armor counter** sits next to the scrolls: how many of the nine fruit of the Spirit and six pieces of the Armor of God you've found, all together. World 1's two fruit are out where you can find them now, too.
 - Green coins and green crowns share one tab in the Achievements menu, world by world.
+- **Smoother on PC:** the game keeps to your screen's own speed instead of running a little ahead of it and dropping frames.
+- **Smoother in the browser:** the first burst of sparkles in a level no longer makes it pause.
+- **The shop's list stays a list.** Scrolling through the power-ups no longer leaves only the one you're on.
+- Clicking in a menu (Cuddle, say) no longer makes you spin.

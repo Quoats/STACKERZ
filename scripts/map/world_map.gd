@@ -882,6 +882,10 @@ func _open_chest(c: Dictionary, p: MapPlayer) -> void:
 				text = "%s found 100 coins in a crystal chest!" % Session.tag_of(p.slot)
 			else:
 				text = "%s found the %s in a crystal chest!" % [Session.tag_of(p.slot), Chest.wearable_name(got)]
+	var more := PetGrowth.chest_more(p)
+	if more > 0:  # (a Treasure Hunter's nose for the last few)
+		Session.add_coins(p.slot, more)
+		text += " (+%d: Treasure Hunter)" % more
 	Session.save_economy()
 	hud.refresh_roster_card(p.slot, p.powers)
 	_show_card_text(text)
@@ -1700,7 +1704,7 @@ func state_values() -> PackedFloat64Array:
 			p.wall_t, p.wall_lock, p.kicked_away.x, p.kicked_away.z, p.spin_age, p.roll_jump_t, p.pound_land_t,
 			int(p.pound_run), int(p.pound_jump_armed), p.bonk_t, int(p.spin_hold), int(p.stun_on_land), p.invuln,
 			p.last_safe.x, p.last_safe.y, p.last_safe.z, int(p.splashed), int(p.in_water), int(p.surfaced),
-			int(p.dashed), p.dash_t, p.dash_dir.x, p.dash_dir.z, p.jet_fuel, p.held_item, p.lift_t, p.catch_t, p.luck_n]))
+			int(p.dashed), p.dash_t, p.dash_dir.x, p.dash_dir.z, p.jet_fuel, p.held_item, p.lift_t, p.catch_t, p.luck_n, p.skill_n, p.guard_t]))
 	v.append_array(enemies.state_values())
 	if faith != null:
 		v.append_array(faith.state_values())
@@ -2220,6 +2224,11 @@ func hurt_player(p: MapPlayer, from: Vector3) -> void:
 		faith.harmed(p)  # (thrown here by a friend: their sin)
 		if faith.on_hurt(p):
 			return  # (the sanctuary, or the Breastplate of Righteousness)
+	if PetGrowth.guarded(p):
+		p.invuln = HURT_INVULN * PetGrowth.brave_mult(p.pet_brave)
+		Sfx.play(&"pop", p.global_position)
+		Vfx.spawn("sparkle_pop", p.global_position, p.color, {scale = 1.6})
+		return
 	p.invuln = HURT_INVULN * PetGrowth.brave_mult(p.pet_brave)
 	SoulLight.hurt(p.slot)  # (darker round them a moment)
 	if p.mount != "" and mounts != null:  # the mount takes the hit and runs off (as in a level)
@@ -2710,7 +2719,16 @@ func _blocks_and_coins(dt: float) -> void:
 				else:
 					var look := str(c.get("look", "coin"))
 					var got := CoinKinds.value(look)  # (a red coin: five)
-					var extra := PetGrowth.lucky(p, got)
+					var extra := PetGrowth.extra_coins(p, got)
+					var each := PetGrowth.shared(p, got)  # (as World.add_coins: Share the Love)
+					if each > 0 and players.size() < 2:
+						extra += each
+					elif each > 0:
+						for q in players:
+							if q != p:
+								Session.add_coins(q.slot, each)
+								Vfx.spawn("sparkle_pop", q.global_position + Vector3(0, 0.6, 0), q.color, {scale = 0.8})
+								hud.refresh_roster_card(q.slot, q.powers)
 					Session.add_coins(p.slot, got + extra)
 					Achievements.add("coins", got + extra)
 					if extra > 0:

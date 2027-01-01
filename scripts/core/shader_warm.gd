@@ -351,6 +351,25 @@ static func finish(holder: Node3D) -> void:
 
 
 ## On a browser only (the PC's driver keeps built shaders between runs; tests draw nothing).
+## A 2D level has no 3D camera to warm (build): its effects' two shaders are drawn once over it, behind the loading
+## screen, in its own layer (so lit as they will be). Without this its first sparkle froze a browser for 300 ms.
+static func flat(world: World) -> void:
+	if not wanted() or world.section != null or not is_instance_valid(Vfx.layer_2d):
+		return
+	var ids: Array = (Vfx.data().get("effects", {}) as Dictionary).keys()
+	if ids.is_empty():
+		return
+	for glow: bool in [false, true]:
+		var s := Sprite2D.new()
+		s.texture = load(Vfx.sheet_path(Vfx.info(str(ids[0]))))
+		s.region_enabled = true
+		s.region_rect = Rect2(0, 0, 16, 16)
+		s.material = Vfx.sheet_material("", glow, -1, Vfx.View.CANVAS)
+		Vfx.layer_2d.add_child(s)
+		s.global_position = world.camera.global_position
+		s.get_tree().create_timer(0.5, true, false, true).timeout.connect(s.queue_free)
+
+
 static func wanted() -> bool:
 	if not OS.has_feature("web") or DisplayServer.get_name() == "headless":
 		return false

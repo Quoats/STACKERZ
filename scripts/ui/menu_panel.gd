@@ -17,6 +17,7 @@ const NOTE := 22        # small print's
 const MORE := 26        # the "more" marks'
 const MARGIN := 36.0
 const GAP := 14.0
+const LIST_LEAST := 4   # a scrolling list shows this many, if the text can be made small enough
 const PICK := Color(1.0, 0.85, 0.2)
 const HEAD_COLOR := Color.GOLD
 const RED := Color(1.0, 0.45, 0.4)
@@ -71,7 +72,9 @@ func show_menu(heading: String, lines: Array, p_selected := -1, notes := 0, icon
 	for i in lines.size():
 		var note := i < notes
 		var base := note_color if note else (PICK if i == selected else Color.WHITE)
-		all.append(_row(i, str(lines[i]), NOTE if note else ROW, base, note, icons.get(i, {}) if not note else {}))
+		var r := _row(i, str(lines[i]), NOTE if note else ROW, base, note, icons.get(i, {}) if not note else {})
+		r.folds = not note and i >= lines.size() - keep.y and i != selected and (r.icon as Dictionary).is_empty()  # (the words under a list)
+		all.append(r)
 	_fit(all, notes, keep)
 	_place()
 	return true
@@ -118,7 +121,7 @@ func _row(line: int, markup: String, base_size: int, colour: Color, note: bool, 
 	var parsed: Array = known[0]
 	var words: String = known[1]
 	return {line = line, markup = markup, parsed = parsed, words = words, base = base_size, colour = colour,
-		note = note, red = red, picked = picked, icon = icon, icon_node = null,
+		note = note, folds = false, red = red, picked = picked, icon = icon, icon_node = null,
 		text = ("> %s <" % words) if picked else words,
 		ref_w = float(known[2]) if not note else -1.0,
 		px = base_size, lines = parsed, widths = PackedFloat32Array(), w = 0.0, h = 0.0, rect = Rect2(), text_x = 0.0}
@@ -134,6 +137,8 @@ func _size_row(r: Dictionary, kk: float, wrap: float) -> void:
 	r.px = px
 	if r.note:
 		r.lines = _wrap(r.words, px, wrap)
+	elif r.folds:
+		r.lines = _fold(r.parsed, px, room.x - roundf(MARGIN * kk) * 2.0)
 	else:
 		r.lines = r.parsed
 	r.widths = UiText.measure(r.lines, font, px)
@@ -155,7 +160,7 @@ func _guess(r: Dictionary, kk: float, wrap: float) -> Vector2:
 		var full := _w(r.words, px)
 		var n := maxi(ceili(full / maxf(wrap, 1.0) * 1.1), 1)
 		return Vector2(minf(full, wrap), font.get_height(px) * n)
-	if float(r.ref_w) < 0.0:
+	if float(r.ref_w) < 0.0 or r.folds:
 		_size_row(r, kk, wrap)
 		return Vector2(r.w, r.h)
 	var w := float(r.ref_w) * px / float(r.base)
@@ -209,7 +214,12 @@ func _fit(all: Array, notes: int, keep: Vector2i) -> void:
 	var rows := all
 	if kk < readable and selected >= notes and count - notes > 3:
 		kk = readable
+		while kk > min_scale and _need(all, kk, false).x > room.x:  # (a wide row: narrower for it first, so it can't keep the others out)
+			kk -= 0.02
 		rows = _window(all, notes, keep, kk)
+		while kk > min_scale and rows.size() < all.size() and _listed(rows, notes, keep, all.size() - 1) < LIST_LEAST:
+			kk -= 0.02  # (a low screen: smaller, rather than a list of one or two)
+			rows = _window(all, notes, keep, kk)
 		scrolled = rows.size() < all.size()
 	var n := _need(rows, kk, true)
 	while kk > min_scale and not _fits(n):  # (the guess ran a little short)
@@ -217,8 +227,16 @@ func _fit(all: Array, notes: int, keep: Vector2i) -> void:
 		n = _need(rows, kk, true)
 	k = kk
 	_rows = rows
+	custom_minimum_size = n  # (first: a size can't be less than the minimum it had)
 	size = n
-	custom_minimum_size = n
+
+
+## How many rows of the list itself (not its heading, kept lines or "more" marks) are in `rows`.
+static func _listed(rows: Array, notes: int, keep: Vector2i, count: int) -> int:
+	var n := 0
+	for r: Dictionary in rows:
+		n += int(int(r.line) >= maxi(notes, keep.x) and int(r.line) < count - keep.y)
+	return n
 
 
 ## The heading, the kept rows, and as many of the list round the picked row as fit, with a "more"
@@ -252,7 +270,7 @@ func _window(all: Array, notes: int, keep: Vector2i, kk: float) -> Array:
 			var b: int = hi + (side if side > 0 else 0)
 			if a < first or b > last:
 				continue
-			if _fits(_need(built.call(a, b), kk, false)):
+			if _need(built.call(a, b), kk, false).y <= room.y:  # (fewer rows make it no narrower)
 				lo = a
 				hi = b
 				grew = true
@@ -270,6 +288,34 @@ func _wrap(words: String, px: int, width: float) -> Array:
 		else:
 			line = tried
 	out.append([[line, null]])
+	return out
+
+
+## Coloured lines, folded where they're wider than `width`.
+func _fold(lines: Array, px: int, width: float) -> Array:
+	var out: Array = []
+	for line: Array in lines:
+		if UiText.line_width(line, font, px) <= width:
+			out.append(line)
+			continue
+		var now: Array = []
+		var used := 0.0
+		for piece: Array in line:
+			var words := str(piece[0]).split(" ")
+			for i in words.size():
+				var word := words[i] + (" " if i < words.size() - 1 else "")
+				var w := _w(word, px)
+				if used > 0.0 and used + _w(words[i], px) > width:
+					out.append(now)
+					now = []
+					used = 0.0
+				if word != "" and not (word == " " and now.is_empty()):
+					if not now.is_empty() and now.back()[1] == piece[1]:
+						now.back()[0] += word
+					else:
+						now.append([word, piece[1]])
+					used += w
+		out.append(now)
 	return out
 
 

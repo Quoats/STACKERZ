@@ -15,6 +15,8 @@ class_name PetGrowth extends RefCounted
 ##     lucky  flowers, stars, crowns...   every so many coins there's one more
 ##     wise   clever ones    the rest of the line learns more
 ##     brave  tough ones     you're safe for longer after a hit
+##     ...and twenty more (SKILLS), each a number that grows with it: higher jumps, softer falls, jackpots, a bubble that
+##     blocks a hit. Which pets have which: KINDS_OF.
 ##   Off wherever players are up against each other or the clock (fair()).
 ##   a golden buddy lends you a second power too: that of the next pet in your line with another one. A starry one lends a
 ##   third, a heavenly one a fourth.
@@ -59,19 +61,72 @@ const LUCKY := 12               # one more coin for every (this less the rank) y
 const BRAVE_EACH := 0.15        # safe this much longer after a hit, a rank
 const COMPANY: Array[int] = [3, 5]  # good company: this many different powers in the line, and the buddy learns a quarter more each
 
-const POWERS: Array[String] = ["pull", "swim", "sniff", "lucky", "wise", "brave"]
+const FIRST_POWERS: Array[String] = ["pull", "swim", "sniff", "lucky", "wise", "brave"]  # (each its own pet_... on the player)
+## The other twenty (Player.skills, MapPlayer.skills: {skill: its rank}).
+const SKILLS: Array[String] = ["sky", "jackpot", "share", "chest", "spring", "zoom", "feather", "cloud", "roll", "sticky",
+	"bounty", "boing", "quake", "whirl", "throw", "guard", "comeback", "glow", "study", "snack"]
+const POWERS: Array[String] = ["pull", "swim", "sniff", "lucky", "wise", "brave", "sky", "jackpot", "share", "chest", "spring", "zoom",
+	"feather", "cloud", "roll", "sticky", "bounty", "boing", "quake", "whirl", "throw", "guard", "comeback", "glow", "study", "snack"]
 const POWER_NAMES := {"pull": "Coin Pull", "swim": "Swift Swim", "sniff": "Super Sniffer", "lucky": "Lucky Charm",
-	"wise": "Wise Friend", "brave": "Brave Heart"}
+	"wise": "Wise Friend", "brave": "Brave Heart", "sky": "Sky Coins", "jackpot": "Jackpot", "share": "Share the Love",
+	"chest": "Treasure Hunter", "spring": "Spring Paws", "zoom": "Zoomies", "feather": "Feather Fall", "cloud": "Cloud Step",
+	"roll": "Rolling Star", "sticky": "Sticky Paws", "bounty": "Bounty Hunter", "boing": "Boing Boots", "quake": "Big Boom",
+	"whirl": "Whirlwind", "throw": "Mighty Throw", "guard": "Guardian Bubble", "comeback": "Comeback Kid", "glow": "Star Glow",
+	"study": "Star Student", "snack": "Snack Finder"}
 const POWER_COLOURS := {"pull": Color("#ffd23a"), "swim": Color("#5ac8ff"), "sniff": Color("#ffa05a"), "lucky": Color("#7ae07a"),
-	"wise": Color("#c8a0ff"), "brave": Color("#ff7a8a")}
-## The sorts of pet (PropModels.PETS) that are neither fliers nor sea pets, by what they're good at; any not here sniffs.
-const LUCKY_KINDS := ["leaves", "flower", "bigleaf", "sprout", "petal", "crown", "star", "starry", "crystal", "prism", "horn",
-	"bunny", "cat", "peacock", "kingchick", "annabanana", "slime", "snowflake", "dairycow", "ladybug"]
-const WISE_KINDS := ["hat", "mushroom", "feather", "beanie", "robot", "alien", "koala", "elephant", "monkey", "kitsune", "sphinx",
-	"zorbling", "shell", "lazyllama", "sloth", "bow", "reindeer", "donkey"]
-const BRAVE_KINDS := ["dino", "cactus", "pumpkin", "lion", "tiger", "bear", "antlers", "zebra", "snowman", "slimeking",
-	"frostling", "boneling", "calf", "piratepup", "polarbear", "yeti", "snowleopard", "goat"]
+	"wise": Color("#c8a0ff"), "brave": Color("#ff7a8a"), "sky": Color("#8ad8ff"), "jackpot": Color("#ffb02a"), "share": Color("#ff8ac0"),
+	"chest": Color("#e0a05a"), "spring": Color("#8af06a"), "zoom": Color("#ffe04a"), "feather": Color("#d8e8ff"), "cloud": Color("#b8dcff"),
+	"roll": Color("#6ae0d0"), "sticky": Color("#a0e04a"), "bounty": Color("#ff6a4a"), "boing": Color("#ff9ad8"), "quake": Color("#d88a5a"),
+	"whirl": Color("#7ae8e0"), "throw": Color("#ff9a4a"), "guard": Color("#7ab8ff"), "comeback": Color("#ff8a6a"), "glow": Color("#fff06a"),
+	"study": Color("#9aa8ff"), "snack": Color("#f0c080")}
+## What a buddy does, said after "it".
+const POWER_WORDS := {"pull": "pulls in coins near you", "swim": "helps you swim faster", "sniff": "sniffs out secrets and buried treasure",
+	"lucky": "finds you extra coins", "wise": "teaches the rest of your line", "brave": "keeps you safe longer after a hit",
+	"sky": "makes coins caught in mid-air worth more", "jackpot": "hits a jackpot every so many coins", "share": "shares coins out to your friends",
+	"chest": "finds more coins in every chest", "spring": "makes you jump higher", "zoom": "makes you run faster", "feather": "makes you fall softly",
+	"cloud": "lets you jump even after you've run off a ledge", "roll": "keeps you rolling for longer", "sticky": "helps you cling to walls",
+	"bounty": "pays you for beating enemies", "boing": "bounces you higher off enemies", "quake": "makes your ground pound reach further",
+	"whirl": "makes your spin reach further", "throw": "makes you throw further", "guard": "blocks a hit every so often",
+	"comeback": "gets you back in the game sooner", "glow": "makes star power last longer", "study": "learns faster itself",
+	"snack": "finds extra pet treats"}
+## The sorts of pet (PropModels.PETS) each power goes to. One in none of them sniffs.
+const KINDS_OF := {
+	"pull": ["bee", "owl", "parrot", "cockatiel", "toucan"],
+	"swim": ["seal", "otter", "squid", "turtle", "whale", "seahorse"],
+	"sniff": ["fox", "puppy", "husky", "arcticfox", "raccoon", "pig"],
+	"lucky": ["leaves", "flower", "petal", "ladybug", "sprout"],
+	"wise": ["robot", "elephant", "hat", "koala"],
+	"brave": ["dino", "lion", "tiger", "cactus", "antlers"],
+	"sky": ["bluebird", "eagle", "griffin", "pegasus", "bat"],
+	"jackpot": ["crown", "goldragon", "horn", "annabanana"],
+	"share": ["bow", "sheep", "dairycow", "penguin"],
+	"chest": ["crab", "piratepup", "crystal", "mole"],
+	"spring": ["bunny", "frog", "goat", "mushroom"],
+	"zoom": ["zebra", "cat", "snowleopard", "chick", "mouse"],
+	"feather": ["feather", "butterfly", "cloud", "ghost"],
+	"cloud": ["llama", "reindeer", "duckling", "snowflake", "fawn"],
+	"roll": ["snowman", "polarbear", "axolotl"],
+	"sticky": ["octopus", "sloth", "bigleaf"],
+	"bounty": ["shark", "dragon", "boneling"],
+	"boing": ["slime", "slimeking", "pumpkin", "kingchick"],
+	"quake": ["yeti", "bear", "walrus", "frostling"],
+	"whirl": ["peacock", "flamingo", "drakeling"],
+	"throw": ["calf", "donkey", "monkey"],
+	"guard": ["pufferfish", "jelly", "narwhal", "hedgehog", "shell"],
+	"comeback": ["phoenix", "phantling", "lazyllama"],
+	"glow": ["star", "starry", "prism", "zorbling"],
+	"study": ["beanie", "sphinx", "alien", "kitsune"],
+	"snack": ["hamster", "acorn", "berries", "capybara", "panda", "redpanda"],
+}
+## How much more (or less) of a thing each rank is, for the skills that are simply that (more(), less()).
+const STEP := {"spring": 0.015, "zoom": 0.015, "feather": 0.04, "cloud": 0.3, "roll": 0.1, "sticky": 0.08, "boing": 0.06,
+	"quake": 0.1, "whirl": 0.05, "throw": 0.025, "comeback": 0.08, "glow": 0.1, "study": 0.08}
+const JACKPOT := 10             # coins in one
+const BOUNTY := 5               # coins for an enemy, every so many
+const CHEST_EACH := 3           # coins more in every chest, a rank
 
+static var _power_of := {}                  # kind of pet -> its power (KINDS_OF, turned round)
+static var _news: Array = []                # [slot, words, colour]: a skill just did something worth saying (say)
 static var _need_to: PackedInt32Array = []  # level - 1 -> the XP (in quarters) it takes to get there
 static var _grew: Array = []                # [slot, pet, its new level]: to show (say)
 static var _dirty := false                  # XP not written yet
@@ -177,12 +232,19 @@ static func _earn(slot: int, xp: int, treats: int) -> void:
 
 static func _earn_into(o: Dictionary, xp: int, treats: int, slot: int) -> void:
 	if treats > 0:
+		var snack := int(_ranks(o).snack)
+		if snack > 0:  # (a Snack Finder: every so many found, one more)
+			var c := int(o.get("snack_n", 0)) + treats
+			treats += c / snack_every(snack)
+			o.snack_n = c % snack_every(snack)
 		o.treats = mini(int(o.get("treats", 0)) + treats, TREATS_MAX)
 	if xp <= 0:
 		return
 	var buddy := _buddy(o)
+	var ranks := _ranks(o)
 	var mine := xp * (QUARTERS + company(o))
-	var rest := xp * line_share(int(_ranks(o).wise))
+	mine += mine * int(ranks.study) * 8 / 100  # (a Star Student: STEP.study)
+	var rest := xp * line_share(int(ranks.wise))
 	for v: Variant in o.get("pets_on", []):
 		_add(o, int(v), mine if int(v) == buddy else rest, slot)
 
@@ -307,17 +369,15 @@ static func feed(slot: int, v: int) -> bool:
 
 ## What a pet of this sort does as a buddy (POWERS).
 static func perk_kind(v: int) -> String:
-	var kind: String = str(PropModels.PETS[v][2]) if v >= 0 and v < PropModels.PETS.size() else ""
-	if kind in MapFollowers.FLY_KINDS:
-		return "pull"
-	if kind in MapFollowers.SEA_KINDS:
-		return "swim"
-	return "lucky" if kind in LUCKY_KINDS else ("wise" if kind in WISE_KINDS else ("brave" if kind in BRAVE_KINDS else "sniff"))
+	if _power_of.is_empty():
+		for k: String in KINDS_OF:
+			for sort: String in KINDS_OF[k]:
+				_power_of[sort] = k
+	return str(_power_of.get(PropModels.PETS[v][2], "sniff")) if v >= 0 and v < PropModels.PETS.size() else "sniff"
 
 
 static func perk_words(v: int) -> String:
-	return {"pull": "pulls in coins near you", "swim": "helps you swim faster", "sniff": "sniffs out secrets and buried treasure",
-		"lucky": "finds you extra coins", "wise": "teaches the rest of your line", "brave": "keeps you safe longer after a hit"}[perk_kind(v)]
+	return POWER_WORDS[perk_kind(v)]
 
 
 ## How much of it, at `rank`: "+12% swimming".
@@ -335,6 +395,46 @@ static func power_size(kind: String, rank: int) -> String:
 			return "the others learn %s as your buddy" % ["a quarter as much", "half as much", "three quarters as much", "as much"][line_share(rank) - 1]
 		"brave":
 			return "+%d%% safe time after a hit" % roundi(BRAVE_EACH * rank * 100.0)
+		"sky":
+			return "1 extra coin for every %d caught in mid-air" % sky_every(rank)
+		"jackpot":
+			return "%d extra coins every %d coins" % [JACKPOT, jackpot_every(rank)]
+		"share":
+			return "every %d coins you get, each friend gets 1" % share_every(rank)
+		"chest":
+			return "+%d coins in every chest" % (CHEST_EACH * rank)
+		"spring":
+			return "+%d%% jump height" % roundi((pow(1.0 + STEP.spring * rank, 2.0) - 1.0) * 100.0)
+		"zoom":
+			return "+%.1f%% running speed" % (STEP.zoom * rank * 100.0)
+		"feather":
+			return "you fall %d%% softer" % roundi(STEP.feather * rank * 100.0)
+		"cloud":
+			return "+%d%% time to jump off a ledge" % roundi(STEP.cloud * rank * 100.0)
+		"roll":
+			return "+%d%% longer rolls" % roundi(STEP.roll * rank * 100.0)
+		"sticky":
+			return "you slide down walls %d%% slower" % roundi(STEP.sticky * rank * 100.0)
+		"bounty":
+			return "%d coins for every %d enemies" % [BOUNTY, bounty_every(rank)]
+		"boing":
+			return "+%d%% bounce off enemies" % roundi(STEP.boing * rank * 100.0)
+		"quake":
+			return "+%d%% ground pound reach" % roundi(STEP.quake * rank * 100.0)
+		"whirl":
+			return "+%d%% spin reach" % roundi(STEP.whirl * rank * 100.0)
+		"throw":
+			return "+%d%% throwing distance" % roundi((pow(1.0 + STEP.throw * rank, 2.0) - 1.0) * 100.0)
+		"guard":
+			return "blocks a hit every %d seconds" % guard_secs(rank)
+		"comeback":
+			return "back %d%% sooner after a knock-out" % roundi(STEP.comeback * rank * 100.0)
+		"glow":
+			return "+%d%% star power time" % roundi(STEP.glow * rank * 100.0)
+		"study":
+			return "+%d%% XP for itself as your buddy" % roundi(STEP.study * rank * 100.0)
+		"snack":
+			return "1 extra treat in every %d" % snack_every(rank)
 	return ""
 
 
@@ -349,13 +449,20 @@ static func give_perk(p: Node, slot: int, in_game: bool) -> void:
 	var b := buddy_of(slot) if fair(in_game) else -1
 	var ranks := _ranks(Session.owned_of(slot)) if b >= 0 else _ranks({})
 	p.set(&"pet_perk", perk_kind(b) if b >= 0 else "")
-	for k in POWERS:
+	for k in FIRST_POWERS:
 		p.set("pet_" + k, int(ranks[k]))
+	var skills := {}
+	for k in SKILLS:
+		if int(ranks[k]) > 0:
+			skills[k] = int(ranks[k])
+	p.set(&"skills", skills)
 
 
 ## {power: its rank} for the collection `o`: its buddy's, and the ones it lends (0: not on).
 static func _ranks(o: Dictionary) -> Dictionary:
-	var ranks := {"pull": 0, "swim": 0, "sniff": 0, "lucky": 0, "wise": 0, "brave": 0}
+	var ranks := {}
+	for k in POWERS:
+		ranks[k] = 0
 	var b := _buddy(o)
 	if b >= 0:
 		ranks[perk_kind(b)] = _stage(o, b) + 1
@@ -458,11 +565,100 @@ static func brave_mult(rank: int) -> float:
 	return 1.0 + BRAVE_EACH * rank
 
 
+# --- the twenty skills ---------------------------------------------------------
+# Simulation, all of it: plain sums on the player's own counts (skill_n, guard_t), the same on every machine.
+
+## How many times as much of a thing these `skills` make it (STEP; 1: that one's not on)...
+static func more(skills: Dictionary, k: String) -> float:
+	return 1.0 + float(STEP[k]) * int(skills.get(k, 0)) if not skills.is_empty() else 1.0
+
+
+## ...or how much of it is left.
+static func less(skills: Dictionary, k: String) -> float:
+	return 1.0 - float(STEP[k]) * int(skills.get(k, 0)) if not skills.is_empty() else 1.0
+
+
+static func sky_every(rank: int) -> int:
+	return maxi(10 - rank, 2)
+
+
+static func jackpot_every(rank: int) -> int:
+	return 120 - 10 * rank
+
+
+static func share_every(rank: int) -> int:
+	return maxi(12 - rank, 2)
+
+
+static func bounty_every(rank: int) -> int:
+	return maxi(10 - rank, 2)
+
+
+static func snack_every(rank: int) -> int:
+	return maxi(6 - rank / 2, 2)
+
+
+static func guard_secs(rank: int) -> int:
+	return 66 - 6 * rank
+
+
+enum Count { SKY, JACKPOT, SHARE, BOUNTY }
+
+## `n` more on one of a player's counts: how many times it's come round.
+static func _round(p: Node, which: Count, n: int, every: int) -> int:
+	var c := int(p.skill_n[which]) + n
+	p.skill_n[which] = c % every
+	return c / every
+
+
+## `n` coins just picked up by `p`: how many more all its pets' powers bring (Lucky Charm, Sky Coins, Jackpot).
+static func extra_coins(p: Node, n: int) -> int:
+	var extra := lucky(p, n)
+	var skills: Dictionary = p.skills
+	if skills.is_empty() or n <= 0:
+		return extra
+	if skills.has("sky") and not p.sync_landed() and not p.in_water and p.carrier == null:
+		extra += _round(p, Count.SKY, n, sky_every(skills.sky))
+	if skills.has("jackpot"):
+		var hits := _round(p, Count.JACKPOT, n, jackpot_every(skills.jackpot))
+		if hits > 0:
+			extra += hits * JACKPOT
+			_news.append([p.slot, "JACKPOT! +%d coins" % (hits * JACKPOT), "jackpot"])
+	return extra
+
+
+## ...and how many each friend gets of them (Share the Love).
+static func shared(p: Node, n: int) -> int:
+	return _round(p, Count.SHARE, n, share_every(p.skills.share)) if n > 0 and p.skills.has("share") else 0
+
+
+## `p` just beat an enemy: the coins it's owed (Bounty Hunter).
+static func bounty(p: Node) -> int:
+	return _round(p, Count.BOUNTY, 1, bounty_every(p.skills.bounty)) * BOUNTY if p.skills.has("bounty") else 0
+
+
+static func chest_more(p: Node) -> int:
+	return CHEST_EACH * int(p.skills.get("chest", 0))
+
+
+## A hit's about to land on `p`: does its Guardian Bubble take it? (Then it needs a while to blow another.)
+static func guarded(p: Node) -> bool:
+	if not p.skills.has("guard") or p.guard_t > 0.0:
+		return false
+	p.guard_t = float(guard_secs(p.skills.guard))
+	_news.append([p.slot, "Guardian Bubble! Hit blocked", "guard"])
+	return true
+
+
 # --- showing it ----------------------------------------------------------------
 
 ## The growing since last time, up on this HUD and on the pet itself (World and WorldMap, each tick). A new stage is
 ## a card of its own; a plain level is only words for the buddy, or one at the front of a crowd is all you'd read.
 static func say(hud: Hud, line: Node) -> void:
+	for n: Array in _news:
+		if hud != null:
+			hud.flash("%s: %s" % [Session.tag_of(n[0]), n[1]], 1.5, null, POWER_COLOURS[n[2]])
+	_news.clear()
 	if _grew.is_empty():
 		return
 	for g: Array in _grew:
@@ -489,6 +685,7 @@ static func _stage_words(stage: int) -> String:
 ## Nothing left to show from before (a round starts).
 static func round_starts() -> void:
 	_grew.clear()
+	_news.clear()
 
 
 # --- saving --------------------------------------------------------------------
@@ -535,6 +732,8 @@ static func clean(o: Dictionary) -> void:
 		o.erase("pet_xp")
 	else:
 		o.pet_xp = out
+	if o.has("snack_n"):
+		o.snack_n = clampi(int(o.snack_n), 0, 9) if o.snack_n is int or o.snack_n is float else 0
 	for k: String in ["buddy", "treats"]:
 		if o.has(k):
 			if o[k] is int or o[k] is float:

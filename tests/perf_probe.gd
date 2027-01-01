@@ -26,6 +26,12 @@ func _ready() -> void:
 	Session.settings = Session.DEFAULT_SETTINGS.duplicate()
 	Session.settings["lives"] = false
 	MiniPause.big_only = true
+	if OS.get_cmdline_user_args().has("--dressed"):  # (everyone dressed and followed, as people really play)
+		Session.settings["models"] = "3d"
+		Session.settings["wear"] = {}
+		Session.set_setting("quality", "high")
+		for s in 24:
+			Session.settings["wear"][str(s)] = {"costume": "penguin", "hat": 4, "pets": [67, 116, 51, 34], "trail": "paint", "team": 6}
 	var counts: Array = COUNTS
 	var levels: Array = LEVELS
 	var isle := true

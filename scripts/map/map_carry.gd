@@ -193,7 +193,7 @@ func throw_velocity(p: MapPlayer, it: Dictionary) -> Vector3:
 	var locked := aim_target(p)
 	if not locked.is_empty():
 		return _aimed(p, it, locked)
-	var k := throw_k(float(it.weight))
+	var k := throw_k(float(it.weight)) * PetGrowth.more(p.skills, "throw")
 	var lift := sqrt(k)
 	if p.input != null and p.input.move_y < -0.5:
 		return p.turned(p.face_dir * MapStacking.THROW_UP_SPEED * k + Vector3.UP * MapStacking.THROW_UP_LIFT * lift + MapStacking.momentum(p))

@@ -30,7 +30,7 @@ func _ready() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_TRANSFORM_CHANGED and not _placing and not is_processing():
+	if (what == NOTIFICATION_TRANSFORM_CHANGED and not _placing or what == NOTIFICATION_VISIBILITY_CHANGED) and not is_processing():
 		set_process(true)
 
 
@@ -39,8 +39,10 @@ func _process(delta: float) -> void:
 	if body == null:
 		return
 	if body.global_position == _still_at:
-		return  # (settled and hasn't moved: most bodies on screen, most of the time - nothing to redo)
-	if body is CanvasItem and not (body as CanvasItem).visible:
+		set_process(false)  # (settled and hasn't moved: back to sleep. The engine tells of our own lean a moment late,
+		return              # as if the body had moved, so settling always wakes it this once)
+	if not body.visible:
+		set_process(false)  # (hidden: asleep till it's shown or moves)
 		return
 	var target_a := 0.0
 	var target_gap := 0.0
