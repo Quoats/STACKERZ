@@ -3128,3 +3128,4 @@ Mostly for phones, in the browser.
 - **Smoother in the browser:** the first burst of sparkles in a level no longer makes it pause.
 - **The shop's list stays a list.** Scrolling through the power-ups no longer leaves only the one you're on.
 - Clicking in a menu (Cuddle, say) no longer makes you spin.
+- **Online:** a new friend joining you on World 1 no longer drops out of step with you because the opening played for them and not for you.
