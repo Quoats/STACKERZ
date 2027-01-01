@@ -2078,12 +2078,7 @@ static func portal(parent: Node3D, at: Vector3, angle: float, theme := "") -> No
 	swirl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	swirl.position = mid
 	root.add_child(swirl)
-	var glow := OmniLight3D.new()  # (a soft violet light on the ground round it)
-	glow.light_color = tint
-	glow.light_energy = 0.9
-	glow.omni_range = 3.2
-	glow.position = mid
-	root.add_child(glow)
+	_small_light(root, mid, mid.y, tint, 3.2)  # (a soft violet light on the ground round it)
 	root.set_meta("middle", at + mid)
 	return root
 
@@ -2522,12 +2517,50 @@ static func lamp(parent: Node3D, at: Vector3) -> void:
 	_part(parent, _cyl(0.05, 0.07, 1.3), at + Vector3(0, 0.65, 0), iron)
 	_part(parent, _slab(Vector3(0.24, 0.06, 0.24)), at + Vector3(0, 1.52, 0), iron)
 	_part(parent, _ball(0.13, 0.26), at + Vector3(0, 1.38, 0), Color(1.0, 0.85, 0.45), Vector3.ZERO, true)
-	var light := OmniLight3D.new()
-	light.light_color = Color(1.0, 0.82, 0.5)
-	light.light_energy = 0.9
-	light.omni_range = 3.0
-	light.position = at + Vector3(0, 1.38, 0)
-	parent.add_child(light)
+	_small_light(parent, at + Vector3(0, 1.38, 0), 1.38, Color(1.0, 0.82, 0.5), 3.0)
+
+
+static var _pool_mats := {}   # colour -> the painted pool of light's material
+
+
+## A little light at `at`, `high` above the ground. On a phone: a pool of light painted on the ground. (A real one
+## makes the browser build every shader near it a second time, all at once as it comes into view: a second's freeze
+## on a fast PC walking up to the first level's portal. And each pixel near it is then lit twice.)
+static func _small_light(parent: Node3D, at: Vector3, high: float, colour: Color, reach: float) -> void:
+	if not Session.phone_web():
+		var light := OmniLight3D.new()
+		light.light_color = colour
+		light.light_energy = 0.9
+		light.omni_range = reach
+		light.position = at
+		parent.add_child(light)
+		return
+	if not _pool_mats.has(colour):
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 0.35, 0.7, 1.0])
+		g.colors = PackedColorArray([Color(1, 1, 1, 0.34), Color(1, 1, 1, 0.2), Color(1, 1, 1, 0.05), Color(1, 1, 1, 0.0)])
+		var tex := GradientTexture2D.new()
+		tex.gradient = g
+		tex.fill = GradientTexture2D.FILL_RADIAL
+		tex.fill_from = Vector2(0.5, 0.5)
+		tex.fill_to = Vector2(1.0, 0.5)
+		tex.width = 64
+		tex.height = 64
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		mat.albedo_texture = tex
+		mat.albedo_color = colour
+		_pool_mats[colour] = mat
+	var pool := MeshInstance3D.new()
+	var quad := PlaneMesh.new()
+	quad.size = Vector2.ONE * reach * 1.7
+	pool.mesh = quad
+	pool.material_override = _pool_mats[colour]
+	pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pool.position = at + Vector3(0, 0.07 - high, 0)
+	parent.add_child(pool)
 
 
 ## A gravestone. With words (a memorial: "text"), a bigger, paler stone with them carved on its face.
@@ -3457,12 +3490,59 @@ void fragment() {
 """
 
 static var _sea_shader: Shader
+const DEPTH_CALL := "water_depth(SCREEN_UV, -VERTEX.z, INV_PROJECTION_MATRIX, VIEW, INV_VIEW_MATRIX)"
+
+
+## A water shader put together. Reading the depth buffer means the graphics chip stops halfway through the picture,
+## puts it all away and copies the whole screen's depth - on a phone, a good part of the frame. There the depth is
+## looked up instead, in a picture of how deep the water is everywhere (_give_bed), plus `more`. (A swimmer's legs then don't show
+## through it: only the banks and floors do.)
+static func _water_code(code: String, more := "0.0") -> String:
+	code = code.replace("//WAVES", WAVES_GLSL)
+	if Session.phone_web():
+		return code.replace("//DEPTH", BED_GLSL).replace(DEPTH_CALL, "bed_at(wpos.xz) + " + more)
+	return code.replace("//DEPTH", DEPTH_GLSL)
+
+
+const BED_GLSL := """
+uniform sampler2D bed : filter_linear, repeat_disable, hint_default_white;
+uniform vec2 bed_size = vec2(1.0);
+float bed_at(vec2 p) {
+	return texture(bed, (p / bed_size * (vec2(textureSize(bed, 0)) - 1.0) + 0.5) / vec2(textureSize(bed, 0))).r * 2.55;
+}
+"""
+
+
+## A phone's water: `mat` told how deep it is over the banks and floors (MapShores' own heights, SUB points a cell;
+## 2.55 units and deeper: white). Nothing to do elsewhere: the depth buffer says.
+static func _give_bed(mat: ShaderMaterial, m: MapData) -> void:
+	if not Session.phone_web():
+		return
+	var n := MapShores.SUB
+	var w := m.width * n + 1
+	var d := m.depth * n + 1
+	var bytes := PackedByteArray()
+	bytes.resize(w * d)
+	bytes.fill(255)
+	var banks := MapShores.banks(m)
+	var sea := m.sea_y()
+	for c: Vector2i in banks:
+		if c.x < 0 or c.y < 0 or c.x >= m.width or c.y >= m.depth:
+			continue
+		var hs: PackedFloat32Array = PackedFloat32Array(banks[c][0])
+		var top := m.pool_surface(c) if m.is_pool(c.x, c.y) else sea
+		for j in n + 1:
+			var row := (c.y * n + j) * w + c.x * n
+			for i in n + 1:
+				bytes[row + i] = clampi(int((top - hs[j * (n + 1) + i]) * 100.0), 0, 255)
+	mat.set_shader_parameter("bed", ImageTexture.create_from_image(Image.create_from_data(w, d, false, Image.FORMAT_R8, bytes)))
+	mat.set_shader_parameter("bed_size", Vector2(m.width, m.depth) * CELL)
 
 
 static func sea_material(m: MapData) -> ShaderMaterial:
 	if _sea_shader == null:
 		_sea_shader = Shader.new()
-		_sea_shader.code = SEA_SHADER.replace("//WAVES", WAVES_GLSL).replace("//DEPTH", DEPTH_GLSL)
+		_sea_shader.code = _water_code(SEA_SHADER, "2.2 * (1.0 - smoothstep(0.02, 0.3, shore))")  # (deeper out from the shore: the banks' heights stop a cell out)
 	var mat := ShaderMaterial.new()
 	mat.shader = _sea_shader
 	var t := water_tint(m.theme)
@@ -3476,6 +3556,7 @@ static func sea_material(m: MapData) -> ShaderMaterial:
 	mat.set_shader_parameter("land", mask[0])
 	mat.set_shader_parameter("land_origin", mask[1])
 	mat.set_shader_parameter("land_size", mask[2])
+	_give_bed(mat, m)
 	return mat
 
 
@@ -3542,7 +3623,7 @@ static func pool_water(m: MapData) -> MeshInstance3D:
 	mi.name = "PoolWater"
 	mi.mesh = st.commit()
 	var sh := Shader.new()
-	sh.code = """
+	sh.code = _water_code("""
 shader_type spatial;
 render_mode cull_disabled, specular_schlick_ggx, depth_draw_never;
 uniform vec4 tint : source_color = vec4(0.25, 0.6, 0.95, 1.0);
@@ -3565,10 +3646,11 @@ void fragment() {
 	ROUGHNESS = 0.08;
 	SPECULAR = 0.65;
 }
-""".replace("//WAVES", WAVES_GLSL).replace("//DEPTH", DEPTH_GLSL)
+""")
 	var mat := ShaderMaterial.new()
 	mat.shader = sh
 	mat.set_shader_parameter("tint", water_tint(m.theme).lightened(0.15))
+	_give_bed(mat, m)
 	mi.material_override = mat
 	return mi
 

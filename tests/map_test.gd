@@ -4356,6 +4356,27 @@ func _cave_tests() -> void:
 			"...its walls drawn from inside only, so the camera sees in")
 		check(map_node.find_children("*", "OmniLight3D", true, false).filter(func(l: Node) -> bool: return cave.contains((l as Node3D).global_position)).size() >= 1,
 			"...and it's softly lit")
+		# A phone's browser: lamps' light painted on the ground, the water's depth looked up, looks drawn out of sight.
+		var was_phone := Session._phone
+		Session._phone = 1
+		var bit := Node3D.new()
+		map_node.add_child(bit)
+		MapBuilder.lamp(bit, Vector3.ZERO)
+		check(bit.find_children("*", "Light3D", true, false).is_empty(), "on a phone a lamp has no real light")
+		var wet := MapBuilder.sea_material(map_node.map)
+		check(wet.get_shader_parameter("bed") is Texture2D and not MapBuilder._water_code(MapBuilder.SEA_SHADER).contains("hint_depth_texture"),
+			"...and the sea looks its depth up, never reading the depth buffer")
+		Session._phone = was_phone
+		var kids: int = map_node.find_children("*", "", true, false).size()
+		var tail := ShaderWarm.Tail.new()
+		var loose := MeshInstance3D.new()
+		loose.mesh = BoxMesh.new()
+		tail.looks = bit.find_children("*", "MeshInstance3D", true, false) + [loose]
+		map_node.add_child(tail)
+		await ticks(90)
+		check(not is_instance_valid(tail) and not is_instance_valid(loose) and bit.find_children("*", "MeshInstance3D", true, false).size() >= 3
+			and absi(map_node.find_children("*", "", true, false).size() - kids) < 40, "...looks drawn out of sight are put away after, the scene's own left alone")
+		bit.queue_free()
 		# The walls hold you in: swim hard at one and you stay in the room, under the island.
 		cur[0] = Vector3(-1, 0, 0)
 		await ticks(120)

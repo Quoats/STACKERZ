@@ -99,12 +99,9 @@ static func build(scene: Node) -> Node3D:
 		if key.is_empty() or seen.has(key.hash()):
 			continue
 		seen[key.hash()] = true
-		var copy := g.duplicate(0) as GeometryInstance3D  # (no scripts, signals or groups: just how it looks)
+		var copy := bare_copy(g)
 		if copy == null:
 			continue
-		for kid in copy.get_children():
-			copy.remove_child(kid)
-			kid.free()
 		_place(copy, n, over, layer)
 		over.add_child(copy)
 		copy.visible = false
@@ -132,7 +129,13 @@ static func step(holder: Node3D) -> bool:
 	if phone() and Time.get_ticks_msec() - int(holder.get_meta(&"started", 0)) > phone_ms() and not batches.is_empty():
 		var tail := Tail.new()  # (the rest come into view while playing, a few a frame, not all at once)
 		tail.name = "ShaderTail"
-		tail.batches = batches.duplicate()
+		for batch: Array in batches:
+			if batch.size() == 1 and is_instance_valid(batch[0]) and (batch[0] as Node).get_parent() is Camera3D:
+				var copy := batch[0] as Node  # (a copy of something hidden, in front of the loading screen's camera)
+				copy.get_parent().remove_child(copy)
+				tail.looks.append(copy)
+			else:
+				tail.batches.append(batch)
 		holder.get_parent().add_child(tail)
 		batches.clear()
 	return reveal(batches)
@@ -158,12 +161,116 @@ static func phone() -> bool:
 
 
 ## The scene's things still to show after a phone's warming stopped (ShaderWarm.step): a few looks a frame.
+## Then the looks that aren't in view: on a phone those were built as you walked up to each - a freeze every few steps
+## across an island (4 seconds of them in a walk round World 1 on a fast PC, far more on a phone). One of each is drawn
+## for a frame or two where nobody sees it: tiny, in front of the camera but under the ground.
 class Tail extends Node:
 	var batches: Array = []
+	var looks: Array = []      # what's still to be drawn out of sight: a thing of the scene's, or a copy (ours)
+	var _up: Array = []        # [copy, frames left], drawn now
+	var _wait := 0
 
 	func _process(_delta: float) -> void:
-		if ShaderWarm.reveal(batches):
+		for i in range(_up.size() - 1, -1, -1):
+			_up[i][1] -= 1
+			if int(_up[i][1]) <= 0:
+				(_up[i][0] as Node).queue_free()
+				_up.remove_at(i)
+		if not batches.is_empty():
+			var cam := get_viewport().get_camera_3d()
+			for batch: Array in batches.slice(0, MOST):  # (out of view: drawn below too)
+				if not batch.is_empty() and cam != null and not batch.any(func(g: Variant) -> bool: return ShaderWarm.in_view(g, cam)):
+					looks.append(batch[0])
+			ShaderWarm.reveal(batches)
+			return
+		var now := Time.get_ticks_msec()
+		var slow: bool = now - ShaderWarm._last_ms > SLOW_MS
+		ShaderWarm._last_ms = now
+		_wait -= 1
+		if _wait > 0:
+			return
+		if slow and not ArrivalMovie.on() and not Loading.busy():
+			_wait = REST  # (playing: a breath between two slow ones)
+		ShaderWarm._pace = 1 if slow else mini(ShaderWarm._pace * 2, MOST)
+		for i in mini(ShaderWarm._pace, looks.size()):
+			_draw_hidden(looks.pop_front())
+		if looks.is_empty() and _up.is_empty():
 			queue_free()
+
+	func _draw_hidden(g: Variant) -> void:
+		var cam := get_viewport().get_camera_3d()
+		if not is_instance_valid(g) or cam == null:
+			return
+		var copy := g as GeometryInstance3D
+		if copy.is_inside_tree():
+			copy = ShaderWarm.bare_copy(copy)
+			if copy == null:
+				return
+		if ShaderWarm.over_all(copy):  # (drawn over everything: it would show)
+			if not ArrivalMovie.on():
+				copy.free()
+				return
+		add_child(copy)
+		var box := copy.get_aabb()
+		var k := 0.04 / maxf(box.size.length(), 0.04)
+		copy.top_level = true
+		copy.visible = true
+		copy.layers = _layer(cam)
+		copy.visibility_range_begin = 0.0
+		copy.visibility_range_end = 0.0
+		copy.global_transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * k), _spot(cam) - box.get_center() * k)
+		_up.append([copy, 2])
+
+	## Under the ground the camera looks at: well inside its view, and behind the land.
+	func _spot(cam: Camera3D) -> Vector3:
+		var scene := get_tree().current_scene
+		var who: Variant = scene.get("players") if scene != null else null
+		var fwd := -cam.global_basis.z
+		if who is Array and not (who as Array).is_empty() and (who as Array)[0] is Node3D:
+			var at: Vector3 = ((who as Array)[0] as Node3D).global_position
+			if cam.is_position_in_frustum(at):
+				return at + fwd * 4.0  # (past them, on into the land)
+		return cam.global_position + fwd * minf(cam.far * 0.5, 40.0)
+
+	func _layer(cam: Camera3D) -> int:
+		for bit in 20:
+			if cam.cull_mask & (1 << bit):
+				return 1 << bit
+		return 1
+
+	func _exit_tree() -> void:
+		for g: Variant in looks:
+			if is_instance_valid(g) and not (g as Node).is_inside_tree() and (g as Node).get_parent() == null:
+				(g as Node).free()
+		looks.clear()
+
+
+const REST := 20  # frames
+
+
+static func in_view(g: Variant, cam: Camera3D) -> bool:
+	if not is_instance_valid(g) or not (g as Node3D).is_inside_tree():
+		return false
+	var n := g as GeometryInstance3D
+	return cam.is_position_in_frustum(n.global_transform * n.get_aabb().get_center())
+
+
+## Just how it looks: no scripts, signals, groups or children.
+static func bare_copy(g: GeometryInstance3D) -> GeometryInstance3D:
+	var copy := g.duplicate(0) as GeometryInstance3D
+	if copy != null:
+		for kid in copy.get_children():
+			copy.remove_child(kid)
+			kid.free()
+	return copy
+
+
+static func over_all(g: GeometryInstance3D) -> bool:
+	if g is SpriteBase3D:
+		return (g as SpriteBase3D).no_depth_test or (g as SpriteBase3D).fixed_size
+	if g is Label3D:
+		return (g as Label3D).no_depth_test or (g as Label3D).fixed_size
+	return g.material_override is BaseMaterial3D and (g.material_override as BaseMaterial3D).no_depth_test
 
 
 ## Something already on screen that isn't behind a loading screen (the title's islands): hidden, to come back a few

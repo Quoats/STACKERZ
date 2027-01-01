@@ -19,6 +19,43 @@
   P.shaderSource = function (s, t) { return source.call(this, s, window.__szLean(t)); };
 })();
 
+// "Is this picture ready to be drawn on?" - asked by the engine every frame, of the same picture, and each time the page
+// stands still till the graphics chip has caught up with everything sent so far. The answer is kept instead, till
+// something about that picture changes.
+(function () {
+  if (!window.WebGL2RenderingContext) return;
+  var P = WebGL2RenderingContext.prototype, all = new WeakMap(), COMPLETE = 36053;
+  function of(gl) { var s = all.get(gl); if (!s) all.set(gl, s = { draw: null, read: null, age: 0, known: new WeakMap() }); return s; }
+  function entry(s, fb) { var e = s.known.get(fb); if (!e) s.known.set(fb, e = { at: {}, ok: -1 }); return e; }
+  function wrap(name, f) { var was = P[name]; P[name] = function () { f(of(this), arguments); return was.apply(this, arguments); }; }
+  wrap('bindFramebuffer', function (s, a) { if (a[0] !== 36008) s.draw = a[1]; if (a[0] !== 36009) s.read = a[1]; });
+  // (what it's drawn onto: the same thing put in the same place again changes nothing)
+  function attach(s, a, thing, rest) {
+    var fb = a[0] === 36008 ? s.read : s.draw;
+    if (!fb) return;
+    var e = entry(s, fb), was = e.at[a[1]];
+    if (was && was[0] === thing && was[1] === rest) return;
+    e.at[a[1]] = [thing, rest]; e.ok = -1;
+  }
+  wrap('framebufferTexture2D', function (s, a) { attach(s, a, a[3], a[2] + '/' + a[4]); });
+  wrap('framebufferTextureLayer', function (s, a) { attach(s, a, a[2], a[3] + '/' + a[4]); });
+  wrap('framebufferRenderbuffer', function (s, a) { attach(s, a, a[3], 'rb'); });
+  // (a picture made again, another size or gone: every answer is asked for afresh)
+  wrap('texImage2D', function (s, a) { if (a.length < 9 || a[8] === null || a[8] === undefined) s.age++; });
+  ['texImage3D', 'texStorage2D', 'texStorage3D', 'renderbufferStorage', 'renderbufferStorageMultisample', 'deleteTexture',
+    'deleteRenderbuffer', 'deleteFramebuffer'].forEach(function (n) { wrap(n, function (s) { s.age++; }); });
+  var check = P.checkFramebufferStatus;
+  P.checkFramebufferStatus = function (t) {
+    var s = of(this), fb = t === 36008 ? s.read : s.draw;
+    if (!fb) return check.call(this, t);
+    var e = entry(s, fb);
+    if (e.ok === s.age) return COMPLETE;
+    var r = check.call(this, t);
+    e.ok = r === COMPLETE ? s.age : -1;
+    return r;
+  };
+})();
+
 // A phone's canvas: only what the finished picture needs. The engine draws into a picture of its own and copies it over
 // at the end of a frame, but asked for a canvas that also has a depth buffer (never used) and is kept from frame to
 // frame - which on a phone's graphics chip means another copy of the whole screen, every frame.
@@ -58,6 +95,18 @@
   watch('bindFramebuffer', function (t, f) { if (t !== 36008) target = f; if (t !== 36009) from = f; });
   var get = P.getParameter;
   P.getParameter = function (p) { return this === main && p === 3089 ? !!on[3089] : get.call(this, p); };
+  // "Has the graphics chip finished with this buffer?": asked ten times a frame, and on an iPhone each answer comes from
+  // another program, after everything sent before it. A buffer last used AGE frames ago is finished with (the page is
+  // never let further ahead than that), so the frames are counted here and nobody's asked. (Were it ever not quite
+  // finished, the driver waits, as for any buffer written to while in use: never a wrong picture.)
+  var frame = 0, AGE = 3, fence = P.fenceSync, gone = P.deleteSync, ask = P.getSyncParameter, wait = P.clientWaitSync;
+  P.fenceSync = function () { return this === main ? { sz: frame } : fence.apply(this, arguments); };
+  P.deleteSync = function (s) { if (!s || s.sz === undefined) gone.call(this, s); };
+  P.getSyncParameter = function (s, p) {
+    if (!s || s.sz === undefined) return ask.call(this, s, p);
+    return p === 37140 ? (frame - s.sz >= AGE ? 37145 : 37144) : ask.call(this, null, p);
+  };
+  P.clientWaitSync = function (s) { if (!s || s.sz === undefined) return wait.apply(this, arguments); this.finish(); return 37146; };
   var context = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (kind, o) {
     var gl = context.apply(this, arguments);
@@ -82,6 +131,7 @@
   }
   var blit = P.blitFramebuffer;
   P.blitFramebuffer = function () {
+    if (this === main && target === null) frame++;  // (the finished picture goes over: a frame's done)
     if (this !== main || target !== null || from === null || !sat || !ready(this)) return blit.apply(this, arguments);
     var gl = this, pic = pictures.get(from);
     if (!pic) {
