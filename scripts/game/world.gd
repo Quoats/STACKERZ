@@ -699,6 +699,8 @@ func _create(d: Dictionary) -> Entity:
 	Lighting.attach(e, level.theme)
 	Vfx.ambient(e, e.type)  # (presentation: a twinkle on things worth getting)
 	e.reset_physics_interpolation()
+	_made += 1
+	e.spins = e.has_method(&"is_spinning_shell")
 	entities.append(e)
 	_lists_n = -1  # (the bots' lists: built again)
 	return e
@@ -738,6 +740,10 @@ const TWIN_TINT := Color(0.78, 0.95, 1.2, 0.68)
 
 
 ## The players and their copies: everything that stands on, touches or presses things.
+var pulls := true  # does anyone draw coins to them (a Coin Magnet, a flying buddy)? Asked once a tick, for all the coins
+var _made := 0  # entities made so far
+
+
 func bodies() -> Array[Player]:
 	if twins.is_empty():
 		return players
@@ -1211,9 +1217,9 @@ func _tick(dt: float) -> void:
 	if boss_intro > 0.0 and _intro_boss != null and is_instance_valid(_intro_boss):
 		_intro_boss.active = false  # frozen and harmless until the intro ends
 	var n := entities.size()
-	for i in n:
+	for i in _early:
 		var e := entities[i]
-		if e.alive and e.early and e.active and not _stunned(e, dt):
+		if e.alive and e.active and not _stunned(e, dt):
 			e.t += dt
 			e.tick(dt)
 	if laps_on:
@@ -1278,7 +1284,8 @@ func _tick(dt: float) -> void:
 	if laps_on:
 		_lap("players move + stacking")
 
-	for i in n:
+	pulls = players.any(func(p: Player) -> bool: return p.pet_pull > 0 or p.powers.has("magnet"))
+	for i in _awake:
 		var e := entities[i]
 		if e.alive and not e.early and e.active and not _stunned(e, dt):
 			e.t += dt
@@ -1402,24 +1409,45 @@ func _free_players() -> Array[Player]:
 	return out
 
 
+var _awake: PackedInt32Array = []  # the entities that could do anything this tick (awake, or in a bubble that may pop), in order...
+var _early: PackedInt32Array = []  # ...those of them that go before the players...
+var _shells: PackedInt32Array = []  # ...and everything that can be a spinning shell, awake or not
+var _awake_n := 0                  # how many entities there were then (any after: new this tick)
+
+
 func _update_activity() -> void:
 	var xs: Array[float] = []  # (as at zoom 1, so the closer camera doesn't wake things later; online, every machine's)
 	for peer: int in _cam_order():
 		xs.append((cams[peer] as StageCamera).activity_x())
-	for e in entities:
+	_awake.clear()
+	_early.clear()
+	_shells.clear()
+	_awake_n = entities.size()
+	var one := xs[0] if xs.size() == 1 else INF
+	for i in _awake_n:
+		var e := entities[i]
+		if e.spins:
+			_shells.append(i)
 		if e.trapped:
 			e.active = false  # inside a Bubble Blaster bubble: frozen and harmless
-			continue
-		if e.always_active:
+		elif e.always_active:
 			e.active = true
-			continue
-		var d := INF
-		for cx in xs:
-			d = minf(d, absf(e.position.x - cx))
-		if d < ACTIVE_RANGE:
-			e.active = true
-		elif d > SLEEP_RANGE:
-			e.active = false
+		else:
+			var d := INF
+			if one != INF:
+				d = absf(e.position.x - one)
+			else:
+				for cx in xs:
+					d = minf(d, absf(e.position.x - cx))
+			if d < ACTIVE_RANGE:
+				e.active = true
+			elif d > SLEEP_RANGE:
+				e.active = false
+			if not e.active:
+				continue
+		_awake.append(i)
+		if e.early:
+			_early.append(i)
 
 
 ## Players touching entities, spin attacks, sliding shells, spikes and liquid.
@@ -1442,7 +1470,10 @@ func _interact() -> void:
 	_near_rects.resize(n)
 	_buckets.clear()
 	_wide.clear()
-	for i in n:
+	var all := _awake.duplicate()  # (the ones asleep can't be touched: no need to ask where they are)
+	for i in range(_awake_n, n):
+		all.append(i)
+	for i in all:
 		var nr := entities[i].hit_rect().grow(INTERACT_SLACK)
 		_near_rects[i] = nr
 		var c0 := floori(nr.position.x / BUCKET)
@@ -1514,8 +1545,12 @@ func _interact() -> void:
 						e.hit("spin", p.position.x)
 					credit_kill(p, e)
 	Pvp.tick(self)
-	for e in entities:
-		if e.alive and e.has_method(&"is_spinning_shell") and e.is_spinning_shell():
+	for i in range(_awake_n, entities.size()):
+		if entities[i].spins:
+			_shells.append(i)
+	for i in _shells:
+		var e := entities[i]
+		if e.alive and e.is_spinning_shell():
 			var r := e.hit_rect()
 			for o in entities:
 				if o != e and o.alive and o.active and o is Enemy and not o.dying and r.intersects(o.hit_rect()):
@@ -3342,8 +3377,12 @@ func _hub_travel_on() -> bool:
 
 
 ## The level's doors, left to right (then top to bottom): fast travel's order.
+var _hub_doors_n := -1
+
+
 func _hub_door_list() -> Array:
-	if _hub_doors_cache.is_empty():
+	if _hub_doors_cache.is_empty() and _hub_doors_n != _made:  # (a level with none: looked for again only once something's made)
+		_hub_doors_n = _made
 		for e in entities:
 			if e.type in HUB_DOORS:
 				_hub_doors_cache.append(e)

@@ -200,6 +200,11 @@ static func warm(budget_usec: int) -> bool:
 ## The picture of `p` some rows further on (till `until`, usec; -1: to the end); true once it's made.
 static func _step_job(p: String, until := -1) -> bool:
 	var job: Dictionary = _jobs.get(p, {})
+	var made := IslandBake.picture(_maps[p]) if job.is_empty() else PackedByteArray()
+	if not made.is_empty():  # (every export ships them: nothing to draw)
+		_textures[p] = ImageTexture.create_from_image(Image.create_from_data(_maps[p].width, _maps[p].depth, false, Image.FORMAT_RGBA8, made))
+		_stale.erase(p)
+		return true
 	if job.is_empty() or not is_same(job.m, _maps.get(p)):
 		job = _new_job(_maps[p])
 		_jobs[p] = job

@@ -572,13 +572,20 @@ var _fade_i := -1
 var _fade_f := -1.0
 
 
+var _calm := 0  # frames since anything about it changed
+
+
 func _process(_dt: float) -> void:
 	if slot == null or not is_instance_valid(slot):
 		queue_free()
 		return
 	if not slot.is_visible_in_tree() or (slot.self_modulate.a > 0.0 and has_meta(&"hues")):  # (set_hues: none)
 		visible = false
+		_calm = 0
 		return
+	if _calm > 30 and (Engine.get_process_frames() + get_index()) % 4 != 0:  # (nothing's moved for a while: a look now and then)
+		return
+	_calm += 1
 	var a := 1.0
 	var n: Node = slot
 	while n is CanvasItem:
@@ -586,8 +593,10 @@ func _process(_dt: float) -> void:
 		n = n.get_parent()
 	visible = a > 0.01
 	if not visible:
+		_calm = 0
 		return
 	if modulate.a != a:
+		_calm = 0
 		modulate.a = a
 	if _tags.is_empty():
 		_tags[&""] = true
@@ -600,11 +609,15 @@ func _process(_dt: float) -> void:
 	if get_parent() is Control:  # (in a menu that isn't at the corner: its own place in there)
 		at -= (get_parent() as Control).global_position
 	if position != at:
+		_calm = 0
 		position = at
 	var moved := r != _was  # (its slot's size or place: only then is a label laid out again)
 	if moved:
+		_calm = 0
 		_was = r
 		size = r.size
+	elif _tags.has(&"tiers") or _tags.has(&"crowns") or _tags.has(&"cycle"):  # (these turn by themselves)
+		_calm = 0
 	if _tags.has(&"copy"):  # (the picture it stands in for may change: a new HUD style)
 		var t := _tags[&"copy"] as TextureRect
 		var src := (slot as TextureRect).texture

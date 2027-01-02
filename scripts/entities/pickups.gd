@@ -219,7 +219,8 @@ func setup() -> void:
 func tick(dt: float) -> void:
 	match type:
 		"coin", "red_coin", "green_coin":
-			_magnet(dt)
+			if world.pulls:
+				_magnet(dt)
 		"spring":
 			boing = maxf(boing - dt, 0.0)
 			play("boing" if boing > 0.0 else "idle")
@@ -312,7 +313,7 @@ func _magnet(dt: float) -> void:
 	var best: Player = null
 	var best_d := Tuning.MAGNET_REACH
 	for p in world.players:
-		if p.has_power("magnet") and not p.is_dead():
+		if p.powers.has("magnet") and not p.is_dead():
 			var d := (p.position + Vector2(0, -20)).distance_to(position)
 			if d < best_d:
 				best = p

@@ -289,7 +289,25 @@ func ch(cx: int, cy: int) -> int:
 
 
 func ch_str(cx: int, cy: int) -> String:
-	return char(ch(cx, cy))
+	return _CHARS[46 if cy < 0 or cy >= height or cx < 0 or cx >= width else rows[cy][cx]]
+
+
+## Every tile's letter, made once (asked for hundreds of times a tick).
+static var _CHARS: Array = range(256).map(func(i: int) -> String: return char(i))
+static var _sets := {}  # letters -> which of the 256 tiles they are (1 or 0)
+
+
+## The tiles named in `which`, as a table to look a tile up in.
+static func tile_set_of(which: String) -> PackedByteArray:
+	var t := PackedByteArray()
+	t.resize(256)
+	for i in which.length():
+		t[which.unicode_at(i) & 255] = 1
+	_sets[which] = t
+	return t
+
+
+static var _solid := tile_set_of(SOLID_CELL)
 
 
 static func cell_of(pos: Vector2) -> Vector2i:
@@ -306,7 +324,7 @@ static func anchor(c: Vector2i) -> Vector2:
 
 
 func is_solid_cell(c: Vector2i) -> bool:
-	return SOLID_CELL.contains(ch_str(c.x, c.y))
+	return c.y >= 0 and c.y < height and c.x >= 0 and c.x < width and _solid[rows[c.y][c.x]] == 1
 
 
 func can_stand_at(pos: Vector2) -> bool:
@@ -345,11 +363,24 @@ func touches(rect: Rect2, which: String) -> bool:
 		for r in ladder_rects:
 			if r.intersects(rect):
 				return true
-	var c0 := cell_of(rect.position)
-	var c1 := cell_of(rect.end - Vector2(0.01, 0.01))
-	for cy in range(c0.y, c1.y + 1):
-		for cx in range(c0.x, c1.x + 1):
-			if which.contains(ch_str(cx, cy)):
+	var end := rect.end - Vector2(0.01, 0.01)
+	var x0 := floori(rect.position.x / TILE)
+	var y0 := floori(rect.position.y / TILE)
+	var x1 := floori(end.x / TILE)
+	var y1 := floori(end.y / TILE)
+	var got: Variant = _sets.get(which)
+	var t: PackedByteArray = got if got != null else tile_set_of(which)
+	if (x0 < 0 or y0 < 0 or x1 >= width or y1 >= height) and x1 >= x0 and y1 >= y0:
+		if t[46] == 1:  # (past the edge it's all air)
+			return true
+		x0 = maxi(x0, 0)
+		y0 = maxi(y0, 0)
+		x1 = mini(x1, width - 1)
+		y1 = mini(y1, height - 1)
+	for cy in range(y0, y1 + 1):
+		var row: PackedByteArray = rows[cy]
+		for cx in range(x0, x1 + 1):
+			if t[row[cx]] == 1:
 				return true
 	return false
 

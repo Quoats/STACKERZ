@@ -3,6 +3,7 @@ extends Node
 ## tools/export_beta.py runs it before every export, an island each side by side, then the props of them all:
 ##     godot --headless --path . res://tools/bake_islands.tscn -- --map=world_1
 ##     godot --headless --path . res://tools/bake_islands.tscn -- --props
+##     godot --headless --path . res://tools/bake_islands.tscn -- --pictures
 
 
 func _ready() -> void:
@@ -12,6 +13,9 @@ func _ready() -> void:
 			_island(a.get_slice("=", 1))
 		elif a == "--props":
 			_props()
+		elif a == "--pictures":
+			var d := pictures_of(MapScreen.LAYOUT.keys())
+			print("baked pictures: %d islands, %d KB" % [d.size(), IslandBake.write("pictures", d) / 1024])
 	get_tree().quit()
 
 
@@ -35,6 +39,19 @@ static func _island(id: String) -> void:
 	for n: Variant in [land, made.body, shore]:
 		if n != null:
 			(n as Node).free()
+
+
+## The islands from above, for the full map: {its file: [what it was made from, the picture]}.
+static func pictures_of(paths: Array) -> Dictionary:
+	var out := {}
+	for p: String in paths:
+		var m := MapData.load_file(p)
+		if m == null:
+			continue
+		var job := MapScreen._new_job(m)
+		MapScreen._job_rows(job, 1 << 62)
+		out[p] = [IslandBake.picture_key(m), (job.img as Image).get_data()]
+	return out
 
 
 func _props() -> void:

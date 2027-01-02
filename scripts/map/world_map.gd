@@ -2063,7 +2063,7 @@ func _node_under(p: MapPlayer) -> Dictionary:
 	var at := p.global_position
 	for nc: Array in _node_centres():
 		var center: Vector3 = nc[1]
-		var reach := NODE_RADIUS * MapBuilder.node_scale(map, str((nc[0] as Dictionary).get("type", "")))  # (a bigger place, a longer reach)
+		var reach: float = nc[2]
 		if absf(at.x - center.x) < reach and absf(at.z - center.z) < reach \
 				and Vector2(at.x - center.x, at.z - center.z).length() < reach and at.y > center.y - 0.2:
 			return nc[0]
@@ -2081,7 +2081,8 @@ func _node_centres() -> Array:
 		_centres_of = map.nodes
 		_centres = []
 		for n: Dictionary in map.nodes:
-			_centres.append([n, map.cell_top(map.node_cell(n))])
+			_centres.append([n, map.cell_top(map.node_cell(n)),
+				NODE_RADIUS * MapBuilder.node_scale(map, str(n.get("type", "")))])  # (a bigger place, a longer reach)
 	return _centres
 
 

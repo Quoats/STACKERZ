@@ -109,7 +109,7 @@ def bake_islands():
         done = [l for l in (p.stdout + p.stderr).splitlines() if l.startswith("baked") or "SCRIPT ERROR" in l]
         return done or ["NOTE: nothing baked for %s" % arg]
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        for lines in pool.map(one, ["--map=" + m for m in maps] + ["--props"]):
+        for lines in pool.map(one, ["--map=" + m for m in maps] + ["--props", "--pictures"]):
             print("    " + "; ".join(lines))
 
 

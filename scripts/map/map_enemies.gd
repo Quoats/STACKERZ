@@ -370,6 +370,8 @@ func nearest(from: Vector3, reach: float) -> Foe:
 	var best: Foe = null
 	var best_d := reach
 	for f in foes:
+		if absf(f.at.x - from.x) >= best_d:
+			continue  # (further than the nearest so far on one side alone)
 		var d := _flat(f.at - from)
 		if f.alive and f.state != State.DYING and f.state != State.HIDDEN and d < best_d:
 			best_d = d
@@ -543,7 +545,10 @@ func _nearest_player(f: Foe, reach: float) -> MapPlayer:
 	for p: MapPlayer in _who():
 		if p.out:
 			continue  # (out of lives: nobody to chase)
-		var d := _flat(p.global_position - f.at)
+		var off := p.global_position - f.at
+		if absf(off.x) >= reach or absf(off.z) >= reach:
+			continue
+		var d := Vector2(off.x, off.z).length()
 		if p.bubble:
 			if d < bubbled_d:
 				bubbled_d = d

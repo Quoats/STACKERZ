@@ -33,6 +33,8 @@ static var now := 0         # this tick (set by tick(), before anyone steps)
 static func tick(players: Array, t: int) -> void:
 	now = t
 	for p in players:
+		if p.input.pressed == 0:
+			continue
 		for i in ACTIONS.size():
 			if _just(p, i):
 				p.sync_press[i] = t

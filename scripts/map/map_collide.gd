@@ -128,12 +128,19 @@ func adopt() -> void:
 			p.box_hits = 0
 
 
+## Everything a throw could meet between `a` and `b` and round about, looked up once for several steps of its path
+## (flight_hit's `had`; only for showing where it'll go: MapThrowHints).
+func flight_boxes(a: Vector3, b: Vector3, h: float, mask: int) -> Array:
+	return _boxes_in(minf(a.x, b.x) - R - 0.5, minf(a.y, b.y) - 0.5, minf(a.z, b.z) - R - 0.5,
+		maxf(a.x, b.x) + R + 0.5, maxf(a.y, b.y) + h + 0.5, maxf(a.z, b.z) + R + 0.5, mask)
+
+
 ## A flight from feet `a` to feet `b` (one step of a throw's arc): where the body first comes down on
 ## something on the way ({at: its feet there, floor: true}), or stops against a wall ({at: the last clear spot,
 ## floor: false}); null when the way is clear. The same boxes and sums move() uses, so the arc lands where the
 ## throw will.
-func flight_hit(a: Vector3, b: Vector3, h: float, mask: int) -> Variant:
-	var near := _boxes_in(minf(a.x, b.x) - R - 0.5, minf(a.y, b.y) - 0.5, minf(a.z, b.z) - R - 0.5,
+func flight_hit(a: Vector3, b: Vector3, h: float, mask: int, had: Variant = null) -> Variant:
+	var near: Array = had if had != null else _boxes_in(minf(a.x, b.x) - R - 0.5, minf(a.y, b.y) - 0.5, minf(a.z, b.z) - R - 0.5,
 		maxf(a.x, b.x) + R + 0.5, maxf(a.y, b.y) + h + 0.5, maxf(a.z, b.z) + R + 0.5, mask)
 	if _blocked(near, a.x, a.y, a.z, h):  # (let go of right by something, touching it - a bank, a step: from beside or on top of it)
 		var free := _out_of(near, a.x, a.y, a.z, h)

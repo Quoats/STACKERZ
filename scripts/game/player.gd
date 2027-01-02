@@ -587,8 +587,8 @@ func step(dt: float) -> void:
 	elif in_water:
 		_swim_physics(dt)
 	else:
-		velocity.y = minf(velocity.y + Tuning.GRAVITY * grav_mult() * dt, Tuning.MAX_FALL * (Tuning.MOON_FALL if has_power("moon_boots") else 1.0))
-	if wall_dir != 0 and has_power("claws"):  # Climbing Claws: hold on, and climb up or down
+		velocity.y = minf(velocity.y + Tuning.GRAVITY * grav_mult() * dt, Tuning.MAX_FALL * (Tuning.MOON_FALL if powers.has("moon_boots") else 1.0))
+	if wall_dir != 0 and powers.has("claws"):  # Climbing Claws: hold on, and climb up or down
 		if velocity.y > -Tuning.CLAW_CLIMB:
 			velocity.y = Tuning.CLAW_CLIMB * (-1.0 if input.move_y < -0.5 else (1.5 if input.move_y > 0.5 else 0.0))
 	elif wall_dir != 0 and velocity.y > Tuning.WALL_SLIDE_SPEED:  # on a wall: slowed to a slide (as the spin's cap)
@@ -643,7 +643,7 @@ func step(dt: float) -> void:
 	elif f.just(InputFrame.SPIN) and spin_cd <= 0.0 and pound == Pound.NONE and dizzy_t <= 0.0 and not air_roll:
 		spin_t = Tuning.SPIN_TIME
 		spin_hold = true
-		if has_power("cutlass") and world != null:
+		if powers.has("cutlass") and world != null:
 			Juice.slash(world._fx, position + Vector2(0, -24), facing)
 		spin_cd = Tuning.SPIN_COOLDOWN
 		Vfx.sound(&"spin", position, color, 1.0, facing)
@@ -654,7 +654,7 @@ func step(dt: float) -> void:
 			break_chain()
 
 	# Spurs: RUN in mid-air dashes straight ahead, once per jump
-	if has_power("spurs") and not grounded and not dashed and f.just(InputFrame.RUN) and pound == Pound.NONE \
+	if powers.has("spurs") and not grounded and not dashed and f.just(InputFrame.RUN) and pound == Pound.NONE \
 			and not air_roll and carrier == null and carried == null and mount == "" and mode == Mode.NORMAL:
 		dashed = true
 		dash_t = Tuning.SPURS_TIME
@@ -748,7 +748,7 @@ func _update_wall() -> void:
 			and spin_t <= 0.0 and dash_t <= 0.0 and knock_t <= 0.0 and wall_lock <= 0.0 and not thrown:
 		wall_side = side
 		wall_t = Tuning.WALL_COYOTE
-		if velocity.y >= 0.0 or has_power("claws"):  # rising, you just touch it; falling, you slide (claws: you grab on)
+		if velocity.y >= 0.0 or powers.has("claws"):  # rising, you just touch it; falling, you slide (claws: you grab on)
 			if wall_dir == 0:
 				break_chain()
 			wall_dir = side
@@ -765,7 +765,7 @@ func _update_wall() -> void:
 ## Climbing Claws kick off any wall as often as you like (but not while holding up: on a keyboard that's Jump too,
 ## and it climbs).
 func can_wall_jump() -> bool:
-	var claws := has_power("claws")
+	var claws := powers.has("claws")
 	return wall_t > 0.0 and wall_side != 0 and (wall_side != kicked_side or claws) and not grounded \
 		and mode == Mode.NORMAL and carried == null and mount == "" and not (claws and wall_dir != 0 and input.move_y < -0.5)
 
@@ -774,7 +774,7 @@ func can_wall_jump() -> bool:
 ## lasts (JET_FUEL in all, refilled on the ground). Jump, jump again, keep holding.
 func _jetpack(dt: float) -> void:
 	jet_on = false
-	if not has_power("jetpack"):
+	if not powers.has("jetpack"):
 		return
 	if grounded:
 		jet_fuel = Tuning.JET_FUEL
@@ -1493,7 +1493,7 @@ func _try_jump() -> void:
 	if not on_ground and mount == "bat":
 		v = Tuning.BAT_FLAP
 		Vfx.sound(&"flutter", position, color, 1.0, facing)
-	elif not on_ground and has_power("parrot") and jumps_used >= Tuning.MAX_JUMPS:
+	elif not on_ground and powers.has("parrot") and jumps_used >= Tuning.MAX_JUMPS:
 		v = Tuning.PARROT_FLAP  # the parrot flaps you up a bit more
 		Vfx.sound(&"flutter", position, color, 1.3, facing)
 	if on_ground:
@@ -1642,6 +1642,8 @@ func give(kind: String) -> void:
 			powers.assign(powers.filter(func(k: String) -> bool: return not k in WEAPONS))
 		powers.erase(kind)  # the same one again just moves it to the top
 		powers.append(kind)
+		if world != null:
+			world.pulls = true
 		while powers.size() > Tuning.MAX_POWERS:
 			powers.pop_front()
 
@@ -1664,7 +1666,7 @@ func roll_time() -> float:
 
 
 func speed_mult() -> float:
-	var m := Tuning.SPEED_MULT if has_power("speed") or star_t > 0.0 else 1.0
+	var m := Tuning.SPEED_MULT if powers.has("speed") or star_t > 0.0 else 1.0
 	match mount:
 		"yak": m *= Tuning.YAK_SPEED
 		"horse": m *= Tuning.HORSE_SPEED
@@ -1705,11 +1707,11 @@ func sync_kick(action: int) -> void:
 
 ## Moon Boots: low gravity. (And a pet's Feather Fall, on the way down.)
 func grav_mult() -> float:
-	return (PetGrowth.less(skills, "feather") if velocity.y > 0.0 and not thrown else 1.0) * (Tuning.MOON_GRAVITY if has_power("moon_boots") else 1.0) * (Remix.MOON_GRAV if Session.twist == "moon" else 1.0)
+	return (PetGrowth.less(skills, "feather") if velocity.y > 0.0 and not thrown else 1.0) * (Tuning.MOON_GRAVITY if powers.has("moon_boots") else 1.0) * (Remix.MOON_GRAV if Session.twist == "moon" else 1.0)
 
 
 func jump_mult() -> float:
-	var m := PetGrowth.more(skills, "spring") * (Tuning.JUMP_MULT if has_power("jump") else 1.0) * (Tuning.MOON_JUMP if has_power("moon_boots") else 1.0)
+	var m := PetGrowth.more(skills, "spring") * (Tuning.JUMP_MULT if powers.has("jump") else 1.0) * (Tuning.MOON_JUMP if powers.has("moon_boots") else 1.0)
 	match mount:
 		"lizard": m *= Tuning.LIZARD_JUMP
 		"yak": m *= Tuning.YAK_JUMP
@@ -1723,14 +1725,14 @@ func max_jumps() -> int:
 		"lizard": n = 1  # it flutters instead
 		"bat": n = 1 + Tuning.BAT_FLAPS
 		"camel": n = 1 + Tuning.CAMEL_HOPS
-	if has_power("parrot"):
+	if powers.has("parrot"):
 		n += Tuning.PARROT_FLAPS
-	return n + (1 if has_power("triple_jump") else 0) + (1 if has_power("wings") else 0)
+	return n + (1 if powers.has("triple_jump") else 0) + (1 if powers.has("wings") else 0)
 
 
 ## Dragon Wings: falling with jump held (not pounding, rolling or carried) floats down slowly.
 func gliding() -> bool:
-	return has_power("wings") and not grounded and not in_water and velocity.y > 0.0 and input.is_held(InputFrame.JUMP) \
+	return powers.has("wings") and not grounded and not in_water and velocity.y > 0.0 and input.is_held(InputFrame.JUMP) \
 		and pound == Pound.NONE and not air_roll and carrier == null and mount == "" and not ladder
 
 
@@ -1792,7 +1794,7 @@ func die(pop: bool) -> void:
 		death_pos = position
 		shape.set_deferred(&"disabled", true)
 		return
-	if has_power("ankh") and not finished:
+	if powers.has("ankh") and not finished:
 		_ankh_save()
 		return
 	if world != null and not finished and world.twin_takes_over(self):

@@ -150,9 +150,13 @@ func _to_screen(cell: Vector2) -> Vector2:
 	return size * 0.5 + (cell - _centre).rotated(_turn) * (rad / _range)
 
 
+var _drawn := -1
+
+
 func _draw() -> void:
 	if _map == null:
 		return
+	_drawn += 1
 	var mid := size * 0.5
 	var ink := Color(0.04, 0.04, 0.09)
 	# the window: the sea, then the island's picture cut to the circle
@@ -170,14 +174,28 @@ func _draw() -> void:
 		draw_colored_polygon(ring, Color.WHITE, uvs, _tex)
 	# the rails
 	var lw := clampf(rad / _range * 0.7, 1.5, 4.0)
+	var k := rad / _range
+	var xf := Transform2D(_turn, Vector2(k, k), 0.0, mid - _centre.rotated(_turn) * k)  # (_to_screen, for a whole path at once)
+	var inside := (rad - 1.0) * (rad - 1.0)
 	for rl: Array in _rails:
-		var pts: PackedVector2Array = rl[0]
-		var col := MapBuilder.path_colour(rl[1], _map.is_unlocked(rl[1]))
+		var cells: PackedVector2Array = rl[0]
+		if rl.size() < 3:
+			var box := Rect2(cells[0], Vector2.ZERO) if not cells.is_empty() else Rect2()
+			for c in cells:
+				box = box.expand(c)
+			rl.append_array([null, box.get_center(), box.size.length() * 0.5])
+		if (rl[3] as Vector2).distance_to(_centre) - float(rl[4]) > _range:
+			continue  # (all of it past the rim)
+		if rl[2] == null or _drawn % 20 == 0:  # (a path opens: seen within a second)
+			rl[2] = MapBuilder.path_colour(rl[1], _map.is_unlocked(rl[1]))
+		var col: Color = rl[2]
+		var pts := xf * cells
 		for i in range(1, pts.size()):
-			var a := _to_screen(pts[i - 1])
-			var b := _to_screen(pts[i])
-			if a.distance_to(mid) < rad - 1.0 and b.distance_to(mid) < rad - 1.0:
-				Batch2D.line(self, a, b, col, lw)  # (shapes share one draw call: Batch2D)
+			var b := pts[i]
+			if b.distance_squared_to(mid) < inside:
+				var a := pts[i - 1]
+				if a.distance_squared_to(mid) < inside:
+					Batch2D.line(self, a, b, col, lw)  # (shapes share one draw call: Batch2D)
 	# the places: inside, a pin; open levels not cleared yet sit on the rim as locators when they're past it
 	for pl: Array in _places:
 		var at := _to_screen(pl[0])

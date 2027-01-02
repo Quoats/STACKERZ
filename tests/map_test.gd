@@ -76,6 +76,17 @@ func _bake_tests() -> void:
 		m = fresh.call(path)
 		m.heights[m.heights.size() / 2][m.width / 2] += 1
 		check(not IslandBake.ground(m, MapBuilder.whole_key_of(m, [true, MapBuilder.SHORES])), "...and an island changed since is built live")
+	var sky := "res://maps/world_1.json"
+	IslandBake.write("pictures", tool.call(&"pictures_of", [sky]))
+	IslandBake._asked.clear()
+	var seen := MapData.load_file(sky)
+	var drawn_live := MapScreen._new_job(seen)
+	MapScreen._job_rows(drawn_live, 1 << 62)
+	var ready_pic := IslandBake.picture(seen)
+	seen.heights[seen.heights.size() / 2][seen.width / 2] += 1
+	check(not ready_pic.is_empty() and ready_pic == (drawn_live.img as Image).get_data() and IslandBake.picture(seen).is_empty(),
+		"the full map's picture of an island made ahead is the one drawn live, and an island changed since is drawn again")
+	IslandBake._pictures = {}
 	var shapes := {}
 	FlowerModels.clear_cache()
 	EntranceModels.clear_cache()

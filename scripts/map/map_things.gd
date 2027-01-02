@@ -377,6 +377,10 @@ func _gone(th: Dictionary) -> void:
 
 
 ## One tick of everything. Switches first, so what they power reacts this tick.
+const SWITCHES := {"plate": 1, "lever": 1, "pswitch": 1, "target": 1, "helper": 1, "blue_switch": 1}
+const PICKS := {"heart": 1, "medal": 1, "secret_hat": 1, "seed": 1, "golden_sprout": 1, "scroll": 1}
+
+
 func tick(dt: float) -> void:
 	channels.clear()
 	_tick_warping(dt)
@@ -396,12 +400,16 @@ func tick(dt: float) -> void:
 			for cx in range(floori((at.x - r) / NEAR_CELL), floori((at.x + r) / NEAR_CELL) + 1):
 				_hot[Vector2i(cx, cz)] = true
 	for th in things:
-		th.cd = maxf(float(th.cd) - dt, 0.0)
-		match str(th.type):
-			"plate", "lever", "pswitch", "target", "helper", "blue_switch":
-				_tick_switch(th, dt)
+		if float(th.cd) > 0.0:
+			th.cd = maxf(float(th.cd) - dt, 0.0)
+		if SWITCHES.has(th.type):
+			_tick_switch(th, dt)
 	for th in things:
 		th.t = float(th.t) + dt
+		if PICKS.has(th.type):  # (nobody near it: nothing to ask)
+			var spot: Vector3 = th.at
+			if th.on or not _hot.has(Vector2i(floori(spot.x / NEAR_CELL), floori(spot.z / NEAR_CELL))):
+				continue
 		_tick_thing(th, dt)
 
 

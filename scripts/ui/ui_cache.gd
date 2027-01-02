@@ -130,18 +130,26 @@ func _fit() -> void:
 		queue_redraw()
 
 
+var _turn := 0
+var _fading := 0  # frames since one was fading: all of them looked at meanwhile
+
+
 func _process(_delta: float) -> void:
 	_fit()
 	if _list_dirty:
 		_relist()
 		mark()
-	for i in _items.size():  # (fades: modulate has no signal)
+	_turn = 1 - _turn
+	if _fading > 0:
+		_fading -= 1
+	for i in (range(_items.size()) if _fading > 0 else range(_turn, _items.size(), 2)):  # (fades: modulate has no signal. Half of them each frame till one starts)
 		var it := _items[i]
 		var m := it.modulate
 		var s := it.self_modulate
 		if m != _mods[i * 2] or s != _mods[i * 2 + 1]:
 			_mods[i * 2] = m
 			_mods[i * 2 + 1] = s
+			_fading = 30
 			mark()
 	_since += 1
 	if _since >= FALLBACK:

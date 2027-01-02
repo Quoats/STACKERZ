@@ -32,7 +32,7 @@ func setup() -> void:
 func tick(_dt: float) -> void:
 	near = false
 	for p in world.players:
-		if not p.is_dead() and p.position.distance_to(position) < 190.0:
+		if absf(p.position.x - position.x) < 190.0 and not p.dead and p.position.distance_to(position) < 190.0:
 			near = true
 			return
 

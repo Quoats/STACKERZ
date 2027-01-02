@@ -2,6 +2,7 @@ class_name MapThrowHints extends Node3D
 
 const DOT_COUNT := 24
 const STEP := 1.0 / 60.0
+const AHEAD := 8  # steps of the path whose boxes are looked up together
 const OUTLINE := 1.35  # the black outline round each dot: its sphere this much bigger, drawn behind it
 
 var world: Node3D
@@ -70,7 +71,7 @@ func _process(_delta: float) -> void:
 	_refresh()  # (every frame: the arc moves with its thrower smoothly, never a step behind)
 
 
-func trajectory_for(p: MapPlayer) -> PackedVector3Array:
+func trajectory_for(p: MapPlayer, plan := {}) -> PackedVector3Array:
 	var carry: MapCarry = world.get("carry")
 	if p.carried == null and carry != null:  # (a prop over your head: its own sums, from its bottom)
 		var item := carry.preview(p)
@@ -79,7 +80,8 @@ func trajectory_for(p: MapPlayer) -> PackedVector3Array:
 		return simulate(item.from, item.velocity, MapPlayer.GRAVITY, MapPlayer.MAX_FALL, Vector3.ZERO,  # (a prop: the world's down)
 			item.height, item.mask, MapStacking.ARC_TIME, -MapCarry.BOUNCE)
 	var players: Array[MapPlayer] = world.get("players")
-	var plan := MapStacking.preview(p, players)
+	if plan.is_empty():
+		plan = MapStacking.preview(p, players)
 	if plan.is_empty():
 		return PackedVector3Array()
 	var rider := p.carried
@@ -96,6 +98,9 @@ func simulate(pos: Vector3, velocity: Vector3, gravity: float, max_fall: float, 
 	var elapsed := 0.0
 	var collide: MapCollide = world.get("collide")
 	var space := get_world_3d().direct_space_state
+	var near: Variant = null  # (the boxes round the next few steps...
+	var left := 0             # ...how many of those steps are left...
+	var roof := -INF          # ...and the highest any of those boxes goes)
 	while elapsed < duration and pos.y > -40.0:
 		velocity.y = maxf(velocity.y - gravity * STEP, -max_fall)
 		if up != Vector3.UP and collide != null:  # (off a steep face: gravity pulls to it - MapCollide._cling)
@@ -115,8 +120,30 @@ func simulate(pos: Vector3, velocity: Vector3, gravity: float, max_fall: float, 
 			continue
 		var next := pos + velocity * STEP
 		if collide != null:
-			var hit: Variant = collide.flight_hit(pos - feet, next - feet, height, mask)
+			if left == 0:
+				var far := pos + velocity * STEP
+				var fall := velocity
+				for i in AHEAD - 1:
+					fall.y = maxf(fall.y - gravity * STEP, -max_fall)
+					var on := far + fall * STEP
+					if (on.y - far.y) * velocity.y < 0.0:  # (the top of the arc: the next few are looked up from there)
+						break
+					far = on
+					left += 1
+				left += 1
+				near = collide.flight_boxes(pos - feet, far - feet, height, mask)
+				roof = -INF
+				for b: Array in near:
+					roof = maxf(roof, float(b[4]))
+			left -= 1
+			if minf(pos.y, next.y) - feet.y > roof + 0.1:  # (over everything round about: nothing to hit)
+				points.append(next)
+				pos = next
+				elapsed += STEP
+				continue
+			var hit: Variant = collide.flight_hit(pos - feet, next - feet, height, mask, near)
 			if hit != null:
+				left = 0
 				next = (hit.at as Vector3) + feet
 				if bool(hit.floor):
 					points.append(next)
@@ -146,7 +173,7 @@ func _refresh() -> void:
 		var plan := MapStacking.preview(p, players) if p.carried != null else {}
 		if plan.is_empty() and p.held_item < 0:
 			continue
-		var points := trajectory_for(p)
+		var points := trajectory_for(p, plan)
 		if points.size() < 2:
 			continue
 		var catcher: MapPlayer = plan.get("catcher")

@@ -17,6 +17,7 @@ var alive := true            # false: removed at the end of the tick
 var active := false
 var always_active := false   # platforms, NPCs, switches never sleep
 var early := false           # ticked before players move (moving platforms)
+var spins := false           # can be a spinning shell (is_spinning_shell)
 var trapped := false         # held in a Bubble Blaster bubble (bubble_shot.gd): not ticked, harmless
 var size := Vector2(40, 40)  # hit box, bottom-centered on position
 var t := 0.0

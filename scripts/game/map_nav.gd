@@ -222,26 +222,32 @@ func _join(a: int, b: int, way: int) -> void:
 ## Every way on from a cell.
 func _link(id: int) -> void:
 	_linked[id] = 1
-	if not open(id):
+	var here := what[id] if what[id] != 0 else kind(id)
+	if here & (LAND | WATER) == 0:
 		return
+	var w := md.width
+	var d_ := md.depth
 	var c := cell(id)
 	var level := [false, false, false, false]  # (each side: just walked onto)
 	for s in 4:
 		var to: Vector2i = c + SIDES[s]
-		var t := id_of(to)
-		if t < 0:
+		if to.x < 0 or to.y < 0 or to.x >= w or to.y >= d_:
 			continue
-		if open(t):
-			var up := _up(id, s)
-			if what[id] == WATER and what[t] == LAND:
+		var t := to.y * w + to.x
+		var there := what[t] if what[t] != 0 else kind(t)
+		if there & (LAND | WATER) != 0:
+			var up := _ups[id * 4 + s]
+			if up == UNKNOWN:
+				up = _up(id, s)
+			if here == WATER and there == LAND:
 				up -= 0.5  # (swimming, you climb out over a low bank)
 			if up <= STEP and up >= -DROP:
 				_join(id, t, WALK)
 				level[s] = absf(up) <= STEP
-			elif up > STEP and up <= (DOUBLE if what[id] == LAND else SINGLE):
+			elif up > STEP and up <= (DOUBLE if here == LAND else SINGLE):
 				_join(id, t, UP)
 			continue
-		if kind(t) == SOLID:
+		if there == SOLID:
 			continue
 		# over it: a gap, lava or a rock face, to the first place to stand past it
 		var y := spot(id).y
@@ -262,8 +268,12 @@ func _link(id: int) -> void:
 			to = q
 	for s in 4:
 		var d: Vector2i = CORNERS[s]
-		var t := id_of(c + d)
-		if t < 0 or not open(t):
+		var cx := c.x + d.x
+		var cz := c.y + d.y
+		if cx < 0 or cz < 0 or cx >= w or cz >= d_:
+			continue
+		var t := cz * w + cx
+		if (what[t] if what[t] != 0 else kind(t)) & (LAND | WATER) == 0:
 			continue
 		var sx := 0 if d.x > 0 else 1
 		var sz := 2 if d.y > 0 else 3

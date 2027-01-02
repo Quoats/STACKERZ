@@ -82,6 +82,24 @@ static func ground(m: MapData, key: int) -> bool:
 	return true
 
 
+## Every island's picture from above, for the full map (MapScreen), and what each was made from.
+static var _pictures := {}
+
+
+static func picture_key(m: MapData) -> int:
+	return hash([m.width, m.depth, m.heights, m.relief, m.ground])
+
+
+## `m`'s picture, if it was made ahead for the island as it is now; else nothing.
+static func picture(m: MapData) -> PackedByteArray:
+	if m == null or m.path == "":
+		return PackedByteArray()
+	if not _asked.has("pictures"):
+		_pictures = _read("pictures")
+	var got: Variant = _pictures.get(m.path)
+	return got[1] if got is Array and int(got[0]) == picture_key(m) else PackedByteArray()
+
+
 ## The little props' shapes (FlowerModels) and the levels' doorways (EntranceModels), once a run. Every island's are in the
 ## one file: each is only made into a mesh when something asks for it.
 static func props() -> void:

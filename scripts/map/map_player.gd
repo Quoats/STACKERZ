@@ -595,7 +595,7 @@ func set_hat(index: int) -> void:
 ## Jetpack (as Player._jetpack): with your jumps spent, hold Jump in the air to fly up while the fuel lasts.
 func _jetpack(dt: float, f: InputFrame, on_floor: bool) -> void:
 	jet_on = false
-	if not has_power("jetpack") or on_floor:
+	if not powers.has("jetpack") or on_floor:
 		return
 	if f.is_held(InputFrame.JUMP) and jumps_used >= max_jumps() and jet_fuel > 0.0 and jump_t < 0.0 \
 			and velocity.y < -Tuning.JET_MAX_RISE * MAP_SCALE and pound == Pound.NONE and not air_roll \
@@ -711,7 +711,7 @@ func roll_time() -> float:
 
 
 func speed_mult() -> float:
-	var m := (Tuning.SPEED_MULT if has_power("speed") or has_star() else 1.0) * faith_speed
+	var m := (Tuning.SPEED_MULT if powers.has("speed") or has_star() else 1.0) * faith_speed
 	if not in_water:
 		m *= PetGrowth.more(skills, "zoom")
 	match mount:
@@ -750,11 +750,11 @@ func sync_kick(action: int) -> void:
 
 
 func grav_mult() -> float:
-	return (PetGrowth.less(skills, "feather") if velocity.y < 0.0 and not thrown else 1.0) * (Tuning.MOON_GRAVITY if has_power("moon_boots") else 1.0) * (Remix.MOON_GRAV if Session.twist == "moon" else 1.0)
+	return (PetGrowth.less(skills, "feather") if velocity.y < 0.0 and not thrown else 1.0) * (Tuning.MOON_GRAVITY if powers.has("moon_boots") else 1.0) * (Remix.MOON_GRAV if Session.twist == "moon" else 1.0)
 
 
 func jump_mult() -> float:
-	var m := PetGrowth.more(skills, "spring") * (Tuning.JUMP_MULT if has_power("jump") else 1.0) * (Tuning.MOON_JUMP if has_power("moon_boots") else 1.0)
+	var m := PetGrowth.more(skills, "spring") * (Tuning.JUMP_MULT if powers.has("jump") else 1.0) * (Tuning.MOON_JUMP if powers.has("moon_boots") else 1.0)
 	match mount:
 		"lizard": m *= Tuning.LIZARD_JUMP
 		"yak": m *= Tuning.YAK_JUMP
@@ -768,8 +768,8 @@ func max_jumps() -> int:
 		"lizard": n = 1  # it flutters instead
 		"bat": n = 1 + Tuning.BAT_FLAPS
 		"camel": n = 1 + Tuning.CAMEL_HOPS
-	return n + (Tuning.PARROT_FLAPS if has_power("parrot") else 0) \
-		+ (1 if has_power("triple_jump") else 0) + (1 if has_power("wings") else 0)
+	return n + (Tuning.PARROT_FLAPS if powers.has("parrot") else 0) \
+		+ (1 if powers.has("triple_jump") else 0) + (1 if powers.has("wings") else 0)
 
 
 ## (as Player) Free to climb on a mount: on foot, not carried or carrying, not pounding or rolling.
@@ -842,7 +842,7 @@ func _turtle_float(surface: float) -> bool:
 
 
 func gliding() -> bool:
-	return has_power("wings") and velocity.y < 0.0 and input != null and input.is_held(InputFrame.JUMP) \
+	return powers.has("wings") and velocity.y < 0.0 and input != null and input.is_held(InputFrame.JUMP) \
 		and pound == Pound.NONE and not air_roll and carrier == null and not grounded() and not in_water and mount == ""
 
 
@@ -1017,7 +1017,7 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 		if on_floor and dir.length() > 0.2 and mode == Mode.NORMAL and pound == Pound.NONE and not in_water and mount == "":
 			kick = true
 			Vfx.spawn("dust_run", feet_at() - turned(Vector3(dir.x, 0, dir.z).normalized()) * 0.35, -1, {"scale": 1.25})
-	if not frozen and has_power("spurs") and not on_floor and not dashed and f.just(InputFrame.RUN) and pound == Pound.NONE \
+	if not frozen and powers.has("spurs") and not on_floor and not dashed and f.just(InputFrame.RUN) and pound == Pound.NONE \
 			and not air_roll and not in_water and carrier == null and carried == null and mode == Mode.NORMAL:
 		dashed = true
 		dash_t = Tuning.SPURS_TIME
@@ -1112,7 +1112,7 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 	elif in_water:
 		_swim_physics(dt, surface, f)
 	elif pound == Pound.NONE and not on_floor and not floating:
-		velocity.y = maxf(velocity.y - GRAVITY * grav_mult() * dt, -MAX_FALL * (Tuning.MOON_FALL if has_power("moon_boots") else 1.0))
+		velocity.y = maxf(velocity.y - GRAVITY * grav_mult() * dt, -MAX_FALL * (Tuning.MOON_FALL if powers.has("moon_boots") else 1.0))
 		_mount_air(dt, on_floor)
 		if gliding() and velocity.y < -GLIDE_FALL:  # Dragon Wings: hold Jump while falling to glide (as Player)
 			velocity.y = lerpf(velocity.y, -GLIDE_FALL, 0.25)
@@ -1151,7 +1151,7 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 		cutting = false
 	if velocity.y <= 0.0 or not f.is_held(InputFrame.JUMP):
 		cutting = false
-	if wall_normal != Vector3.ZERO and has_power("claws") and not in_water:  # Climbing Claws: hold on, and climb
+	if wall_normal != Vector3.ZERO and powers.has("claws") and not in_water:  # Climbing Claws: hold on, and climb
 		var down := f.is_held(InputFrame.CROUCH) or f.is_held(InputFrame.POUND)
 		velocity.y = Tuning.CLAW_CLIMB * MAP_SCALE * (-1.5 if down else 1.0)
 	_jetpack(dt, f, on_floor)
@@ -1256,7 +1256,7 @@ func _update_wall(dir: Vector3) -> void:
 			and wall_lock <= 0.0 and not thrown:
 		wall_away = n
 		wall_t = Tuning.WALL_COYOTE
-		if velocity.y <= 0.0 or has_power("claws"):  # rising, you just touch it; falling, you slide (claws: you grab on)
+		if velocity.y <= 0.0 or powers.has("claws"):  # rising, you just touch it; falling, you slide (claws: you grab on)
 			if wall_normal == Vector3.ZERO:
 				jump_chain = 0
 				chain_t = 0.0
@@ -1270,7 +1270,7 @@ func _update_wall(dir: Vector3) -> void:
 
 ## As Player.can_wall_jump: on a wall (or just off it), not the one last kicked off.
 func can_wall_jump() -> bool:
-	return wall_t > 0.0 and wall_away != Vector3.ZERO and (wall_away.dot(kicked_away) < 0.7 or has_power("claws")) \
+	return wall_t > 0.0 and wall_away != Vector3.ZERO and (wall_away.dot(kicked_away) < 0.7 or powers.has("claws")) \
 		and not grounded() and mode == Mode.NORMAL and carried == null
 
 
@@ -1344,7 +1344,7 @@ func _jump(dir: Vector3, from_ground: bool, f: InputFrame) -> void:
 		if mount == "bat":  # (as Player) the bat's flaps
 			velocity.y = -Tuning.BAT_FLAP * MAP_SCALE
 			Vfx.sound(&"flutter", global_position, color, 1.0, facing)
-		elif mount == "" and has_power("parrot") and jumps_used > Tuning.MAX_JUMPS:  # (as Player) past your double jump,
+		elif mount == "" and powers.has("parrot") and jumps_used > Tuning.MAX_JUMPS:  # (as Player) past your double jump,
 			velocity.y = -Tuning.PARROT_FLAP * MAP_SCALE * MapStacking.power_factor(self) * jump_mult()  # the parrot's flaps
 			Vfx.sound(&"flutter", global_position, color, 1.3, facing)
 		elif mount == "camel":
@@ -1520,7 +1520,7 @@ func _start_spin(on_floor: bool) -> void:
 	spin_t = SPIN_TIME
 	spin_hold = true
 	spin_cd = SPIN_COOLDOWN
-	if has_power("cutlass"):
+	if powers.has("cutlass"):
 		MapWeapons.slash(self)  # (presentation: the blade's arc, as the levels' Juice.slash)
 	if on_floor:
 		velocity.y = SPIN_HOP
