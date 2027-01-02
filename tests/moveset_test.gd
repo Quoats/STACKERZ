@@ -2696,9 +2696,12 @@ func _stick_settings() -> void:
 ## Separate keyboards: the helper's packets become one device per keyboard, and the main keyboard stops hearing them.
 func _keyboards() -> void:
 	print("== Separate keyboards")
-	if not KeyboardBridge.listening():  # the game's open here (it has the port): a port of our own
-		KeyboardBridge.test_port = 49100 + randi() % 800
-		KeyboardBridge._tried = false
+	# always a port of our own: with the game open here, its helper would send what's really being typed to the usual one
+	if KeyboardBridge._udp != null:
+		KeyboardBridge._udp.close()
+		KeyboardBridge._udp = null
+	KeyboardBridge.test_port = 49100 + randi() % 800
+	KeyboardBridge._tried = false
 	if not KeyboardBridge.listening():
 		print("  (the port's in use here: skipped)")
 		return

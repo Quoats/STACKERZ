@@ -97,9 +97,10 @@ var _perks_due := true  # the buddies' perks to be given out again (PetGrowth.gi
 var _coins: Array[Dictionary] = []    # {node, key, kind, power}
 var grounds: MapGrounds  # the course grounds: crumble slabs, bounce pads, conveyors, molten lava
 var _crowns: Array[Dictionary] = []  # the island crowns' sprites (MapBuilder.crown_look: 3D or the picture, live)
-var _travel_plate: Control       # the bottom-right fast-travel hold (lifted over the cards as the hints are)
+var _travel_plate: Control       # the bottom-right fast-travel hold (level with the hints)
 var _hint_plate: Control         # the bottom-left button hints (hidden on a phone held upright: they'd run under the P1 card)
-var _hint_lift := 0.0           # how far they're lifted above the player cards (_place_hints)
+var _hint_row: HBoxContainer
+var _travel_row: HBoxContainer
 var _portals: Array[Node3D] = []  # a 3D section's ring portals (MapBuilder.portal): out to the level, and the way in
 var _portal_pull := Vector3.INF   # leaving through one: everyone's drawn into its middle (presentation)
 var _portal_arrive := -1.0        # ...and spun out of the way-in one on arriving (presentation, seconds)
@@ -858,6 +859,7 @@ func _roster_changed() -> void:
 	if _mini != null:
 		_mini.close_all()  # (slots may have moved)
 	_place_card.call_deferred()  # (once the cards have taken their new size)
+	_fill_tips()
 	hud.roster_cards(Session.roster)
 	for p in players:
 		hud.refresh_roster_card(p.slot, p.powers)
@@ -1024,27 +1026,13 @@ func _rim_at(at: Vector2) -> Variant:
 	if split == null or not split.active:
 		return null
 	var i := split.view_at(at)
-	if i < 0 or i >= split.groups.size() or (split.groups[i] as Array).is_empty():
-		return null
+	if i < 0 or i >= split.groups.size() or (split.groups[i] as Array).is_empty() or not is_instance_valid(split.groups[i][0]):
+		return null  # (the last: they've just dropped out)
 	return Session.look_color(int((split.groups[i][0] as MapPlayer).color))
 
 
-## How far over a bottom-row card its small compass reaches (splitscreen), so the tips sit over that too.
-func _card_compass_top(chip: Control) -> float:
-	var r := Hud.card_rect(chip)
-	for slot: int in _card_compass:
-		if hud._chips_by_slot.get(slot) == chip:
-			var c: MapCompass = _card_compass[slot]
-			var cc: Variant = c.get_meta(&"cache", null)  # (CachedCanvas holds where it is)
-			var at: Vector2 = (cc as Control).position if cc != null else c.position
-			if c.visible and at.y < r.position.y:
-				return at.y
-	return r.position.y
-
-
-## The bottom tips (the button hints on the left, the fast-travel hold on the right): the hints hidden on a phone
-## held upright; both sit just above the bottom row of player cards when there is one, the same on both sides
-## (and in splitscreen), else down in the corners.
+## The bottom tips (the button hints on the left, the fast-travel hold on the right): down in the very corners, the player
+## cards just above them (Hud.set_floor). The hints are hidden on a phone held upright.
 func _place_hints() -> void:
 	if hud == null:
 		return
@@ -1056,19 +1044,11 @@ func _place_hints() -> void:
 	if _travel_plate != null and is_instance_valid(_travel_plate):
 		_travel_plate.modulate.a = 0.0 if menu_up else 1.0
 	var view := get_viewport().get_visible_rect().size
-	var top := INF
-	for c: Variant in hud._chips_by_slot.values():
-		var chip := c as Control
-		if chip != null and is_instance_valid(chip) and chip.is_visible_in_tree() and not (chip as Hud.Chip).slim:
-			var cr := chip.get_global_rect()
-			if cr.get_center().y > view.y * 0.5:  # (the bottom row's, and any small compass on top of one)
-				top = minf(top, _card_compass_top(chip))
+	var floor_ := 0.0  # (how much of the bottom they take)
 	for plate: Control in [_hint_plate, _travel_plate]:
 		if plate == null or not is_instance_valid(plate):
 			continue
-		var was := float(plate.get_meta(&"lift", 0.0))
-		var bottom := plate.get_global_rect().end.y + was  # (where it sits unlifted)
-		var lift := maxf(bottom - top + 6.0, 0.0) if top < INF else 0.0
+		var lift := 0.0
 		# (splitscreen: small enough to stay in the one window it's over; too small to read like that, it goes where
 		# the two rows of windows meet, left of the minimap, instead)
 		var k := 1.0
@@ -1082,15 +1062,19 @@ func _place_hints() -> void:
 			if k < 0.7 and hud.windows.size() > 3:
 				var left := hud.centre.position.x if hud.centre.has_area() else view.x * 0.5
 				k = minf((left - 28.0) / maxf(plate.size.x, 1.0), 1.0)
-				lift = bottom - (view.y * 0.5 + plate.size.y * k * 0.5)
+				lift = plate.get_global_rect().end.y + float(plate.get_meta(&"lift", 0.0)) - (view.y * 0.5 + plate.size.y * k * 0.5)
 		if not is_equal_approx(plate.scale.x, k):
 			plate.pivot_offset = Vector2(plate.size.x if plate == _travel_plate else 0.0, plate.size.y)
 			plate.scale = Vector2(k, k)
-		if absf(lift - was) > 0.5:
+		if absf(lift - float(plate.get_meta(&"lift", 0.0))) > 0.5:
 			plate.set_meta(&"lift", lift)
 			plate.offset_top = -38.0 - lift
 			plate.offset_bottom = -8.0 - lift
-	_hint_lift = float(_hint_plate.get_meta(&"lift", 0.0)) if _hint_plate != null else 0.0
+		# (behind an open menu they're only away for now: the cards don't hop about for that)
+		var there := plate.visible if plate == _travel_plate else game == null and (not Session.phone_web() or view.x > view.y)
+		if there and lift == 0.0 and not TouchPad.active():
+			floor_ = maxf(floor_, plate.size.y * k + 8.0 + 6.0)
+	hud.set_floor(floor_)
 	hud.centre = minimap_rect()
 	# what else floating cards and popups keep off: the small compasses, the minimap, the notices
 	UiDodge.more = _card_compass_rects()
@@ -1525,7 +1509,7 @@ func _in_a_menu(slot: int) -> bool:
 
 ## The players steering the camera, from Settings (P1 to P4): any of them can, together.
 ## The keyboard player's mouse and each pad player's right stick all turn the same camera.
-## Online it's this machine's own players, counted from its first (Settings' P1 is the first one here).
+## It's this machine's own players, counted from its first (Settings' P1 is the first one here), bots left out.
 func _slot_of_device(device: int) -> int:
 	for slot: int in _devices:
 		if int(_devices[slot]) == device and _is_mine(slot):
@@ -1539,7 +1523,7 @@ func cam_slots() -> Array[int]:
 	for p in players:
 		if BotBrain.is_bot(int(_devices.get(p.slot, 0))) or not _is_mine(p.slot):
 			continue
-		var k := n if lockstep != null else p.slot
+		var k := n  # (the people, not the bots: Settings' P1 is the first of them, whatever their number)
 		n += 1
 		if k < 4 and bool(Session.settings.get("cam_p%d" % (k + 1), k == 0)):
 			out.append(p.slot)
@@ -3914,17 +3898,15 @@ func _build_hud() -> void:
 	hints.offset_top = -38
 	hints.offset_bottom = -8
 	hud.add_cached(hints)
-	var hint_row := HBoxContainer.new()
-	hint_row.add_theme_constant_override("separation", 4)
-	hints.add_child(hint_row)
-	_add_player_one_action_hint(hint_row, "pound", "grab", "Play")
-	_add_player_one_action_hint(hint_row, "pause", "pause", "Menu")
-	_add_player_one_action_hint(hint_row, "spin_map", "spin_map", "Spin")
-	_add_player_one_action_hint(hint_row, "storage", "storage", "Inventory")
+	hints.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_hint_row = HBoxContainer.new()
+	_hint_row.add_theme_constant_override("separation", 4)
+	hints.add_child(_hint_row)
 
 	var travel_panel := Hud._plate()
 	travel_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	travel_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	travel_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	travel_panel.offset_left = -14
 	travel_panel.offset_right = -14
 	travel_panel.offset_top = -38
@@ -3932,25 +3914,15 @@ func _build_hud() -> void:
 	travel_panel.add_to_group(&"pad_hints")
 	hud.add_cached(travel_panel)
 	_travel_plate = travel_panel
-	var travel_row := HBoxContainer.new()
-	travel_row.add_theme_constant_override("separation", 4)
-	travel_panel.add_child(travel_row)
+	_travel_row = HBoxContainer.new()
+	_travel_row.add_theme_constant_override("separation", 4)
+	travel_panel.add_child(_travel_row)
 	_travel_ring = MiniMenu.Ring.new()
 	_travel_ring.custom_minimum_size = Vector2(24, 24)
 	_travel_ring.modulate.a = 0.0
-	travel_row.add_child(_travel_ring)
+	_travel_row.add_child(_travel_ring)
 	travel_panel.visible = not in_section()  # (no fast travel out of a level's 3D part)
-	var travel_title := UiKit.text(16, Color(0.88, 0.92, 1.0))
-	travel_title.text = "P1 Hold: world" if (Session.world_number_of_map(map.path) > 0 or sanctuary != null) and not Session.map_test else "P1 Hold: fast travel"
-	travel_row.add_child(travel_title)
-	_add_player_one_bind(travel_row, "prev", true)
-	_add_player_one_bind(travel_row, "next", true)
-	if not Bindings.is_keyboard(_player_one_device()) and not Session.phone_web():
-		var keyboard_label := UiKit.text(16, Color(0.88, 0.92, 1.0))
-		keyboard_label.text = "keyboard"
-		travel_row.add_child(keyboard_label)
-	_add_player_one_bind(travel_row, "prev", false)
-	_add_player_one_bind(travel_row, "next", false)
+	_fill_tips()
 
 	_card = PanelContainer.new()
 	var style := StyleBoxFlat.new()
@@ -3991,10 +3963,37 @@ func _build_hud() -> void:
 	hud.add_child(_fade)
 
 
+## The bottom tips' words and keys: whoever's P1 now (Session.lead_slot).
+func _fill_tips() -> void:
+	if _hint_row == null:
+		return
+	for row: HBoxContainer in [_hint_row, _travel_row]:
+		for c in row.get_children():
+			if c != _travel_ring:
+				row.remove_child(c)
+				c.queue_free()
+	_add_player_one_action_hint(_hint_row, "pound", "grab", "Play")
+	_add_player_one_action_hint(_hint_row, "pause", "pause", "Menu")
+	_add_player_one_action_hint(_hint_row, "spin_map", "spin_map", "Spin")
+	_add_player_one_action_hint(_hint_row, "storage", "storage", "Inventory")
+	var title := UiKit.text(16, Color(0.88, 0.92, 1.0))
+	title.text = "P%d Hold: %s" % [Session.lead_slot() + 1,
+		"world" if (Session.world_number_of_map(map.path) > 0 or sanctuary != null) and not Session.map_test else "fast travel"]
+	_travel_row.add_child(title)
+	_add_player_one_bind(_travel_row, "prev", true)
+	_add_player_one_bind(_travel_row, "next", true)
+	if not Bindings.is_keyboard(_player_one_device()) and not Session.phone_web():
+		var keyboard_label := UiKit.text(16, Color(0.88, 0.92, 1.0))
+		keyboard_label.text = "keyboard"
+		_travel_row.add_child(keyboard_label)
+	_add_player_one_bind(_travel_row, "prev", false)
+	_add_player_one_bind(_travel_row, "next", false)
+
+
 func _player_one_device() -> int:
 	if players.is_empty():
 		return InputHub.KB_A
-	return int(_devices.get(players[0].slot, InputHub.KB_A))
+	return int(_devices.get(Session.lead_slot(), InputHub.KB_A))
 
 
 func _add_player_one_bind(row: HBoxContainer, action: String, pad: bool, of_device := -100000) -> void:
@@ -4027,7 +4026,7 @@ func _add_player_one_action_hint(row: HBoxContainer, pad_action: String, key_act
 ## Who may start a level (or a minigame, or warp down a pipe): anyone, or only P1 with the
 ## "Anyone can start levels" rule off.
 func may_start(p: MapPlayer) -> bool:
-	return p.slot == 0 or bool(Session.rule("any_start"))  # (online: the room's rule, the same on every machine)
+	return p.slot == Session.lead_slot() or bool(Session.rule("any_start"))  # (online: the room's rule, the same on every machine)
 
 
 func _update_card() -> void:
@@ -4661,8 +4660,9 @@ func _tick_travel(dt: float, grab_used: Dictionary) -> bool:
 	if in_section():
 		return false  # (no fast travel out of a level's section)
 	var p0: MapPlayer = null
+	var lead := Session.lead_slot()
 	for p in players:
-		if p.slot == 0:
+		if p.slot == lead:
 			p0 = p
 	var dir := 0
 	if p0 != null:
@@ -4676,7 +4676,7 @@ func _tick_travel(dt: float, grab_used: Dictionary) -> bool:
 			_travel_dir = dir
 			_travel_t = 0.0
 			_travel_spent = false
-		if grab_used.has(0):
+		if grab_used.has(lead):
 			_travel_spent = true  # (that press grabbed someone: it was a grab, not a fast travel)
 		if _travel_spent:
 			_travel_t = 0.0

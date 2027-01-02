@@ -2615,6 +2615,16 @@ static func clean_name(s: String) -> String:
 
 
 ## What a player's nametag says: their name, or "P1".
+## The first person playing: who counts as P1 for what only P1 does. (P1 dropping out and coming back in with bots about
+## comes back as the last of them, P9 say: they're still the one who steers.) Slot 0 when there's only bots.
+func lead_slot() -> int:
+	var out := 999
+	for e in roster:
+		if int(e.get("device", 0)) < BotBrain.DEVICE:
+			out = mini(out, int(e.slot))
+	return out if out < 999 else 0
+
+
 ## Whether whoever is in `slot` is a bot (its roster device is a bot's).
 func is_bot_slot(slot: int) -> bool:
 	for e in roster:

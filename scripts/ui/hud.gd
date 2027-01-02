@@ -990,6 +990,22 @@ func top_inset() -> float:
 	return _top_inset
 
 
+## How much of the very bottom is someone else's (an island's button tips): the cards sit above it.
+var _floor := 14.0
+var _spots: Array = []  # (float_cards' last)
+
+
+func set_floor(px: float) -> void:
+	px = maxf(px + (Chip.RING * (_chips.scale.y if windows.is_empty() else _float_k) if Session.teams_on() and px > 0.0 else 0.0), 14.0)
+	if absf(px - _floor) < 0.5:
+		return
+	_floor = px
+	if windows.is_empty():
+		_layout_player_chips()
+	else:
+		float_cards(_spots)
+
+
 func bottom_inset() -> float:
 	return _bottom_inset
 
@@ -1250,9 +1266,9 @@ func _layout_player_chips() -> void:
 	_chips.scale = Vector2.ONE * k
 	_chips.pivot_offset = Vector2.ZERO
 	_chips.position = Vector2((maxf(_root.size.x - 48.0, 1.0) - bottom_size.x * k) * 0.5, 0.0)  # (centred by hand)
-	_chips_anchor.offset_top = -(bottom_size.y * k + 14.0)
-	_chips_anchor.offset_bottom = -14
-	_bottom_inset = bottom_size.y * k + 14.0 if below > 0 else 0.0
+	_chips_anchor.offset_top = -(bottom_size.y * k + _floor)
+	_chips_anchor.offset_bottom = -_floor
+	_bottom_inset = bottom_size.y * k + _floor if below > 0 else 0.0
 	_chips_top.scale = Vector2.ONE * k
 	_chips_top.pivot_offset = Vector2.ZERO
 	_chips_top.position = Vector2(((span.y - span.x) - top_size.x * k) * 0.5, 0.0)
@@ -1284,6 +1300,7 @@ func float_cards(spots: Array) -> void:
 		_float.set_anchors_preset(Control.PRESET_FULL_RECT)
 		_float.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_root.add_child(_float)
+	_spots = spots
 	windows.clear()
 	_window.clear()
 	if spots.is_empty():
@@ -1320,9 +1337,9 @@ func float_cards(spots: Array) -> void:
 		var box: Rect2 = r[0]
 		var tall: float = r[4] * _float_k
 		var x := clampf(box.get_center().x - r[3] * _float_k * 0.5, 10.0, maxf(_root.size.x - r[3] * _float_k - 10.0, 10.0))
-		var y := _root.size.y - 14.0 - tall if r[2] else under
+		var y := _root.size.y - _floor - tall if r[2] else under
 		if r[2]:
-			_float_insets.y = maxf(_float_insets.y, tall + 14.0 + COMPASS_ROOM)
+			_float_insets.y = maxf(_float_insets.y, tall + _floor + COMPASS_ROOM)
 		else:
 			_float_insets.x = maxf(_float_insets.x, under + tall + COMPASS_ROOM)
 		for c: Chip in r[1]:

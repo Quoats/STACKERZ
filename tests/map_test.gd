@@ -1866,8 +1866,6 @@ func _awards_tests() -> void:
 		check(aw.tab == t and aw.count() > 0, "...its %s tab" % Awards.TABS[t][0])
 		for k: int in aw.items():
 			check(not seen.has(k), "(%s is under two tabs)" % col[k].name) if seen.has(k) else seen.set(k, true)
-		if t != Awards.GOALS:
-			parts += aw.progress()
 		for r: Rect2 in [Rect2(0, 0, 1920, 1080), Rect2(960, 0, 960, 540), Rect2(0, 540, 640, 540)]:
 			view.fit(r)
 			aw.sel = aw.count() - 1
@@ -1883,7 +1881,13 @@ func _awards_tests() -> void:
 				check((page.scroll as Control).get_global_rect().grow(1.0).encloses(box.get_global_rect()), "...%s: the one under the cursor is in view (%s in %s)"
 					% [Awards.TABS[t][0], box.get_global_rect(), (page.scroll as Control).get_global_rect()])
 		aw.step(InputFrame.make(0, 0, 0, InputFrame.NEXT))
-	check(aw.tab == 0 and seen.size() == col.size() and goals == 6 and parts == Collectables.progress(0),
+	var back := aw.tab  # (round to the first again)
+	for t in Awards.TABS.size():  # (all in one go: the checks running alongside get things too)
+		aw.tab = t
+		if t != Awards.GOALS:
+			parts += aw.progress()
+	aw.tab = back
+	check(back == 0 and seen.size() == col.size() and goals == 6 and parts == Collectables.progress(0),
 		"...they share everything out between them: %d things, %d goals, %d of %d" % [seen.size(), goals, parts.x, parts.y])
 	# up, down and along: a section starts a new line, and a tap goes where it's tapped
 	aw.tab = Awards.FAITH
@@ -4650,6 +4654,22 @@ func _thing_tests() -> void:
 	who = map_node.cam_slots()
 	check(who.has(0) and who.has(1), "...and another player can be switched on to share it (%s)" % str(who))
 	Session.settings.cam_p2 = false
+	# P1 dropped out and came back in with bots about: they're the last one now, and still steer
+	var devs: Dictionary = map_node._devices.duplicate()
+	var ros: Array = Session.roster.map(func(e: Dictionary) -> int: return int(e.get("device", 0)))
+	var last: int = map_node.players[-1].slot
+	for e: Dictionary in Session.roster:
+		e.device = InputHub.KB_A if int(e.slot) == last else BotBrain.DEVICE + int(e.slot)
+		map_node._devices[int(e.slot)] = int(e.device)
+	map_node._roster_changed()
+	check(map_node.cam_slots() == [last] and Session.lead_slot() == last, "back in as P%d among bots, you still steer the camera" % (last + 1))
+	check(map_node._player_one_device() == InputHub.KB_A and map_node.may_start(map_node.players[-1])
+		and str((map_node._travel_row.get_child(1) as Label).text).begins_with("P%d " % (last + 1)), "...fast travel too, and the tips say so")
+	map_node._devices.clear()
+	map_node._devices.merge(devs)
+	for i in ros.size():
+		Session.roster[i].device = ros[i]
+	map_node._roster_changed()
 	await _press(0, InputFrame.PAUSE)
 	check(map_node._mini.is_open(0) and not map_node._paused, "Pause pops up a little menu and doesn't stop the map")
 	var other: MapPlayer = map_node.players[1]
@@ -7216,15 +7236,15 @@ func _full_map_tests() -> void:
 				e.team = 1
 			for on: bool in [false, true]:
 				Session.settings["teams"] = on
-				await ticks(6)
+				await ticks(40)  # (the cards glide there, in splitscreen)
 				var apart := true
 				var ringed := 0
 				for c: Hud.Chip in hud._chips_by_slot.values():
 					ringed += int(c._team_shown > 0)
 					var cr := c.get_global_rect().grow(Hud.Chip.RING * c.get_global_transform().get_scale().x if c._team_shown > 0 else 0.0)
 					apart = apart and (not c.is_visible_in_tree() or cr.get_center().y < view.y * 0.5
-						or maxf(travel.get_global_rect().end.y, hints.get_global_rect().end.y) <= cr.position.y - 4.0)
-				check(apart and (ringed > 0) == on, "the tips keep clear of the player cards%s" % (", their teams' rings too" if on else ""))
+						or minf(travel.get_global_rect().position.y, hints.get_global_rect().position.y) >= cr.end.y + 4.0)
+				check(apart and (ringed > 0) == on, "the tips sit at the very bottom, under the player cards%s" % (", their teams' rings too" if on else ""))
 			Session.settings["teams"] = teams_were
 			for i in Session.roster.size():
 				Session.roster[i].team = in_team[i]

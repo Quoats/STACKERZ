@@ -1608,7 +1608,7 @@ func _update_deaths(dt: float) -> void:
 func _bubble_requests() -> void:
 	for p in players:
 		var asked := p.input.just(InputFrame.PREV)
-		if p.slot == 0 and _hub_travel_on():
+		if p.slot == Session.lead_slot() and _hub_travel_on():
 			asked = _travel_tap
 		if asked and not p.dead and not p.is_warping() and not p.finished:
 			if players.any(func(o: Player) -> bool: return o != p and not o.dead):
@@ -3294,13 +3294,13 @@ func _hub_door_list() -> Array:
 ## previous / next open door. Ticks of synced input, so every machine hops on the same tick.
 func _tick_hub_travel() -> void:
 	_travel_tap = false
-	if state != State.PLAYING or _own == null or _own.is_open(0) or not _hub_travel_on():
+	if state != State.PLAYING or _own == null or _own.is_open(Session.lead_slot()) or not _hub_travel_on():
 		_travel_ticks = 0
 		_travel_dir = 0
 		return
 	var p0: Player = null
 	for p in players:
-		if p.slot == 0:
+		if p.slot == Session.lead_slot():
 			p0 = p
 	var dir := 0
 	if p0 != null and not p0.dead and not p0.is_warping():
@@ -3455,7 +3455,7 @@ func use_door(p: Player, door: Entity) -> void:
 		return
 	if state != State.PLAYING or section != null or _own == null or _own.is_open(p.slot) or not is_physics_processing():
 		return
-	if door.type != "house_door" and not (p.slot == 0 or bool(Session.rule("any_start"))):
+	if door.type != "house_door" and not (p.slot == Session.lead_slot() or bool(Session.rule("any_start"))):
 		Sfx.play(&"ui_back")
 		hud.flash("Only P1 can start levels (Game rules: Anyone can start levels)", 1.6)
 		return

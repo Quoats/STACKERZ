@@ -3135,6 +3135,8 @@ Mostly for phones, in the browser.
 - **Teams and stacks:** a stack of more than one team shows a band of each team's colour round its card and under its names
   (`Session.teams_in`). The **Team Stack** rule (off by default): with Teams on, you only stack with your own team
   (`Session.may_stack`).
+- **Who's P1:** `Session.lead_slot()`, the first person (not a bot): fast travel, starting levels, the tips and the camera go by it.
+- **Tips:** an island's button tips sit at the very bottom, the cards above them (`Hud.set_floor`).
 - **Rows:** the list down the side joins stacks up as the cards do (`Hud.set_stacks`).
 - **Cards:** heads line up and tall hats poke out (`IconStudio._bust`, `Hud.Face`), the "+3" in the stack's colours
   (`HudGlint.hues_over`), 2D / 3D on the level name card (`LevelCard._dims`), one of each pet per line (`Followers.once`).
