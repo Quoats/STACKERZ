@@ -3983,11 +3983,19 @@ func _pet_grab_tests(q: MapPlayer) -> void:
 	var spot_r := Rect2(spot.x, spot.y, 420 * spot.z, 150 * spot.z)
 	check(clear_spot.z == 1.0 and absf(clear_spot.x + 210.0 - 1440.0) < 1.0 and spot_area.encloses(spot_r) and not spot_r.intersects(spot_menu[0]) and spot.z > 0.6,
 		"a level's card sits in its player's part, clear of a menu open there (%s)" % spot_r)
-	map_node._show_card_text("P1 got Triple Jump!")
-	map_node._place_card(5.0)
-	var nt_mid: bool = map_node._card.visible
-	map_node._place_card(5.5)
-	check(nt_mid and not map_node._card.visible, "a notice on the card fades away by itself after 10 s")
+	var nt_chest := {tier = "wood", key = "zz_chest", at = map_node.players[0].global_position, node = Node3D.new(), opened = false, lid_t = 0.0}
+	var nt_card: bool = map_node._card.visible
+	map_node._open_chest(nt_chest, map_node.players[0])
+	(nt_chest.node as Node).free()
+	Session.map_taken.erase("zz_chest")
+	check(map_node._card.visible == nt_card and (map_node.hud as Hud)._toasts.get_children().any(func(t: Hud.Toast) -> bool: return "in a chest" in t.text),
+		"what a chest held pops up along the top, not in a box at the bottom")
+	(map_node.hud as Hud).award([["ACHIEVEMENT UNLOCKED", Color.GOLD], ["Test", Color.WHITE], ["New hat: Test", Color.WHITE]],
+		Achievements.medallion({texture = Art.icon("coin")}, 56, true), 1.0)
+	for i in 30:
+		await get_tree().process_frame
+	check((map_node.hud as Hud)._toasts.get_children().any(func(t: Hud.Toast) -> bool: return t.award and t._card.size.y > 50.0 and t.size.y > 50.0),
+		"an achievement's card comes up in with them")
 	sw_pet.global_position = sw_keep_at
 	sw_pet.swimming = false
 	MapPlayer.water_hook = sw_keep
@@ -6326,6 +6334,8 @@ func _aim_catch_tests(p: MapPlayer, q: MapPlayer) -> void:
 	c.drop_by(q)
 	await ticks(60)
 	# holding Grab calls for it: the throw locks on to them, and they've caught it
+	q.global_position += Vector3(0.0, 0.0, 6.0)  # (away from the rock, or it's them you pick up)
+	rock.at = rock.home
 	check(await _lift(p, 0), "lift the rock to throw to a friend who's calling for it")
 	q.global_position = p.global_position + Vector3(5.0, 0.0, 0.0)
 	q.velocity = Vector3.ZERO

@@ -1085,9 +1085,9 @@ static func _pound_back(e: MapEnemies, f: MapEnemies.Foe, p: MapPlayer) -> void:
 	else:
 		f.state_t = 0.25  # (a flinch)
 		Sfx.play(&"thud", f.at)
-		if not f.told and e.world.has_method(&"_show_card_text"):
+		if not f.told and e.world.get("hud") is Hud:
 			f.told = true
-			e.world._show_card_text("Pound on its back TOGETHER!")
+			(e.world.get("hud") as Hud).flash("Pound on its back TOGETHER!", 2.5, null, Hud.BAD)
 
 
 ## Power-up attacks pass through some of them (Enemy.chip: asleep, blinking, vanished).

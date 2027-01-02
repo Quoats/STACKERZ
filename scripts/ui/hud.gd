@@ -26,6 +26,7 @@ var _timer: Label
 var _clock: HudGlint  # its time, drawn live (HudGlint.words)
 var _countdown: Label
 var _toasts: VBoxContainer
+static var current: Hud  # the one on screen (Achievements puts its cards in with the notices)
 var _blur: ColorRect
 const PANEL_NOTE_COLOR := Color(0.6, 0.78, 1.0)
 const PANEL_ROOM := Vector2(0.94, 0.92)   # how much of the screen a menu may take
@@ -121,6 +122,7 @@ var _shown_rescued := 0
 
 
 func _ready() -> void:
+	current = self
 	layer = 10
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var root := Control.new()
@@ -809,10 +811,36 @@ func flash(text: String, seconds := 1.5, icon: Texture2D = null, accent := INFO)
 		live.append(t)
 	var over := live.size() - TOAST_MAX + 1
 	for t in live:  # too many up: the oldest go first (never one being read, or waiting to be)
-		if over > 0 and Voice.done(t.voice):
+		if over > 0 and Voice.done(t.voice) and not t.award:
 			t.leave()
 			over -= 1
 	_toasts.add_child(Toast.new(text, seconds, icon, accent, _toast_wide()))
+
+
+## An achievement's card, in with the notices: its medallion and three lines ([words, colour] each). Over an end screen too.
+func award(lines: Array, medal: Control, seconds: float) -> void:
+	var wide := _toast_wide()
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for line: Array in lines:
+		var l := pixel_label(TOAST_FONT, line[1])
+		l.text = str(line[0])
+		var room := wide - 28.0 - medal.custom_minimum_size.x - 10.0
+		if toast_font().get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, TOAST_FONT).x > room:
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			l.custom_minimum_size.x = room
+		col.add_child(l)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	medal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(medal)
+	row.add_child(col)
+	var t := Toast.new("", seconds, null, Color(1.0, 0.82, 0.25), wide, row)
+	t.text = "\n".join(lines.map(func(q: Array) -> String: return str(q[0])))
+	t.z_index = 40
+	_toasts.add_child(t)
 
 
 ## How wide a new card may be: the gap along the top between the corner plates (its words wrap to it), so it sits up
@@ -847,13 +875,14 @@ class Toast extends Control:
 	var text := ""
 	var life := 0.0
 	var leaving := false
+	var award := false  # (an achievement's: never hurried off by newer ones)
 	var voice := 0  # the line reading it aloud (Voice): it stays till that's done
 	var _card: PanelContainer
 	var _st: StyleBoxFlat
 	var _hung := false  # right at the top edge of the screen: it hangs from it, its top corners square
 	var _t := 0.0  # 0 -> 1 coming in, 1 -> 0 going out
 
-	func _init(msg: String, seconds: float, icon: Texture2D, accent: Color, widest: float) -> void:
+	func _init(msg: String, seconds: float, icon: Texture2D, accent: Color, widest: float, body: Control = null) -> void:
 		text = msg
 		life = seconds
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -876,6 +905,12 @@ class Toast extends Control:
 		_card.add_theme_stylebox_override("panel", st)
 		_st = st
 		add_child(_card)
+		modulate.a = 0.0
+		if body != null:
+			award = true
+			_card.add_child(body)
+			custom_minimum_size = Vector2(_card.get_combined_minimum_size().x, 0.0)
+			return
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -904,7 +939,6 @@ class Toast extends Control:
 		else:
 			Hud.rich(l, msg)  # (one line: P1 in their colour, coins in gold)
 		row.add_child(l)
-		modulate.a = 0.0
 		custom_minimum_size = Vector2(_card.get_combined_minimum_size().x, 0.0)
 
 	func leave() -> void:

@@ -3362,6 +3362,8 @@ that bench differ by 20% and more: only ever compare builds run alternately, sev
 - **The compass** is on the player's own card in one view too (`WorldMap._card_compasses`: one, on this machine's first
   player's; splitscreen: one each). Nothing is along the top middle any more. `Hud.set_compass_room` keeps whatever goes over the cards clear of it.
 - **Notices** hang from the very top edge, between the corner plates, their words wrapped to that gap (`Hud._toast_wide`).
+- **One set of notices**: what chests, power-ups, goals and locked places say in 3D (a second box at the bottom before), and
+  the achievement cards (the bottom right corner before), are in with them (`Hud.flash`, `Hud.award`).
 - **Holding Grab with free hands calls for a throw**, nothing else: bots don't lift you for it. A friend, a rock, a pot or a
   barrel thrown by someone facing you locks on to you (`Stacking.pass_target`, `Aim2D.calls`, `MapCarry._caller`) and you
   catch it (`Prop._caught`, `MapCarry._catch`). A whole tower isn't a pass.

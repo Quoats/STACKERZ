@@ -159,7 +159,7 @@ var _menu_axis: Dictionary = {}
 var _menu_side: Dictionary = {}
 var _leaving := false
 var _card: PanelContainer
-var _card_label: Label       # a notice's words...
+var _card_label: Label       # a pipe's words...
 var _card_level: LevelCard   # ...or the place you're on
 var _card_action: HBoxContainer
 var _card_base_action := ""   # what the sign's button does (Open, Play...)
@@ -530,7 +530,7 @@ func _build_environment() -> void:
 				env = (n as WorldEnvironment).environment
 			elif n is DirectionalLight3D:
 				sun = n
-		add_child(DayNight.new(env, sun, func(text: String) -> void: _show_card_text(text)))
+		add_child(DayNight.new(env, sun, func(text: String) -> void: hud.flash(text, 3.0, null, Color.GOLD)))
 	if Session.settings.get("lighting", true):  # the levels' vignette, under the HUD
 		var vig := float(Lighting.THEMES.get(map.theme, Lighting.THEMES.meadow).vignette) * 0.8
 		add_child(Lighting.vignette_layer(0.6 if realm == "dark" else (vig * 0.5 if realm == "light" else vig)))
@@ -911,6 +911,7 @@ func _open_chest(c: Dictionary, p: MapPlayer) -> void:
 		if n is AnimatedSprite3D:
 			n.queue_free()  # (its twinkle)
 	var text := ""
+	var pic: Texture2D = Art.icon("coin")
 	match str(c.tier):
 		"wood":
 			var n := 10 + roll % 11
@@ -922,6 +923,7 @@ func _open_chest(c: Dictionary, p: MapPlayer) -> void:
 				kind = "speed"
 			Session.queue_power(p.slot, kind)
 			p.set_powers(Session.map_powers_for(p.slot))
+			pic = PowerLooks.icon(kind)
 			text = "%s found %s in a chest!" % [Session.tag_of(p.slot), World.POWER_NAMES.get(kind, kind)]
 			if c.tier == "gold":
 				Session.add_coins(p.slot, 40)
@@ -935,6 +937,7 @@ func _open_chest(c: Dictionary, p: MapPlayer) -> void:
 				Session.add_coins(p.slot, 100)
 				text = "%s found 100 coins in a crystal chest!" % Session.tag_of(p.slot)
 			else:
+				pic = null
 				text = "%s found the %s in a crystal chest!" % [Session.tag_of(p.slot), Chest.wearable_name(got)]
 	var more := PetGrowth.chest_more(p)
 	if more > 0:  # (a Treasure Hunter's nose for the last few)
@@ -942,7 +945,7 @@ func _open_chest(c: Dictionary, p: MapPlayer) -> void:
 		text += " (+%d: Treasure Hunter)" % more
 	Session.save_economy()
 	hud.refresh_roster_card(p.slot, p.powers)
-	_show_card_text(text)
+	hud.flash(text, 2.4, pic, Session.look_color(p.color))
 	Achievements.add("chests")
 	if BotBrain.is_bot(int(_devices.get(p.slot, 0))):
 		Achievements.add("bot_chests")
@@ -2101,7 +2104,7 @@ func _activate(n: Dictionary, p: MapPlayer) -> void:
 		return
 	if not map.is_unlocked(n):
 		Sfx.play(&"ui_back")
-		_show_card_text("Locked - clear the level before it first!")
+		hud.flash("Locked - clear the level before it first!", 1.8, null, Hud.BAD)
 		return
 	if in_section():
 		match str(n.get("type", "")):
@@ -2110,7 +2113,7 @@ func _activate(n: Dictionary, p: MapPlayer) -> void:
 				return
 			"level", "minigame":
 				Sfx.play(&"ui_back")
-				_show_card_text("Not from inside a 3D section: find the exit portal!")
+				hud.flash("Not from inside a 3D section: find the exit portal!", 1.8)
 				return
 	match str(n.get("type", "")):
 		"level":
@@ -2128,7 +2131,7 @@ func _activate(n: Dictionary, p: MapPlayer) -> void:
 				return
 			if not Session.use_house(map.path + "#" + str(n.id), p.slot):
 				Sfx.play(&"ui_back")
-				_show_card_text("Come back after clearing another level!")
+				hud.flash("Come back after clearing another level!", 1.8)
 				return
 			var house := MapMenus.house_game(kind, self, p.slot)
 			if house != null:  # (for whoever went in, in their part of the screen: everyone else plays on - OwnMenus)
@@ -2136,17 +2139,17 @@ func _activate(n: Dictionary, p: MapPlayer) -> void:
 				return
 			Session.next_powers[p.slot] = POWER_CYCLE[(p.slot + Session.progress().size()) % POWER_CYCLE.size()]
 			Vfx.sound(&"powerup", p.global_position, p.color)
-			_show_card_text("%s got a power-up for the next level!" % Session.tag_of(p.slot))
+			hud.flash("%s got a power-up for the next level!" % Session.tag_of(p.slot), 2.0, PowerLooks.icon(str(Session.next_powers[p.slot])), Session.look_color(p.color))
 		"minigame":
 			var path := MapData.minigame_path(str(n.get("game", "coin_rush")))
 			if not Content.exists(path):
-				_show_card_text("This minigame is coming soon!")
+				hud.flash("This minigame is coming soon!", 1.8)
 				return
 			_enter_level(path, str(n.id))
 		"pipe":
 			var to := str(n.get("to", ""))
 			if not Content.exists(to):
-				_show_card_text("This pipe leads nowhere... yet!")
+				hud.flash("This pipe leads nowhere... yet!", 1.8)
 				return
 			# (over a bridge: arriving at the other island's bridge, not its pipe)
 			var bridge := str(n.get("kind", "")) == "bridge"
@@ -2549,13 +2552,13 @@ func reach_goal(p: MapPlayer) -> void:
 			(section.get("world") as Node).set("stack_goal", true)
 	if in_section():  # a section's goal flag is the level's: everyone's cleared it, and the results come up here
 		Sfx.play(&"goal", p.global_position)
-		_show_card_text("%s reached the goal!" % Session.tag_of(p.slot))
+		hud.flash("%s reached the goal!" % Session.tag_of(p.slot), 2.0, Hud.portrait(p.color, p.slot), Session.look_color(p.color))
 		level_over(p.slot)
 		return
 	Sfx.play(&"goal", p.global_position)
 	Session.add_coins(p.slot, GOAL_COINS)
 	Session.save_economy()
-	_show_card_text("%s reached the goal!" % Session.tag_of(p.slot))
+	hud.flash("%s reached the goal!" % Session.tag_of(p.slot), 2.0, Hud.portrait(p.color, p.slot), Session.look_color(p.color))
 
 
 ## A boss on the map is gone for good.
@@ -2563,7 +2566,7 @@ func boss_beaten(key: String, boss := "") -> void:
 	Session.map_taken[key] = true
 	Achievements.add("bosses")
 	SoulLight.boss(players.map(func(q: MapPlayer) -> int: return q.slot))  # (everyone's circle bright)
-	_show_card_text("Boss beaten!")
+	hud.flash("Boss beaten!", 2.5, Art.icon("sparkle"), Hud.GOOD)
 	var pet := Session.unlock_boss_pet(boss)  # (its own pet, for everyone playing)
 	if pet >= 0:
 		hud.flash("Everyone met %s! (a new pet)" % Followers.NAMES[pet], 3.0, Hud.pet_icon(pet), Hud.GOOD)
@@ -2970,7 +2973,7 @@ func _blocks_and_coins(dt: float) -> void:
 						p.set_powers(Session.map_powers_for(p.slot))
 						if pkind == "star":
 							p.give_star()  # (another star: its time starts over)
-						_show_card_text("%s got %s!" % [Session.tag_of(p.slot), World.POWER_NAMES.get(pkind, pkind)])
+						hud.flash("%s got %s!" % [Session.tag_of(p.slot), World.POWER_NAMES.get(pkind, pkind)], 2.0, PowerLooks.icon(pkind), Session.look_color(p.color))
 					else:
 						push_warning("World map: unknown power-up kind '%s'" % pkind)
 						Session.map_taken.erase(c.key)
@@ -4161,21 +4164,18 @@ func _update_card() -> void:
 			text = map.name
 	if place != "":
 		_card_level.set_place(place, about)
-	_show_card_text(text, show_medals, action_text, 0.0)
+	_show_card_text(text, show_medals, action_text)
 
 
-var _card_fade_t := 0.0  # a notice on the card ("P1 got Triple Jump!"): it fades away after NOTICE_FOR
-const NOTICE_FOR := 10.0
-const NOTICE_FADE := 0.6
 var _card_sig := ""  # (what the card's button hint shows: the same again isn't built again)
 
 
-func _show_card_text(text: String, medals := false, action_text := "", fade := NOTICE_FOR) -> void:
+## The card of the place you're stood on (what's found or said pops up along the top instead: Hud.flash).
+func _show_card_text(text: String, medals := false, action_text := "", fresh := true) -> void:
 	_card_label.text = text
 	_card_label.visible = text != ""
 	_card_level.visible = text == ""
-	if fade >= 0.0:  # (a notice fades away by itself; a place's card (fade 0) stays while you're on it)
-		_card_fade_t = fade
+	if fresh:
 		_card.modulate.a = 1.0
 	var sig := "%s|%s|%d|%d|%s" % [action_text, str(_menu is MapMenus.Shop), _card_slot, int(_devices.get(_card_slot, 0)), str(Session.rule("any_start"))]
 	if sig == _card_sig and _card_action.get_child_count() > 0:
@@ -4309,20 +4309,13 @@ static func card_spot(full: Vector2, area: Rect2, rects: Array[Rect2], up: float
 func _place_card(dt := 0.0) -> void:
 	if _card == null or not _card.visible:
 		return
-	if _card_fade_t > 0.0 and dt > 0.0:
-		_card_fade_t -= dt
-		_card.modulate.a = clampf(_card_fade_t / NOTICE_FADE, 0.0, 1.0)
-		if _card_fade_t <= 0.0:
-			_card.visible = false
-			_card.modulate.a = 1.0
-			return
 	var full := _card.get_combined_minimum_size()
 	_card.size = full
 	var view := DisplayLayout.viewport_size(self)
 	# In the part of the screen its player is seen in, over the bottom of it; clear of the player cards, hint bars,
 	# compasses, the minimap and any little pause or inventory menu open there: as near there as it fits, a little
 	# smaller if it must be. Worked out again only when one of those moves.
-	var area := view_rect(_card_slot) if _card_slot >= 0 and _card_fade_t <= 0.0 else Rect2(Vector2.ZERO, view)
+	var area := view_rect(_card_slot) if _card_slot >= 0 else Rect2(Vector2.ZERO, view)
 	var extra := _card_compass_rects()
 	extra.append_array(_card_menus())
 	var rects := UiDodge.solids(_card, extra)
@@ -4356,7 +4349,7 @@ func _place_card(dt := 0.0) -> void:
 	_card.position = Vector2(x, y)
 	var want := "Buy" if _menu is MapMenus.Shop and _card_base_action != "" else _card_base_action
 	if want != _card_shows_action:
-		_show_card_text(_card_label.text, _card_medals[0].visible if not _card_medals.is_empty() else false, _card_base_action, -1.0)
+		_show_card_text(_card_label.text, _card_medals[0].visible if not _card_medals.is_empty() else false, _card_base_action, false)
 
 
 ## What MiniPause asks of its host.

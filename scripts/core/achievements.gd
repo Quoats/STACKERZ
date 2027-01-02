@@ -214,7 +214,7 @@ func touch() -> void:
 	_flush()
 
 
-## A card of its own, in the achievements' place and in turn with them (a challenge done, a team goal, a thank-you).
+## A card like an achievement's, in turn with them (a challenge done, a team goal, a thank-you).
 func announce(head: String, name_: String, sub: String, icon: String) -> void:
 	_queue.append([head, name_, sub, icon])
 
@@ -373,22 +373,31 @@ func _process(delta: float) -> void:
 		var slide := 1.0 - (1.0 - minf(k / 0.3, 1.0)) ** 3
 		var out := clampf((k - (POPUP_TIME - 0.35)) / 0.35, 0.0, 1.0)
 		var view := DisplayLayout.viewport_size(self)
-		# its resting place: the bottom-right corner, moved clear of the HUD (hint bars, player cards)
-		var want := Vector2(view.x - _card.size.x - 24, view.y - _card.size.y - 24)
-		if UiDodge.calm != Vector2.INF:  # (splitscreen: on the line between the windows, over nobody)
-			want = UiDodge.calm - Vector2(_card.size.x + 24, _card.size.y * 0.5)
-		var rest := UiDodge.place(_card, want, _card.size)
-		_card.position = Vector2(rest.x, lerpf(view.y, rest.y, slide * (1.0 - out)))
+		_card.position = Vector2((view.x - _card.size.x) * 0.5, lerpf(-_card.size.y, 0.0, slide * (1.0 - out)))  # (down from the top edge)
 		if k > POPUP_TIME:
 			_card.queue_free()
 			_card = null
+	elif _wait > 0.0:
+		_wait -= delta
 	elif not _queue.is_empty():
 		_show(_queue.pop_front())
 
 
+var _wait := 0.0  # (one's up among the HUD's notices: the next after it)
+
+
+## At the top: in with the HUD's notices where there is a HUD, else (the lobby, a menu) a card of its own there.
 func _show(what: Variant) -> void:
 	var a: Array = entry(what) if what is String else []
 	if a.is_empty() and what is String:
+		return
+	var says: Array = ["ACHIEVEMENT UNLOCKED", a[1], "New %s: %s" % [reward(a)[0], reward_name(a)]] if what is String else what
+	var hud := Hud.current
+	if is_instance_valid(hud) and hud.is_inside_tree() and hud.visible and not hud.is_queued_for_deletion():
+		hud.award([[says[0], Color(1.0, 0.82, 0.25)], [says[1], Color.WHITE], [says[2], Color(0.75, 0.85, 1.0)]],
+			badge(a, 56, true) if what is String else medallion({texture = Art.icon(str(what[3]))}, 56, true), POPUP_TIME)
+		_wait = POPUP_TIME + 0.4
+		Sfx.play(&"secret")
 		return
 	var panel := PanelContainer.new()
 	var st := StyleBoxFlat.new()
@@ -396,7 +405,9 @@ func _show(what: Variant) -> void:
 	st.border_color = Color(1.0, 0.82, 0.25)
 	st.set_border_width_all(2)
 	st.border_width_left = 8
-	st.set_corner_radius_all(12)
+	st.corner_radius_bottom_left = 12
+	st.corner_radius_bottom_right = 12
+	st.border_width_top = 0
 	st.set_content_margin_all(14)
 	panel.add_theme_stylebox_override("panel", st)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -407,7 +418,6 @@ func _show(what: Variant) -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 2)
 	row.add_child(col)
-	var says: Array = ["ACHIEVEMENT UNLOCKED", a[1], "New %s: %s" % [reward(a)[0], reward_name(a)]] if what is String else what
 	for line in [[says[0], 24, Color(1.0, 0.82, 0.25)], [says[1], 36 if str(says[1]).length() < 26 else 26, Color.WHITE],
 			[says[2], 24, Color(0.75, 0.85, 1.0)]]:
 		var l := Hud.pixel_label(line[1], line[2])
@@ -416,7 +426,7 @@ func _show(what: Variant) -> void:
 	_layer.add_child(panel)
 	panel.size = panel.get_combined_minimum_size()
 	var view := DisplayLayout.viewport_size(self)
-	panel.position = Vector2(view.x - panel.size.x - 24, view.y)
+	panel.position = Vector2((view.x - panel.size.x) * 0.5, -panel.size.y)
 	_card = panel
 	_card_t = 0.0
 	Sfx.play(&"secret")
