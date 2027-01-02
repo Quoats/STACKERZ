@@ -828,7 +828,7 @@ static func _think(p: Player, w: World) -> Vector3:
 		if p.bot_traits & RIVAL != 0 and Pvp.on(w) and not Pvp.allies(p, p.carrier) and not p.carrier.input.is_held(InputFrame.GRAB) and w.tick_count % 8 == 0:
 			return Vector3(0.0, 0.0, InputFrame.JUMP)  # (a rival doesn't ride you: off, and back down on your head)
 		if StackSync.person(p, w._devices) == null and p.bot_order == "" and not p.input.is_held(InputFrame.JUMP) \
-				and _catcher(p.carrier, w) == null:
+				and _catcher(p.carrier, w) == null and not BotRun.wading(Stacking.bottom_of(p)):
 			return BotRun.off_head(p, w, _leader(w, p))  # (landed on another bot: hop off, or they'd both wait forever)
 		var fun_over := p.bot_plan == "perch" and p.bot_order == "" and absf(Stacking.bottom_of(p).velocity.x) > 120.0
 		if (fun_over or p.bot_plan == "hop_off") and w.tick_count % 8 == 0:
@@ -837,6 +837,8 @@ static func _think(p: Player, w: World) -> Vector3:
 		return StackSync.bot_ride(p)  # (in step with the bottom)
 	if p.bot_mind != null:
 		(p.bot_mind as BotMind).up_at = -1
+		if p.carried == null:
+			(p.bot_mind as BotMind).bank = 0
 	if p.thrown:
 		return Vector3.ZERO  # in flight: hands off, or it would steer out of a catch
 	if w._warp_from != null and is_instance_valid(w._warp_from):
@@ -890,8 +892,10 @@ static func _think(p: Player, w: World) -> Vector3:
 			var dir := signf(catcher.position.x - p.position.x)
 			var turned := int(p.facing) == int(dir) and p.grab_cd <= 0.0 and not p.input.is_held(InputFrame.GRAB)
 			return Vector3(dir, 0.0, InputFrame.GRAB if turned else 0)
-	if p.carried != null and p.bot_plan != "lift" and not p.grounded and p._in_water():
-		return BotRun.ashore(p, w)
+	if p.carried != null and p.bot_plan != "lift":
+		var bank: Variant = BotRun.ashore(p, w, StackSync.person(p, w._devices), lead)
+		if bank is Vector3:  # (in the water with someone on its head: out of it first)
+			return bank
 	if p.carried != null and p.bot_plan != "lift" and not aloft:
 		var up_there = StackSync.person(p, w._devices)
 		if up_there != null:

@@ -28,6 +28,7 @@ func _ready() -> void:
 	await _learns()
 	await _in_step()
 	await _carries_you()
+	await _out_of_the_water()
 	await _picked_up_busy()
 	await _side_room()
 	await _list_2d()
@@ -294,6 +295,61 @@ func _carries_you() -> void:
 		cur[0] = Vector3(1.0, 0.0, InputFrame.RUN)
 		await ticks(1)
 	check(me.carrier == under and under.position.x > from + 250.0, "stood on a bot, you steer: it goes where you point (%d px)" % int(under.position.x - from))
+
+
+## A stack of bots in the water (the pool in World 1-1): out onto a bank, all still on, whoever's up there or not.
+func _out_of_the_water() -> void:
+	for one: Array in [["idle", 8, 164.6, 16.8], ["right", 8, 164.6, 16.8], ["left", 4, 161.5, 15.0], ["jump", 4, 158.4, 16.8], ["up", 2, 161.5, 15.0],
+			["bots", 2, 161.5, 16.8], ["bots", 8, 164.6, 13.6]]:
+		var what: String = one[0]
+		var n: int = one[1]
+		var ps := await _wet_stack(what != "bots", n, Vector2(float(one[2]), float(one[3])) * 64.0)
+		var out := -1
+		for t in 300:
+			match what:
+				"right": cur[0] = Vector3(1, 0, 0)
+				"left": cur[0] = Vector3(-1, 0, 0)
+				"jump": cur[0] = Vector3(1, 0, InputFrame.JUMP if t % 40 < 12 else 0)
+				"up": cur[0] = Vector3(0, -1, 0)
+			await ticks(1)
+			if ps[0].grounded and not ps[0].in_water:
+				out = t
+				break
+		var x := ps[0].position.x / 64.0
+		check(out >= 0 and Stacking.top_of(ps[0]) == ps[n - 1] and StackSync.riders(ps[0]) == n - 1,
+			"%d of them in the water (%s): out on the bank, all still on (%d ticks, %d on)" % [n, what, out, StackSync.riders(ps[0])])
+		if what in ["left", "right"]:
+			check((x < 158.0) if what == "left" else (x > 165.0), "...on the side you point to (%s)" % what)
+	var ps := await _wet_stack(true, 4, Vector2(161.5, 13.5) * 64.0)
+	for t in 50:
+		cur[0] = Vector3(0, 1, InputFrame.DOWN)
+		await ticks(1)
+	check(ps[0].position.y > 15.5 * 64.0 and ps[0].carried == ps[1], "held down, you take them under (%.1f)" % (ps[0].position.y / 64.0))
+
+
+## `n` of them in a stack at `at`, in World 1-1, a person sixth up (or on top of a smaller one; or stood on the far side of it).
+func _wet_stack(rides: bool, n: int, at: Vector2) -> Array[Player]:
+	var who: Array = [person(0)]
+	for i in range(1, n if rides else n + 1):
+		who.append(bot(i, 6))
+	await boot(who, "res://levels/w1_1.json")
+	for e in world.entities:
+		if e is Enemy:
+			e.alive = false  # (nobody to knock them off)
+			e.position.y = -9000.0
+	var ps: Array[Player] = []
+	for q: Player in world.players:
+		if q.slot != 0:
+			ps.append(q)
+	if rides:
+		ps.insert(mini(5, n - 1), world.players[0])
+	else:
+		world.players[0].place(Vector2(168.5 * 64.0, 500.0), false)
+	for i in n:
+		ps[i].place(at, false)
+		if i > 0:
+			Stacking.attach(ps[i], ps[i - 1], 0.0)
+	return ps
 
 
 ## You (slot 0) and a bot by you, and a walker at column `col` the bot's after if `col` isn't 0; then you pick the bot up.

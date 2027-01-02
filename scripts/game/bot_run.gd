@@ -746,14 +746,90 @@ static func off_head(p: Player, w: World, to: Player) -> Vector3:
 	return Vector3(dir, 0.0, InputFrame.JUMP)
 
 
-## In the water with someone on its head: to the nearest bank, and up out of it.
-static func ashore(p: Player, w: World) -> Vector3:
-	var c := Level.cell_of(p.position)
-	for k in range(1, 30):
-		for dir: int in ([1, -1] if p.velocity.x >= 0.0 else [-1, 1]):
-			if Nav._solid(w.level, c.x + dir * k, c.y + 1) or Nav._solid(w.level, c.x + dir * k, c.y):
-				return Vector3(dir, 0.0, InputFrame.RUN | (InputFrame.JUMP if k <= 1 and w.tick_count % 24 < 14 else 0))
-	return Vector3.ZERO
+const BANK_REACH := 34.0   # its middle this close to the bank: up and out from here
+const BANK_IDLE := 40      # whoever it carries let go of the stick: this many ticks for them to go on, then it sees to it itself
+
+## In the water with someone on its head: up to the top, over to a bank, and a leap out onto it, all the way till it's stood
+## there (null: it isn't in the water, or getting out). `r`, the person up there (if any), points which way; they swim it
+## about as they like till they come up against a bank. Nobody steering: the nearest bank (bots: rather the one `to` is by).
+static func ashore(p: Player, w: World, r: Player, to: Player) -> Variant:
+	var m := mind(p)
+	var wet := p._in_water()
+	if not wet and (p.grounded or m.bank == 0):
+		m.bank = 0
+		return null
+	m.plan = {}
+	m.board = null
+	p.bot_hop = {}
+	var stick := Vector2.ZERO
+	if r != null:
+		stick = Vector2(r.sync_dir().x, signf(r.input.move_y) if absf(r.input.move_y) > 0.5 else 0.0)
+		if stick != Vector2.ZERO or r.input.is_held(InputFrame.JUMP):
+			m.bank_led = w.tick_count
+		if r.holding_down():
+			stick.y = 1.0
+		if stick.x != 0.0:
+			m.bank = int(stick.x)
+	if m.bank == 0:
+		var side := 0.0
+		if r == null and to != null and to != p:
+			side = signf(to.position.x - p.position.x)
+		m.bank = _nearest_bank(p, w, side)
+	if wet:
+		m.bank_at = _bank(w.level, p.position, m.bank)
+	var dir := float(m.bank)
+	var gap := (m.bank_at.x - p.position.x) * dir  # (less than nothing: over the bank already)
+	var held := p.input.is_held(InputFrame.JUMP)
+	var shut := wet and (w.level.is_solid_cell(Level.cell_of(p.position + Vector2(dir * BANK_REACH, -Tuning.SWIM_PROBE))) \
+		or w.level.is_solid_cell(Level.cell_of(p.position + Vector2(dir * BANK_REACH, 0.0))))
+	if r != null and (stick.y > 0.0 or (gap > BANK_REACH and not shut and (stick.x != 0.0 or (stick.y == 0.0 and w.tick_count - m.bank_led < BANK_IDLE)))):
+		var out := StackSync.bot_carry(p, r)
+		out.y = stick.y
+		return out
+	if not wet:  # out of it: on over the edge, no higher than it takes (and once more in the air, if it's a high one)
+		var over := m.bank_at.y - p.position.y - Tuning.FEET_Y
+		var low := p.velocity.y > -40.0 and over < 0.0 and gap > -BANK_REACH
+		return Vector3(dir if gap > -BANK_REACH or stick.x != 0.0 else 0.0, 0.0, InputFrame.RUN | (InputFrame.JUMP if (p.velocity.y < 0.0 and over < 30.0) or (low and not held) else 0))
+	var depth := w.level.liquid_depth(p.position - Vector2(0, Tuning.SWIM_PROBE))
+	if depth >= Tuning.SWIM_SURFACE_BAND:
+		return Vector3(0.0 if shut else dir, -1.0, InputFrame.RUN)
+	var leap := gap <= BANK_REACH and (not held or p.velocity.y < -200.0)
+	return Vector3(dir, 0.0, InputFrame.RUN | (InputFrame.JUMP if leap else 0))
+
+
+## In the water, or on its way out of it, with someone on its head? (They stay on till it's out.)
+static func wading(b: Player) -> bool:
+	return b.is_a_bot() and (b._in_water() or mind(b).bank != 0)
+
+
+## The bank of the water at `at`, going `dir`: its edge and the top of it (px).
+static func _bank(lv: Level, at: Vector2, dir: int) -> Vector2:
+	var c := Level.cell_of(at - Vector2(0, Tuning.SWIM_PROBE))
+	while lv.in_water(Vector2((c.x + 0.5) * Level.TILE, (c.y - 0.5) * Level.TILE)):
+		c.y -= 1
+	for k in range(1, 40):
+		var x := c.x + dir * k
+		if Nav._solid(lv, x, c.y):
+			var y := c.y
+			while y > 0 and Nav._solid(lv, x, y - 1):
+				y -= 1
+			return Vector2((x if dir > 0 else x + 1) * Level.TILE, y * Level.TILE)
+	return Vector2(at.x + dir * 40.0 * Level.TILE, c.y * Level.TILE)
+
+
+## Which way is out soonest: the nearer bank, unless it's a high one or something's prowling over it; rather on `side`, when that's not much further.
+static func _nearest_bank(p: Player, w: World, side: float) -> int:
+	var best := 1
+	var least := INF
+	for dir: int in ([1, -1] if p.velocity.x >= 0.0 else [-1, 1]):
+		var b := _bank(w.level, p.position, dir)
+		var cost := absf(b.x - p.position.x) + maxf(p.position.y - b.y - 130.0, 0.0) * 3.0 - (200.0 if side == dir else 0.0)
+		if BotBrain._enemy_near(b - Vector2(0, 120.0), w, 420.0) != null:
+			cost += 500.0
+		if cost < least:
+			least = cost
+			best = dir
+	return best
 
 
 ## Out of a roll with a jump off it, far and fast, if there's one that comes down well on its way (or it'd stop dead as the
