@@ -718,6 +718,11 @@ func _bots_pages(lb: Node) -> void:
 	await press("ok")
 	await ticks(3)
 	check(page.page != -1, "Edit opens that bot's page")
+	var at := Session.seats_of(Net.lobby).find(true)  # (at level 10 there's the most on it: a lock on each trait)
+	var ten := BotLearn.at_level(BotBrain.DEFAULT_TRAITS, "", BotLearn.LEVEL)
+	Net.set_bot(at, 0, 9, ten.traits, BotBrain.WARP_DEFAULT, BotLearn.locked(ten.traits, ten.learn, BotBrain.CLOWN, true).learn)
+	page.rebuild()
+	await ticks(2)
 	for t in BotsPanel.TABS.size():
 		if page.tab != t and ctl.has("next"):
 			await press("next")

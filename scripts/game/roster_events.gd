@@ -62,7 +62,9 @@ static func apply(on: Node, ev: Dictionary) -> void:
 			var s := slot_of(1, int(ev.get("device", -1)))
 			if s >= 0:
 				BotsPage.set_fields(on, s, int(ev.get("owners", 0)), int(ev.get("skill", 5)), int(ev.get("traits", 0)),
-					int(ev.get("warp", BotBrain.WARP_DEFAULT)))
+					int(ev.get("warp", BotBrain.WARP_DEFAULT)), ev.get("learn"))
+		"bot_learn":  # (a level 10 bot changes a trait of its own)
+			BotLearn.apply(on, ev)
 		"bot_preset":
 			var s := slot_of(1, int(ev.get("device", -1)))
 			if s >= 0:

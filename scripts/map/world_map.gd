@@ -710,6 +710,7 @@ func _spawn_players() -> void:
 		p.bot_skill = int(entry.get("bot_skill", 5))
 		p.bot_traits = int(entry.get("bot_traits", BotBrain.DEFAULT_TRAITS))
 		p.bot_warp = int(entry.get("bot_warp", BotBrain.WARP_DEFAULT))
+		p.bot_learn = str(entry.get("bot_learn", ""))
 		_hub.prime(entry.device)
 		if not _pop_pending.is_empty():  # (still inside the stump till they're shot out: not drawn by it meanwhile, nor their pets)
 			p.pop_land = p.global_position

@@ -1234,8 +1234,8 @@ func bot_me() -> int:
 	return Net.slot_of(Net.my_peer(), bot_device())
 
 
-func bot_set(slot: int, bot_owners: int, skill: int, traits: int, warp: int) -> void:
-	Net.set_bot(slot, bot_owners, skill, traits, warp)
+func bot_set(slot: int, bot_owners: int, skill: int, traits: int, warp: int, learn: Variant = null) -> void:
+	Net.set_bot(slot, bot_owners, skill, traits, warp, learn)
 
 
 func bot_team(slot: int, team: int) -> void:
@@ -2249,6 +2249,8 @@ func _add_card() -> void:
 	badge.add_child(crown)
 	var bot_tag := Hud.bot_badge(26)  # (a bot: BOT, where the host's crown goes)
 	badge.add_child(bot_tag)
+	var brain := MenuGlyph.new("brain", BotLearn.PINK, 30.0)  # (level 10: self-improving)
+	badge.add_child(brain)
 	var plat := UiKit.text(20, UiKit.SUB_COLOR)
 	badge.add_child(plat)
 	badge.visible = false
@@ -2324,7 +2326,7 @@ func _add_card() -> void:
 	inv_slot.custom_minimum_size = inv.get_combined_minimum_size()
 	buttons.custom_minimum_size.y = look.get_combined_minimum_size().y
 	_cards.append({card = card, preview = preview, pets = pets, name_label = name_label, info = info, style = style, hat = hat,
-		look = look, rename = rename, team = team, badge = badge, crown = crown, plat = plat, bot_tag = bot_tag, inv = inv,
+		look = look, rename = rename, team = team, badge = badge, crown = crown, plat = plat, bot_tag = bot_tag, brain = brain, inv = inv,
 		figure = figure})
 
 
@@ -2372,6 +2374,7 @@ func _refresh() -> void:
 		ui.badge.visible = Net.is_online() or bot
 		ui.crown.visible = int(s.peer) == 1 and Net.is_online()
 		ui.bot_tag.visible = bot
+		ui.brain.visible = bot and BotLearn.is_on(str(s.get("bot_learn", "")))
 		if bot:
 			Hud.tint_bot_badge(ui.bot_tag, c)
 		ui.plat.visible = Net.is_online()
