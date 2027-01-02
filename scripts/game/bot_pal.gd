@@ -565,7 +565,7 @@ static func level(p: Player, w: World, lead: Player) -> Vector3:
 		"find":
 			return _level_find(p, w, lead, m, tick)
 		"perch":
-			if lead.carrier == null and lead.carried == null and lead.mount == "":
+			if lead.carrier == null and lead.mount == "":  # (on top of whoever's up there already)
 				p.bot_plan = "perch"
 			return _cannot(m, tick)
 		"sit":

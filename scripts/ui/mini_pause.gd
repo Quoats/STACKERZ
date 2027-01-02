@@ -90,7 +90,10 @@ func tick(dt: float) -> void:
 			continue
 		var had := menus.has(slot)
 		if had:
-			(menus[slot].menu as MiniMenu).nav(p.input, dt)
+			InputFrame.steps(p.input, func(f: InputFrame) -> bool:
+				if menus.has(slot):
+					(menus[slot].menu as MiniMenu).nav(f, dt)
+				return not menus.has(slot))
 		elif p.input.just(InputFrame.PAUSE) and host.mini_can_open(p, "pause"):
 			open(slot, "pause")
 		elif p.input.just(InputFrame.STORAGE) and host.mini_can_open(p, "inv"):

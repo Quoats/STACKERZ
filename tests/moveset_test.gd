@@ -1516,6 +1516,87 @@ func _bot_team() -> void:
 	await ticks(60)
 
 
+## Two bots and you: the signal adds one at a time; a bot at the bottom goes where you point, the bot between you and it too;
+## what it touches is yours.
+func _tall_stack() -> void:
+	const STK := InputFrame.SIG_STACK
+	await boot(3)
+	world._devices[1] = BotBrain.DEVICE
+	world._devices[2] = BotBrain.DEVICE + 1
+	await put(0, 30)
+	await put(1, 27)
+	await put(2, 25)
+	await ticks(10)
+	for n in 2:
+		press(0, STK); await ticks(2); press(0, 0)
+		await until(func() -> bool: return Stacking.tower_above(p(0)).size() == n + 1, 300)
+		check(Stacking.tower_above(p(0)).size() == n + 1, "the Stack signal, %d: another bot climbs on" % (n + 1))
+	press(0, RUN, 1.0); await ticks(60); press(0, 0)
+	check(Stacking.tower_above(p(0)).size() == 2 and p(1).stack_sync > 0 and p(2).stack_sync > 0, "...both in step as you run")
+	var card: Hud.Chip = world.hud._chips_by_slot[0]
+	var coins := 0
+	for q in world.players:
+		coins += Session.coins_of(q.slot)
+	check(card._mates.size() == 2 and card._coins.text == str(coins) and card._more_names.text == "+2" and card._colours().size() == 3,
+		"...and one card for all three: their coins together (%s), +2, three colours" % card._coins.text)
+	press(0, STK); await ticks(2); press(0, 0)
+	await until(func() -> bool: return Stacking.tower_above(p(0)).is_empty(), 90)
+	check(Stacking.tower_above(p(0)).is_empty(), "...and with both up, once more takes them off")
+	await ticks(2)
+	check(card._mates.is_empty() and card._coins.text == str(Session.coins_of(0)) and not card._more_names.visible, "...your card is only yours again")
+	await boot(2)
+	Stacking.attach(p(1), p(0), 0.0)
+	await ticks(3)
+	check(world.hud._chips_by_slot[0].visible and not world.hud._chips_by_slot[1].visible and world.hud.mini_anchor(1).size.x > 60.0, "two people here stacked share one card")
+	Stacking.detach(p(1), Vector2(200, -300))
+	await ticks(3)
+	check(world.hud._chips_by_slot[1].visible, "...and each their own once apart")
+	await boot(3)
+	world._devices[1] = BotBrain.DEVICE
+	world._devices[2] = BotBrain.DEVICE + 1
+	await put(1, 30)
+	await put(2, 27)
+	await put(0, 33)
+	Stacking.attach(p(2), p(1), 0.0)
+	Stacking.attach(p(0), p(2), 0.0)
+	await ticks(3)
+	var x0 := p(1).position.x
+	world.spawn("powerup", p(1).position + Vector2(260.0, 0.0), {"kind": "speed"})
+	p(0).powers.clear()
+	press(0, 0, 1.0); await ticks(70); press(0, 0)
+	check(p(1).position.x > x0 + 200.0 and p(2).carrier == p(1) and p(0).carrier == p(2), "on two bots: the bottom one goes where you point, all still on (%.0f px)" % (p(1).position.x - x0))
+	check(p(0).powers.has("speed") and not p(1).powers.has("speed"), "...and the power-up it runs into is yours")
+	# every move is the stack's: a jump stood still, a pound out of it, a spin; nobody comes off
+	await ticks(30)
+	press(0, J)
+	await until(func() -> bool: return not p(1).grounded, 20)
+	check(not p(1).grounded and p(0).carrier == p(2), "driving it: a jump standing still is the stack's")
+	await ticks(8); press(0, 0); await ticks(2)
+	press(0, InputFrame.POUND)
+	await until(func() -> bool: return p(1).pound != Player.Pound.NONE, 20)
+	check(p(1).pound != Player.Pound.NONE and p(0).carrier == p(2), "...a ground pound too")
+	press(0, 0)
+	await until(func() -> bool: return p(1).grounded, 90)
+	await ticks(30)
+	press(0, InputFrame.SPIN)
+	await until(func() -> bool: return p(1).spin_t > 0.0, 20)
+	check(p(1).spin_t > 0.0 and p(0).carrier == p(2), "...and a spin")
+	press(0, 0); await ticks(60)
+	check(p(0).carrier == p(2) and p(2).carrier == p(1), "...all still on")
+	press(0, InputFrame.GRAB); await ticks(StackSync.HOLD / 2)
+	check(p(0).carrier == p(2) and StackSync.hold_k(p(0)) > 0.1 and world.hud.stack_hints._plates.has(0), "Grab held: the ring fills (%.2f)" % StackSync.hold_k(p(0)))
+	press(0, 0); await ticks(3)
+	check(p(0).carrier == p(2), "...let go before it's full, nothing happens")
+	press(0, InputFrame.GRAB); await ticks(StackSync.HOLD + 2); press(0, 0)
+	check(p(0).carrier == null and p(2).carrier == null and p(1).carried == null, "...held till it's full, the whole stack comes apart")
+	await ticks(90)
+	Stacking.attach(p(0), p(1), 0.0)
+	await ticks(3)
+	press(0, InputFrame.GRAB); await ticks(4); press(0, 0); await ticks(2)
+	check(p(0).carrier == null and p(0).thrown and absf(p(0).velocity.x) > 200.0, "a tap throws you off the bot's head (%.0f)" % p(0).velocity.x)
+	await ticks(60)
+
+
 ## Signalling bots: attack, stack, throw; owners; skill.
 func _bot_signals() -> void:
 	print("== bot signals")
@@ -1544,6 +1625,9 @@ func _bot_signals() -> void:
 	press(0, STK); await ticks(2); press(0, 0)
 	await until(func() -> bool: return p(1).carrier == null, 60)
 	check(p(1).carrier == null, "...until you signal again")
+	await _tall_stack()
+	await boot(2)
+	world._devices[1] = BotBrain.DEVICE
 	await ticks(60)
 	await put(0, 30)
 	await put(1, 27)
@@ -1748,14 +1832,18 @@ func _bot_page_tests(lobby: Node, page: BotsPanel, bot: int, me: int) -> void:
 		lobby._close_lobby_inventory()
 	await ticks(2)
 	check(page.visible and page.page == device, "...closed, its page is back")
-	# Remove asks first
-	(page.find_child("remove%d" % bot, true, false) as Button).pressed.emit()
-	await ticks(1)
-	check(Net.lobby.size() > bot and (page.find_child("remove%d" % bot, true, false) as Button).text == "Sure?", "Remove asks first")
 	lobby._nav.step(InputFrame.make(0, 0, 0, InputFrame.BACK), 0.016)
 	lobby._nav.step(InputFrame.make(0, 0, 0, 0), 0.016)
 	check(page.page == -1 and lobby.get_node_or_null("BotsPanel") == page and str(lobby._nav.selected().name) == "edit%d" % bot, "Back from a bot's page is the list, the cursor on that bot")
 	Net.lobby[bot].bot_traits = BotBrain.DEFAULT_TRAITS
+	page.rebuild()
+	# Remove, on its page: gone at one press, and back at the list
+	var there := Net.lobby.size()
+	page.show_bot(bot)
+	(page.find_child("remove%d" % bot, true, false) as Button).pressed.emit()
+	await ticks(1)
+	check(Net.lobby.size() == there - 1 and page.page == -1, "Remove takes it away at one press")
+	Net.add_bot()
 	page.rebuild()
 
 
@@ -1825,8 +1913,16 @@ func _bots_in_a_level() -> void:
 	page.bot_close()
 	press(0, 0)
 	await ticks(3)
-	check(world._bots_page == null and world.state == World.State.PAUSED and world.hud._panel.visible,
-		"...closing it goes back to the pause menu")
+	check(world._bots_page == null and world.state == World.State.PLAYING and not world.hud._panel.visible,
+		"...Close is out of every menu, back to the game")
+	world._pause(0)
+	world._pause_run("Bots")
+	await ticks(2)
+	press(0, InputFrame.PAUSE)
+	await ticks(3)
+	press(0, 0)
+	await ticks(2)
+	check(world._bots_page == null and world.state == World.State.PAUSED and world.hud._panel.visible, "...Esc is one back: the pause menu")
 	world._resume()
 	await ticks(2)
 

@@ -8,7 +8,7 @@ class_name PadNav extends RefCounted
 ##   Jump ............. press it (a toggle flips, a list steps, a text box asks for
 ##                      text: on_text)
 ##   LB / RB .......... a page with tabs: the next one (root.nav_tab)
-##   Back ............. close (step() returns true), or a page back if it has one (root.nav_back)
+##   Back, Esc ........ close (step() returns true), or a page back if it has one (root.nav_back)
 ## The picked control is tinted and outlined (a tint alone vanished on a button already that colour). The list of controls is read afresh every step,
 ## so ones that appear, hide or get disabled just work.
 
@@ -39,7 +39,7 @@ var _hold := 0.0
 func items() -> Array[Control]:
 	var out: Array[Control] = []
 	if root != null and is_instance_valid(root):
-		_collect(root, out)
+		_collect(root.call(&"nav_within") if root.has_method(&"nav_within") else root, out)  # (a question over the page: just that)
 	return out
 
 
@@ -97,7 +97,11 @@ func step(f: InputFrame, delta: float) -> bool:
 			_move(list, Vector2(0, d.y))
 		elif not _change(d.x):
 			_move(list, Vector2(d.x, 0))
-	if f.just(InputFrame.BACK):
+	var paged := root.has_method(&"nav_back")  # (Esc / Start goes back a page too; Enter, the same button in play, presses)
+	if paged and f.just(InputFrame.PAUSE) and not f.just(InputFrame.BACK) and (Input.is_key_pressed(KEY_ENTER) or Input.is_key_pressed(KEY_KP_ENTER)):
+		_press()
+		return false
+	if f.just(InputFrame.BACK) or paged and f.just(InputFrame.PAUSE):
 		return not (root.has_method(&"nav_back") and root.call(&"nav_back"))
 	if f.just(InputFrame.JUMP):
 		_press()

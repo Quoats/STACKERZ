@@ -428,6 +428,16 @@ static func leaves_power(p: Player, w: World) -> bool:
 	return false
 
 
+## Who gets what `p` has just touched (`left`: it's something bots leave for the people): `p`, or - a bot with a person
+## on its stack - them: they ride too high to touch it. Null: it stays where it is. In levels and on islands alike.
+static func finder(p, on: Node, left: bool):
+	if is_bot(int(on._devices.get(p.slot, 0))) and (p.carrier != null or p.carried != null) and on.get("game" if p is MapPlayer else "minigame") == null:
+		var r = StackSync.person(p, on._devices)
+		if r != null:
+			return r.twin_of if r.twin_of != null else r
+	return null if left else p
+
+
 ## The same on an island, and in the 3D parts of levels.
 static func leaves_on(p: MapPlayer, map: Node) -> bool:
 	return not p.thrown and map.get("game") == null and leaves_goal(p, map)
@@ -469,16 +479,19 @@ static func signals(w: World, dt: float) -> void:
 				_order(b, p, "attack", ORDER_TIME)
 		if p.input.just(InputFrame.SIG_STACK):
 			_signal(p, "stack")
-			var climbers := _bots_of(p, w).filter(func(b: Player) -> bool: return b.bot_order == "stack")
-			if not climbers.is_empty():  # again: everyone hops off
+			var climbers := _bots_of(p, w).filter(func(b: Player) -> bool: return b.bot_order == "stack" or b.carrier != null and Stacking.same_stack(b, p))
+			var next := _nearest_free(p, w)
+			if next != null:  # one more each time it's pressed (the ones up already stay)...
+				_order(next, p, "stack", ORDER_TIME * 2.0)
+				next.bot_plan = "perch"
+				for b: Player in climbers:
+					b.bot_order = "stack"
+					b.bot_order_t = maxf(b.bot_order_t, ORDER_TIME * 2.0)
+					b.bot_from = p.slot
+			else:  # ...and once they're all on, everyone hops off
 				for b: Player in climbers:
 					b.bot_order = ""
 					b.bot_plan = "hop_off" if b.carrier != null else ""
-			else:
-				var b := _nearest_free(p, w)
-				if b != null:
-					_order(b, p, "stack", ORDER_TIME * 2.0)
-					b.bot_plan = "perch"
 		if p.input.just(InputFrame.SIG_THROW):
 			_signal(p, "throw")
 			var b := _nearest_free(p, w)
@@ -525,7 +538,7 @@ static func _bots_of(p: Player, w: World) -> Array:
 static func _nearest_free(p: Player, w: World) -> Player:
 	var best: Player = null
 	for b: Player in _bots_of(p, w):
-		if b.carrier == null and b.carried == null \
+		if b.carrier == null and b.carried == null and b.bot_order != "stack" \
 				and (best == null or b.position.distance_to(p.position) < best.position.distance_to(p.position)):
 			best = b
 	return best
@@ -645,11 +658,11 @@ static func _think(p: Player, w: World) -> Vector3:
 			mind.up_at = w.tick_count
 			mind.lifted = p.head_grace <= 0.0 or p.bot_order != ""  # (picked up, or climbed up: it didn't just land there)
 		if not mind.lifted and p.bot_plan != "perch" and w.tick_count - mind.up_at > 12 + p.slot * 5 and not p.input.is_held(InputFrame.JUMP) \
-				and not is_bot(int(w._devices.get(Stacking.bottom_of(p).slot, 0))):
+				and StackSync.person(p, w._devices) != null:
 			return BotRun.off_head(p, w, _leader(w, p))  # (just came down on their head: off again)
 		if p.bot_traits & RIVAL != 0 and not p.carrier.input.is_held(InputFrame.GRAB) and w.tick_count % 8 == 0:
 			return Vector3(0.0, 0.0, InputFrame.JUMP)  # (a rival doesn't ride you: off, and back down on your head)
-		if is_bot(int(w._devices.get(Stacking.bottom_of(p).slot, 0))) and p.bot_order == "" and not p.input.is_held(InputFrame.JUMP) \
+		if StackSync.person(p, w._devices) == null and p.bot_order == "" and not p.input.is_held(InputFrame.JUMP) \
 				and _catcher(p.carrier, w) == null:
 			return BotRun.off_head(p, w, _leader(w, p))  # (landed on another bot: hop off, or they'd both wait forever)
 		var fun_over := p.bot_plan == "perch" and p.bot_order == "" and absf(Stacking.bottom_of(p).velocity.x) > 120.0
@@ -706,8 +719,13 @@ static func _think(p: Player, w: World) -> Vector3:
 			return Vector3(dir, 0.0, InputFrame.GRAB if turned else 0)
 	if p.carried != null and p.bot_plan != "lift" and not p.grounded and p._in_water():
 		return BotRun.ashore(p, w)
-	if p.carried != null and p.bot_plan != "lift" and not is_bot(int(w._devices.get(p.carried.slot, 0))) and not aloft:
-		return StackSync.bot_carry(p)  # a friend on its head: where they point (a bot just gets off)
+	if p.carried != null and p.bot_plan != "lift" and not aloft:
+		var up_there = StackSync.person(p, w._devices)
+		if up_there != null:
+			if p.grounded and p.bot_mind != null:  # (whatever jump it was on is over: in the air it's theirs to steer)
+				(p.bot_mind as BotMind).plan = {}
+				(p.bot_mind as BotMind).board = null
+			return StackSync.bot_carry(p, up_there)  # a friend up on it: where they point (a bot just gets off)
 	if not fight:
 		_read_the_room(p, w, lead)
 	var buttons := 0
@@ -2367,15 +2385,18 @@ static func map_signals(map: Node, dt: float) -> void:
 				_map_order(b, p, "attack", ORDER_TIME)
 		if p.input.just(InputFrame.SIG_STACK):
 			_map_signal(p, "stack")
-			var up := _map_bots_of(p, map).filter(func(b: MapPlayer) -> bool: return b.bot_order == "stack")
-			if not up.is_empty():  # again: everyone hops off
+			var up := _map_bots_of(p, map).filter(func(b: MapPlayer) -> bool: return b.bot_order == "stack" or b.carrier != null and MapStacking.same_stack(b, p))
+			var next := _map_nearest_free(p, map)
+			if next != null:  # one more each time it's pressed (the ones up already stay)...
+				_map_order(next, p, "stack", ORDER_TIME * 2.0)
+				for b: MapPlayer in up:
+					b.bot_order = "stack"
+					b.bot_order_t = maxf(b.bot_order_t, ORDER_TIME * 2.0)
+					b.bot_from = p.slot
+			else:  # ...and once they're all on, everyone hops off
 				for b: MapPlayer in up:
 					b.bot_order = ""
 					b.bot_plan = "hop_off" if b.carrier != null else ""
-			else:
-				var b := _map_nearest_free(p, map)
-				if b != null:
-					_map_order(b, p, "stack", ORDER_TIME * 2.0)
 		if p.input.just(InputFrame.SIG_THROW):
 			_map_signal(p, "throw")
 			var b := _map_nearest_free(p, map)
@@ -2418,7 +2439,7 @@ static func _map_bots_of(p: MapPlayer, map: Node) -> Array:
 static func _map_nearest_free(p: MapPlayer, map: Node) -> MapPlayer:
 	var best: MapPlayer = null
 	for b: MapPlayer in _map_bots_of(p, map):
-		if b.carrier == null and b.carried == null and (best == null
+		if b.carrier == null and b.carried == null and b.bot_order != "stack" and (best == null
 				or b.global_position.distance_to(p.global_position) < best.global_position.distance_to(p.global_position)):
 			best = b
 	return best
@@ -2555,7 +2576,7 @@ static func _think_map(p: MapPlayer, map: Node) -> Vector3:
 		if p.bot_plan == "hop_off":
 			p.bot_plan = ""
 			return Vector3(0.0, 0.0, InputFrame.JUMP)
-		if is_bot(int(map._devices.get(MapStacking.bottom_of(p).slot, 0))) and p.bot_order == "" and not p.input.is_held(InputFrame.JUMP):
+		if StackSync.person(p, map._devices) == null and p.bot_order == "" and not p.input.is_held(InputFrame.JUMP):
 			return BotWalk.off_head(p, map)  # (landed on another bot: off again, or they'd both stand there for ever)
 		if p.landed_head >= 0 and p.bot_plan == "" and p.bot_order == "" and int(map.tick) - p.landed_head > 12 + p.slot * 3 \
 				and not p.input.is_held(InputFrame.JUMP):
@@ -2571,9 +2592,10 @@ static func _think_map(p: MapPlayer, map: Node) -> Vector3:
 				lead = q
 	if lead == null:
 		return Vector3.ZERO
-	if p.carried != null and (p.bot_plan == "lift" or p.bot_order != "" or not is_bot(int(map._devices.get(p.carried.slot, 0)))):
+	var up_there = StackSync.person(p, map._devices) if p.carried != null else null
+	if p.carried != null and (p.bot_plan == "lift" or p.bot_order != "" or up_there != null):
 		if p.bot_plan != "lift":
-			return Vector3.ZERO if is_bot(int(map._devices.get(p.carried.slot, 0))) else StackSync.bot_carry(p)
+			return Vector3.ZERO if up_there == null else StackSync.bot_carry(p, up_there)
 		if p.carried != lead:
 			return Vector3.ZERO
 		p.bot_wait += 1.0 / 60.0

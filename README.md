@@ -3111,6 +3111,33 @@ Mostly for phones, in the browser.
 - **Less work for a phone's graphics.** Water, lamps, portals, the touch buttons and the colour settings are all drawn in lighter ways, with nothing made blurrier. Phones that can't keep up run at a steady 30 frames a second instead of a jumpy rate.
 - **Less to get ready in any browser.** The game skips building hundreds of effects it never uses.
 
+## v152 notes
+
+**Stacking with bots**
+- **Stack as many as you like.** Each press of Stack brings one more bot up, and they all move in step. Press it again with everyone up and they hop off.
+- **Drive the whole stack.** Stood on top of bots, every move is theirs: jump, ground pound, spin and roll, standing still or running, and you stay on.
+- **Tap Grab to throw, hold it to unstack.** A ring fills over your card while you hold it.
+- **Power-ups and items work from up there.** Whatever the stack touches is yours, wings included.
+- **One card for the stack.** Your faces side by side, your lives, coins, pets and power-ups added together, and the card in everyone's colours. It grows with the stack and comes apart when you do.
+
+**The players list**
+- **The bots' list is now the Players list.** Online it has the other players in it too, so the big cards are only for who's playing on your screen.
+- **Tidier rows,** just as wide as the longest name, all the same size.
+
+**Menus**
+- **Click something and you're there.** The cursor no longer runs past everything in between.
+- **Esc goes back a page** on the Bots menus.
+- **Close on the Bots menu closes everything** and puts you back in the game.
+- **The bin on a bot removes it straight away.** There's a new **Delete all** button, and that one asks first.
+- **Each group of traits has its own symbol.**
+
+**On the islands**
+- **New level name cards,** with a boss symbol, colours and clearer spacing.
+
+How it's done: a click is one frame (`InputFrame.BURST`, packed by `packed()`, unpacked by `steps()` in each menu) with every press in it, so online
+it lands on one tick. Who drives a stack of bots: `StackSync.drive`; the bottom bot's presses: `bot_carry`; what it touches: `BotBrain.finder`. The
+shared card: `Hud.set_stacks` and `Chip.merge` (drawing only; nobody's coins move). Who's in the list: `Hud.listed`. The ring: `StackHints`.
+
 ## v151 notes
 
 The last of three bot updates: personality, teamwork, the bots' list, and everyone going in the door.

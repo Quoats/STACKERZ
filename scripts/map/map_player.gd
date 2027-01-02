@@ -111,6 +111,8 @@ var jump_chain := 0
 var chain_t := 0.0
 var carrier: MapPlayer = null
 var carried: MapPlayer = null
+var stack_drive := false     # up on a stack of bots, and it does as they do (StackSync.drive)
+var stack_hold := -1         # ...for how many ticks they've held Grab on it (-1: not)
 var stack_sync := 0          # on a stack: how in step with its bottom (StackSync; the bottom's: the stack's)
 var sync_press := PackedInt32Array([-1000, -1000, -1000, -1000])  # the tick each of StackSync.ACTIONS was last pressed
 var sync_hit := PackedInt32Array([-1000, -1000, -1000, -1000])    # the bottom's press each was last matched with
@@ -908,6 +910,8 @@ func step(dt: float, dir: Vector3, frozen := false) -> void:
 	throw_t = maxf(throw_t - dt, 0.0)
 	if carrier != null:
 		wish = dir if not frozen else Vector3.ZERO
+		if stack_drive:
+			return  # (the stack does it)
 		# (a jump or spin waits a moment: pressed with the bottom's, it's in sync and they stay on - StackSync)
 		var go_jump := StackSync.rider_goes(self, 0, not frozen and f.just(InputFrame.JUMP))
 		var go_spin := StackSync.rider_goes(self, 2, not frozen and f.just(InputFrame.SPIN))

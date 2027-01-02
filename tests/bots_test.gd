@@ -177,6 +177,12 @@ func _side_room() -> void:
 func _rows(hud: Hud, people: int, bots: int, what: String) -> void:
 	check(hud.bot_list.rows.get_child_count() == bots and hud._total == people, "%s: %d cards for people, %d rows for bots" % [what, people, bots])
 	check(hud.bot_list.panel.visible and hud.bot_list.tab.visible and hud.bot_list.panel.position.x < hud._root.size.x * 0.25, "...on the left")
+	var wide := {}
+	var need := 0.0
+	for c: Hud.Chip in hud.bot_list.rows.get_children():
+		wide[[c._name.size.x, roundi(c.size.x)]] = true
+		need = maxf(need, c.wants().x)
+	check(wide.size() == 1 and absf(float((wide.keys()[0] as Array)[0]) - need) < 2.0, "...every row the same, its name's space just the longest name's (%s, %.0f)" % [str(wide.keys()), need])
 	var bounds := Rect2(Vector2.ZERO, hud._root.size)
 	check(bounds.grow(1.0).encloses(Rect2(hud.bot_list.panel.position, hud.bot_list.panel.size * hud.bot_list.panel.scale)), "...all of it on the screen")
 
@@ -266,15 +272,32 @@ func _menu() -> void:
 	var n := Net.lobby.size()
 	(bins[0] as Button).pressed.emit()
 	await ticks(3)
-	check(Net.lobby.size() == n, "one press only asks")
-	(panel.find_children("bin*", "Button", true, false)[0] as Button).pressed.emit()
+	check(Net.lobby.size() == n - 1, "one press takes it away")
+	Net.add_bot()
+	Net.add_bot()
+	panel.rebuild()
+	(panel.find_child("deleteall", true, false) as Button).pressed.emit()
 	await ticks(3)
-	check(Net.lobby.size() == n - 1, "...another takes it away")
-	panel.show_bot(0)
+	var nav := PadNav.new()
+	nav.root = panel
+	check(Net.lobby.size() == n + 1 and nav.items().size() == 2, "Delete all asks first, and only the question can be pressed")
+	check(panel.nav_back() and nav.items().size() > 2, "...Back keeps them")
+	(panel.find_child("deleteall", true, false) as Button).pressed.emit()
+	(panel.find_child("yesall", true, false) as Button).pressed.emit()
+	await ticks(3)
+	check(Session.seats_of(Net.lobby).count(true) == 0, "...yes: every bot gone")
+	Net.add_bot()
+	panel = lb.get_node_or_null("BotsPanel") as BotsPanel
+	panel.rebuild()
+	await ticks(3)
+	panel.show_bot(Session.seats_of(Net.lobby).find(true))
 	panel._show_tab(BotsPanel.ALL)
 	panel.find_trait("sleep")
 	await ticks(3)
 	check(panel.find_children("trait0_*", "", true, false).size() + panel.find_children("all0_*", "", true, false).size() >= 1, "typing in the search finds traits")
+	for t in BotsPanel.TABS.size():
+		var tb := panel.find_child("tab%d" % t, true, false) as Button
+		check(tb.text == BotsPanel.TABS[t] and tb.get_node_or_null(^"Sign") != null, "%s: a sign of its own, no number" % BotsPanel.TABS[t])
 	lb.bot_name(0)
 	await ticks(5)
 	var keys: Control = lb.find_children("*", "NameEditor", true, false)[0] if not lb.find_children("*", "NameEditor", true, false).is_empty() else null

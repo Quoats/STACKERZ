@@ -130,6 +130,25 @@ static func sync(players: Array[Player]) -> void:
 # Actions
 # ============================================================================
 
+## Someone driving a stack of bots tapped Grab (1: a throw) or held it (2: all off): StackSync.drive.
+static func drive_grab(p: Player, what: int, players: Array[Player], devices: Dictionary) -> void:
+	if what == 1:
+		if p.carried != null:
+			throw(p, players)
+		elif p.carrier.grab_cd <= 0.0:
+			p.carrier.facing = p.facing
+			throw(p.carrier, players)
+		return
+	StackSync.stand_down(p, devices)
+	var base := bottom_of(p)
+	var k := 0
+	for r in tower_above(base):  # (hopping down to either side, in turn)
+		var side := float(p.facing) * (1.0 if r == p or k % 2 == 0 else -1.0)
+		detach(r, Vector2(base.velocity.x + side * (120.0 + 50.0 * k), Tuning.RIDE_JUMP * 0.6))
+		r.jumps_used = 1
+		k += 1
+	Sfx.play(&"dismount", p.position)
+
 ## Grab button: throw if holding someone, otherwise pick up the nearest player.
 static func on_grab(p: Player, players: Array[Player]) -> void:
 	if p.grab_cd > 0.0:

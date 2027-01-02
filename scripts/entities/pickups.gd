@@ -340,8 +340,11 @@ func _pet_pull(dt: float) -> void:
 
 
 func touch(p: Player) -> void:
-	if (type in THEIRS or kind == "1up") and BotBrain.leaves(p, world) or type == "powerup" and BotBrain.leaves_power(p, world):
-		return  # (a bot: that's for the people)
+	if type in THEIRS or type in ["coin", "red_coin", "powerup", "heart"]:
+		var gets = BotBrain.finder(p, world, (type in THEIRS or kind == "1up") and BotBrain.leaves(p, world) or type == "powerup" and BotBrain.leaves_power(p, world))
+		if gets == null:
+			return  # (a bot: that's for the people)
+		p = gets
 	match type:
 		"goal_interact":
 			if p.input.just(InputFrame.GRAB) and not p.finished and not p.dead and world.room.size.x == 0.0:

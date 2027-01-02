@@ -569,9 +569,11 @@ func _tick_thing(th: Dictionary, dt: float) -> void:
 			var spot: Vector3 = th.at
 			if not th.on and _hot.has(Vector2i(floori(spot.x / NEAR_CELL), floori(spot.z / NEAR_CELL))):
 				for p: MapPlayer in _near(spot, TOUCH):
-					if _at(p, th) and not BotBrain.leaves_on(p.who(), world):  # (a bot leaves it for the people)
-						_take(th, p.who())
-						break
+					if _at(p, th):
+						var gets = BotBrain.finder(p.who(), world, BotBrain.leaves_on(p.who(), world))  # (a bot leaves it for the people)
+						if gets != null:
+							_take(th, gets)
+							break
 		"item_box":
 			node.visible = th.cd <= 0.0
 			if world.get(&"game") == null:
@@ -579,8 +581,9 @@ func _tick_thing(th: Dictionary, dt: float) -> void:
 			node.position.y = (th.at as Vector3).y + 0.65 + DetMath.sin(float(th.t) * 3.0 + float(th.at.x)) * 0.07  # (a bob, for show)
 			if th.cd <= 0.0:
 				for p: MapPlayer in _near(th.at, TOUCH):
-					if _at(p, th) and not BotBrain.leaves_power_on(p.who(), world):
-						p = p.who()
+					var gets = BotBrain.finder(p.who(), world, BotBrain.leaves_power_on(p.who(), world)) if _at(p, th) else null
+					if gets != null:
+						p = gets
 						th.cd = ITEM_BACK
 						var kind := item_kind(th)  # (the one it shows: MapProps' model of it)
 						th.hold = float(th.hold) + 1.0  # (it comes back as the next one)

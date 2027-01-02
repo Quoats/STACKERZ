@@ -44,7 +44,7 @@ const LABELS := {"volume": "Volume (everything)", "music": "Music", "sfx": "Soun
 	"cam_zoom": "Camera zoom: closer on your own player, or below 0% further out (keys: - and +)",
 	"ui_size": "UI size: menus and HUD (Auto: bigger on phones)",
 	"render_scale": "3D resolution (Auto: lower when it's slow, in a browser)",
-	"shake": "Screen shake", "rumble": "Controller rumble", "chat_bubbles": "Chat bubbles over players when they chat", "bot_list": "The bots' list down the side of the screen", "lighting": "Lighting effects (next level)",
+	"shake": "Screen shake", "rumble": "Controller rumble", "chat_bubbles": "Chat bubbles over players when they chat", "bot_list": "The players list down the side of the screen", "lighting": "Lighting effects (next level)",
 	"lives": "Lives + bubbles (next level)", "pvp": "PvP: players can hurt each other",
 	"teams": "Teams: pick a side (teammates can't hurt each other)",
 	"idle_dances": "Idle dances: stand still a while and everyone dances",
@@ -77,7 +77,7 @@ const LABELS := {"volume": "Volume (everything)", "music": "Music", "sfx": "Soun
 	"performance": "Performance mode: far things lighter (3D close, ink further, pixel far out)",
 	"shadows": "Shadows in 3D (the islands and 3D levels; next island)"}
 ## The same, short enough for the little menus.
-const SHORT := {"volume": "Volume", "music": "Music", "sfx": "Sound", "ambience": "Ambience", "read_aloud": "Read aloud", "cam_zoom": "Zoom", "ui_size": "UI size", "render_scale": "3D res", "shake": "Shake", "chat_bubbles": "Chat bubbles", "bot_list": "Bots' list",
+const SHORT := {"volume": "Volume", "music": "Music", "sfx": "Sound", "ambience": "Ambience", "read_aloud": "Read aloud", "cam_zoom": "Zoom", "ui_size": "UI size", "render_scale": "3D res", "shake": "Shake", "chat_bubbles": "Chat bubbles", "bot_list": "Players list",
 	"rumble": "Rumble", "lighting": "Lighting", "models": "3D models", "hats_3d": "3D hats", "art_style": "Everything else",
 	"quality": "Quality", "players_style": "Players", "hats_style": "Hats", "pets_style": "Pets", "enemies_style": "Enemies", "items_style": "Items", "hud_style": "HUD",
 	"performance": "Performance", "shadows": "Shadows", "lives": "Lives", "pvp": "PvP", "teams": "Teams",

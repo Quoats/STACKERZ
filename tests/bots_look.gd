@@ -32,6 +32,8 @@ func _ready() -> void:
 		await _bot_list()
 	if all or q.contains("only=door"):
 		await _door()
+	if all or q.contains("only=card"):
+		await _place_cards()
 	if all or q.contains("only=awards"):
 		await _awards()
 	if all or q.contains("only=shops"):
@@ -179,6 +181,16 @@ func _bot_list() -> void:
 		_crew(crew[0], crew[1])
 		var m := await _isle()
 		await shot("isle_%d_%d" % crew, 60)
+		for n: int in ([1, 2, 5] if crew[1] == 8 else []):  # (and up on a stack of them)
+			for k in range(MapStacking.tower_above(m.players[1]).size(), n):
+				var top: MapPlayer = MapStacking.top_of(m.players[1])
+				if top == m.players[0]:
+					MapStacking.detach(top, Vector3.ZERO)
+					top = MapStacking.top_of(m.players[1])
+				MapStacking.attach(m.players[k + 1] if k > 0 else m.players[0], top, 0.0)
+			if m.players[0].carrier == null:
+				MapStacking.attach(m.players[0], MapStacking.top_of(m.players[1]), 0.0)
+			await shot("stack_%d" % n, 30)
 		m.queue_free()
 		await get_tree().process_frame
 	for crew: Array in [[1, 8], [4, 20]]:
@@ -244,6 +256,35 @@ func _shops() -> void:
 
 
 ## Everyone near hopping in the level's door behind the first, and down a stump.
+## The islands' card: a level, a boss, one not open yet, a house, a minigame.
+func _place_cards() -> void:
+	_crew(1, 1)
+	Session.map_path = "res://maps/world_1.json"
+	Session.seen_maps = {"opening": true}
+	for lv: String in ["res://levels/w1_1.json", "res://levels/w1_5.json"]:
+		Session.stats[lv] = {"medals": 2, "rescued": 3, "best": 31.5}
+	Session.map_unlock_all = true
+	var map: Node = load("res://scenes/map.tscn").instantiate()
+	get_tree().root.add_child(map)
+	for i in 60:
+		await get_tree().process_frame
+	var seen := {}
+	for n: Dictionary in map.map.nodes:
+		var kind := str(n.get("type", "")) + ("_boss" if bool(n.get("boss", false)) else "")
+		if seen.has(kind) or kind == "start":
+			continue
+		seen[kind] = true
+		if kind == "level_boss":
+			Session.stats[str(n.level)] = {"medals": 2, "rescued": 0, "best": 31.5}
+		map.players[0].global_position = map.map.cell_top(map.map.node_cell(n)) + Vector3(0, MapPlayer.FEET, 0)
+		map.players[0].velocity = Vector3.ZERO
+		await shot("card_" + kind, 50)
+	map.set_physics_process(false)
+	map._card_level.set_place("Blob King's Glade", {number = "1-5", boss = true, locked = true})
+	await shot("card_locked", 20)
+	map.queue_free()
+
+
 func _door() -> void:
 	for id: String in ["1-1", "back1", "warp1"]:
 		Session.roster.clear()

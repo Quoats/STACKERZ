@@ -15,6 +15,7 @@ var _things_view: Control
 var screen: Node
 var me: int           # the slot of whoever opened it
 var _closing := false
+var done := false      # Close was pressed: out of every menu, back to the game (Back only goes back one)
 
 
 func _init(p_screen: Node, p_me: int) -> void:
@@ -51,7 +52,7 @@ func _fit() -> void:
 ## A frame of the opener's input. True when the page closes.
 func step(f: InputFrame, dt: float) -> bool:
 	if things != null:
-		if things.step(f):
+		if InputFrame.steps(f, things.step):
 			_close_things()
 		else:
 			_things_view.call(&"refresh")
@@ -361,5 +362,25 @@ func bot_remove(s := -1) -> void:
 	panel.rebuild()
 
 
+func bot_remove_all(slots: Array[int]) -> void:
+	Sfx.play(&"ui_back")
+	if bot_locked():
+		return
+	slots.sort()
+	slots.reverse()  # (from the last: nobody yet to go moves up a slot meanwhile)
+	var opener = _player_of(me)
+	for s in slots:
+		if not BotBrain.is_bot(_device_of(s)):
+			continue
+		if _online():
+			Net.roster_event({op = "bot_remove", device = _device_of(s)})
+		else:
+			screen.drop_out(s)
+	if opener != null and not _online():
+		me = opener.slot
+	panel.rebuild()
+
+
 func bot_close() -> void:
+	done = true
 	_closing = true

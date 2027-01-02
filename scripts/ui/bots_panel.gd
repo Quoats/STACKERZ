@@ -16,7 +16,7 @@ class_name BotsPanel extends PanelContainer
 ##   bot_set(slot, owners, skill, traits, warp), bot_team(slot, team), bot_name(slot),
 ##   bot_look(slot), bot_things(slot)  its looks, and its inventory
 ##   bot_preset(slot, saved) ......... a saved bot joins (slot -1), or that bot becomes it
-##   bot_add(), bot_remove(slot), bot_duplicate(slot) (a copy of that bot), bot_close()
+##   bot_add(), bot_remove(slot), bot_remove_all(slots), bot_duplicate(slot) (a copy of that bot), bot_close()
 ##   bot_locked() -> bool ............ only if it has it: no adding or removing now
 
 ## How many are open: in a browser, the mouse lock lets go while one is (Session._web_lock_wanted),
@@ -24,6 +24,8 @@ class_name BotsPanel extends PanelContainer
 static var open_count := 0
 
 const TABS: Array[String] = ["Basics", "All traits", "Helping", "Fighting", "Fun", "Moods", "Moving"]
+const TAB_SIGNS := [["sliders", Color("#8ab8ff")], ["everything", Color("#ffe08a")], ["care", Color("#8fe08a")], ["glove", Color("#ff8a80")],
+	["party", Color("#ff9ac8")], ["masks", Color("#c9a6ff")], ["boot", Color("#6fd6d0")]]  # (each tab's own: MenuGlyph)
 const ALL := 1  # (the tab with every trait on it)
 const CARD_W := 420.0
 const LEFT_W := 392.0
@@ -42,7 +44,7 @@ var _box: VBoxContainer
 var _scroll: ScrollContainer   # the list's cards scroll, so any number of bots fit on the screen
 var _cards: GridContainer
 var _tab_page: VBoxContainer
-var _leaving := -1             # the bot asked to go: pressed again, it does
+var _popup: Control            # "Delete all 8 bots?", over the page
 var saved := false             # the saved bots are up (over the list, or over a bot's page: for that one)
 var _asking := -1              # a saved bot's bin pressed once; or -2: Save would go over another of that name
 var _kept := false             # just saved: the button says so
@@ -129,12 +131,16 @@ func _tell(bit: int) -> void:
 
 ## LB / RB (PadNav): the next tab of a bot's page.
 func nav_tab(dir: int) -> void:
-	if page >= 0 and not saved:
+	if nav_within() == self and page >= 0 and not saved:
 		_show_tab(wrapi(tab + dir, 0, TABS.size()))
 
 
 ## Back (PadNav): from a bot's page to the list. False on the list: that closes it all.
 func nav_back() -> bool:
+	if nav_within() != self:
+		Sfx.play(&"ui_back")
+		_shut_popup()
+		return true
 	if saved:
 		Sfx.play(&"ui_back")
 		_show_saved(false)
@@ -151,6 +157,8 @@ func nav_back() -> bool:
 
 ## Where the cursor starts (PadNav): on a bot's page its tab; on the list the bot you were just on, or the first one's Edit.
 func nav_start() -> Control:
+	if nav_within() != self:
+		return _popup.find_child("keepall", true, false) as Control
 	if saved:
 		return find_child("use0", true, false) as Control
 	var at: Node = find_child("tab%d" % tab, true, false) if page >= 0 else null
@@ -164,7 +172,6 @@ func nav_start() -> Control:
 ## Bot `slot`'s own page; -1: the list.
 func show_bot(slot: int) -> void:
 	page = -1
-	_leaving = -1
 	_asking = -1
 	saved = false
 	_kept = false
@@ -205,6 +212,7 @@ func _redraw() -> void:
 func rebuild() -> void:
 	var was := 0 if _fresh or _tab_scroll == null or not is_instance_valid(_tab_scroll) else _tab_scroll.scroll_vertical
 	_fresh = false
+	_shut_popup()
 	for c in _box.get_children():
 		_box.remove_child(c)
 		c.queue_free()
@@ -278,6 +286,10 @@ func _list_page(bots: Array[Dictionary], people: Array[Dictionary]) -> void:
 	row.add_child(add)
 	if mine > 1:
 		row.add_child(UiKit.pill("Roll them all", "dice", VIOLET, _roll_all))
+		var all := UiKit.pill("Delete all", "bin", RED, _ask_all)
+		all.name = "deleteall"
+		all.disabled = _locked()
+		row.add_child(all)
 	var shelf := UiKit.pill("Saved bots" + ("  %d" % BotPresets.list().size() if not BotPresets.list().is_empty() else ""), "shelf", BLUE, _show_saved.bind(true))
 	shelf.name = "shelf"
 	row.add_child(shelf)
@@ -322,22 +334,6 @@ func _card(slot: int, s: Dictionary, people: Array[Dictionary], me: int) -> Cont
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 8)
 	col.add_child(row)
-	if _leaving == int(s.device) and mine and not _locked():  # (its bin was pressed: sure?)
-		var ask := UiKit.text(24, RED.lightened(0.3))
-		ask.text = "Remove it?"
-		ask.custom_minimum_size.y = UiKit.THUMB_H if Session.phone_web() else 50.0
-		ask.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		row.add_child(ask)
-		var yes := UiKit.pill("Yes", "bin", RED, func() -> void:
-			_leaving = -1
-			host.bot_remove(slot))
-		yes.name = "bin%d" % slot  # (the bin pressed twice: gone)
-		row.add_child(yes)
-		row.add_child(UiKit.pill("No", "", BLUE, func() -> void:
-			_leaving = -1
-			Sfx.play(&"ui_back")
-			_redraw()))
-		return card
 	var edit := UiKit.pill("Edit", "", BLUE, func() -> void:
 		Sfx.play(&"ui_confirm")
 		show_bot(slot))
@@ -349,10 +345,7 @@ func _card(slot: int, s: Dictionary, people: Array[Dictionary], me: int) -> Cont
 	row.add_child(looks)
 	row.add_child(_dice(slot, s, mine, ""))
 	row.add_child(_undo(slot, s, mine, ""))
-	var bin := UiKit.pill("", "bin", RED, func() -> void:
-		_leaving = int(s.device)
-		Sfx.play(&"ui_move")
-		_redraw())
+	var bin := UiKit.pill("", "bin", RED, func() -> void: host.bot_remove(slot))
 	bin.name = "bin%d" % slot
 	bin.disabled = not mine or _locked()
 	bin.tooltip_text = "Remove this bot"
@@ -457,6 +450,73 @@ func _roll(slot: int, s: Dictionary, quiet := false) -> void:
 		Sfx.play(&"pop")
 
 
+## The bots that are this player's to change.
+func _mine() -> Array[int]:
+	var out: Array[int] = []
+	var me: int = host.bot_me()
+	for e: Dictionary in host.bot_list():
+		if BotBrain.is_bot(int(e.entry.device)) and BotBrain.answers_to(int(e.entry.get("bot_owners", 0)), me):
+			out.append(int(e.slot))
+	return out
+
+
+## Delete all: the one thing here that asks first.
+func _ask_all() -> void:
+	_shut_popup()
+	Sfx.play(&"ui_confirm")
+	_popup = Control.new()
+	_popup.name = "DeleteAll"
+	_popup.mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim := ColorRect.new()
+	dim.color = Color(0.01, 0.01, 0.04, 0.72)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_popup.add_child(dim)
+	var middle := CenterContainer.new()
+	middle.set_anchors_preset(Control.PRESET_FULL_RECT)
+	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_popup.add_child(middle)
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UiKit.box(UiKit.BG, RED, 3, 20, 28))
+	middle.add_child(card)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 18)
+	card.add_child(col)
+	col.add_child(UiKit.heading("Delete all %d bots?" % _mine().size(), 36))
+	var what := UiKit.text(24, UiKit.SUB_COLOR)
+	what.text = "They all leave the game. Your saved bots stay."
+	what.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(what)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 16)
+	col.add_child(row)
+	var no := UiKit.pill("Keep them", "", BLUE, func() -> void:
+		Sfx.play(&"ui_back")
+		_shut_popup())
+	no.name = "keepall"
+	row.add_child(no)
+	var yes := UiKit.pill("Delete all", "bin", RED, func() -> void:
+		var all := _mine()
+		_shut_popup()
+		host.bot_remove_all(all))
+	yes.name = "yesall"
+	row.add_child(yes)
+	add_child(_popup)
+
+
+func _shut_popup() -> void:
+	if _popup != null and is_instance_valid(_popup):
+		remove_child(_popup)
+		_popup.queue_free()
+	_popup = null
+
+
+## What the cursor can reach (PadNav): only the question, while it's up.
+func nav_within() -> Control:
+	return _popup if _popup != null and is_instance_valid(_popup) else self
+
+
 func _roll_all() -> void:
 	var me: int = host.bot_me()
 	for e: Dictionary in host.bot_list():
@@ -507,17 +567,20 @@ func _bot_page(slot: int, s: Dictionary, people: Array[Dictionary]) -> void:
 	right.add_child(tabs)
 	tabs.add_child(_cap("prev"))
 	for t in TABS.size():
-		var on := 0
-		for bit: int in BotBrain.GROUPS.get(TABS[t], []):
-			on += int(traits & bit != 0)
-		var b := UiKit.pill(TABS[t] + (" %d" % on if on > 0 else ""), "", UiKit.HEAD_COLOR if t == tab else BLUE, _show_tab.bind(t))
+		var b := UiKit.pill(TABS[t], TAB_SIGNS[t][0], UiKit.HEAD_COLOR if t == tab else BLUE, _show_tab.bind(t))
 		b.name = "tab%d" % t
+		(b.get_node(^"Sign") as MenuGlyph).tint = TAB_SIGNS[t][1]  # (in its own colour, picked or not)
 		if t == tab:
 			var st := UiKit.box(Color("#4a3c12"), UiKit.HEAD_COLOR, 3, 14, 7)
-			st.content_margin_left = 16
-			st.content_margin_right = 16
 			for k in ["normal", "hover", "pressed"]:
 				b.add_theme_stylebox_override(k, st)
+		for k in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:  # (seven of them in a row: close about their words)
+			var fit := b.get_theme_stylebox(k)
+			fit.content_margin_left = 44
+			fit.content_margin_right = 11
+		var sign := b.get_node(^"Sign") as Control
+		sign.offset_left = 9
+		sign.offset_right = 9 + 30
 		tabs.add_child(b)
 	tabs.add_child(_cap("next"))
 	_tab_page = VBoxContainer.new()
@@ -851,7 +914,7 @@ func _side(slot: int, s: Dictionary, mine: bool, owners: int, people: Array[Dict
 		_undo(slot, s, mine, "Undo"),
 		_save_button(slot, s),
 		UiKit.pill("Saved bots", "shelf", BLUE, _show_saved.bind(true)),
-		_remove_button(slot, s)]
+		_remove_button(slot)]
 	var names := ["looks", "things", "name", "copy", "", "", "save", "shelf", "remove"]
 	for k in parts.size():
 		var b := parts[k]
@@ -867,16 +930,9 @@ func _side(slot: int, s: Dictionary, mine: bool, owners: int, people: Array[Dict
 	return col
 
 
-## Take it away: pressed twice, so it isn't done by accident.
-func _remove_button(slot: int, s: Dictionary) -> Button:
-	var sure := _leaving == int(s.device)
-	return UiKit.pill("Sure?" if sure else "Remove", "bin", RED, func() -> void:
-		if not sure:
-			_leaving = int(s.device)
-			Sfx.play(&"ui_move")
-			_redraw()
-			return
-		_leaving = -1
+## Take it away.
+func _remove_button(slot: int) -> Button:
+	return UiKit.pill("Remove", "bin", RED, func() -> void:
 		page = -1
 		host.bot_remove(slot))
 

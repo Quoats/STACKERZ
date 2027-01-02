@@ -46,7 +46,7 @@ func step() -> void:
 			close(slot)
 			continue
 		MapMenus.quiet = not host._mini.is_local(m.owner_slot())  # (not ours: no sounds)
-		var done := m.step(p.input)
+		var done := InputFrame.steps(p.input, m.step)
 		MapMenus.quiet = false
 		if done:
 			close(slot)

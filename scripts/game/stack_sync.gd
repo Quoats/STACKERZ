@@ -146,20 +146,80 @@ static func bot_ride(p) -> Vector3:
 	return Vector3(way.x, way.y, buttons)
 
 
-## A bot with a person on its head goes where they point, as fast as they hold, and while they're on the move it jumps when
-## they do (so they stay on, in sync). Standing still, their jump gets them off, as ever; so does a spin.
-static func bot_carry(p) -> Vector3:
-	var r = p.carried
+## The person on `p`'s stack (the lowest, when there's more than one), or null: it's all bots, or nobody's on it.
+static func person(p, devices: Dictionary):
+	var b = p
+	while b.carrier != null:
+		b = b.carrier
+	while b != null:
+		if not BotBrain.is_bot(int(devices.get(b.slot, 0))):
+			return b
+		b = b.carried
+	return null
+
+
+# --- Driving a stack of bots -------------------------------------------------------------------------------
+## The lowest person on a stack with a bot at its bottom drives it: every move they make is the bottom's (bot_carry), none
+## of them takes them off. Grab does that: a tap throws (whoever's on their head, else them, off the head they're on), held
+## for HOLD ticks it takes the whole stack apart. The sim's: the same on every machine.
+const HOLD := 42
+const HOLD_SHOW := 10  # (the ring shows from here; let go before it: a tap)
+
+
+## Each tick, before anyone grabs: is `p` driving, and what their Grab asks: 0 nothing, 1 a throw, 2 all off.
+static func drive(p, devices: Dictionary) -> int:
+	p.stack_drive = false
+	if p.carrier != null and not BotBrain.is_bot(int(devices.get(p.slot, 0))):
+		var b = p
+		while b.carrier != null:
+			b = b.carrier
+		p.stack_drive = BotBrain.is_bot(int(devices.get(b.slot, 0))) and person(p, devices) == p
+	if not p.stack_drive:
+		p.stack_hold = -1  # (a Grab held since before they were up there isn't for this)
+		return 0
+	if p.input.is_held(InputFrame.GRAB):
+		if p.input.just(InputFrame.GRAB):
+			p.stack_hold = 0
+		if p.stack_hold >= 0:
+			p.stack_hold += 1
+			if p.stack_hold >= HOLD:
+				p.stack_hold = -1
+				return 2
+		return 0
+	var tap: bool = p.stack_hold >= 0 and p.stack_hold <= HOLD_SHOW
+	p.stack_hold = -1
+	return 1 if tap else 0
+
+
+## How full the ring is (-1: none). Presentation.
+static func hold_k(p) -> float:
+	return clampf(float(p.stack_hold - HOLD_SHOW) / float(HOLD - HOLD_SHOW), 0.0, 1.0) if p.stack_drive and p.stack_hold > HOLD_SHOW else -1.0
+
+
+## The bots of a stack that's been taken apart: nobody's told to climb back on.
+static func stand_down(p, devices: Dictionary) -> void:
+	var b = p
+	while b.carrier != null:
+		b = b.carrier
+	while b != null:
+		if BotBrain.is_bot(int(devices.get(b.slot, 0))):
+			b.bot_order = ""
+			b.bot_order_t = 0.0
+			b.bot_plan = ""
+		b = b.carried
+
+
+## A bot at the bottom of a stack with a person on it (`r`, however high up) does what they do: it goes where they point, as
+## fast as they hold, and jumps, spins, pounds and rolls when they do - standing still too.
+static func bot_carry(p, r) -> Vector3:
 	var way: Vector2 = r.sync_dir()
 	var held := int(r.input.held)
-	if way == Vector2.ZERO:
-		return Vector3.ZERO
 	var buttons := held & (InputFrame.RUN | InputFrame.CROUCH)
-	if int(p.bot_skill) >= 3:
-		if p.input.is_held(InputFrame.JUMP):
-			buttons |= held & InputFrame.JUMP  # (as high as they hold it)
-		elif int(r.sync_press[0]) > now - WINDOW + int(BotRun._lag()) + 1:
-			buttons |= InputFrame.JUMP
+	for i: int in [0, 2, 3]:
+		if p.input.is_held(ACTIONS[i]):
+			buttons |= held & ACTIONS[i]  # (as high, and as long, as they hold it)
+		elif int(r.sync_press[i]) > now - WINDOW + int(BotRun._lag()) + 1 and int(r.sync_press[i]) > int(p.sync_press[i]):
+			buttons |= ACTIONS[i]
 	return Vector3(way.x, way.y, buttons)
 
 

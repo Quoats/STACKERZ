@@ -73,6 +73,9 @@ var bot_list: BotList             # the bots' own rows, down the left side (the 
 var _people: Array[int] = []      # whose cards are along the bottom and top, in order...
 var _bots := {}                   # ...and the bots' slots
 var _seated := -1                 # (how many were playing when that was worked out)
+var stack_hints: StackHints  # what Grab does for whoever's driving a stack of bots, over their card
+var _into := {}     # slot -> whose card theirs is part of for now (someone else here they're stacked with: set_stacks)
+var _window := {}   # slot -> which splitscreen window it's in (float_cards)
 var _total := 0                   # how many cards there are (people's)
 var _bottom_count := 0            # ...and how many of them (the first ones) are along the bottom
 var _chips_anchor: Control
@@ -291,6 +294,8 @@ func _ready() -> void:
 	add_child(bot_list)
 	root.add_child(bot_list.panel)
 	_live.add_child(bot_list.tab)
+	stack_hints = StackHints.new(self)
+	_live.add_child(stack_hints)
 
 	_blur = ColorRect.new()  # (a menu over the game: the game goes soft behind it)
 	_blur.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -581,7 +586,7 @@ func _process(delta: float) -> void:
 			_blur.offset_top = -s.y
 			_blur.offset_right = s.z
 			_blur.offset_bottom = s.w
-	var sig := "%s %s %d %d %s %s %d" % [str(_root.size), str(_top_span()), _chips.get_child_count(), _chips_top.get_child_count(),
+	var sig := "%s %s %d %d %s %s %d" % [str(_root.size), str(_top_span()), _shown_in(_chips), _shown_in(_chips_top),
 		str(_chips.get_combined_minimum_size()), str(_chips_top.get_combined_minimum_size()), roundi(_top_plates_bottom())]
 	_glide_cards(delta)
 	# the top left corner, downward: the sprouts and green coins, then the name, then the clock (in 3D the name first; a 2D level's sprouts
@@ -921,6 +926,17 @@ func _chip_row(slot: int) -> GridContainer:
 
 
 ## Who's a person (a card) and who's a bot (a row in their list): `all` is [slot, is it a bot].
+## Online, whoever plays at another machine is in the list too: the cards along the bottom are for who's playing here.
+static func listed(slot: int, bot: bool) -> bool:
+	return bot or not Net.slot_is_mine(slot)
+
+
+## The list: people first, then the bots, each by number.
+static func _listed_before(a: int, b: int) -> bool:
+	var x := Session.is_bot_slot(a)
+	return a < b if x == Session.is_bot_slot(b) else not x
+
+
 func _seat(all: Array) -> void:
 	_people.clear()
 	_bots.clear()
@@ -940,7 +956,7 @@ func _set_total(n: int) -> void:
 	_total = n
 	_bottom_count = n if n <= ONE_ROW else (n + 1) / 2
 	var slots := _chips_by_slot.keys()
-	slots.sort()
+	slots.sort_custom(_listed_before)
 	for slot in slots:  # (cards move between rows as people join and leave)
 		var c: Chip = _chips_by_slot[slot]
 		var row := _chip_row(int(slot))
@@ -980,7 +996,7 @@ func bottom_inset() -> float:
 func update_chips(players: Array[Player], scores: Minigame = null, followers: Followers = null) -> void:
 	var layout_changed := false
 	if players.size() != _seated:
-		_seat(players.map(func(p: Player) -> Array: return [p.slot, Session.is_bot_slot(p.slot)]))
+		_seat(players.map(func(p: Player) -> Array: return [p.slot, listed(p.slot, Session.is_bot_slot(p.slot))]))
 	for p in players:
 		var c: Chip = _chips_by_slot.get(p.slot)
 		if c == null:
@@ -996,8 +1012,64 @@ func update_chips(players: Array[Player], scores: Minigame = null, followers: Fo
 			followers.count(p.slot) if followers != null else 0)
 		if not old_size.is_equal_approx(c.get_combined_minimum_size()):
 			layout_changed = true
+	set_stacks(players if scores == null else [], followers)  # (a party game's scores stay each their own)
 	if layout_changed:
+		_set_total_order()
 		_layout_player_chips()
+
+
+## Stacked up, you're one: the card of whoever's in a stack here shows the whole of it - every face, their lives, coins,
+## pets and power-ups added up, its edge and heart shared out in everyone's colours - and comes apart again when they do.
+## Two people of this screen in one stack share one card. Every frame; `players`: the level's or the island's.
+func set_stacks(players: Array, followers: Followers = null) -> void:
+	stack_hints.look(players)
+	var members := {}  # slot -> its card's others
+	var into := {}
+	for base: Variant in players:
+		if base.carrier != null or base.carried == null:
+			continue
+		var all: Array = []
+		var q: Variant = base
+		while q != null and all.size() < 64:
+			all.append(q)
+			q = q.carried
+		var cards: Array = all.filter(func(m: Variant) -> bool: return _chips_by_slot.has(m.slot) and not _bots.has(m.slot))
+		cards.sort_custom(func(a: Variant, b: Variant) -> bool: return a.slot < b.slot)
+		var shown := {}  # window -> the card up in it
+		for m: Variant in cards:
+			var at := int(_window.get(m.slot, -1))
+			if shown.has(at):
+				into[m.slot] = shown[at]
+				continue
+			shown[at] = m.slot
+			members[m.slot] = all.filter(func(o: Variant) -> bool: return o != m).map(_member.bind(followers))
+	for slot: int in _people:
+		var c: Chip = _chips_by_slot.get(slot)
+		if c == null or not is_instance_valid(c):
+			continue
+		c.merge(members.get(slot, []))
+		if c.visible == into.has(slot):
+			c.visible = not into.has(slot)
+	_into = into
+
+
+## What someone brings to the card of the stack they're in.
+func _member(p: Variant, followers: Followers) -> Dictionary:
+	var level := p is Player
+	var lives := -1
+	if level and p.use_lives:
+		lives = p.lives
+	elif not level and Session.lives_enabled():
+		lives = Session.lives_of(p.slot)
+	return {slot = p.slot, color = p.color, lives = lives, coins = Session.coins_of(p.slot), powers = p.powers.duplicate(),
+		pals = (followers.count(p.slot) if followers != null else 0) if level else (Session.parade.get(p.slot, []) as Array).size()}
+
+
+static func _shown_in(grid: GridContainer) -> int:
+	var n := 0
+	for c in grid.get_children():
+		n += int((c as Control).visible)
+	return n
 
 
 ## The space along the top edge the top row of cards has to itself: between the
@@ -1086,7 +1158,8 @@ func _fit_k(n: int, grid: GridContainer, width: float, rows: int) -> float:
 		return 1.0
 	var card := Vector2(60.0, 40.0)
 	for c in grid.get_children():
-		card = card.max(c.get_combined_minimum_size())
+		if c.visible:
+			card = card.max(c.get_combined_minimum_size())
 	var gap_x := float(grid.get_theme_constant("h_separation"))
 	var gap_y := float(grid.get_theme_constant("v_separation"))
 	var cols := ceili(float(n) / rows)
@@ -1114,8 +1187,8 @@ func _side_rows(below: int, above: int, bottom_width: float, top_width: float) -
 func _layout_player_chips() -> void:
 	if _chips == null or _chips_anchor == null or _root == null:
 		return
-	var below := _chips.get_child_count()
-	var above := _chips_top.get_child_count()
+	var below := _shown_in(_chips)
+	var above := _shown_in(_chips_top)
 	var span := _top_span()
 	var bottom_width := maxf(_root.size.x - 48.0, 1.0)
 	var top_width := span.y - span.x
@@ -1176,6 +1249,7 @@ func float_cards(spots: Array) -> void:
 		_float.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_root.add_child(_float)
 	windows.clear()
+	_window.clear()
 	if spots.is_empty():
 		if not _floating.is_empty():
 			_cards_home()
@@ -1191,8 +1265,9 @@ func float_cards(spots: Array) -> void:
 		var width := -gap
 		var height := 0.0
 		for slot in s[1]:
+			_window[int(slot)] = windows.size()
 			var c: Chip = _chips_by_slot.get(int(slot))
-			if c != null and is_instance_valid(c) and not c.slim:  # (the bots stay in their list)
+			if c != null and is_instance_valid(c) and not c.slim and not _into.has(int(slot)):  # (the bots stay in their list)
 				cards.append(c)
 				var cs := c.get_combined_minimum_size()
 				width += cs.x + gap
@@ -1270,7 +1345,7 @@ func _card_home(slot: int) -> void:  # (back into its row, fading in there as th
 
 func _set_total_order() -> void:  # (the cards in each row in slot order)
 	var slots := _chips_by_slot.keys()
-	slots.sort()
+	slots.sort_custom(_listed_before)
 	for row in [_chips, _chips_top, bot_list.rows]:
 		var k := 0
 		for slot in slots:
@@ -1296,6 +1371,7 @@ func reset_chips() -> void:
 	_chips_by_slot.clear()
 	_people.clear()
 	_bots.clear()
+	_into.clear()
 	_seated = -1
 	_total = 0
 	_bottom_count = 0
@@ -1305,7 +1381,7 @@ func reset_chips() -> void:
 ## The world map: everyone's card (lives and sprouts) along the bottom.
 func roster_cards(roster: Array) -> void:
 	reset_chips()  # (it runs again when someone joins or leaves)
-	_seat(roster.map(func(e: Dictionary) -> Array: return [int(e.slot), BotBrain.is_bot(int(e.get("device", 0)))]))
+	_seat(roster.map(func(e: Dictionary) -> Array: return [int(e.slot), listed(int(e.slot), BotBrain.is_bot(int(e.get("device", 0))))]))
 	for e: Dictionary in roster:
 		add_roster_card(e)
 
@@ -1315,7 +1391,7 @@ func add_roster_card(e: Dictionary) -> void:
 	var s := int(e.slot)
 	if not _people.has(s) and not _bots.has(s):
 		var all: Array = _people.map(func(q: int) -> Array: return [q, false]) + _bots.keys().map(func(q: int) -> Array: return [q, true])
-		all.append([s, BotBrain.is_bot(int(e.get("device", 0)))])
+		all.append([s, listed(s, BotBrain.is_bot(int(e.get("device", 0))))])
 		_seat(all)
 	var c := Chip.new(s, int(e.color), _bots.has(s))
 	_chip_row(int(e.slot)).add_child(c)
@@ -1378,13 +1454,24 @@ class Chip extends PanelContainer:
 	var _power_kinds: Array = []  # the power-ups shown, newest first (their 3D pictures swap in once rendered)
 	var _art_t := 0.0
 	var _team_shown := 0          # the team ring drawn round the card (0: none)
+	const FACES := 10             # this many of a stack's faces; the rest are in its "+12"
+	const GEAR := 8               # ...and kinds of power-up
+	var _who: HBoxContainer
+	var _more_names: Label        # " + Bot 2", or how many more
+	var _mates: Array = []        # who else is in this card's stack (Hud._member), bottom first
+	var _mates_key := ""
+	var _mate_faces: Array[TextureRect] = []
+	var _own := {text = "", lives = -1, extra = "", coins = 0, pals = 0, powers = []}  # what's this player's alone
+	var _gear: HBoxContainer
 	var slim := false             # a bot's row in the list down the side (BotList): its name, smaller, no border
 
 	func recolor(color: int) -> void:
 		_look = color
 		_color = Session.look_color(color)
-		_style.border_color = _color
+		_style.border_color = _color if _mates.is_empty() else Color(_color, 0.0)
 		_face.texture = Hud.portrait(color, _slot)
+		_split_heart()
+		queue_redraw()
 		_name.add_theme_color_override("font_color", UiKit.readable(_color.lightened(0.25), 0.62 if slim else 0.5))
 		if slim:
 			_name.text = Session.tag_of(_slot)
@@ -1436,10 +1523,16 @@ class Chip extends PanelContainer:
 		if slim:
 			_name = UiKit.text(24, UiKit.readable(_color.lightened(0.25), 0.62))
 			_name.text = Session.tag_of(slot)
-			_name.custom_minimum_size.x = 168.0
+			_name.custom_minimum_size.x = 60.0  # (BotList.line_up: as wide as the longest name there)
 			_name.clip_text = true
 			_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		who.add_child(_name)
+		_who = who
+		_more_names = Hud.number_label(22)
+		_more_names.visible = false
+		_more_names.z_index = 4
+		_more_names.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		who.add_child(_more_names)
 		if Session.experimental():
 			who.add_child(SoulOrb.new(slot, 26.0))  # (their Light and Dark, live: the experimental update)
 		var hearts := _section(row)
@@ -1473,6 +1566,7 @@ class Chip extends PanelContainer:
 		_pals.visible = false
 		pets.add_child(_pals)
 		var gear := _section(row)
+		_gear = gear
 		# every power-up you hold the same size (the newest first), each fitted to its square
 		_power = Hud._icon(null, POWER_PX)
 		_power.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1494,6 +1588,168 @@ class Chip extends PanelContainer:
 			c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		_layer_parts()
 		_fit_seps()
+
+	## The rest of this player's stack ([]: none), shown on this card as one with them.
+	func merge(mates: Array) -> void:
+		if mates.is_empty() and _mates.is_empty():
+			return
+		var key := str(mates)
+		if key == _mates_key:
+			return
+		_mates_key = key
+		var grew := mates.size() != _mates.size()
+		_mates = mates
+		while _mate_faces.size() < mini(mates.size(), FACES - 1):
+			var f := Hud._icon(null, 46)
+			f.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			f.z_index = 1
+			_who.add_child(f)
+			_who.move_child(f, _mate_faces.size() + 1)
+			_mate_faces.append(f)
+		for i in _mate_faces.size():
+			_mate_faces[i].visible = i < mates.size()
+			if i < mates.size():
+				_mate_faces[i].texture = Hud.portrait(mates[i].color, mates[i].slot)
+		_more_names.visible = not mates.is_empty()
+		if mates.size() == 1:
+			var tag := Session.tag_of(mates[0].slot)
+			_more_names.text = "+ " + (tag if tag.length() <= 10 else tag.left(9) + ".")
+			_more_names.add_theme_color_override("font_color", UiKit.readable(Session.look_color(mates[0].color).lightened(0.25)))
+		elif not mates.is_empty():
+			_more_names.text = "+%d" % mates.size()
+			_more_names.add_theme_color_override("font_color", Color.WHITE)
+		_style.border_color = _color if mates.is_empty() else Color(_color, 0.0)  # (_draw: everyone's, in turn)
+		_split_heart()
+		_fill()
+		queue_redraw()
+		if grew:
+			_bump = 1.0  # (the card hops as it joins up, and as it comes apart)
+
+	## Everyone on this card's colours, this player's first.
+	func _colours() -> PackedColorArray:
+		var out := PackedColorArray([_color])
+		for m: Dictionary in _mates:
+			out.append(Session.look_color(m.color))
+		return out
+
+	## The numbers and power-ups: this player's, with the rest of their stack's added on.
+	func _fill() -> void:
+		var lives: int = _own.lives
+		var coins: int = _own.coins
+		var pals: int = _own.pals
+		var powers: Array = (_own.powers as Array).duplicate()
+		for m: Dictionary in _mates:
+			if lives >= 0 and int(m.lives) >= 0:
+				lives += int(m.lives)
+			coins += int(m.coins)
+			pals += int(m.pals)
+			for k in range((m.powers as Array).size() - 1, -1, -1):  # (newest first)
+				if not powers.has(m.powers[k]):
+					powers.append(m.powers[k])
+		powers = powers.slice(0, GEAR) if not _mates.is_empty() else powers
+		_lives.text = "x%d%s" % [lives, _own.extra] if not _mates.is_empty() and lives >= 0 else str(_own.text)
+		_coins.text = "%d" % coins
+		_power.visible = not powers.is_empty()
+		_power.texture = PowerLooks.icon(str(powers[0])) if not powers.is_empty() else null
+		while _more.size() < powers.size() - 1:
+			var m := Hud._icon(null, POWER_PX)
+			m.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			m.z_index = 5
+			_gear.add_child(m)
+			_gear.move_child(m, _ride.get_index())
+			_more.append(m)
+		for i in _more.size():
+			_more[i].visible = i < powers.size() - 1
+			_more[i].texture = PowerLooks.icon(str(powers[i + 1])) if i < powers.size() - 1 else null
+		_power_kinds = powers.map(func(k: Variant) -> String: return str(k))
+		_set_pals(pals)
+
+	var _heart_bits: Array[Control] = []
+
+	## The heart in slices, one of each colour.
+	func _split_heart() -> void:
+		for b in _heart_bits:
+			b.queue_free()
+		_heart_bits.clear()
+		if _mates.is_empty():
+			return
+		var cols := _colours()
+		var size_ := _heart.custom_minimum_size
+		for i in range(1, cols.size()):
+			var x := roundf(size_.x * i / cols.size())
+			var clip := Control.new()
+			clip.clip_contents = true
+			clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			clip.position = Vector2(x, 0.0)
+			clip.size = Vector2(roundf(size_.x * (i + 1) / cols.size()) - x, size_.y)
+			var bit := _heart.duplicate(0) as TextureRect
+			for c in bit.get_children():
+				c.free()
+			bit.visible = true
+			bit.scale = Vector2.ONE
+			bit.z_index = 0
+			bit.self_modulate = cols[i].lightened(0.3)
+			clip.add_child(bit)
+			_heart.add_child(clip)
+			bit.position = Vector2(-x, 0.0)
+			bit.size = size_
+			_heart_bits.append(clip)
+
+	## A stack's card: a band of each one's colour across it, and its edge in those colours, band by band.
+	func _draw_shared() -> void:
+		var cols := _colours()
+		var n := cols.size()
+		for i in n:
+			var fill := StyleBoxFlat.new()
+			fill.bg_color = Color(cols[i], 0.24)
+			fill.set_corner_radius_all(0)
+			if i == 0:
+				fill.corner_radius_top_left = 10
+				fill.corner_radius_bottom_left = 10
+			if i == n - 1:
+				fill.corner_radius_top_right = 10
+				fill.corner_radius_bottom_right = 10
+			var x0 := roundf(lerpf(2.0, size.x - 2.0, float(i) / n))
+			draw_style_box(fill, Rect2(x0, 2.0, roundf(lerpf(2.0, size.x - 2.0, float(i + 1) / n)) - x0, size.y - 4.0))
+		var edge := Hud.round_path(Rect2(Vector2(1.5, 1.5), size - Vector2(3.0, 3.0)), 10.5)
+		var run := PackedVector2Array()
+		var was := 0
+		for k in edge.size():
+			var a := edge[k]
+			var b := edge[(k + 1) % edge.size()]
+			if run.is_empty():
+				was = clampi(int(a.x / size.x * n), 0, n - 1)
+				run.append(a)
+			while true:  # (cut where it crosses into the next band)
+				var to := clampi(int(b.x / size.x * n), 0, n - 1)
+				if to == was or is_equal_approx(a.x, b.x):
+					break
+				var step := signi(to - was)
+				var cut := size.x * (was + (1 if step > 0 else 0)) / n
+				var at := a.lerp(b, clampf((cut - a.x) / (b.x - a.x), 0.0, 1.0))
+				run.append(at)
+				draw_polyline(run, cols[was], 3.0, true)
+				run = PackedVector2Array([at])
+				was += step
+			run.append(b)
+		draw_polyline(run, cols[was], 3.0, true)
+
+	const NAME_MAX := 168.0
+
+	## How wide this row's name, hearts and coins would like to be (BotList makes every row's the same).
+	func wants() -> Vector3:
+		var out := Vector3.ZERO
+		var labels: Array[Label] = [_name, _lives, _coins]
+		for i in 3:
+			var l := labels[i]
+			out[i] = ceilf(l.get_theme_font("font").get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.get_theme_font_size("font_size")).x)
+		out.x = minf(out.x + 2.0, NAME_MAX)
+		return out
+
+	func line_up(w: Vector3) -> void:
+		_name.custom_minimum_size.x = w.x
+		_lives.custom_minimum_size.x = w.y
+		_coins.custom_minimum_size.x = w.z
 
 	var _sections: Array[HBoxContainer] = []
 	var _seps: Array[Control] = []
@@ -1578,24 +1834,17 @@ class Chip extends PanelContainer:
 
 	func show_static(lives: int, pals: int, coins := 0, powers: Array = []) -> void:
 		_score_key = ""  # (a score shown since is put back on the next tick)
-		_lives.text = "x%d" % lives if lives >= 0 else ""
 		_lives.visible = lives >= 0
 		_heart.visible = lives >= 0
-		_coins.text = "%d" % coins
 		var shown: Array = powers.slice(maxi(powers.size() - Tuning.MAX_POWERS, 0))
-		var kind := str(shown.back()) if not shown.is_empty() else ""
 		shown.reverse()
-		_power.texture = PowerLooks.icon(kind) if kind != "" else null
-		_power.visible = kind != ""
-		for i in _more.size():
-			_more[i].visible = i < shown.size() - 1
-			_more[i].texture = PowerLooks.icon(str(shown[i + 1])) if i < shown.size() - 1 else null
-		_power_kinds = shown.map(func(k: Variant) -> String: return str(k))
-		_set_pals(pals)
+		_own = {text = "x%d" % lives if lives >= 0 else "", lives = lives, extra = "", coins = coins, pals = pals, powers = shown}
+		_fill()
 
 	var _pal_shown := -2
 	var _pal_next: TextureRect
 	var _pal_list: Array[int] = []  # the pets the icon takes turns showing
+	var _pal_of := {}               # ...and whose, when it's someone else in the stack's
 	var _pal_at := 0
 	var _pal_t := 0.0
 	const PAL_HOLD := 2.2   # seconds each pet shows...
@@ -1609,6 +1858,13 @@ class Chip extends PanelContainer:
 		var parade: Array = Followers.live.kinds(_slot) if Followers.live != null and Followers.live.enabled \
 			else Session.parade.get(_slot, [])
 		var list := Followers.on_card(_slot, parade)
+		_pal_of.clear()
+		for m: Dictionary in _mates:  # (a stack's card: everyone's)
+			var theirs: Array = Followers.live.kinds(m.slot) if Followers.live != null and Followers.live.enabled else Session.parade.get(m.slot, [])
+			for v in Followers.on_card(m.slot, theirs):
+				if not list.has(v):
+					list.append(v)
+					_pal_of[v] = m.slot
 		if list != _pal_list:
 			_pal_list = list
 			var at := list.find(_pal_shown)
@@ -1625,7 +1881,7 @@ class Chip extends PanelContainer:
 		if v != _pal_shown:
 			_pal_shown = v
 			_pal_icon.texture = Hud.pet_icon(v)
-		var coat := PetGrowth.coat(PetGrowth.stage_of(_slot, v), v) if v >= 0 else null
+		var coat := PetGrowth.coat(PetGrowth.stage_of(_pal_of.get(v, _slot), v), v) if v >= 0 else null
 		if _pal_icon.material != coat:  # (in its gold or rainbow here too)
 			_pal_icon.material = coat
 
@@ -1639,7 +1895,7 @@ class Chip extends PanelContainer:
 			return
 		if _pal_next.modulate.a == 0.0:
 			_pal_next.texture = Hud.pet_icon(nxt)
-			_pal_next.material = PetGrowth.coat(PetGrowth.stage_of(_slot, nxt), nxt)
+			_pal_next.material = PetGrowth.coat(PetGrowth.stage_of(_pal_of.get(nxt, _slot), nxt), nxt)
 		var f := clampf((_pal_t - PAL_HOLD) / PAL_FADE, 0.0, 1.0)
 		_pal_next.modulate.a = f
 		_pal_icon.self_modulate.a = 1.0 - f
@@ -1672,22 +1928,16 @@ class Chip extends PanelContainer:
 		if key == _shown:
 			return
 		_shown = key
-		_lives.text = lives_text
 		_lives.visible = lives_text != ""
-		_coins.text = "%d" % wallet
 		_coin_icon.visible = score == ""  # (minigames show their score instead)
 		_coins.visible = score == ""
 		_heart.visible = score == "" and not p.out and p.use_lives  # a heart by a lives count only
-		_power.texture = PowerLooks.icon(kind) if kind != "" else null
-		_power.visible = kind != ""
-		for i in _more.size():
-			_more[i].visible = i < older.size()
-			_more[i].texture = PowerLooks.icon(older[i]) if i < older.size() else null
-		_power_kinds = ([kind] if kind != "" else []) + older.map(func(k: Variant) -> String: return str(k))
 		_ride_kind = p.mount
 		_ride.texture = Hud.mount_icon(p.mount) if p.mount != "" else null
 		_ride.visible = p.mount != ""
-		_set_pals(pals)
+		_own = {text = lives_text, lives = p.lives if score == "" and not p.out and p.use_lives else -1, extra = "  %d" % ceili(p.star_t) if p.star_t > 0.0 else "",
+			coins = wallet, pals = pals, powers = ([kind] if kind != "" else []) + older}
+		_fill()
 		match status:
 			"out":
 				modulate = Color(0.55, 0.55, 0.6, 0.75)
@@ -1710,6 +1960,8 @@ class Chip extends PanelContainer:
 	## Teams on: a soft ring in the team's colour just outside the card (its own border keeps the
 	## player's colour).
 	func _draw() -> void:
+		if not _mates.is_empty():
+			_draw_shared()
 		if _team_shown <= 0:
 			return
 		var c := Session.team_color(_team_shown)
@@ -1732,6 +1984,10 @@ class Chip extends PanelContainer:
 			var face := Hud.portrait(_look, _slot)
 			if face != _face.texture:
 				_face.texture = face
+			for i in mini(_mate_faces.size(), _mates.size()):
+				var other := Hud.portrait(_mates[i].color, _mates[i].slot)
+				if other != _mate_faces[i].texture:
+					_mate_faces[i].texture = other
 			if _pal_shown >= -1 and _pal_icon.visible:
 				var pal := Hud.pet_icon(_pal_shown)
 				if pal != _pal_icon.texture:
@@ -1756,6 +2012,17 @@ class Chip extends PanelContainer:
 			_face.scale = Vector2.ONE * (1.0 + sin(_bump * PI) * 0.35)
 			_heart.pivot_offset = _heart.size * 0.5
 			_heart.scale = Vector2.ONE * (1.0 + sin(_bump * PI) * 0.6)  # and the heart beats
+
+
+## Round a box with rounded corners, from the middle of its left side, clockwise.
+static func round_path(r: Rect2, radius: float) -> PackedVector2Array:
+	var out := PackedVector2Array([Vector2(r.position.x, r.get_center().y)])
+	var mids := [r.position + Vector2(radius, radius), Vector2(r.end.x - radius, r.position.y + radius),
+		r.end - Vector2(radius, radius), Vector2(r.position.x + radius, r.end.y - radius)]
+	for q in 4:
+		for s in 7:
+			out.append((mids[q] as Vector2) + Vector2.from_angle(PI + PI * 0.5 * (q + s / 6.0)) * radius)
+	return out
 
 
 ## The head and shoulders of a player's character (HUD cards, the map).
@@ -2241,7 +2508,7 @@ static func texture_key(t: Variant) -> Variant:
 
 ## Where `slot`'s HUD card is on screen (a MiniMenu grows up out of it).
 func mini_anchor(slot: int) -> Rect2:
-	var c: Chip = _chips_by_slot.get(slot)
+	var c: Chip = _chips_by_slot.get(_into.get(slot, slot))
 	if c == null or not is_instance_valid(c) or not c.is_inside_tree():
 		return Rect2(_root.size.x * 0.5 - 100.0, _root.size.y - 14.0, 200.0, 0.0)
 	var t := c.get_global_transform()
@@ -2256,7 +2523,7 @@ static func card_rect(card: Control) -> Rect2:
 
 ## How much smaller than full size `slot`'s card is drawn (the cards shrink to fit a big group).
 func mini_scale(slot: int) -> float:
-	var c: Chip = _chips_by_slot.get(slot)
+	var c: Chip = _chips_by_slot.get(_into.get(slot, slot))
 	if c == null or not is_instance_valid(c) or not c.is_inside_tree():
 		return 1.0
 	return c.get_global_transform().get_scale().x

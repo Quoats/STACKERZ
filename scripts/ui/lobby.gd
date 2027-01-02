@@ -1035,7 +1035,7 @@ func _nav_step(f: InputFrame, delta: float) -> void:
 	# (Esc / Start closes a panel opened over the page - Graphics, Settings, Save slots... - as Back does)
 	if BotsPanel.typing():
 		return  # (into the traits' search)
-	if _nav.step(f, delta) or (f.just(InputFrame.PAUSE) and _nav_stack.size() > 1):
+	if _nav.step(f, delta) or (f.just(InputFrame.PAUSE) and _nav_stack.size() > 1 and not _nav_stack[-1].has_method(&"nav_back")):
 		Sfx.play(&"ui_back")
 		_nav_pop()
 
@@ -1265,6 +1265,15 @@ func bot_add() -> void:
 
 func bot_remove(slot := -1) -> void:
 	Sfx.play(&"ui_back" if Net.remove_bot(slot) else &"ui_move")
+	_reopen_bots()
+
+
+func bot_remove_all(slots: Array[int]) -> void:
+	slots.sort()
+	slots.reverse()  # (from the last: nobody yet to go moves up a slot meanwhile)
+	for s in slots:
+		Net.remove_bot(s)
+	Sfx.play(&"ui_back")
 	_reopen_bots()
 
 
@@ -1919,7 +1928,7 @@ func _physics_process(delta: float) -> void:
 	var rebind: RebindPage = get_node_or_null("RebindPage")
 	if rebind != null:
 		var f := (_hub_wasd if rebind.device < 0 else _hub).poll(rebind.device)
-		if rebind.nav(f):
+		if InputFrame.steps(f, rebind.nav):
 			# Closed the rebind page
 			var panel := get_node_or_null("RebindPanel")
 			if panel:
@@ -1933,7 +1942,7 @@ func _physics_process(delta: float) -> void:
 		var f := (_hub_wasd if d < 0 else _hub).poll(d)  # (a keyboard's up key is up here, not jump)
 		if _inv_menu != null:  # the full inventory: only whoever opened it
 			if d == _inv_device:
-				if _inv_menu.step(f):
+				if InputFrame.steps(f, _inv_menu.step):
 					_close_lobby_inventory()
 				elif _inv_view != null:
 					_inv_view.call("refresh")

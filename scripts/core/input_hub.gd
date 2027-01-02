@@ -477,7 +477,7 @@ static func touch_menu(device: int, steps: Array[Vector3]) -> void:
 	_menu_click = true
 	_touch_device = device
 	_touch_steps.clear()
-	for s in steps:
+	for s in InputFrame.packed(steps):  # (straight there, not one option at a time)
 		_touch_steps.append(s)
 		_touch_steps.append(Vector3.ZERO)
 

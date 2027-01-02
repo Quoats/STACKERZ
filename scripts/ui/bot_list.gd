@@ -1,7 +1,7 @@
 class_name BotList extends Node
 
-## The bots' own list, down the left side of the screen: a slim row each (Hud.Chip, `slim`) with its face, name, hearts,
-## coins, pets and power-ups, or its score in a party game - so the cards along the bottom are only people's. It grows with
+## Everyone who isn't playing at this screen (the bots, and online the other players, first), down the left side of it: a slim row each (Hud.Chip, `slim`) with its face, name, hearts,
+## coins, pets and power-ups, or its score in a party game - so the cards along the bottom are only for who's playing here. It grows with
 ## the crew (smaller rows, then more columns), sits clear of whatever else is over on that side (the corner plates,
 ## the hints, people's cards, a phone's stick), and slides away and back like a drawer: its key (Bindings "bot_list"), or a
 ## press on its tab. Whether it's open is remembered. Drawing only: nothing here touches the game.
@@ -19,6 +19,7 @@ var _out := 1.0             # how far out it is: 0 away, 1 all of it
 var _at := Vector2.INF      # where its tab is, gliding to where there's room
 var _k := 1.0
 var _words := ""
+var _wide := Vector3.ZERO   # every row's name, hearts and coins: as wide as the longest of each
 
 
 func _init(p_hud: Hud) -> void:
@@ -40,7 +41,7 @@ func _init(p_hud: Hud) -> void:
 	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(rows)
 	UiDodge.solid(panel)
-	tab = UiKit.pill("Bots", "close", Color("#8ab8ff"), toggle)
+	tab = UiKit.pill("Players", "close", Color("#8ab8ff"), toggle)
 	tab.name = "BotTab"
 	tab.custom_minimum_size.y = 52.0 if Session.phone_web() else 42.0
 	tab.visible = false
@@ -90,6 +91,7 @@ func _process(delta: float) -> void:
 	_out = move_toward(_out, 1.0 if is_open() else 0.0, delta * 4.5)
 	panel.visible = _out > 0.0
 	_say(n)
+	line_up()
 	var tab_size := tab.get_combined_minimum_size()
 	var screen := hud._root.size
 	var off := hud._root.global_position
@@ -131,7 +133,24 @@ func _process(delta: float) -> void:
 		panel.position = at
 
 
-## "Bots 8", and the key that opens it.
+## Every row the same: its name's space just fits the longest name, and the dividers stand in line.
+func line_up() -> void:
+	var w := Vector3.ZERO
+	for c in rows.get_children():
+		if c is Hud.Chip:
+			w = w.max((c as Hud.Chip).wants())
+	if _wide != w or _lined != rows.get_child_count():
+		_wide = w
+		_lined = rows.get_child_count()
+		for c in rows.get_children():
+			if c is Hud.Chip:
+				(c as Hud.Chip).line_up(w)
+
+
+var _lined := 0
+
+
+## "Players 8", and the key that opens it.
 func _say(n: int) -> void:
 	var key := ""
 	if not TouchPad.active():
@@ -140,7 +159,7 @@ func _say(n: int) -> void:
 			if b >= 0:
 				key = "  [%s]" % Bindings.bind_name(d, b)
 				break
-	var words := "Bots %d%s" % [n, key]
+	var words := "Players %d%s" % [n, key]
 	if words != _words:
 		_words = words
 		tab.text = words

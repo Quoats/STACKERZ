@@ -37,7 +37,7 @@ func _physics_process(_delta: float) -> void:
 		if f.held == 0 and f.move_x == 0.0 and f.move_y == 0.0 and (g.held != 0 or g.pressed != 0 or absf(g.move_x) > 0.3 or absf(g.move_y) > 0.3):
 			f = g
 			_devices[0] = d
-	if _menu.step(f):
+	if InputFrame.steps(f, _menu.step):
 		_left = true
 		Loading.go(LOBBY)
 	else:

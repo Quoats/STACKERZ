@@ -67,6 +67,29 @@ static func power_factor(p: MapPlayer) -> float:
 	return StackSync.jump_power(p)
 
 
+## As Stacking.drive_grab: someone driving a stack of bots tapped Grab (1) or held it (2).
+static func drive_grab(p: MapPlayer, what: int, players: Array[MapPlayer], devices: Dictionary) -> void:
+	if what == 1:
+		if p.carried != null:
+			throw(p, players)
+		elif p.carrier.grab_cd <= 0.0:
+			if p.wish.length() > 0.2:
+				p.carrier.face_dir = p.wish.normalized()
+			throw(p.carrier, players)
+		return
+	StackSync.stand_down(p, devices)
+	var base := bottom_of(p)
+	var n := 0
+	var all := tower_above(base)
+	for r in all:  # (hopping down all round)
+		var out := base.face_dir.rotated(Vector3.UP, TAU * n / maxi(all.size(), 2)) * MapPlayer.WALK * 0.6
+		detach(r, Vector3(base.velocity.x + out.x, MapPlayer.JUMP * 0.55, base.velocity.z + out.z))
+		r.jumps_used = 1
+		r.cutting = true
+		n += 1
+	Sfx.play(&"dismount", p.global_position)
+
+
 static func on_grab(p: MapPlayer, players: Array[MapPlayer]) -> bool:
 	if p.grab_cd > 0.0:
 		return false

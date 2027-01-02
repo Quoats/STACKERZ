@@ -30,6 +30,10 @@ const BOT_CLIMB := 262144  # climb up on top of them (the map)
 const BOT_AIM := 524288    # face that way first (the map's throws go the way you face)
 const BOT_MOVES := BOT_WARP | BOT_CLIMB | BOT_AIM
 const BOT_SAYS := BOT_WARP | BOT_CLIMB  # the two at once: a bubble over its head (BotPal.SAYS, move_x says which)
+## A click in a menu: every press it takes to get there, all in the one tick (steps()), so the cursor lands straight on
+## what was clicked. The three of a bot's moves at once (nobody else sends them); move_y and move_x are then how many
+## times down and along, and the other buttons what's pressed once there (or a tab button, move_x times).
+const BURST := BOT_MOVES
 const WIRE_MASK := 0xFFFFF  # (everything, the bot signals and moves too: online, bots answer anyone's signals)
 ## The power-up wheel's pick (WheelInput), in the wire's top four held bits: 0 none, else the stored power-up's
 ## index + 1. Sent once, on the tick the wheel's let go, so every machine swaps on the same tick (Session.swap_stored).
@@ -44,6 +48,8 @@ var held := 0
 var pressed := 0
 var jump_retrigger := false
 var swap := 0  # the wheel's pick this tick: stored power-up index + 1 (0: none)
+var burst := Vector2i.ZERO   # a click's presses (BURST): along, down...
+var burst_button := 0        # ...and the button
 ## Which way round this player's camera is (radians), for the 3D map: the stick moves them that way
 ## round. Online each machine has its own camera, so it travels with the input (YAW_STEPS steps).
 var yaw := 0.0
@@ -81,10 +87,92 @@ static func make(prev_held: int, x: float, y: float, buttons: int, p_yaw := 0.0)
 	f.jump_retrigger = buttons & JUMP_RETRIGGER != 0
 	f.swap = (buttons & SWAP_BITS) >> SWAP_SHIFT
 	f.held = buttons & ~(JUMP_RETRIGGER | SWAP_BITS)
+	if f.held & BURST == BURST:
+		if prev_held & BURST != BURST:  # (the same click read for two ticks is still one click)
+			f.burst = Vector2i(roundi(f.move_x * 127.0), roundi(f.move_y * 127.0))
+			f.burst_button = f.held & ~BURST
+		f.move_x = 0.0  # (to anything but a menu: nothing pressed)
+		f.move_y = 0.0
+		f.held = BURST
+		f.swap = 0
+		return f
 	f.pressed = f.held & ~prev_held
 	if f.jump_retrigger:
 		f.pressed |= JUMP
 	return f
+
+
+## Is this a click's worth of presses (steps)?
+func is_burst() -> bool:
+	return burst != Vector2i.ZERO or burst_button != 0
+
+
+## Hands this frame to a menu (`act`, which takes a frame and returns true when it's done): as it is, or a click's presses one
+## after another, here and now, with only the last one heard. True when the menu said it's done.
+static func steps(f: InputFrame, act: Callable) -> bool:
+	if not f.is_burst():
+		return act.call(f) == true
+	var list: Array[InputFrame] = []
+	if f.burst_button & (PREV | NEXT) != 0:
+		for n in maxi(absi(f.burst.x), 1):
+			list.append_array([InputFrame.new(), _press(0, 0, f.burst_button, f.yaw)])
+	else:
+		for n in absi(f.burst.y):
+			list.append_array([InputFrame.new(), _press(0, signi(f.burst.y), 0, f.yaw)])
+		for n in absi(f.burst.x):
+			list.append_array([InputFrame.new(), _press(signi(f.burst.x), 0, 0, f.yaw)])
+		if f.burst_button != 0:
+			list.append_array([InputFrame.new(), _press(0, 0, f.burst_button, f.yaw)])
+	var done := false
+	for n in list.size():
+		Sfx.hush = n < list.size() - 1
+		if act.call(list[n]) == true:
+			done = true
+			break
+	Sfx.hush = false
+	return done
+
+
+static func _press(x: int, y: int, button: int, p_yaw: float) -> InputFrame:
+	var f := InputFrame.new()
+	f.move_x = x
+	f.move_y = y
+	f.held = button
+	f.pressed = button
+	f.yaw = p_yaw
+	return f
+
+
+## A menu's presses (Vector3: x, y, buttons) with each run of them packed into one BURST; a lone press stays as it is.
+static func packed(presses: Array[Vector3]) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	var k := 0
+	while k < presses.size():
+		var s := presses[k]
+		var b := int(s.z)
+		var x := 0
+		var y := 0
+		var n := 0
+		if b & (PREV | NEXT) != 0:
+			while k < presses.size() and presses[k] == s:
+				x += 1
+				k += 1
+			n = x
+		else:
+			b = 0
+			while k < presses.size() and presses[k].z == 0.0 and presses[k].x == 0.0 and presses[k].y * y >= 0.0:
+				y += signi(roundi(presses[k].y))
+				k += 1
+			while k < presses.size() and presses[k].z == 0.0 and presses[k].y == 0.0 and presses[k].x * x >= 0.0:
+				x += signi(roundi(presses[k].x))
+				k += 1
+			n = absi(x) + absi(y)
+			if k < presses.size() and presses[k].z != 0.0 and int(presses[k].z) & (PREV | NEXT) == 0:
+				b = int(presses[k].z)
+				n += 1
+				k += 1
+		out.append(s if n <= 1 else Vector3(clampi(x, -127, 127) / 127.0, clampi(y, -127, 127) / 127.0, b | BURST))
+	return out
 
 
 ## The camera's turn as it goes over the wire (so every machine moves the player alike).
@@ -105,9 +193,9 @@ static func yaw_of(byte: int) -> float:
 func encode() -> PackedByteArray:
 	var b := PackedByteArray()
 	b.resize(SIZE)
-	var h := (held & WIRE_MASK) | (JUMP_RETRIGGER if jump_retrigger else 0) | ((swap << SWAP_SHIFT) & SWAP_BITS)
-	b.encode_s8(0, int(move_x * 127.0))
-	b.encode_s8(1, int(move_y * 127.0))
+	var h := (held & WIRE_MASK) | burst_button | (JUMP_RETRIGGER if jump_retrigger else 0) | ((swap << SWAP_SHIFT) & SWAP_BITS)
+	b.encode_s8(0, int(move_x * 127.0) + burst.x)
+	b.encode_s8(1, int(move_y * 127.0) + burst.y)
 	b.encode_u16(2, h & 0xFFFF)
 	b[4] = (h >> 16) & 0xFF
 	b[5] = yaw_byte(yaw)

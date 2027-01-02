@@ -31,7 +31,7 @@ const LABELS := {
 	"power_wheel": "Power-up wheel (hold)", "bot_wheel": "Bot command wheel (hold)", "dance_wheel": "Emote wheel (hold)",
 	"back": "Back", "prev": "Bubble / fast travel (LB, Q)", "next": "Fast travel (RB, R)",
 	"sig_attack": "Bot signal: attack", "sig_stack": "Bot signal: stack on me", "sig_throw": "Bot signal: throw me",
-	"chat": "Chat (online, Enter too; / for a command)", "bot_list": "Show / hide the bots' list",
+	"chat": "Chat (online, Enter too; / for a command)", "bot_list": "Show / hide the players list",
 }
 const BITS := {
 	"jump": InputFrame.JUMP, "run": InputFrame.RUN, "grab": InputFrame.GRAB, "crouch": InputFrame.CROUCH, "duck": InputFrame.DOWN,

@@ -158,7 +158,8 @@ var _menu_axis: Dictionary = {}
 var _menu_side: Dictionary = {}
 var _leaving := false
 var _card: PanelContainer
-var _card_label: Label
+var _card_label: Label       # a notice's words...
+var _card_level: LevelCard   # ...or the place you're on
 var _card_action: HBoxContainer
 var _card_base_action := ""   # what the sign's button does (Open, Play...)
 var _card_shows_action := ""  # ...and what it says now (Buy, with the shop open)
@@ -1135,6 +1136,8 @@ const ISLES_WARM_USEC := 1500
 
 func _process(delta: float) -> void:
 	_portal_present(delta)
+	if hud != null:
+		hud.set_stacks(players if game == null else [])
 	if ArrivalMovie.on():
 		ArrivalMovie.step(_opening_wait or _opening_t > 0.35 or Loading.busy(), get_node_or_null("ShaderTail") == null)
 	if visitors != null and _opening_t <= 0.0 and not _opening_wait and not Loading.busy():
@@ -1888,6 +1891,21 @@ func _tick(dt: float) -> void:
 	visitors.tick(dt)  # (first: Grab at the travelling shop's cart is its own)
 	var grab_used := {}
 	for p in players:
+		var mine: bool = game == null and not p.bubble and not p.out and (carry == null or carry.held_by(p).is_empty())
+		var asks := StackSync.drive(p, _devices) if mine else 0
+		if not mine:
+			p.stack_drive = false
+			p.stack_hold = -1
+		if p.stack_drive:
+			if p.input.is_held(InputFrame.GRAB):
+				grab_used[p.slot] = true  # (a pad's RB held here is for the stack, not fast travel)
+			var spot := _node_under(p) if asks == 1 and grab_enters(int(_devices.get(p.slot, InputHub.KB_A))) and MapStacking.bottom_of(p).grounded() else {}
+			if not spot.is_empty() and str(spot.get("type", "")) != "start":
+				_activate(spot, p)  # (the stack's stood on a level: Grab starts it, as ever)
+				return
+			if asks != 0:
+				MapStacking.drive_grab(p, asks, players, _devices)
+			continue
 		if not p.input.just(InputFrame.GRAB) or p.bubble or p.out:
 			continue
 		if carry != null:
@@ -2885,8 +2903,10 @@ func _blocks_and_coins(dt: float) -> void:
 				continue  # (too far on one axis: too far, without the square root)
 			if pp.distance_to(at) < 0.85:
 				p = p.who()  # (a copy's find is its player's)
-				if kind in ["green", "green_crown"] and BotBrain.leaves_on(p, self) or kind_c == "powerup" and BotBrain.leaves_power_on(p, self):
+				var gets = BotBrain.finder(p, self, kind in ["green", "green_crown"] and BotBrain.leaves_on(p, self) or kind_c == "powerup" and BotBrain.leaves_power_on(p, self))
+				if gets == null:
 					continue  # (a bot: that's for the people)
+				p = gets
 				if kind in ["green", "green_crown", "blue"]:
 					sp.queue_free()
 					_coins.remove_at(i)
@@ -3934,7 +3954,9 @@ func _build_hud() -> void:
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.05, 0.06, 0.12, 0.88)
 	style.set_corner_radius_all(18)
-	style.set_content_margin_all(22)
+	style.set_content_margin_all(18)
+	style.content_margin_left = 28
+	style.content_margin_right = 28
 	style.border_color = Color(1.0, 0.82, 0.25)
 	style.set_border_width_all(3)
 	_card.add_theme_stylebox_override("panel", style)
@@ -3942,7 +3964,11 @@ func _build_hud() -> void:
 	_card.add_child(box)
 	_card_label = UiKit.text(28)
 	_card_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 12)
 	box.add_child(_card_label)
+	_card_level = LevelCard.new()
+	_card_level.visible = false
+	box.add_child(_card_level)
 	_card_action = HBoxContainer.new()
 	_card_action.alignment = BoxContainer.ALIGNMENT_CENTER
 	_card_action.add_theme_constant_override("separation", 6)
@@ -4037,6 +4063,8 @@ func _update_card() -> void:
 		_card.visible = false
 		return
 	var text := ""
+	var place := ""  # (its name, for the card that's laid out: LevelCard)
+	var about := {}
 	var action_text := ""
 	var unlocked := map.is_unlocked(n)
 	var show_medals := false
@@ -4045,27 +4073,27 @@ func _update_card() -> void:
 			var path := str(n.get("level", ""))
 			var data = Content.json(path)
 			var title := str(data.get("name", "?")) if data is Dictionary else "?"
-			if not unlocked:
-				text = "%s   %s\nLocked" % [n.id, title]
-			else:
+			about = {number = str(n.id), boss = bool(n.get("boss", false)), locked = not unlocked}
+			place = title
+			if unlocked:
 				var s: Dictionary = Session.stats.get(path, {})
-				text = "%s   %s" % [n.id, title]
-				if bool(n.get("boss", false)):
-					text += "   (BOSS)"
 				if not s.is_empty():
-					text += "\nBest %s     Sprouts rescued: %d" % [Hud.format_time(float(s.get("best", 0.0))), int(s.get("rescued", 0))]
+					about.best = float(s.get("best", 0.0))
+					about.sprouts = int(s.get("rescued", 0))
 				if Session.experimental():
-					text += "\nLight coins %d / 3     Dark coins %d / 3     Today: the %s version" % [Session.realm_coins_found(path, false),
-					Session.realm_coins_found(path, true), "Dark" if Session.is_night() or (faith != null and faith.party_dark()) else "Light"]
+					about.more = ["Light coins %d / 3     Dark coins %d / 3     Today: the %s version" % [Session.realm_coins_found(path, false),
+						Session.realm_coins_found(path, true), "Dark" if Session.is_night() or (faith != null and faith.party_dark()) else "Light"]]
 				action_text = "Play"
 				show_medals = true
 				for i in 3:
 					_card_medals[i].modulate = Color.WHITE if Session.has_medal(path, i + 1) else Color(0.25, 0.25, 0.3, 0.8)
 		"house":
-			text = str(MapBuilder.HOUSE_NAMES.get(str(n.get("kind", "items")), "House")) + ("" if unlocked else "\nLocked")
+			place = str(MapBuilder.HOUSE_NAMES.get(str(n.get("kind", "items")), "House"))
+			about = {locked = not unlocked}
 			action_text = "Open" if unlocked else ""
 		"minigame":
-			text = "Minigame: %s" % GameHuts.title_of(str(n.get("game", ""))) + ("" if unlocked else "\nLocked")
+			place = GameHuts.title_of(str(n.get("game", "")))
+			about = {kind = "Minigame", locked = not unlocked}
 			action_text = "Play" if unlocked else ""
 		"pipe":
 			text = _pipe_label(n) if unlocked else "This pipe is sealed..."
@@ -4075,6 +4103,8 @@ func _update_card() -> void:
 				action_text = "Go"
 		"start":
 			text = map.name
+	if place != "":
+		_card_level.set_place(place, about)
 	_show_card_text(text, show_medals, action_text, 0.0)
 
 
@@ -4086,6 +4116,8 @@ var _card_sig := ""  # (what the card's button hint shows: the same again isn't 
 
 func _show_card_text(text: String, medals := false, action_text := "", fade := NOTICE_FOR) -> void:
 	_card_label.text = text
+	_card_label.visible = text != ""
+	_card_level.visible = text == ""
 	if fade >= 0.0:  # (a notice fades away by itself; a place's card (fade 0) stays while you're on it)
 		_card_fade_t = fade
 		_card.modulate.a = 1.0
@@ -4111,6 +4143,9 @@ func _show_card_text(text: String, medals := false, action_text := "", fade := N
 		if BotBrain.is_bot(int(_devices.get(by, 0))):
 			by = 0
 		_add_player_one_action_hint(_card_action, "pound", "grab", action_text, int(_devices.get(by, _player_one_device())))
+		var does := _card_action.get_child(-1) as Label
+		if does != null:
+			does.add_theme_color_override("font_color", Color("#a8f0a0"))
 		_card_action.show()
 	for m in _card_medals:
 		m.visible = medals
@@ -4330,6 +4365,9 @@ func mini_run(slot: int, option: String) -> void:
 	_open_pause(slot)
 	_pause_sel = maxi(_pause_options().find(option), 0)
 	_pause_run(option)
+	if _menu != null:  # (straight from the little menu: back from it is back to the game, not the big one)
+		_menu_from_pause = false
+		_paused = false
 
 
 ## Online, the Controls page is this machine's alone (as in a level: World._open_net_controls).
@@ -4358,7 +4396,7 @@ func _draw_net_controls() -> void:
 func _net_controls_step() -> void:
 	if _net_rebind == null:
 		return
-	if _net_rebind.nav(_hub.poll(_net_rebind_device)):
+	if InputFrame.steps(_hub.poll(_net_rebind_device), _net_rebind.nav):
 		_net_rebind.queue_free()
 		_net_rebind = null
 		if lockstep != null:
@@ -4426,6 +4464,17 @@ func _draw_pause() -> void:
 
 
 func _pause_input() -> void:
+	for p in players:
+		if p.slot == _pause_by:
+			InputFrame.steps(p.input, func(f: InputFrame) -> bool:
+				p.input = f
+				if _paused and _menu == null:
+					_pause_step()
+				return not _paused)
+			return
+
+
+func _pause_step() -> void:
 	for p in players:
 		if p.slot != _pause_by:
 			continue
@@ -4586,10 +4635,14 @@ func _menu_input() -> void:
 	for p in players:
 		if p.slot != owner_slot:
 			continue
-		if _menu.step(p.input):
+		if InputFrame.steps(p.input, _menu.step):
+			var done: bool = _menu is MapMenus.Bots and (_menu as MapMenus.Bots).page.done
 			_menu = null
 			_close_menu_view()
-			if _menu_from_pause:
+			if done:
+				_menu_from_pause = false
+				_close_pause()
+			elif _menu_from_pause:
 				_menu_from_pause = false
 				_paused = true
 				_draw_pause()

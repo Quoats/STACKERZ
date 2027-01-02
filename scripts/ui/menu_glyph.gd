@@ -20,6 +20,15 @@ func _inked(pts: PackedVector2Array, c: Color, w: float) -> void:
 	_line(pts, c, w)
 
 
+## Points (0..1 across) where they're drawn.
+func _at(pts: Array) -> PackedVector2Array:
+	var s := minf(size.x, size.y)
+	var out := PackedVector2Array()
+	for p: Vector2 in pts:
+		out.append((size - Vector2(s, s)) * 0.5 + p * s)
+	return out
+
+
 func _draw() -> void:
 	var light := tint.lightened(0.45)
 	var dark := tint.darkened(0.45)
@@ -40,8 +49,8 @@ func _draw() -> void:
 			_line(PackedVector2Array([Vector2(0.5, 0.36), Vector2(0.5, 0.64)]), dark, 0.09)
 			_line(_arc(Vector2(0.5, 0.5), Vector2(0.37, 0.37), 195, 255), Color.WHITE, 0.05)
 		"eye":
-			var lid := _arc(Vector2(0.5, 0.78), Vector2(0.52, 0.52), 212, 328, 14)
-			lid.append_array(_arc(Vector2(0.5, 0.22), Vector2(0.52, 0.52), 32, 148, 14))
+			var lid := _arc(Vector2(0.5, 0.78), Vector2(0.52, 0.52), 213.5, 326.5, 14)
+			lid.append_array(_arc(Vector2(0.5, 0.22), Vector2(0.52, 0.52), 33.5, 146.5, 14))
 			_shape(lid, Color.WHITE)
 			_dot(Vector2(0.5, 0.5), 0.17, tint)
 			_dot(Vector2(0.5, 0.5), 0.07, INK, false)
@@ -234,6 +243,70 @@ func _draw() -> void:
 			for x: float in [0.2, 0.5, 0.8]:
 				_person(Vector2(x, 0.28), 0.1, tint if x != 0.5 else light)
 			_shape(PackedVector2Array([Vector2(0.04, 0.7), Vector2(0.96, 0.7), Vector2(0.96, 0.84), Vector2(0.04, 0.84)]), Color("#c98a4a"))
+		"sliders":
+			for k: Array in [[0.2, 0.66], [0.5, 0.3], [0.8, 0.58]]:
+				_inked(PackedVector2Array([Vector2(0.08, k[0]), Vector2(0.92, k[0])]), tint.darkened(0.15), 0.07)
+				_dot(Vector2(k[1], k[0]), 0.13, light)
+		"everything":  # (one of each: a star, a heart, a dot, a diamond)
+			var bits := [[PetGlyph.star(0.5), Vector2(0.03, 0.02), Color("#ffd23a")], [PetGlyph.heart(), Vector2(0.52, 0.03), Color("#ff8fc8")]]
+			for k: Array in bits:
+				var small := PackedVector2Array()
+				for v: Vector2 in k[0]:
+					small.append(v * 0.46 + (k[1] as Vector2))
+				_shape(small, k[2])
+			_dot(Vector2(0.26, 0.76), 0.18, Color("#7fb4ff"))
+			_shape(PackedVector2Array([Vector2(0.75, 0.54), Vector2(0.96, 0.76), Vector2(0.75, 0.98), Vector2(0.54, 0.76)]), Color("#8fe08a"))
+		"care":  # (a heart, held out on an open hand)
+			var held := PackedVector2Array()
+			for v in PetGlyph.heart():
+				held.append(v * 0.56 + Vector2(0.24, 0.0))
+			_shape(held, Color("#ff7d8e"))
+			_shape(PackedVector2Array([Vector2(0.04, 0.58), Vector2(0.2, 0.58), Vector2(0.4, 0.7), Vector2(0.62, 0.7), Vector2(0.62, 0.78), Vector2(0.9, 0.62),
+				Vector2(0.96, 0.7), Vector2(0.66, 0.94), Vector2(0.22, 0.94), Vector2(0.04, 0.86)]), SKIN)
+			_shape(PackedVector2Array([Vector2(0.02, 0.54), Vector2(0.16, 0.54), Vector2(0.16, 0.92), Vector2(0.02, 0.92)]), tint)
+		"glove":  # (a boxing glove)
+			_shape(PackedVector2Array([Vector2(0.3, 0.68), Vector2(0.78, 0.68), Vector2(0.76, 0.95), Vector2(0.32, 0.95)]), Color.WHITE)
+			var fist := _arc(Vector2(0.54, 0.36), Vector2(0.36, 0.3), 170, 360, 18)
+			fist.append_array(PackedVector2Array([Vector2(0.88, 0.54), Vector2(0.78, 0.74), Vector2(0.3, 0.74), Vector2(0.2, 0.56)]))
+			_shape(fist, tint)
+			_shape(_arc(Vector2(0.25, 0.5), Vector2(0.17, 0.13), 0, 345, 18), tint.lightened(0.12))
+			_line(_arc(Vector2(0.56, 0.36), Vector2(0.24, 0.19), 215, 290), light, 0.06)
+		"party":  # (a popper going off)
+			_shape(PackedVector2Array([Vector2(0.06, 0.94), Vector2(0.3, 0.34), Vector2(0.66, 0.7)]), tint)
+			_line(PackedVector2Array([Vector2(0.22, 0.58), Vector2(0.42, 0.78)]), light, 0.07)
+			_inked(_arc(Vector2(0.44, 0.3), Vector2(0.18, 0.2), 20, 130, 10), Color("#ffd23a"), 0.06)
+			_inked(_arc(Vector2(0.86, 0.5), Vector2(0.2, 0.16), 170, 280, 10), Color("#8fe08a"), 0.06)
+			_dot(Vector2(0.62, 0.16), 0.07, Color("#7fb4ff"))
+			_dot(Vector2(0.88, 0.2), 0.08, Color("#ffd23a"))
+			_dot(Vector2(0.88, 0.76), 0.07, Color("#ff8a80"))
+		"masks":  # (a happy one, and a sad one behind)
+			_dot(Vector2(0.67, 0.36), 0.29, tint.darkened(0.25))
+			_dot(Vector2(0.66, 0.28), 0.04, INK, false)
+			_dot(Vector2(0.84, 0.3), 0.04, INK, false)
+			_dot(Vector2(0.37, 0.6), 0.34, Color("#ffd86a"))
+			_dot(Vector2(0.26, 0.52), 0.05, INK, false)
+			_dot(Vector2(0.48, 0.52), 0.05, INK, false)
+			_line(_arc(Vector2(0.37, 0.6), Vector2(0.19, 0.19), 25, 155, 12), INK, 0.07)
+		"boot":  # (a running shoe, with a wing)
+			_shape(PackedVector2Array([Vector2(0.3, 0.34), Vector2(0.58, 0.34), Vector2(0.62, 0.54), Vector2(0.92, 0.66), Vector2(0.95, 0.82), Vector2(0.28, 0.82)]), tint)
+			_shape(PackedVector2Array([Vector2(0.26, 0.8), Vector2(0.96, 0.8), Vector2(0.94, 0.94), Vector2(0.28, 0.94)]), Color.WHITE)
+			_shape(PackedVector2Array([Vector2(0.44, 0.58), Vector2(0.3, 0.64), Vector2(0.12, 0.56), Vector2(0.03, 0.36), Vector2(0.14, 0.4), Vector2(0.1, 0.18), Vector2(0.28, 0.34)]), Color("#fff3c8"))
+			_line(PackedVector2Array([Vector2(0.6, 0.6), Vector2(0.7, 0.52)]), Color.WHITE, 0.05)
+		"boss":  # (a horned face with a crown on)
+			for m: float in [-1.0, 1.0]:
+				_shape(PackedVector2Array([Vector2(0.5 + m * 0.26, 0.5), Vector2(0.5 + m * 0.38, 0.4), Vector2(0.5 + m * 0.46, 0.18), Vector2(0.5 + m * 0.48, 0.42),
+					Vector2(0.5 + m * 0.36, 0.62)]), Color("#fff0d0"))
+			_shape(_arc(Vector2(0.5, 0.64), Vector2(0.34, 0.31), 0, 348, 28), tint)
+			_line(_arc(Vector2(0.5, 0.64), Vector2(0.27, 0.24), 195, 250), light, 0.05)
+			for m: float in [-1.0, 1.0]:
+				_dot(Vector2(0.5 + m * 0.14, 0.62), 0.085, Color("#fff3b0"), false)
+				_dot(Vector2(0.5 + m * 0.12, 0.63), 0.045, INK, false)
+				_line(PackedVector2Array([Vector2(0.5 + m * 0.26, 0.49), Vector2(0.5 + m * 0.05, 0.59)]), INK, 0.07)
+			_shape(PackedVector2Array([Vector2(0.32, 0.76), Vector2(0.68, 0.76), Vector2(0.62, 0.87), Vector2(0.38, 0.87)]), INK)
+			for x: float in [0.39, 0.55]:
+				draw_colored_polygon(_at([Vector2(x, 0.76), Vector2(x + 0.09, 0.76), Vector2(x + 0.045, 0.85)]), Color.WHITE)
+			_shape(PackedVector2Array([Vector2(0.26, 0.38), Vector2(0.22, 0.08), Vector2(0.38, 0.22), Vector2(0.5, 0.03), Vector2(0.62, 0.22), Vector2(0.78, 0.08), Vector2(0.74, 0.38)]), Color("#ffd23a"))
+			_dot(Vector2(0.5, 0.28), 0.045, Color("#7fb4ff"), false)
 		"lock":
 			_inked(_arc(Vector2(0.5, 0.4), Vector2(0.2, 0.24), 180, 360, 14), light, 0.09)
 			_shape(PackedVector2Array([Vector2(0.18, 0.42), Vector2(0.82, 0.42), Vector2(0.82, 0.92), Vector2(0.18, 0.92)]), tint)

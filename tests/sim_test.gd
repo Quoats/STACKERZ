@@ -269,6 +269,18 @@ func _run() -> void:
 			await ticks(2)
 			check(not p(2).sync_roll, "...and the roll over, so is theirs")
 	check(fast[1] > fast[0] + 60.0 and fast[2] > fast[1] and fast[1] > Tuning.RUN_SPEED, "the more roll in step, the faster (%s)" % str(fast))
+	var way: Array[Vector3] = [Vector3(0, 1, 0), Vector3(0, 1, 0), Vector3(-1, 0, 0), Vector3(-1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, J)]
+	var one := InputFrame.packed(way)
+	var sent := InputFrame.decode(0, InputFrame.make(0, one[0].x, one[0].y, int(one[0].z)).encode())
+	var did: Array = []
+	InputFrame.steps(sent, func(f: InputFrame) -> bool:
+		if f.pressed != 0 or f.move_x != 0.0 or f.move_y != 0.0:
+			did.append(Vector3(f.move_x, f.move_y, f.pressed))
+		return false)
+	check(one.size() == 1 and sent.move_x == 0.0 and sent.pressed == 0 and did == way, "a click's presses go over the wire as one, and come out in order (%s)" % str(did))
+	check(not InputFrame.decode(InputFrame.BURST, InputFrame.make(0, one[0].x, one[0].y, int(one[0].z)).encode()).is_burst(), "...and read twice they're still one click")
+	check(StackSync.person(p(2), {0: BotBrain.DEVICE, 1: 0, 2: BotBrain.DEVICE + 2}) == p(1) and StackSync.person(p(0), {0: BotBrain.DEVICE, 1: BotBrain.DEVICE + 1, 2: BotBrain.DEVICE + 2}) == null,
+		"a stack's person is found wherever they are in it")
 	check(StackSync.bot_ride(p(1)) == Vector3.ZERO, "(a bot on top holds nothing while nobody rolls)")
 	await boot(2)
 	Stacking.attach(p(1), p(0), 0.0)

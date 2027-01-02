@@ -146,6 +146,7 @@ var _shake := 0.0                 # presentation only
 var _settings_open := false       # offline pause submenu
 var _mini: MiniPause              # the small pause and inventory pop-ups (local play)
 var _wheels := {}                 # slot -> PowerWheel: this machine's players' power-up wheels, open
+var _bots_only := false          # ...opened from the little menu: back from it is back to the game
 var _bots_page: BotsPage          # the pause menu's Bots page, while it's open
 var _controls_open := false       # the Controls page (_rebind: see and change the bindings)
 var _inv_menu: MapMenu = null  # (or Awards) the world map's full inventory, over the paused level
@@ -1227,6 +1228,14 @@ func _tick(dt: float) -> void:
 		_lap("players tick")
 	var free := _free_players()
 	for p in free:
+		var asks := StackSync.drive(p, _devices) if minigame == null and p.held_prop == null else 0
+		if minigame != null or p.held_prop != null:
+			p.stack_drive = false
+			p.stack_hold = -1
+		if p.stack_drive:
+			if asks != 0 and not p.dead:
+				Stacking.drive_grab(p, asks, free, _devices)
+			continue
 		if not p.dead and p.input.just(InputFrame.GRAB):
 			if minigame != null and minigame.on_grab(p):
 				continue  # dodgeball: it was a ball
@@ -3308,6 +3317,8 @@ func _tick_hub_travel() -> void:
 			_travel_ticks = 0
 			_travel_spent = false
 			_travel_had = [p0.held_prop, p0.carried]
+		if p0.stack_drive and p0.input.is_held(InputFrame.GRAB):
+			_travel_spent = true  # (a pad's RB, up on a stack of bots: that's to unstack)
 		if not _travel_spent:
 			_travel_ticks += 1
 		if not _travel_spent and _travel_ticks >= TRAVEL_HOLD_TICKS:
@@ -3604,6 +3615,7 @@ func mini_run(slot: int, option: String) -> void:
 	_pause(slot)
 	_pause_sel = maxi(_pause_options().find(option), 0)
 	_pause_run(option)
+	_bots_only = _bots_page != null
 
 
 func mini_needs_confirm(option: String) -> bool:
@@ -3685,6 +3697,18 @@ func _draw_pause(message := "") -> void:
 
 func _pause_menu_input() -> void:
 	for p in players:
+		if p.input.is_burst() and (_pause_by < 0 or p.slot == _pause_by):  # (a click)
+			InputFrame.steps(p.input, func(f: InputFrame) -> bool:
+				p.input = f
+				if state == State.PAUSED:
+					_pause_menu_step()
+				return state != State.PAUSED)
+			return
+	_pause_menu_step()
+
+
+func _pause_menu_step() -> void:
+	for p in players:
 		var f := InputFrame.menu_only(p.input, Bindings.is_keyboard(int(_devices.get(p.slot, 0))))
 		var allowed := _pause_by < 0 or p.slot == _pause_by
 		if not allowed:
@@ -3702,6 +3726,9 @@ func _pause_menu_input() -> void:
 			return
 		if _bots_page != null:
 			if _bots_page.step(f, 1.0 / 60.0):
+				if _bots_page.done or _bots_only:
+					_resume()
+					return
 				_close_bots()
 				_draw_pause(_disconnect_message())
 			return
@@ -3793,7 +3820,7 @@ func _draw_net_controls() -> void:
 func _net_controls_step() -> void:
 	if _net_rebind == null:
 		return
-	if _net_rebind.nav(_hub.poll(_net_rebind_device)):
+	if InputFrame.steps(_hub.poll(_net_rebind_device), _net_rebind.nav):
 		_net_rebind.queue_free()
 		_net_rebind = null
 		if lockstep != null:
@@ -3805,6 +3832,7 @@ func _net_controls_step() -> void:
 
 ## The Bots page, the same one the map's pause menu has, over the paused level.
 func _open_bots() -> void:
+	_bots_only = false
 	_bots_page = BotsPage.new(self, _pause_by)
 	var layer := CanvasLayer.new()
 	layer.layer = hud.layer + 1

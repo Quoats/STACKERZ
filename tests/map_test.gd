@@ -1987,8 +1987,8 @@ func _unlock_tests() -> void:
 	lp.velocity = Vector3.ZERO
 	await ticks(8)
 	var its_name := str((Content.json(str(next.level)) as Dictionary).get("name", ""))
-	check(its_name != "" and str(map_node._card_label.text).contains(its_name) and str(map_node._card_label.text).contains("Locked"),
-		"a locked level's card still says its title (%s)" % str(map_node._card_label.text).replace("\n", " / "))
+	check(its_name != "" and map_node._card_level.visible and map_node._card_level.words().contains(its_name) and map_node._card_level.words().contains("Locked"),
+		"a locked level's card still says its title (%s)" % map_node._card_level.words())
 	lp.global_position = lp_at
 	await ticks(3)
 	check(MapBuilder.path_colour(next, false).s < 0.12 and MapBuilder.path_colour(next, true).s > 0.2, "...and so is the way to it")
@@ -2164,8 +2164,11 @@ func _qol_tests() -> void:
 	var n11: Dictionary = map_node.map.node("1-1")
 	map_node.players[0].global_position = map_node.map.cell_top(map_node.map.node_cell(n11)) + Vector3(0, 1.2, 0)
 	await ticks(30)
-	check(map_node._card_label.text.contains("Sprouts rescued:"),
-		"a level's card shows sprouts rescued out of how many (%s)" % map_node._card_label.text.replace("\n", " | "))
+	check(map_node._card_level.visible and map_node._card_level.words().contains("SPROUTS"),
+		"a level's card shows its sprouts rescued (%s)" % map_node._card_level.words())
+	check(map_node._card_level.find_child("Boss", true, false) == null, "...and no boss's sign on one without")
+	map_node._card_level.set_place("Blob King's Glade", {number = "1-5", boss = true})
+	check(map_node._card_level.find_child("Boss", true, false) != null and not map_node._card_level.words().contains("BOSS"), "a boss's has its sign instead of the word")
 
 	# continue where you left off (reads only: nothing is saved while testing)
 	Session.persist = true
@@ -4947,6 +4950,42 @@ func _bot_signal_tests() -> void:
 			break
 	check(b.carrier == null, "map: ...and hops off when you signal again")
 	await ticks(60)
+	# on a bot's head: what it touches is yours
+	place.call()
+	await ticks(10)
+	MapStacking.attach(p, b, 0.0)
+	await ticks(2)
+	check(BotBrain.finder(b, map_node, true) == p and BotBrain.finder(p, map_node, false) == p, "map: riding a bot, what it touches is yours")
+	var b0 := b.global_position
+	cur[0] = Vector3(1, 0, 0)
+	await ticks(40)
+	cur[0] = Vector3.ZERO
+	check(p.carrier == b and b.global_position.distance_to(b0) > 0.8, "map: ...and it goes where you point")
+	await ticks(30)
+	var jumped := false
+	cur[0] = Vector3(0, 0, InputFrame.JUMP)
+	for k in 14:
+		await ticks(1)
+		jumped = jumped or not b.grounded()
+	cur[0] = Vector3.ZERO
+	await ticks(1)
+	cur[0] = Vector3(0, 0, InputFrame.POUND)
+	var pounded := false
+	for k in 14:
+		await ticks(1)
+		pounded = pounded or b.pound != MapPlayer.Pound.NONE
+	cur[0] = Vector3.ZERO
+	check(jumped and pounded and p.carrier == b, "map: ...and jumps and pounds when you do, you still on it (%s, %s)" % [jumped, pounded])
+	await ticks(60)
+	cur[0] = Vector3(0, 0, InputFrame.GRAB)
+	await ticks(StackSync.HOLD - 2)
+	check(p.carrier == b and StackSync.hold_k(p) > 0.5, "map: Grab held up there fills the ring")
+	await ticks(4)
+	cur[0] = Vector3.ZERO
+	check(p.carrier == null and b.carried == null, "map: ...and takes the stack apart")
+	await ticks(60)
+	check(BotBrain.finder(b, map_node, true) == null, "map: ...alone, it leaves it for you")
+	await ticks(30)
 
 	place.call()
 	await ticks(20)
@@ -5045,10 +5084,38 @@ func _bot_signal_tests() -> void:
 	check(menu.page.things == null and menu.page.panel.visible and map_node._menu == menu, "map: ...and Back is the page again")
 	menu.page.bot_remove()
 	await ticks(3)
-	menu.page.bot_close()
+	menu.page.panel.show_bot(0 if BotBrain.is_bot(int(Session.roster[0].device)) else 1)
+	await ticks(2)
+	var on_page: bool = menu.page.panel.page >= 0
+	await _press(0, InputFrame.PAUSE)
+	await ticks(2)
+	check(on_page and map_node._menu == menu and menu.page.panel.page < 0, "map: Esc on a bot's page goes back to the list")
+	await _press(0, InputFrame.PAUSE)
+	await ticks(2)
+	check(map_node._menu == null and map_node._paused, "map: ...and from the list, to the pause menu")
+	# a click: straight to the row, in one tick
+	var at_row: int = map_node._pause_sel
+	var down: Array[Vector3] = []
+	for k in 3:
+		down.append(Vector3(0, 1 if at_row < 4 else -1, 0))
+	cur[0] = InputFrame.packed(down)[0]
+	await ticks(1)
+	check(InputFrame.packed(down).size() == 1 and absi(map_node._pause_sel - at_row) == 3, "map: a click three rows off gets there in one tick (%d -> %d)" % [at_row, map_node._pause_sel])
+	await ticks(2)
+	check(absi(map_node._pause_sel - at_row) == 3, "map: ...once, however long it's read")
+	cur[0] = Vector3.ZERO
+	await ticks(2)
+	map_node._pause_run("Bots")
+	await ticks(2)
+	(map_node._menu as MapMenus.Bots).page.bot_close()
 	await ticks(3)
-	check(map_node._menu == null and map_node._paused, "map: Close goes back to the pause menu")
-	map_node._close_pause()
+	check(map_node._menu == null and not map_node._paused and not map_node.hud._panel.visible, "map: Close is out of every menu, back to the game")
+	map_node.mini_run(0, "Bots")
+	await ticks(2)
+	var small: bool = map_node._menu is MapMenus.Bots
+	await _press(0, InputFrame.BACK)
+	await ticks(2)
+	check(small and map_node._menu == null and not map_node._paused, "map: opened from the little menu, Back is back to the game")
 	Session.roster[1] = keep_entry
 	map_node._devices[1] = keep_device
 	b.tag.text = Session.tag_of(1)

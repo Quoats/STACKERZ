@@ -141,7 +141,12 @@ func _exit_tree() -> void:
 ## A positioned sound also plays its effect (Vfx.EVENTS) unless `effect` is false
 ## (Vfx.sound: a player's own, in their look).
 ## `db`: louder or softer than its MIX level, this once (an enemy's attack is a little under a player's own).
+var hush := false  # (a click's way through a menu: only where it lands is heard - InputFrame.steps)
+
+
 func play(sound: StringName, at: Variant = null, pitch := 1.0, effect := true, db := 0.0) -> void:
+	if hush:
+		return
 	if effect and at != null:
 		Vfx.on_sound(sound, at)
 	var stream: AudioStream = _streams.get(sound)
