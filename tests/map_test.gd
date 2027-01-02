@@ -393,6 +393,7 @@ func _ready() -> void:
 		await _water_tests()
 		await _carry_tests()
 		await _mushroom_tests()
+		await _wet_stack_tests()
 	_done()
 
 
@@ -4473,6 +4474,142 @@ func _judgment_tests() -> void:
 	await ticks(3)
 	check(not j.active() and Session.faith_flag("judged") and (party.size() < 2 or Session.faith_burdened(party[1].slot)),
 		"it's over: the story's end is kept, and a \"not yet\" goes on burdened, the door still open")
+
+
+## A stack of bots in the water brings itself ashore (BotWalk.ashore), whoever's up there: in an island's pond, and in a 3D
+## level with one dug in it (none of ours has water).
+func _wet_stack_tests() -> void:
+	print("== stacks of bots in the water")
+	Session.roster.clear()
+	for i in 9:
+		Session.roster.append({slot = i, device = 100 if i == 0 else BotBrain.DEVICE, color = i % 4})
+	Session.map_path = "res://maps/world_1.json"
+	Session.map_arrive = ""
+	Session.map_return = {}
+	get_tree().change_scene_to_file("res://scenes/map.tscn")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	map_node = get_tree().current_scene
+	map_node.input_provider = _provider
+	cur.clear()
+	map_node._opening_t = 0.0
+	await ticks(20)
+	var pond := Vector2i(22, 22)
+	for n: int in [2, 4, 8]:
+		for deep in 3:
+			await _wet_stack(pond, n, deep, false, Callable(), "%d bots, %s" % [n, ["at the top", "halfway down", "on the bottom"][deep]])
+	await _wet_stack(pond, 4, 0, true, Callable(), "you idle on three bots, at the top")
+	await _wet_stack(pond, 8, 2, true, Callable(), "you idle on seven, on the bottom")
+	await _wet_stack(pond, 4, 2, true, func(_t: int) -> Vector3: return Vector3(0, -1, 0), "you steering for the bank, on the bottom")
+	await _wet_stack(pond, 4, 1, true, func(t: int) -> Vector3: return Vector3(0, 0, J if t % 40 < 12 and t < 150 else 0), "you jumping about up there")
+	# theirs to steer: away from the nearest bank, if that's where they point; held down, they stay down
+	var b := _wet_start(pond, 4, 0, true)
+	var from := b.global_position
+	cur[0] = Vector3(-0.6, 0, 0)
+	await ticks(20)
+	check(b.in_water and b.global_position.x < from.x - 0.5 and absf(b.global_position.z - from.z) < 0.2, "the one riding steers: the bots go their way (%s)" % (b.global_position - from).snappedf(0.1))
+	b = _wet_start(pond, 4, 0, true)
+	cur[0] = Vector3(0, 0, InputFrame.CROUCH)
+	await ticks(60)
+	check(b.in_water and not b.surfaced, "...and dives with them")
+	cur[0] = Vector3.ZERO
+	# no bank they can get up: afloat, and still
+	b = _wet_start(pond, 4, 2, false)
+	var nav := MapNav.of(map_node)
+	var kinds := nav.what.duplicate()
+	for id in nav.what.size():
+		if nav.kind(id) == MapNav.LAND:
+			nav.what[id] = MapNav.SOLID
+	await ticks(120)
+	from = b.global_position
+	var went := 0.0
+	for i in 120:
+		await ticks(1)
+		went = maxf(went, b.global_position.distance_to(from))
+	check(b.in_water and b.surfaced and went < 0.3, "no bank to get up: they float at the top, no thrashing (%.2f)" % went)
+	nav.what = kinds
+	# in a 3D level
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://levels/meadow_run_3d.json"))
+	var s: Dictionary = d.sections.main
+	pond = Vector2i(18, 67)
+	for z in range(65, 70):
+		s.ground[z] = str(s.ground[z]).substr(0, 16) + "wwwww" + str(s.ground[z]).substr(21)
+	for k: String in ["props", "entities"]:
+		s[k] = (s[k] as Array).filter(func(e: Dictionary) -> bool:
+			var at: Array = e.get("cell", [e.get("x", 0), e.get("z", 0)])
+			return absi(int(at[0]) - pond.x) > 3 or absi(int(at[1]) - pond.y) > 3)
+	var path := "user://wet_3d.json"
+	var out := FileAccess.open(path, FileAccess.WRITE)
+	out.store_string(JSON.stringify(d))
+	out.close()
+	Session.play_path = path
+	var w: World = load("res://scenes/world.tscn").instantiate()
+	w.input_provider = _provider
+	get_tree().root.add_child(w)
+	await ticks(60)
+	map_node = w.section
+	check(map_node != null and map_node.map.is_pool(pond.x, pond.y), "a 3D level with a pond in it")
+	if map_node != null:
+		await _wet_stack(pond, 4, 2, false, Callable(), "a 3D level's pond: 4 bots, on the bottom")
+		await _wet_stack(pond, 8, 0, true, Callable(), "a 3D level's pond: you idle on seven")
+	w.queue_free()
+	Session.play_path = ""
+	DirAccess.remove_absolute(path)
+	await get_tree().process_frame
+
+
+## `n` of them stacked up in the pond at `c`: bots, or (`ride`) you on top of them. The bottom one.
+func _wet_start(c: Vector2i, n: int, deep: int, ride: bool) -> MapPlayer:
+	var ps: Array[MapPlayer] = map_node.players
+	var md: MapData = map_node.map
+	cur.clear()
+	for p in ps:
+		if p.carrier != null:
+			MapStacking.detach(p, Vector3.ZERO)
+	var home := md.cell_top(md.node_cell(md.node("start")))
+	for p in ps:
+		p.stand_up()
+		p.velocity = Vector3.ZERO
+		p.global_position = home + Vector3((p.slot % 3 - 1) * 0.9, MapPlayer.FEET + 0.1, (p.slot / 3 - 1) * 0.9)
+		p.bot_order = ""
+		p.sync_press.fill(-1000)  # (the last go's presses)
+		p.sync_wait.fill(0)
+		p.bot_plan = ""
+		p.bot_mind = null
+	var mid := Vector3((c.x + 0.5) * MapData.CELL, 0.0, (c.y + 0.5) * MapData.CELL)
+	var low := md.surface_y(mid) + MapPlayer.FEET + 0.1
+	var top := md.pool_surface(c) - 0.4
+	mid.y = [top, (top + low) * 0.5, low][deep]
+	var st: Array[MapPlayer] = []
+	for i in n:
+		st.append(ps[0] if ride and i == n - 1 else ps[i + 1])
+	for p in ps:
+		if p.slot != 0:
+			map_node._devices[p.slot] = BotBrain.DEVICE if st.has(p) else 100 + p.slot
+	st[0].global_position = mid
+	for i in n:
+		if i > 0:
+			MapStacking.attach(st[i], st[i - 1], 0.0)
+		if st[i].slot != 0:
+			st[i].bot_order = "stack"
+			st[i].bot_order_t = 30.0
+			st[i].bot_from = 0
+	return st[0]
+
+
+func _wet_stack(c: Vector2i, n: int, deep: int, ride: bool, steer: Callable, what: String) -> void:
+	var b := _wet_start(c, n, deep, ride)
+	var t := 0
+	var dry := 0
+	while t < 420 and dry < 20:
+		cur[0] = steer.call(t) if steer.is_valid() else Vector3.ZERO
+		await ticks(1)
+		t += 1
+		var at: Vector2i = map_node.map.cell_of(b.global_position)
+		dry = dry + 1 if b.grounded() and not b.in_water and map_node.map.has_land(at.x, at.y) else 0
+	cur[0] = Vector3.ZERO
+	var tall := MapStacking.tower_above(b).size() + 1
+	check(dry >= 20 and tall == n, "%s: ashore, still stacked (%.1f s, %d of %d)" % [what, (t - dry) / 60.0, tall, n])
 
 
 ## The ponds on a real island, deep; and World 1's and World 2's hidden flooded caves (MapCave): down at the bottom

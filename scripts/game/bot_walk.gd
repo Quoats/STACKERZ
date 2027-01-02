@@ -287,6 +287,167 @@ static func float_over(p: MapPlayer, map: Node) -> Vector3:
 	return _out(m, best.limit_length(1.0) if best.length() > 0.2 else Vector2.ZERO, 0)
 
 
+# --- Out of the water with a stack on its head ---------------------------------------------------------------------
+const SHORE_CELLS := 1600  # how much water it looks over for a bank (out at sea: a good way)...
+const SHORE_TIME := 240    # ...ticks at one, and as many more as the swim takes, before it tries another...
+const SHORE_TRIES := 5     # ...and after this many it has a rest
+const SHORE_WAIT := 40     # the person up there let go of the stick: this many ticks, then it takes them ashore
+
+## The bottom of a stack (`up`: the person on it, or null) in the water: the nearest bank it can get up, and up it. The
+## person's stick comes first. INF: nothing to do, it's on dry land.
+static func ashore(p: MapPlayer, map: Node, up: MapPlayer) -> Vector3:
+	var m: BotMind = mind(p)
+	var tick := int(map.tick)
+	if tick - m.shore_tick > SHORE_WAIT:  # (another swim than the last)
+		m.shore.clear()
+		m.shore_bad.clear()
+		m.shore_due = 0
+		m.leapt = false
+	var c: Vector2i = map.map.cell_of(p.global_position)
+	var wet: bool = p.in_water or (tick - m.shore_tick <= SHORE_WAIT and p.grounded() and not map.map.has_land(c.x, c.y))  # (or on a ledge at the water's edge)
+	if wet or not m.shore.is_empty() or m.leapt:
+		m.shore_tick = tick
+	else:
+		return Vector3.INF
+	var said := Vector3.ZERO
+	if up != null:
+		said = StackSync.bot_carry(p, up)
+		var dives := up.input.held & (InputFrame.CROUCH | InputFrame.POUND) != 0
+		if Vector2(said.x, said.y) != Vector2.ZERO or dives:  # (theirs to steer: just a hand up a bank they're pushing at)
+			m.shore.clear()
+			m.shore_due = tick + SHORE_WAIT
+			if not dives:
+				said.z = int(said.z) | _climb_out(p, m, p.walled(), wet and p.walled())
+			return said
+	var nav := MapNav.of(map)
+	var at := feet(p)
+	if m.shore.is_empty() and wet and tick >= m.shore_due:
+		if m.shore_bad.size() >= SHORE_TRIES:
+			m.shore_bad.clear()
+			m.shore_due = tick + SHORE_TIME * 2
+		else:
+			m.shore = _bank(nav, at, m.shore_bad)
+			m.shore_i = 0
+			m.shore_from = tick
+			m.shore_due = tick + 90
+	if m.shore.is_empty():  # (no bank, or not yet: afloat where it is)
+		if p.grounded() and not p.in_water:
+			m.leapt = false
+		if up == null:
+			said.z = _climb_out(p, m, true, false)
+		return said
+	var last := m.shore.size() - 1
+	var land := nav.spot(m.shore[last])
+	var to := Vector2(land.x - at.x, land.z - at.z)
+	var late := tick - m.shore_from > SHORE_TIME + last * 24
+	if p.grounded() and not p.in_water and nav.kind(nav.under(at)) == MapNav.LAND and (to.length() < 0.9 or late):
+		m.shore.clear()
+		m.leapt = false
+		return Vector3.INF
+	if late:
+		m.shore_bad[m.shore[last]] = true
+		m.shore.clear()
+		m.shore_due = tick
+		return said
+	while m.shore_i < last and _open_water(nav, at, nav.spot(m.shore[m.shore_i + 1]), m.shore[last]):
+		m.shore_i += 1
+	var aim := nav.spot(m.shore[m.shore_i])
+	var by := m.shore_i == last and to.length() < 2.1
+	var high := land.y - (nav.spot(m.shore[maxi(last - 1, 0)]).y + 0.55) > MapNav.STEP
+	said.z = int(said.z) | _climb_out(p, m, true, by and (high or p.walled()), land.y + 0.5)
+	var want := Vector2(aim.x - at.x, aim.z - at.z)
+	if p.in_water:
+		said.z = int(said.z) | InputFrame.RUN
+	else:  # (down on the bank, not over it and off the far side)
+		want = want * 1.5 - Vector2(p.velocity.x, p.velocity.z) * 0.25
+	var way := _out(m, want.limit_length(1.0), 0, 0.5)
+	return Vector3(way.x, way.y, said.z)
+
+
+## What it does with Jump to get out: up to the top (`rise`), a leap at a bank too high to paddle up (`leap`), held all the
+## way (or till its feet are at `top`), and another in the air if that wasn't enough.
+static func _climb_out(p: MapPlayer, m: BotMind, rise: bool, leap: bool, top := INF) -> int:
+	var held := p.input.is_held(InputFrame.JUMP)
+	var more := p.velocity.y > 0.5 and feet(p).y < top
+	if p.in_water:
+		if not p.surfaced:
+			return InputFrame.JUMP if rise else 0
+		if held:
+			return InputFrame.JUMP if m.leapt and more else 0
+		m.leapt = leap
+		return InputFrame.JUMP if leap else 0
+	if p.grounded():
+		m.leapt = leap and p.walled()
+		return InputFrame.JUMP if m.leapt and not held else 0
+	if not m.leapt:
+		return 0
+	if held:
+		return InputFrame.JUMP if more else 0
+	return InputFrame.JUMP if p.velocity.y < 0.0 and p.walled() and p.jumps_used < p.max_jumps() else 0
+
+
+## Water all the way straight from a to b (or b's the bank it's after, `to`)?
+static func _open_water(nav: MapNav, a: Vector3, b: Vector3, to: int) -> bool:
+	var flat := Vector2(b.x - a.x, b.z - a.z)
+	var n := ceili(flat.length() / 0.5)
+	var side := flat.normalized().orthogonal() * 0.45
+	for k in range(1, n + 1):
+		var mid := Vector2(a.x, a.z) + flat * k / n
+		for s: float in [-1.0, 0.0, 1.0]:
+			var at := mid + side * s
+			var id := nav.id_of(nav.md.cell_of(Vector3(at.x, 0.0, at.y)))
+			if id < 0 or (id != to and nav.kind(id) != MapNav.WATER):
+				return false
+	return true
+
+
+## The cells from `at` (in the water) to the nearest bank someone can get up, an easy one before a high one. Empty: none.
+static func _bank(nav: MapNav, at: Vector3, bad: Dictionary) -> PackedInt64Array:
+	var md := nav.md
+	var c := md.cell_of(at)
+	var from := nav.id_of(Vector2i(clampi(c.x, 0, md.width - 1), clampi(c.y, 0, md.depth - 1)))
+	if nav.kind(from) != MapNav.WATER:
+		from = nav.under(at)
+	if from < 0 or (nav.kind(from) == MapNav.WATER and absf(float(MapPlayer.water_hook.call(at)) - nav.spot(from).y - 0.55) > 0.5):
+		return PackedInt64Array()  # (not this water: down in a cave)
+	if nav.kind(from) == MapNav.LAND:
+		return PackedInt64Array([from])
+	var came := {from: -1}
+	var steps := PackedInt32Array([0])
+	var queue := PackedInt64Array([from])
+	var best := INF
+	var end := -1
+	var edge := -1
+	var i := 0
+	while i < queue.size() and i < SHORE_CELLS and steps[i] < best:
+		var id := queue[i]
+		for s in 4:
+			var t := nav.id_of(nav.cell(id) + MapNav.SIDES[s])
+			if t < 0 or came.has(t):
+				continue
+			var what := nav.kind(t)
+			if what == MapNav.WATER:
+				came[t] = id
+				queue.append(t)
+				steps.append(steps[i] + 1)
+			elif what == MapNav.LAND and not bad.has(t):
+				var up := nav._up(id, s)
+				var cost := steps[i] + (0.0 if up <= MapNav.STEP else up * 3.0)
+				if up <= MapNav.SINGLE and cost < best:
+					best = cost
+					end = t
+					edge = id
+		i += 1
+	var out := PackedInt64Array()
+	if end >= 0:
+		out.append(end)
+		while edge >= 0:
+			out.append(edge)
+			edge = int(came[edge])
+		out.reverse()
+	return out
+
+
 ## Will there be spikes up at `at` (feet), `eta` seconds from now?
 static func spiked(map: Node, at: Vector3, eta: float) -> bool:
 	if map.things == null:

@@ -2886,6 +2886,9 @@ static func _think_map(p: MapPlayer, map: Node) -> Vector3:
 			return Vector3(DetMath.atan2(to.x, to.z) / PI, 0.0, InputFrame.GRAB | InputFrame.BOT_AIM)
 	if p.carried != null and (p.bot_plan == "lift" or p.bot_order != "" or up_there != null):
 		if p.bot_plan != "lift":
+			var swim := BotWalk.ashore(p, map, up_there)
+			if swim.is_finite():  # (in the water: everyone on its head's brought ashore)
+				return swim
 			return Vector3.ZERO if up_there == null else StackSync.bot_carry(p, up_there)
 		if p.carried != lead:
 			return Vector3.ZERO
