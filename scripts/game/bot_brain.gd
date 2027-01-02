@@ -8,8 +8,7 @@ class_name BotBrain
 ## In a level a bot trails the first human (a bubble included: it comes and pops
 ## you), jumps walls, gaps and hazards, spins or stomps enemies, and warps to you if
 ## it's stuck or left behind. It's a teammate too:
-##   a lift ......... push against something you can't clear, or hold GRAB (hands up),
-##                    and it picks you up and throws you: high at a wall, long over a
+##   a lift ......... push against something you can't clear, and it picks you up and throws you: high at a wall, long over a
 ##                    gap, whichever lands somewhere safe (_throw_high)
 ##   plates ......... it holds down a pressure plate near you, and flips levers
 ##   synced pounds .. you pound, it pounds with you (quake slabs, the Sky Dragon)
@@ -45,7 +44,6 @@ const SPIN_REACH := 80.0
 const STUCK_TIME := 3.0         # s without getting anywhere: warp too
 const CHECK_TICKS := 30         # how often it checks it's getting anywhere
 const LIFT_TIME := 0.7          # the leader pushing against something this long: time for a lift
-const HANDS_TIME := 0.2         # ...or holding GRAB, hands up, this long
 const LIFT_REACH := 500.0       # how far a bot comes for a lift
 const LIFT_GIVE_UP := 4.0
 const PLATE_REACH := 800.0      # switches this close to the leader get seen to...
@@ -886,7 +884,7 @@ static func _think(p: Player, w: World) -> Vector3:
 	# (in the middle of a jump it's thought out: whatever drops onto its head, it sees that through first)
 	var aloft := not p.grounded and p.bot_plan == "" and p.bot_order == "" and p.bot_mind != null \
 		and ((p.bot_mind as BotMind).board != null or not (p.bot_mind as BotMind).plan.is_empty())
-	if p.carried != null and p.bot_plan != "lift" and not aloft:
+	if p.carried != null and p.carried.carried == null and p.bot_plan != "lift" and not aloft:  # (a whole tower isn't a pass)
 		var catcher := _catcher(p, w)
 		if catcher != null:  # someone's calling for them, hands up: turn and pass
 			var dir := signf(catcher.position.x - p.position.x)
@@ -1568,7 +1566,8 @@ static func _read_the_room(p: Player, w: World, lead: Player) -> void:
 	var dt := BotRun.mind(p).ticks / 60.0
 	var hands := lead.input.is_held(InputFrame.GRAB) and lead.carried == null and lead.carrier == null
 	var pushing := lead.grounded and absf(lead.input.move_x) > 0.5 and absf(lead.velocity.x) < 40.0 and lead.carried == null
-	p.bot_help = p.bot_help + dt if hands or pushing else maxf(p.bot_help - dt * 3.0, 0.0)
+	# (hands up is calling for a throw, not for a lift: nobody picks you up for it)
+	p.bot_help = p.bot_help + dt if pushing and not hands else maxf(p.bot_help - dt * 3.0, 0.0)
 	var idle := absf(lead.velocity.x) < 10.0 and lead.grounded and not hands
 	if p.bot_plan == "lift":
 		return
@@ -1577,7 +1576,7 @@ static func _read_the_room(p: Player, w: World, lead: Player) -> void:
 	# A lift goes to the nearest bot (the others carry on).
 	if p.bot_traits & HELPER == 0:
 		return
-	if ((hands and p.bot_help >= HANDS_TIME) or p.bot_help >= LIFT_TIME) and _is_nearest_bot(p, w, lead) \
+	if p.bot_help >= LIFT_TIME and _is_nearest_bot(p, w, lead) \
 			and p.position.distance_to(lead.position) < LIFT_REACH:
 		p.bot_plan = "lift"
 		p.bot_wait = 0.0
@@ -2489,6 +2488,21 @@ static func _catcher(p: Player, w: World) -> Player:
 	return best
 
 
+## ...and on an island.
+static func _map_catcher(p: MapPlayer, map: Node) -> MapPlayer:
+	var best: MapPlayer = null
+	var reach := MapStacking.PASS_RANGE
+	for c: MapPlayer in map.players:
+		if c == p or c.out or c.bubble or c.held_item >= 0 or c.carrier != null or c.carried != null or c.mount != "" \
+				or not c.input.is_held(InputFrame.GRAB) or is_bot(int(map._devices.get(c.slot, 0))):
+			continue
+		var d := c.global_position - p.global_position
+		if d.length() < reach and absf(d.y) <= MapStacking.PASS_RANGE * 0.6:
+			best = c
+			reach = d.length()
+	return best
+
+
 ## The red flag (the finish you grab), if this level has one.
 static func _red_flag(w: World) -> Entity:
 	for e: Entity in w.bot_list("goal"):
@@ -2859,6 +2873,13 @@ static func _think_map(p: MapPlayer, map: Node) -> Vector3:
 	if lead == null:
 		return Vector3.ZERO
 	var up_there = StackSync.person(p, map._devices) if p.carried != null else null
+	if p.carried != null and p.carried.carried == null and up_there == null and p.bot_plan != "lift" and map.get("game") == null:
+		var calls := _map_catcher(p, map)
+		if calls != null:  # someone's calling for them, hands up: turn and pass
+			if p.grab_cd > 0.0 or p.input.is_held(InputFrame.GRAB):
+				return Vector3.ZERO
+			var to := p.unturned(calls.global_position - p.global_position)
+			return Vector3(DetMath.atan2(to.x, to.z) / PI, 0.0, InputFrame.GRAB | InputFrame.BOT_AIM)
 	if p.carried != null and (p.bot_plan == "lift" or p.bot_order != "" or up_there != null):
 		if p.bot_plan != "lift":
 			return Vector3.ZERO if up_there == null else StackSync.bot_carry(p, up_there)
@@ -3078,14 +3099,15 @@ static func _foe_by(p: MapPlayer, map: Node, at: Vector3, reach: float) -> MapEn
 	return best
 
 
-## On the map, too: pushing against something or holding GRAB asks for a lift.
+## On the map, too: pushing against something asks for a lift.
 static func _map_read_the_room(p: MapPlayer, map: Node, lead: MapPlayer) -> void:
 	var dt := BotWalk.mind(p).ticks / 60.0
 	var stick := Vector2(lead.input.move_x, lead.input.move_y).length()
 	var hands := lead.input.is_held(InputFrame.GRAB) and lead.carried == null and lead.carrier == null
 	var pushing := lead.grounded() and stick > 0.5 and lead.walled() and lead.carried == null
-	p.bot_help = p.bot_help + dt if hands or pushing else maxf(p.bot_help - dt * 3.0, 0.0)
+	# (hands up is calling for a throw, not for a lift: nobody picks you up for it)
+	p.bot_help = p.bot_help + dt if pushing and not hands else maxf(p.bot_help - dt * 3.0, 0.0)
 	if p.bot_plan != "" or p.bot_order != "" or p.bot_traits & HELPER == 0:
 		return
-	if ((hands and p.bot_help >= HANDS_TIME) or p.bot_help >= LIFT_TIME) and _map_nearest_free(lead, map) == p:
+	if p.bot_help >= LIFT_TIME and _map_nearest_free(lead, map) == p:
 		_map_lift_plan(p, lead, pushing or stick < 0.3)

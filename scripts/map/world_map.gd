@@ -977,8 +977,8 @@ func team_coins() -> int:
 	return n
 
 
-## Splitscreen: a small compass on top of each of this machine's players' cards, turned as that player's own view
-## is (the big one along the top only follows the first view's camera). Below the card when it's in the top row.
+## The compass, on top of the player's card. One view: one, on this machine's first player's. Splitscreen: one on each of
+## this machine's players' cards, turned as that player's own view is. Below the card when it's in the top row.
 func _card_compasses(on: bool, dt: float) -> void:
 	for slot: int in _card_compass.keys():
 		var gone: bool = not players.any(func(p: MapPlayer) -> bool: return p.slot == slot)
@@ -990,15 +990,20 @@ func _card_compasses(on: bool, dt: float) -> void:
 	if not on and _card_compass.is_empty():
 		return
 	var view := get_viewport().get_visible_rect().size
+	var lone := split == null or not split.active
+	var first := -1  # (one view: whose card it's on)
 	for p in players:
 		if not _is_mine(p.slot) or BotBrain.is_bot(int(_devices.get(p.slot, 0))):
 			continue
+		if first < 0:
+			first = p.slot
 		var chip := hud._chips_by_slot.get(p.slot) as Control
 		if chip == null or not is_instance_valid(chip):
 			continue
 		var c: MapCompass = _card_compass.get(p.slot)
+		var here := on and (not lone or p.slot == first)
 		if c == null:
-			if not on:
+			if not here:
 				continue
 			c = MapCompass.new(self)
 			c.name = "Compass%d" % p.slot
@@ -1012,19 +1017,24 @@ func _card_compasses(on: bool, dt: float) -> void:
 				if p in (split.groups[i] as Array):
 					cam = split.camera_of(i)
 		var r := Hud.card_rect(chip)
-		c.set_small(clampf(chip.get_global_rect().size.x - 16.0, 140.0, 320.0), CARD_COMPASS_H)
+		if lone:
+			c.set_small(clampf(chip.get_global_rect().size.x - 32.0, 140.0, 520.0), LONE_COMPASS_H)
+		else:
+			c.set_small(clampf(chip.get_global_rect().size.x - 16.0, 140.0, 320.0), CARD_COMPASS_H)
 		# flush on top of the card, its pins above it (flipped) - or in the top row of windows under it, pins below
 		var tall := c.high + c.lane
 		var x0 := r.get_center().x - c.wide * 0.5
 		var up := r.get_center().y > view.y * 0.5
 		c.flip = up
 		c.position = Vector2(x0, r.position.y - tall if up else r.end.y).round()
-		var shown := on and chip.is_visible_in_tree() and cam != null and is_instance_valid(cam)
+		var shown := here and chip.is_visible_in_tree() and cam != null and is_instance_valid(cam)
 		if cam != null and is_instance_valid(cam):
 			var fwd := level_look(cam)
 			c.follow(atan2(-fwd.x, -fwd.z), cam.global_position, shown, dt)
 		else:
 			c.follow(0.0, Vector3.ZERO, false, dt)
+	var mine: MapCompass = _card_compass.get(first) if lone else null
+	hud.set_compass_room(mine.high + mine.lane if mine != null and mine.visible and mine.flip else 0.0)
 
 
 ## Splitscreen: the colour of the player whose part of the screen `at` is in (the HUD plates' rims); null unsplit.
@@ -1141,14 +1151,10 @@ func _process(delta: float) -> void:
 			_isles_warm = MapScreen.warm(0)
 	_area_title(delta)
 	_place_hints()
-	if compass != null and camera != null:  # (an island's compass: not in a level's part, a party game, a cinematic, nor over a menu)
-		var fwd := level_look(camera)
+	if camera != null and game == null:  # (not in a party game, a cinematic, nor over a menu)
 		var compass_on := _opening_t <= 0.0 and not InputHub.map_open and _menu == null and not _paused \
-			and game == null and _beam == Beam.NONE
-		var parted := split != null and split.active  # (splitscreen: each player's own small one over their card instead)
-		compass.split_off = parted and compass_on
-		compass.follow(atan2(-fwd.x, -fwd.z), camera.global_position, compass_on and not parted, delta)
-		_card_compasses(compass_on and parted, delta)
+			and _beam == Beam.NONE
+		_card_compasses(compass_on, delta)
 	if minimap != null and camera != null:
 		var mine: Array = players.filter(func(p: MapPlayer) -> bool: return _is_mine(p.slot))
 		minimap.follow(level_look(camera), mine, _minimap_spot(), bool(Session.settings.get("minimap", true))
@@ -3584,9 +3590,9 @@ func _clear_of_ground(look: Vector3, cam: Vector3, up := Vector3.UP) -> Vector3:
 ## The title's place: the island's name, and the named area this machine's first player is in now (an open
 ## island's "areas": [name, x, z, radius in cells] - the nearest whose circle they're inside). Presentation only.
 var _title_base := ""
-var compass: MapCompass
-var _card_compass := {}     # slot -> its small compass over the player's card (splitscreen: each view's own way)
+var _card_compass := {}     # slot -> the compass on that player's card (splitscreen: one each, each view's own way)
 const CARD_COMPASS_H := 30.0
+const LONE_COMPASS_H := 36.0  # (one view: the one compass there is, a bit bigger)
 var _crown_label: Label  # the tally's crown count (an island crown found bumps it)
 var minimap: MapMinimap   # the live minimap (top right; where the views meet in splitscreen)
 var split: MapSplit       # splitscreen: a window each for this machine's players
@@ -3810,10 +3816,6 @@ func _build_hud() -> void:
 	hud.set_title(_title_base)
 	if game == null:  # the island's globe in front of its name, its own colours (HudGlint)
 		hud.set_title_icon(HudGlint.globe(hud, isle if isle >= 0 else world_no - 1))
-	if game == null:  # the compass along the top (and the notices drop in under it); a level's 3D part has one too
-		compass = MapCompass.new(self)
-		compass.gather(map)
-		hud.add_under_menus(CachedCanvas.new(compass))  # (each drawn into its own picture, made every other frame)
 	if not in_section() and game == null:
 		minimap = MapMinimap.new(self)
 		minimap.gather(map)
@@ -4210,7 +4212,7 @@ func _show_card_text(text: String, medals := false, action_text := "", fade := N
 const CARD_MIN := 0.55  # the smallest the notice card shrinks to, to fit between the HUD's pieces
 
 
-## Splitscreen: where the small compasses on the players' cards are (the notice card keeps off them too).
+## Where the compasses on the players' cards are (the notice card keeps off them too).
 func _card_compass_rects() -> Array[Rect2]:
 	var out: Array[Rect2] = []
 	for slot: int in _card_compass:
@@ -4630,7 +4632,7 @@ func _open_controls() -> void:
 	_rebind = RebindPage.new(RebindPage.device_for(_pause_by), [
 		"Map directions are movement-only; jump, crouch and pound use separate bindings.",
 		"Grab stacks; grab again throws. Hold Up for a high arc.",
-		"Hold Grab to catch or pass to a teammate ahead; dots show the path.",
+		"Hold Grab to call for a throw: teammates' throws lock on to you, and you catch them.",
 		"Jump or Spin dismounts; Storage opens your inventory (power-ups, looks, hats, trails); Jump mid-throw gets control back.",
 		"Grounded full towers launch together.",
 		"Pads: RB plus a direction grabs; stationary RB fast-travels.",

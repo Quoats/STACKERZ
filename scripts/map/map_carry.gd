@@ -207,7 +207,36 @@ func aim_target(p: MapPlayer) -> Dictionary:
 		return {}
 	var fwd := Vector3(p.face_dir.x, 0.0, p.face_dir.z)
 	fwd = fwd.normalized() if fwd.length_squared() > 0.0001 else Vector3.RIGHT
+	var to := _caller(p, fwd)
+	if to != null:
+		return {mid = to.global_position, vel = to.velocity, player = to, call = true}
 	return weapons.aim_target(p, fwd, p.global_position, true, AIM_RANGE, true)
+
+
+## Is `q` calling for a throw: holding Grab, hands free? (People only: a bot's Grab is its own business.)
+func calls(q: MapPlayer) -> bool:
+	return q.input != null and q.input.is_held(InputFrame.GRAB) and not q.out and not q.bubble and q.held_item < 0 \
+		and q.carried == null and q.carrier == null and q.mount == "" and q.bonk_t <= 0.0 \
+		and q.mode == MapPlayer.Mode.NORMAL and q.pound == MapPlayer.Pound.NONE \
+		and not BotBrain.is_bot(int((world.get("_devices") as Dictionary).get(q.slot, 0)))
+
+
+## The nearest one calling for it in front of `p`: it goes to them before anyone else. (A pet's nobody's to catch.)
+func _caller(p: MapPlayer, fwd: Vector3) -> MapPlayer:
+	if bool(held_by(p).get("pet", false)):
+		return null
+	var best: MapPlayer = null
+	var near := AIM_RANGE
+	for q: MapPlayer in world.players:
+		if q == p or not calls(q) or MapStacking.same_stack(p, q):
+			continue
+		var d := Vector3(q.global_position.x - p.global_position.x, 0.0, q.global_position.z - p.global_position.z)
+		var dist := d.length()
+		if dist > 0.05 and dist < near and absf(q.global_position.y - p.global_position.y) <= MapWeapons.AIM_UP \
+				and d.normalized().dot(fwd) >= MapWeapons.AIM_CONE:
+			near = dist
+			best = q
+	return best
 
 
 ## Locked on behind or beside you: you turn to face them first, then throw.
@@ -227,7 +256,7 @@ func aim_point(p: MapPlayer) -> Dictionary:
 		return {}
 	var locked := aim_target(p)
 	if not locked.is_empty():
-		return {at = locked.mid, locked = true}
+		return {at = locked.mid, locked = true, player = locked.player if locked.has("call") else null}
 	var fwd := Vector3(p.face_dir.x, 0.0, p.face_dir.z)
 	fwd = fwd.normalized() if fwd.length_squared() > 0.0001 else Vector3.RIGHT
 	return {at = p.global_position + Vector3.UP * 0.25 + fwd * 5.5, locked = false}
@@ -484,12 +513,12 @@ func _push(q: MapPlayer, it: Dictionary, d: Vector3) -> void:
 	Vfx.sound(&"hurt", q.global_position, q.color, 1.1, q.facing)
 
 
-## Grab pressed just before it reaches you (MapPlayer.catch_t): it's yours, over your head, ready to throw back.
+## Grab pressed just before it reaches you (MapPlayer.catch_t), or held as it comes (calls): it's yours, over your head, ready to throw back.
 func _catch(it: Dictionary, players: Array[MapPlayer], mid: Vector3, reach: float) -> bool:
 	if bool(it.get("pet", false)):
 		return false  # (a pet comes down and trots back to its own leader: nobody else catches it)
 	for q in players:
-		if q.catch_t <= 0.0 or q.out or q.bubble or q.held_item >= 0 or q.carried != null or q.carrier != null \
+		if (q.catch_t <= 0.0 and (q == it.by or not calls(q))) or q.out or q.bubble or q.held_item >= 0 or q.carried != null or q.carrier != null \
 				or q.mount != "" or q.bonk_t > 0.0 or q.mode != MapPlayer.Mode.NORMAL:
 			continue
 		if q == it.by and it.t < IGNORE_THROWER:

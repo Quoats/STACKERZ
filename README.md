@@ -425,8 +425,8 @@ yourself still steers. It's part of the keyboard's input, so it plays online lik
 | Spin, 2D levels | Y | E | Numpad 3 |
 | Spin, 3D world map | Y | E | Numpad 3 |
 | Inventory (world map) | View / Share | Tab | Numpad * |
-| Power-up wheel (hold) | Right stick click | V / middle click | hold Numpad * |
-| Bot command wheel (hold) | D-pad down | B | Numpad / |
+| Power-up wheel (hold) | Right stick click | V | hold Numpad * |
+| Bot command wheel (hold) | D-pad down | B / middle click | Numpad / |
 | Emote wheel (hold) | D-pad up | N | Numpad - |
 | Menu tabs (left / right) | LB / RB | Q / E | Numpad 4 / 6 |
 | Ground pound | Down or RT in 2D; RT in 3D | Ctrl (S in 2D) | Ctrl (Down in 2D) |
@@ -2162,7 +2162,7 @@ ones), finds its own way over walls, gaps and hazards, stands at a spot of its o
 spins enemies, pops you out of a bubble, warps over if there's no way or it's left behind, and
 does the same on the map. It's a real teammate:
 
-- **Lifts:** push against something you can't clear, or hold Grab (hands up), and the
+- **Lifts:** push against something you can't clear, and the
   nearest bot picks you up and throws you: high over a wall, long over a gap, working
   out where a long throw would land.
 - **Switches:** it stands on pressure plates near you, and flips levers.
@@ -2195,8 +2195,8 @@ game, nor (PvP on) a public Rival or Aggressive bot.
 
 Signals work on the **world map** too. There are no enemies there, so Attack sends
 bots to smash the nearest closed chest, and what's in it is yours. Throw with the
-stick held goes long that way; with the stick centred it goes high. Holding Grab or
-pushing against a wall asks for a lift, as in a level.
+stick held goes long that way; with the stick centred it goes high. Pushing
+against a wall asks for a lift, as in a level; holding Grab only calls for a throw.
 
 On the **Bots** page each bot has **owners** (any mix of players; nobody ticked means
 it's public, anyone's), a **skill** and **traits**. Skill (1 to 9, Clumsy to Pro) is how good it is: low
@@ -2898,7 +2898,7 @@ are saved in the progress file's "achievements" section.
 - **The word of God on loading screens**: each load shows a verse from the Bible (the standard New Living Translation), and now and then a reminder to go enjoy real life: go outside, touch grass, try something new.
 - **Pets in one row**: the little inventory has one Pet row. Left and right go through your favourite pets, and pressing brings that one along or sends it home.
 - **Dance and walk**: you can walk while dancing. Jumping, attacking, grabbing or ground pounding stops the dance.
-- **Mouse controls**: left click spins and uses power-up weapons, and middle click opens the power-up wheel.
+- **Mouse controls**: left click spins and uses power-up weapons, and middle click opens the bot command wheel (the power-up wheel until v157).
 - **3D power-up icons**: Star, 1-UP, Ankh and Twin Berry now have 3D icons in the HUD, and power-up icons switch to 3D as soon as they're ready.
 
 ## v118 notes
@@ -3357,3 +3357,12 @@ that bench differ by 20% and more: only ever compare builds run alternately, sev
   Off with no screen, so tests keep their own timing.
 - **Quick taps** (`InputHub._tapped`): a key, mouse or pad button down and up again between two ticks counts for one tick;
   it used to be missed.
+
+## Player-bar compass, calling for a throw (v157)
+- **The compass** is on the player's own card in one view too (`WorldMap._card_compasses`: one, on this machine's first
+  player's; splitscreen: one each). Nothing is along the top middle any more. `Hud.set_compass_room` keeps whatever goes over the cards clear of it.
+- **Notices** hang from the very top edge, between the corner plates, their words wrapped to that gap (`Hud._toast_wide`).
+- **Holding Grab with free hands calls for a throw**, nothing else: bots don't lift you for it. A friend, a rock, a pot or a
+  barrel thrown by someone facing you locks on to you (`Stacking.pass_target`, `Aim2D.calls`, `MapCarry._caller`) and you
+  catch it (`Prop._caught`, `MapCarry._catch`). A whole tower isn't a pass.
+- **Middle click** opens the bot commands (as B); V the power-ups.

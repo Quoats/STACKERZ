@@ -1,16 +1,12 @@
 class_name MapCompass extends Control
-## The compass along the top of the screen on an island: a strip of the half of the world in front of your camera,
-## its ticks and N / NE / E ... (north gold), the bearing under the middle, and a coloured pin for each place nearby
-## where it lies (levels, pipes and bridges, the guides, the party games, the shop, the Start...) hanging under it,
-## bigger the nearer it is. It fits itself into the gap between the plates along the top (the title, the tallies),
-## narrower when that's tight, and drops in under them when there's no room. Presentation only: it reads the map and
-## this machine's camera, never the game.
+## The compass on a player's card (WorldMap._card_compasses): a strip of the half of the world in front of their camera,
+## its ticks and N / NE / E ... (north gold), and a coloured pin for each place nearby where it lies (levels, pipes and
+## bridges, the guides, the party games, the shop, the Start...), bigger the nearer it is. One view: one on your own
+## card. Splitscreen: one on each. Presentation only: it reads the map and this machine's camera, never the game.
 
-const WIDE := 607.0       # the strip's widest (it shows SPAN degrees then; fewer when it's narrower)
-const SLIM := 150.0       # narrower than this between the plates (only a phone held upright): it goes under them
-const PAD := 14.0         # clear of the plates either side
-const HIGH := 67.0        # (taller than the plates either side: the bar's centrepiece)
-const LANE := 30.0        # the pins' lane under the strip
+const WIDE := 607.0       # a strip this wide shows SPAN degrees (fewer when it's narrower)
+const HIGH := 67.0
+const LANE := 30.0        # the pins' lane
 const SMALL_LANE := 24.0  # a small one's, tall enough to read the players' markers
 const BESIDE := 5.0       # a player this near doesn't need pointing at
 const SPAN := 180.0
@@ -42,12 +38,8 @@ var slot := -1  # a card's small one: its player (its rim their colour); -1: the
 var wide := WIDE         # this frame's width
 var span := SPAN         # and how many degrees that shows
 var flip := false       # a small one sat on top of its card: the strip at the bottom, its ticks and pins up from it
-var mini := false       # a small one over a player's card (splitscreen): its owner places it, no plates beside it
 var high := HIGH         # the strip's height (a small one's less; everything on it scales with it)
 var lane := LANE
-var split_off := false   # hidden for the splitscreen's own small ones: the plate beside it stays
-var coins: Control       # the team's coins plate (WorldMap): kept just left of the strip, the strip still centred
-const COINS_GAP := 10.0
 
 
 func _init(world_map: Node) -> void:
@@ -81,8 +73,6 @@ func follow(yaw: float, from: Vector3, on: bool, dt: float) -> void:
 	_show = move_toward(_show, 1.0 if on else 0.0, dt * 4.0)
 	visible = _show > 0.0
 	modulate.a = _show
-	if not mini:
-		_fit()
 	_find_friends()
 	var where := PackedInt32Array()
 	for q: Array in _friends:
@@ -92,49 +82,8 @@ func follow(yaw: float, from: Vector3, on: bool, dt: float) -> void:
 		queue_redraw()
 
 
-## Always in the middle of the screen, whatever the plates either side say: as wide as the room either side of the
-## middle lets it be (up to WIDE); under the plates (and any top row of player cards) when that's too narrow. The
-## team's coins sit just left of it. The notices drop in under wherever it ends up.
-func _fit() -> void:
-	var hud: Hud = host.hud
-	if hud == null:
-		return
-	var view := host.get_viewport().get_visible_rect().size  # (the screen: it may draw inside a CachedCanvas)
-	var free := hud.top_free()
-	var mid := view.x * 0.5
-	var cw := 0.0  # (room for the coins plate on the strip's left)
-	if coins != null and is_instance_valid(coins):
-		cw = coins.get_combined_minimum_size().x + COINS_GAP
-	var top := hud.top_edge() + 6.0
-	var half := minf(mid - (free.x + PAD + cw), free.y - PAD - mid)  # (the same either side: it stays centred)
-	if half * 2.0 < SLIM:  # (no room up there at all: a row of its own under the plates, still in the middle;
-		# else it stays along the top, as narrow as the room between the plates)
-		half = minf(WIDE * 0.5, mid - PAD - cw)
-		top = free.z + 8.0
-	if hud.top_inset() > 0.0:
-		top = maxf(top, hud.top_inset() + 4.0)
-	wide = minf(WIDE, half * 2.0)  # (as wide as the room between the plates lets it, up to its full size)
-	span = SPAN * clampf(wide / WIDE, 0.6, 1.0)
-	high = HIGH * clampf(wide / WIDE, 0.7, 1.0)  # (narrower: a little shorter too, so it keeps its look)
-	lane = LANE * high / HIGH
-	var x := mid - wide * 0.5
-	position = Vector2(x, top).round()
-	size = Vector2(wide, high + lane)
-	if cw > 0.0:
-		var cs := coins.get_combined_minimum_size()
-		var at := Vector2(x - cw, top + (high - cs.y) * 0.5).round()
-		if coins.position != at:  # (only on a change: a move makes the HUD's picture again)
-			coins.position = at
-		coins.visible = visible or split_off
-		var ca := 1.0 if split_off else modulate.a
-		if not is_equal_approx(coins.modulate.a, ca):
-			coins.modulate.a = ca
-	hud.toast_drop = (top + high + lane + 6.0 - Hud.TOAST_TOP) if visible else 0.0
-
-
-## A small one (mini): `w` wide and `h` high (its pins' lane under it scaled to match).
+## `w` wide and `h` high (its pins' lane under it scaled to match).
 func set_small(w: float, h: float) -> void:
-	mini = true
 	wide = w
 	high = h
 	lane = SMALL_LANE
@@ -213,19 +162,13 @@ func _draw() -> void:
 				var nm: String = NAMES[b]
 				var big := nm.length() == 1
 				var col := Color(1.0, 0.86, 0.3) if b == 0 else Color(1, 1, 1)
-				var fs := maxi(roundi((30 if big else 19) * k * (1.4 if mini else 1.0)), 11 if mini else 9)  # (a small one's: bigger, to read)
+				var fs := maxi(roundi((30 if big else 19) * k * 1.4), 11)  # (a small one's: bigger, to read)
 				var w := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 				var ty := lane + (high + fs * 0.68) * 0.5 + 2 * k if flip else high - 11 * k  # (flipped: mid-strip, under the ticks)
 				texts.append([Vector2(x - w * 0.5, ty), nm, fs, maxi(roundi(6 * k), 3), Color(0, 0, 0, 0.8 * edge)])
 				texts.append([Vector2(x - w * 0.5, ty), nm, fs, 0, Color(col, edge)])
 			elif b % 15 == 0:
 				Batch2D.line(self, Vector2(x, _y(high - 18 * k)), Vector2(x, _y(high - 5 * k)), Color(1, 1, 1, 0.75 * edge), 2.5 * k)
-				if absf(x - wide * 0.5) < 34.0 * k or mini:  # (the bearing's there; a small one has no numbers)
-					deg += 5.0
-					continue
-				var t := str(b)
-				var tw := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-				texts.append([Vector2(x - tw * 0.5, 18), t, 14, 0, Color(1, 1, 1, 0.5 * edge)])
 			else:
 				Batch2D.line(self, Vector2(x, _y(high - 11 * k)), Vector2(x, _y(high - 5 * k)), Color(1, 1, 1, 0.4 * edge), 2.0 * k)
 		deg += 5.0
@@ -247,15 +190,9 @@ func _draw() -> void:
 		_pin(Vector2(float(s[1]), _y(high + 1.0)), str(s[2]), lerpf(0.62, 1.0, near) * k, edge2 * lerpf(0.55, 1.0, near))
 	for q: Array in _friends:
 		_badge(q, font, texts)
-	# the middle: the bearing along the top, a caret up from the bottom edge
+	# the middle: a caret up from the bottom edge
 	var mid := wide * 0.5
 	Batch2D.tri(self, Vector2(mid - 9 * k, _y(high + 1)), Vector2(mid + 9 * k, _y(high + 1)), Vector2(mid, _y(high - 9 * k)), accent)
-	var hb := str(int(round(heading)) % 360)
-	var hs := maxi(roundi(18 * k), 10)
-	var hw := font.get_string_size(hb, HORIZONTAL_ALIGNMENT_LEFT, -1, hs).x
-	if not mini:  # (a small one: just the strip and its names)
-		texts.append([Vector2(mid - hw * 0.5, 20 * k), hb, hs, 5, Color(0, 0, 0, 0.8)])
-		texts.append([Vector2(mid - hw * 0.5, 20 * k), hb, hs, 0, accent])
 	# the words, outlines first, each size together (each size and outline is its own glyph texture)
 	texts.sort_custom(func(a: Array, b: Array) -> bool:
 		return int(a[3]) > int(b[3]) or (int(a[3]) == int(b[3]) and int(a[2]) < int(b[2])))

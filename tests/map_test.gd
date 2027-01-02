@@ -2115,7 +2115,7 @@ func _qol_tests() -> void:
 	check(map_node._controls_open and map_node._rebind != null
 		and map_node._rebind.lines().has("Map directions are movement-only; jump, crouch and pound use separate bindings."),
 		"the map Controls page explains its directional-only movement")
-	check(map_node._rebind.lines().has("Hold Grab to catch or pass to a teammate ahead; dots show the path."),
+	check(map_node._rebind.lines().has("Hold Grab to call for a throw: teammates' throws lock on to you, and you catch them."),
 		"the map Controls page documents catching, passing and the throw preview")
 	await _press(0, InputFrame.BACK)
 	check(not map_node._controls_open and map_node._paused, "Back returns from Controls to the map pause menu")
@@ -5192,13 +5192,13 @@ func _bot_signal_tests() -> void:
 	await ticks(20)
 	cur[0] = Vector3(0, 0, InputFrame.GRAB)
 	lifted = false
+	var quiet := true
 	for i in 150:
 		await ticks(1)
 		lifted = lifted or p.carrier == b
-		if lifted:
-			break
+		quiet = quiet and not b.input.is_held(InputFrame.GRAB)
 	cur[0] = Vector3.ZERO
-	check(lifted, "map: hold Grab and a bot gives you a lift")
+	check(not lifted and quiet, "map: holding Grab is calling for a throw: a bot with nobody to throw leaves you be")
 	await ticks(90)
 
 	place.call()
@@ -6325,6 +6325,25 @@ func _aim_catch_tests(p: MapPlayer, q: MapPlayer) -> void:
 		"...and it's over your head, ready to throw back")
 	c.drop_by(q)
 	await ticks(60)
+	# holding Grab calls for it: the throw locks on to them, and they've caught it
+	check(await _lift(p, 0), "lift the rock to throw to a friend who's calling for it")
+	q.global_position = p.global_position + Vector3(5.0, 0.0, 0.0)
+	q.velocity = Vector3.ZERO
+	q.invuln = 0.0
+	q.bonk_t = 0.0
+	q.grab_cd = 0.0
+	cur[1] = Vector3(0, 0, InputFrame.GRAB)
+	await ticks(4)
+	check(c.aim_point(p).get("player") == q, "holding Grab: a friend's throw locks on to you")
+	await _press(0, InputFrame.GRAB)
+	for k in 90:
+		await ticks(1)
+		if rock.state == MapCarry.State.HELD and rock.holder == q:
+			break
+	check(rock.holder == q and q.held_item == 0 and q.bonk_t <= 0.0, "...and you catch it, Grab held all along")
+	cur[1] = Vector3.ZERO
+	c.drop_by(q)
+	await ticks(60)
 	# a ground pound on someone or right beside them: shoved away and stunned with PvP on
 	var pvp_was: Variant = Session.settings.get("pvp", false)
 	var ground: Vector3 = (rock.home as Vector3) + Vector3(8.0, MapPlayer.FEET + 0.02, 0.0)
@@ -6509,12 +6528,12 @@ func _split_tests() -> void:
 	check(absf(wrapf(map_node.yaw_of(a.slot) - yaw_a, -PI, PI)) < 0.001 and absf(wrapf(map_node.yaw_of(b.slot) - yaw_b + 0.9, -PI, PI)) < 0.001,
 		"P2 turning turns only P2's camera")
 	check(sp.active and sp.cells[0].position.x < sp.cells[1].position.x and (sp.groups[0][0] as MapPlayer) == a, "...and nobody changes side")
-	if map_node.compass != null:  # each player's own small compass on their card; the big one along the top steps aside
+	if map_node.game == null:  # each player's own compass on their card
 		for i in 6:
 			await get_tree().process_frame
 		var cc: Dictionary = map_node._card_compass
-		check(cc.has(a.slot) and cc.has(b.slot) and (cc[a.slot] as MapCompass).visible and (cc[b.slot] as MapCompass).visible
-			and not (map_node.compass as MapCompass).visible, "split: each player has a small compass on their card, the top one hides")
+		check(cc.has(a.slot) and cc.has(b.slot) and (cc[a.slot] as MapCompass).visible and (cc[b.slot] as MapCompass).visible,
+			"split: each player has a small compass on their card")
 		if cc.has(a.slot) and cc.has(b.slot):
 			var ha: float = (cc[a.slot] as MapCompass).heading
 			var hb: float = (cc[b.slot] as MapCompass).heading
@@ -7215,26 +7234,26 @@ func _full_map_tests() -> void:
 	check(vp.disable_3d == map_node.split.active, "...and the island's drawn again after (two people: in their windows)")
 	check(not map_node.split.active or map_node.split._views[0][0].render_target_update_mode == SubViewport.UPDATE_ALWAYS, "...the windows too")
 	check(map_node.get_node_or_null("MapScreen") == null and not InputHub.map_open, "...and it closes")
-	var cp: MapCompass = map_node.compass
-	if cp != null:
-		await ticks(3)
+	if map_node.game == null:
+		await ticks(30)
 		var view: Vector2 = map_node.get_viewport().get_visible_rect().size
-		var plate := Rect2(cp.coins.position, cp.coins.get_combined_minimum_size()) if cp.coins != null else Rect2()
-		var cpos: Vector2 = (cp.get_meta(&"cache") as Control).position if cp.has_meta(&"cache") else cp.position  # (CachedCanvas takes its place)
-		check(absf(cpos.x + cp.size.x * 0.5 - view.x * 0.5) < 2.0,
-			"the compass stays in the middle of the top (%.0f of %.0f)" % [cpos.x + cp.size.x * 0.5, view.x])
-		check(cp.coins == null or plate.end.x <= cpos.x and plate.end.x > cpos.x - 30.0 and absf(plate.get_center().y - (cpos.y + MapCompass.HIGH * 0.5)) < 8.0,
-			"the green coins sit just left of it (%s, compass at %s)" % [plate, cpos])
-		var clear := true
-		for c: Control in (map_node.hud as Hud).avoid_top:
-			if c.visible and Rect2(c.global_position, c.get_combined_minimum_size().max(c.size)).intersects(plate):
-				clear = false
-		var info: Control = (map_node.hud as Hud)._info_plate
-		if info != null and info.visible and info.get_global_rect().intersects(plate):
-			clear = false
-		check(clear, "...clear of the title and the tally")
-		# the top bar's moving icons (HudGlint): the globe, the team's coins, the crowns, each over its still slot
 		var hud: Hud = map_node.hud
+		var lone: bool = map_node.split == null or not map_node.split.active
+		var up: Array = map_node._card_compass.values().filter(func(c: MapCompass) -> bool: return c.visible)
+		check(up.size() == (1 if lone else map_node.split.groups.size()), "one view has one compass, on a player's card (%d)" % up.size())
+		if lone and up.size() == 1:
+			var cp: MapCompass = up[0]
+			var box: Rect2 = map_node._card_compass_rects()[0]
+			var card := Hud.card_rect(hud._chips_by_slot[cp.slot])
+			check(absf(box.get_center().x - card.get_center().x) < 2.0 and absf(box.end.y - card.position.y) < 2.0,
+				"...sat on top of it, centred (%s, card %s)" % [box, card])
+			check(hud.bottom_inset() >= box.size.y + card.size.y - 2.0, "...and what goes over the cards keeps clear of it")
+		hud.flash("Hanging from the top", 4.0)
+		for i in 40:
+			await get_tree().process_frame
+		if hud.windows.is_empty() and hud.top_inset() <= 0.0:
+			check(absf(hud.notices_rect().position.y - hud.top_edge()) < 1.0, "a notice hangs from the very top (%s)" % hud.notices_rect())
+		# the top bar's moving icons (HudGlint): the globe, the team's coins, the crowns, each over its still slot
 		var glints: Array = hud._glints.get_children().filter(func(g: Node) -> bool: return g is HudGlint)
 		check(glints.size() >= 3, "the top bar has its moving icons (%d)" % glints.size())
 		var card_coins: Array = []
@@ -7336,21 +7355,11 @@ func _full_map_tests() -> void:
 			for i in Session.roster.size():
 				Session.roster[i].team = in_team[i]
 			await ticks(4)
-		cpos = (cp.get_meta(&"cache") as Control).position if cp.has_meta(&"cache") else cp.position
-		check(cpos.y <= hud.top_edge() + 8.0 and cp.wide >= MapCompass.SLIM,
-			"the compass keeps to the very top, narrower if it must (%.0f wide at y %.0f)" % [cp.wide, cpos.y])
-		var title_was: String = hud._title.text
-		hud.set_title(title_was + " - a very long place name indeed, longer than any")
-		await ticks(4)
-		cpos = (cp.get_meta(&"cache") as Control).position if cp.has_meta(&"cache") else cp.position
-		check(absf(cpos.x + cp.size.x * 0.5 - view.x * 0.5) < 2.0,
-			"a long title doesn't push the compass off the middle (%.0f of %.0f)" % [cpos.x + cp.size.x * 0.5, view.x])
-		var cc: Node = cp.get_meta(&"cache") if cp.has_meta(&"cache") else cp
-		var top_of: Node = cc
-		while top_of != null and top_of.get_parent() != hud:
-			top_of = top_of.get_parent()
-		check(top_of != null and top_of.get_index() < hud._live.get_index(), "the compass and minimap draw under the menus")
-		hud.set_title(title_was)
+		for c: MapCompass in up:
+			var top_of: Node = c.get_meta(&"cache") if c.has_meta(&"cache") else c
+			while top_of != null and top_of.get_parent() != hud:
+				top_of = top_of.get_parent()
+			check(top_of != null and top_of.get_index() < hud._live.get_index(), "the compass and minimap draw under the menus")
 
 
 ## A bubble's ball (MapBubbles.BALL round, MID over the origin) never sinks into a hillside, the water, or a solid

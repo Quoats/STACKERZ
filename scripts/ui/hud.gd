@@ -13,12 +13,13 @@ const INFO := Color(0.45, 0.75, 1.0)
 const GOOD := Color(1.0, 0.8, 0.25)
 const BAD := Color(1.0, 0.38, 0.32)
 const INFO_AT := Vector2(20, 14)  # the top left corner's first plate
-const TOAST_TOP := 16.0      # under the top edge, between the title and tally plates
+const TOAST_TOP := 0.0       # right at the top edge, hanging from it, between the title and tally plates
 const TOAST_LOW := 104.0     # pushed down while the goal countdown shows
 const TOAST_MAX := 4
 const TOAST_MIN := 0.55      # the smallest a notice shrinks to, fitting between the corner plates
-const TOAST_FONT := 36       # the pixel font is 12 px a line: multiples of 12 stay crisp
-const TOAST_WRAP := 880.0    # longer messages wrap onto a second line
+const TOAST_FONT := 24       # the pixel font is 12 px a line: multiples of 12 stay crisp (the plates' own size)
+const TOAST_SLIM := 380.0    # narrower than this it shrinks instead of wrapping more (a phone)
+const TOAST_WIDE := 607.0    # the widest a card gets (it fits between the corner plates)
 
 var _title: Label
 var _timer: Label
@@ -57,7 +58,6 @@ var _top_anchor: Control
 var _info_plate: Control
 var _tally_plate: Control
 var avoid_top: Array[Control] = []   # other things along the top edge the top row of cards fits around
-var toast_drop := 0.0              # notices drop in this much lower (an island's compass along the top)
 var _top_inset := 0.0             # how far down the top row reaches (0 with none)
 var _bottom_inset := 0.0          # how far up the bottom row reaches
 var _layout_sig := ""
@@ -616,7 +616,7 @@ func _process(delta: float) -> void:
 	_blue_timer.position = Vector2(_root.size.x * 0.5 - 200.0, 96.0)
 	# notifications and the goal countdown sit under the top row of cards, when there is one
 	var lower := 0.0 if _countdown.text == "" else TOAST_LOW - TOAST_TOP
-	var top := TOAST_TOP + toast_drop + lower if _top_inset <= 0.0 else maxf(_top_inset, toast_drop) + lower
+	var top := TOAST_TOP + lower if _top_inset <= 0.0 else _top_inset + lower
 	# notices shrink to fit between the corner plates beside them (the title's, the tally's), down to TOAST_MIN;
 	# narrower still, they drop in under the plates instead
 	var k := 1.0
@@ -812,7 +812,17 @@ func flash(text: String, seconds := 1.5, icon: Texture2D = null, accent := INFO)
 		if over > 0 and Voice.done(t.voice):
 			t.leave()
 			over -= 1
-	_toasts.add_child(Toast.new(text, seconds, icon, accent))
+	_toasts.add_child(Toast.new(text, seconds, icon, accent, _toast_wide()))
+
+
+## How wide a new card may be: the gap along the top between the corner plates (its words wrap to it), so it sits up
+## there between them rather than under them.
+func _toast_wide() -> float:
+	if not windows.is_empty() or _root == null:
+		return TOAST_WIDE
+	var free := top_free()
+	var mid := _root.global_position.x + _root.size.x * 0.5
+	return clampf((minf(mid - free.x, free.y - mid) - 12.0) * 2.0, TOAST_SLIM, TOAST_WIDE)
 
 
 ## The toasts' pixel font (tools/make_font.py), or the default one if it's missing.
@@ -839,9 +849,11 @@ class Toast extends Control:
 	var leaving := false
 	var voice := 0  # the line reading it aloud (Voice): it stays till that's done
 	var _card: PanelContainer
+	var _st: StyleBoxFlat
+	var _hung := false  # right at the top edge of the screen: it hangs from it, its top corners square
 	var _t := 0.0  # 0 -> 1 coming in, 1 -> 0 going out
 
-	func _init(msg: String, seconds: float, icon: Texture2D, accent: Color) -> void:
+	func _init(msg: String, seconds: float, icon: Texture2D, accent: Color, widest: float) -> void:
 		text = msg
 		life = seconds
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -852,23 +864,26 @@ class Toast extends Control:
 		st.bg_color = Color(0.05, 0.06, 0.13, 0.88)
 		st.border_color = accent
 		st.set_border_width_all(2)
-		st.border_width_left = 8
+		st.border_width_left = 6
 		st.set_corner_radius_all(12)
 		st.shadow_color = Color(0, 0, 0, 0.35)
 		st.shadow_size = 6
 		st.shadow_offset = Vector2(0, 4)
 		st.content_margin_left = 14
-		st.content_margin_right = 18
-		st.content_margin_top = 10  # the glyphs keep room below for descenders: even out the look
+		st.content_margin_right = 14
+		st.content_margin_top = 8  # the glyphs keep room below for descenders: even out the look
 		st.content_margin_bottom = 4
 		_card.add_theme_stylebox_override("panel", st)
+		_st = st
 		add_child(_card)
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
+		row.add_theme_constant_override("separation", 10)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_card.add_child(row)
+		var room := widest - 28.0  # (for the words: what the edges and the icon leave)
 		if icon != null:
-			var ic := Hud._icon(icon, 40)
+			room -= 42.0
+			var ic := Hud._icon(icon, 32)
 			ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			row.add_child(ic)
 		var l := Label.new()
@@ -880,9 +895,12 @@ class Toast extends Control:
 		l.add_theme_color_override("font_color", Color.WHITE)
 		l.add_theme_constant_override("line_spacing", 4)
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		if Hud.toast_font().get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, Hud.TOAST_FONT).x > Hud.TOAST_WRAP:
+		var longest := 0.0
+		for line in l.text.split("\n"):
+			longest = maxf(longest, Hud.toast_font().get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, Hud.TOAST_FONT).x)
+		if longest > room:
 			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			l.custom_minimum_size.x = Hud.TOAST_WRAP
+			l.custom_minimum_size.x = room
 		else:
 			Hud.rich(l, msg)  # (one line: P1 in their colour, coins in gold)
 		row.add_child(l)
@@ -909,6 +927,12 @@ class Toast extends Control:
 					life = maxf(life, 0.9)  # (and a moment after)
 			if life <= 0.0 and _t >= 1.0:
 				leaving = true
+		var hang := get_index() == 0 and (get_parent() as Control).offset_top < 1.0
+		if hang != _hung:
+			_hung = hang
+			_st.corner_radius_top_left = 0 if hang else 12
+			_st.corner_radius_top_right = 0 if hang else 12
+			_st.border_width_top = 0 if hang else 2
 		var card_size := _card.get_combined_minimum_size()
 		var e := ease(clampf(_t, 0.0, 1.0), 0.4)  # quick start, soft landing
 		custom_minimum_size = Vector2(card_size.x, (card_size.y + GAP) * e)
@@ -1267,7 +1291,7 @@ func _layout_player_chips() -> void:
 	_chips.position = Vector2((maxf(_root.size.x - 48.0, 1.0) - bottom_size.x * k) * 0.5, 0.0)  # (centred by hand)
 	_chips_anchor.offset_top = -(bottom_size.y * k + _floor)
 	_chips_anchor.offset_bottom = -_floor
-	_bottom_inset = bottom_size.y * k + _floor if below > 0 else 0.0
+	_bottom_inset = bottom_size.y * k + _floor + _compass_room if below > 0 else 0.0
 	_chips_top.scale = Vector2.ONE * k
 	_chips_top.pivot_offset = Vector2.ZERO
 	_chips_top.position = Vector2(((span.y - span.x) - top_size.x * k) * 0.5, 0.0)
@@ -1289,7 +1313,19 @@ var _float: Control
 var _floating := {}   # slot -> where its card's going (top-left, in _root's space)
 var _float_k := 1.0
 var _float_insets := Vector2.ZERO  # how far down the top row's cards reach, and how far up the bottom row's
+var _compass_room := 0.0  # one view: how far the compass on your card reaches up over it
 const COMPASS_ROOM := 44.0  # (each card's small compass, under or over it: WorldMap._card_compasses)
+
+
+func set_compass_room(px: float) -> void:
+	if absf(px - _compass_room) > 0.5:
+		_compass_room = px
+		if windows.is_empty():
+			_layout_player_chips()
+
+
+func compass_room() -> float:
+	return COMPASS_ROOM if not windows.is_empty() else _compass_room
 
 
 func float_cards(spots: Array) -> void:

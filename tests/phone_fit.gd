@@ -326,6 +326,8 @@ func _toast_fit() -> void:
 		for p: Control in [hud._info_plate, hud._tally_plate, hud._time_plate]:
 			if p.visible:
 				clear = clear and not r.intersects(Rect2(p.global_position, p.size))
+		if shape[1] == 1.0:
+			check(r.position.y < 2.0 and k > 0.95, "...in the gap at the very top, full size (%s, scale %.2f)" % [r, k])
 		check(clear and k >= Hud.TOAST_MIN - 0.01, "%s: a long notice keeps clear of the corner plates (scale %.2f, %s)" % [str(shape[0]), k, str(r)])
 		hud.queue_free()
 		await get_tree().process_frame

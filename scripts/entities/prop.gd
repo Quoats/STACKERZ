@@ -112,6 +112,8 @@ func tick(dt: float) -> void:
 		State.FLYING, State.FALL:
 			velocity.y = minf(velocity.y + GRAVITY * dt, 1300.0)
 			var next := position + velocity * dt
+			if state == State.FLYING and _caught(next):
+				return
 			_hit_things(next)
 			if not alive:
 				return
@@ -152,6 +154,23 @@ func tick(dt: float) -> void:
 
 func _solid(at: Vector2) -> bool:
 	return world.level.is_solid_cell(Level.cell_of(at))
+
+
+## Thrown close by someone calling for it, hands up: theirs, over their head, ready to throw on.
+func _caught(next: Vector2) -> bool:
+	for p in world.players:
+		if p == holder or not Aim2D.calls(p) or p.grab_cd > 0.0 or p.position.distance_to(next) > Tuning.CATCH_RANGE:
+			continue
+		state = State.HELD
+		holder = p
+		velocity = Vector2.ZERO
+		p.held_prop = self
+		p.grab_cd = Tuning.CATCH_COOLDOWN
+		position = p.position + Vector2(0, -HELD_UP)
+		Rumble.buzz(p.pad, Rumble.CATCH)
+		Sfx.play(&"grab", position, 1.2)
+		return true
+	return false
 
 
 ## On its way (thrown or falling): enemies it meets are knocked out, players under a falling one are

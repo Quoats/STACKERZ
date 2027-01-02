@@ -68,7 +68,7 @@ func _process(delta: float) -> void:
 			var to: Vector3 = aim.at
 			m.global_position = to if not m.visible else m.global_position.lerp(to, 1.0 - exp(-EASE * delta))
 			var mat := _mats[p.slot]
-			var tint := Color(1.0, 0.25, 0.2) if aim.locked else Session.look_color(p.color).lightened(0.35)
+			var tint := Session.look_color((aim.player as MapPlayer).color) if aim.get("player") != null else Color(1.0, 0.25, 0.2) if aim.locked else Session.look_color(p.color).lightened(0.35)
 			mat.set_shader_parameter(&"tint", tint)
 			mat.set_shader_parameter(&"locked", 1.0 if aim.locked else 0.0)
 			m.scale = Vector3.ONE * (0.85 if aim.locked else 1.0)

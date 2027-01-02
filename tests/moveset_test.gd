@@ -1515,13 +1515,33 @@ func _bot_team() -> void:
 	await put(0, 30)
 	await put(1, 28)
 	press(0, GRAB)
-	await until(func() -> bool: return p(0).carrier == p(1), 120)
-	check(p(0).carrier == p(1), "hold Grab (hands up) and a bot picks you up too")
+	var quiet := true
+	for i in 240:
+		await ticks(1)
+		quiet = quiet and p(0).carrier == null and p(1).carrier == null and not p(1).input.is_held(InputFrame.GRAB)
 	press(0, 0)
-	await until(func() -> bool: return p(0).carrier == null, 60)
-	check(p(0).carrier == null and absf(p(0).velocity.x) > 500.0, "...with a clear run ahead, a long throw")
-	await until(func() -> bool: return p(0).grounded, 200)
-	await ticks(60)
+	check(quiet, "holding Grab is calling for a throw: a bot with nobody to throw leaves you be")
+
+	# a rock thrown by a friend: it locks on to whoever's calling for it ahead, and they catch it
+	await boot(2)
+	await put(0, 30)
+	await put(1, 36)
+	var rock: Entity = world.spawn("prop", p(0).position + Vector2(20, Tuning.FEET_Y), {"kind": "carry", "pic": 3})
+	rock.call("lift", p(0))
+	p(0).facing = 1
+	check(not Aim2D.target(p(0), p(0).position).has("call"), "nobody calling: no one's claimed the throw")
+	press(1, GRAB)
+	await ticks(10)
+	check(Aim2D.target(p(0), p(0).position).get("player") == p(1), "hold Grab and a friend's throw locks on to you")
+	press(0, GRAB)
+	await ticks(2)
+	await until(func() -> bool: return p(1).held_prop == rock, 120)
+	check(p(1).held_prop == rock and p(0).held_prop == null, "...and you catch the rock they throw")
+	await ticks(30)
+	check(p(1).held_prop == rock, "...keeping it while you still hold Grab")
+	press(0, 0)
+	press(1, 0)
+	await ticks(20)
 
 	await boot(2)
 	world._devices[1] = BotBrain.DEVICE

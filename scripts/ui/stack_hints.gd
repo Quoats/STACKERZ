@@ -48,7 +48,7 @@ func _process(_delta: float) -> void:
 		var card := hud.mini_anchor(slot)
 		var size_ := plate.get_combined_minimum_size()
 		plate.size = size_
-		var over := card.position.y - global_position.y - size_.y - GAP - (Hud.COMPASS_ROOM if not hud.windows.is_empty() else 0.0)
+		var over := card.position.y - global_position.y - size_.y - GAP - hud.compass_room()
 		if hud.mini_from_top(slot):
 			over = card.end.y - global_position.y + GAP
 		var at := Vector2(clampf(card.get_center().x - global_position.x - size_.x * 0.5, 8.0, maxf(size.x - size_.x - 8.0, 8.0)), over).round()

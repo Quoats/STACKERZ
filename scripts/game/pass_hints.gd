@@ -76,7 +76,7 @@ func _ball_of(p: Player) -> Entity:
 
 static func _hands_up(p: Player) -> bool:
 	return p.input != null and p.input.is_held(InputFrame.GRAB) and p.carried == null and p.carrier == null \
-		and p.mount == "" and p.pound == Player.Pound.NONE
+		and p.held_prop == null and p.mount == "" and p.pound == Player.Pound.NONE
 
 
 ## A bot command over someone's head: a ring in their colour and its picture.
@@ -166,7 +166,7 @@ func _draw_lock(aim: Dictionary) -> void:
 		return
 	var at: Vector2 = aim.mid
 	var r := 30.0 + sin(_t * 8.0) * 3.0
-	var red := Color(1.0, 0.3, 0.25)
+	var red := Session.look_color((aim.player as Player).color) if aim.has("call") else Color(1.0, 0.3, 0.25)  # (a friend calling for it: their colour)
 	for k in 4:
 		var a0 := _t * 2.0 + k * TAU / 4.0
 		draw_arc(at, r, a0, a0 + 0.9, 8, Color(0, 0, 0, 0.75), 7.0)

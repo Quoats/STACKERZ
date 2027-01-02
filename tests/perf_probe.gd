@@ -168,7 +168,7 @@ func _direct(under: Node) -> void:
 				if m.sanctuary != null:
 					m.sanctuary.present(0.016),
 			"minimap": func() -> void: m.minimap.follow(m.level_look(m.camera), m.players, m._minimap_spot(), true, 0.016),
-			"compass": func() -> void: m.compass.follow(0.1 * randf(), m.camera.global_position, true, 0.016),
+			"compass": func() -> void: m._card_compasses(true, 0.016),
 			"lenses": func() -> void: m.lenses.step(0.016), "underwater": func() -> void: m.underwater.step(0.016),
 			"water fx": func() -> void: m.water_fx.step(0.016), "enemies": func() -> void: m.enemies.present(0.016),
 			"props": func() -> void: m.props.present(0.016), "carry": func() -> void: m.carry.present(0.016), "area": func() -> void: m._area_title(1.0),
