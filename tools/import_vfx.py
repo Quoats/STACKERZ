@@ -75,7 +75,7 @@ EFFECTS = {
     "poison": dict(sv("Fantasy Spells", "status_poison_001", "green"), size=64, fps=14, loop=True),
     "crown": dict(sv("Symbols", "symbol_crown_001", "yellow"), size=44, fps=16, loop=True, glow=True),
     # travel
-    "warp": dict(sv("Sci-fi", "scifi_warp_001", "green"), size=116, fps=22, glow=True),
+    # ("warp" is our own now: tools/make_warp_fx.py - run it after this)
     "splash": dict(sv("Sci-fi", "scifi_warp_003", "blue"), size=104, fps=24, anchor="bottom"),
     "fire": dict(sv("Fire", "fire_looping_003A", "orange"), size=56, fps=14, loop=True, anchor="bottom", glow=True),
     # the smoke pack's white puffs (tinted: dust takes the ground's colour, a player's their look)

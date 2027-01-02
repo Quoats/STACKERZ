@@ -182,6 +182,8 @@ func pop(p: MapPlayer, by: MapPlayer = null) -> void:
 	if not p.bubble:
 		return
 	p.bubble = false
+	if by != null and by != p:
+		BotBonds.helped(p.slot, by.slot)
 	p.dark = false
 	SoulLight.dark_bubble.erase(p.slot)
 	var near := by.global_position if by != null else p.global_position

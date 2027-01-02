@@ -70,7 +70,10 @@ static func apply(on: Node, ev: Dictionary) -> void:
 		"bot_team":
 			var s := slot_of(1, int(ev.get("device", -1)))
 			if s >= 0:
-				BotsPage.set_team(on, s, int(ev.get("team", 0)))
+				if bool(ev.get("own", false)):  # (its own idea: BotBonds)
+					BotsPage.changed_sides(on, s, int(ev.get("team", 0)))
+				else:
+					BotsPage.set_team(on, s, int(ev.get("team", 0)))
 		"bot_name":
 			var s := slot_of(1, int(ev.get("device", -1)))
 			if s >= 0:

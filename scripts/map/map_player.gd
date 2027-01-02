@@ -2383,8 +2383,9 @@ func set_stack_nameplate(members: Array[MapPlayer], anchor_y: float) -> void:
 		if i > 0:
 			tokens.append({"text": " + ", "color": Color.BLACK, "outline": Color.WHITE, "outline_size": 4})
 		var member := members[i]
-		tokens.append({"text": "P%d" % (member.slot + 1),
-			"color": Session.look_color(member.color), "outline": Color.BLACK, "outline_size": tag.outline_size})
+		var tint := Session.look_color(member.color)
+		tokens.append({"text": names[i], "color": tint,  # (a black look's name: white round it, or it can't be read)
+			"outline": Color.WHITE if tint.get_luminance() < 0.12 else Color.BLACK, "outline_size": tag.outline_size})
 	stack_names = tokens
 
 

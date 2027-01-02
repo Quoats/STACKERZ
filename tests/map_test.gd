@@ -681,6 +681,8 @@ func _stacking_tests(base: MapPlayer, rider: MapPlayer) -> void:
 	third.setup(98, 0)
 	third.slot = 98
 	check(base.stack_names.size() == 3, "two up: their names over the bottom one")
+	check(base.stack_names[0].text == Session.tag_of(base.slot) and base.stack_names[2].text == Session.tag_of(rider.slot),
+		"...their own names, as on their cards (Bot 3, not P4)")
 	var spot := base.global_position
 	MapStacking.attach(base, third)
 	check(third.stack_names.size() == 5 and base.stack_names.is_empty(), "...up on a third together: one set of names, over the new bottom")

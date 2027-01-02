@@ -105,7 +105,7 @@ func tick(_dt: float) -> void:
 		var up := p.input.move_y < -0.6
 		var pressed := up and not bool(_up.get(p.slot, false))
 		_up[p.slot] = up
-		if not pressed or t < ARRIVE_GRACE or p.dead or p.is_warping() or not p.grounded or p.is_a_bot() \
+		if not pressed or t < ARRIVE_GRACE or p.dead or p.is_warping() or not p.grounded or (p.is_a_bot() and not Session.only_bots()) \
 				or p.carrier != null:
 			continue
 		if front_rect().has_point(p.position + Vector2(0, -8)):

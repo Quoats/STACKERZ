@@ -48,7 +48,7 @@ const EVENTS := {
 	&"respawn": [["warp", {}]],
 	&"beam_in": [["warp", {}]],
 	&"beam_out": [["warp", {}]],
-	&"tp_join": [["warp", {}], ["light_burst", {scale = 0.6}]],
+	&"tp_join": [["warp", {}]],
 	&"tp_leave": [["warp", {}]],
 	&"powerup": [["sparkle", {}], ["light_burst", {scale = 0.5}]],
 	&"star": [["sparkle_pop", {}], ["sparkle", {scale = 1.2}]],
@@ -146,6 +146,8 @@ void fragment() {
 	ALPHA = c.a;
 }
 """
+## Sheets drawn smooth, not in pixels ("smooth" in vfx.json too): tools/make_warp_fx.py.
+const SMOOTH := ["res://assets/vfx/warp.png"]
 ## How a sheet_material() is drawn: in a level (or the UI), as a billboard, or flat.
 enum View { CANVAS, BILLBOARD, FLAT }
 
@@ -283,7 +285,7 @@ static func attach(id: String, parent: Node, offset: Variant = null, look := -1,
 static func _sprite_2d(id: String, e: Dictionary, look: int, o: Dictionary, at: Vector2, dir: float) -> AnimatedSprite2D:
 	var s := AnimatedSprite2D.new()
 	s.sprite_frames = _frames_of(id, e)
-	s.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	s.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if bool(e.get("smooth", false)) else CanvasItem.TEXTURE_FILTER_NEAREST
 	var k := float(e.scale) * float(o.get("scale", 1.0))
 	s.scale = Vector2(k * (-1.0 if bool(o.get("flip", false)) and dir < 0.0 else 1.0), k)
 	if bool(o.get("spin", false)):
@@ -368,6 +370,8 @@ static func sheet_material(sheet: String, glow: bool, look: int, view: View) -> 
 	if _mats.has(key):
 		return _mats[key]
 	var code: String = [SHADER_2D_GLOW if glow else SHADER_2D, SHADER_3D, SHADER_3D_FLAT][view]
+	if view != View.CANVAS and sheet in SMOOTH:
+		code = code.replace("filter_nearest", "filter_linear")
 	if not _shaders.has(code):
 		var sh := Shader.new()
 		sh.code = code

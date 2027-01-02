@@ -112,6 +112,20 @@ var after_at := -99            # ...as of this tick...
 var after_d := 0.0             # ...from this far off
 var foe_phase := -1            # a boss's turn it's watching, since this tick (MapBossBot: how quick it is to see an opening)
 var foe_since := 0
+# leading the others, nobody real playing (BotCaptain)
+var cap_best := INF            # the nearest it's been to where it's going...
+var cap_at := -1               # ...at this tick
+var tired_until := 0           # got nowhere: someone else leads till this one
+# friends and learning (BotBonds, BotLessons)
+var ride_on := -1              # the slot it's climbing up on, or up on, because it wanted to be...
+var ride_at := 0               # ...since this tick...
+var ride_until := 0            # ...till about here
+var ride_why := ""             # ...scared, fast, fun
+var ride_next := 0             # no more of that till then
+var team_until := 0            # it stays on its team till then at least
+var truce_team := 0            # the team it's just left...
+var truce_until := 0           # ...which it lets be till here
+var by_place := {}             # a place where it went wrong once, close by
 # a party game in 3D
 var party: RefCounted = null   # what it has in mind there (MapPartyBot.Plan)
 

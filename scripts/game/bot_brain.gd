@@ -620,7 +620,7 @@ static func obeys(b, slot: int, fighting: bool, mg: Minigame) -> bool:
 		return Minigame.team_of(b.slot) == Minigame.team_of(slot)
 	var side := Session.team_of(b.slot) if Session.teams_on() else 0
 	var ours := side != 0 and side == Session.team_of(slot)
-	if side != 0 and not ours or mg != null and mg.pvp() and not ours:
+	if side != 0 and not ours and fighting or mg != null and mg.pvp() and not ours:
 		return false
 	return ours or not fighting or b.bot_owners != 0 or b.bot_traits & (RIVAL | AGGRESSIVE) == 0
 
@@ -688,6 +688,8 @@ static func _level_cache(w: World) -> void:
 			_lv_standing.append(q)
 		if q.bubble:
 			_lv_bubbled.append(q)
+	if _lv_people.is_empty() and not _lv_bots.is_empty():  # (nobody real here: one of them leads - BotCaptain)
+		_lv_there.append(BotCaptain.choose(_lv_bots, w.tick_count) as Player)
 	_lv_hazards.clear()
 	for e: Entity in w.bot_list("hazard"):
 		if e.alive and not e is Enemy:
@@ -717,7 +719,20 @@ static func think(p: Player, w: World) -> Vector3:
 		return m.last
 	m.ticks = clampi(tick - m.thought_at, 1, 2)
 	m.thought_at = tick
+	_level_cache(w)
+	if _lv_people.is_empty() and p.bot_order != "":  # (whoever told it to has gone)
+		p.bot_order = ""
+	BotBonds.teams(p, w.players, w, Pvp.on(w), tick)
+	var care := BotLessons.wary(p) if w.minigame == null else 0.0
+	var good := p.bot_skill
+	var cares := p.bot_traits
+	if care > 0.0:  # (it went down here before: with its wits about it)
+		p.bot_skill = BotLessons.skill(p, care)
+		p.bot_traits |= CAUTIOUS
 	var out := _told(p, w)
+	if care > 0.0:
+		p.bot_skill = good
+		p.bot_traits = cares
 	if p.grounded:
 		out = BotPal.says(m, tick, BotPal.breaks_off(m, tick, p.dance, out, InputFrame.POUND))  # (a pound does nothing on the ground)
 	out = _fresh(out, m, int(out.z) & InputFrame.JUMP != 0 and p.grounded and not p._in_water())
@@ -764,6 +779,8 @@ static func _watch(w: World) -> void:
 		_lv_watched = w.tick_count
 		BotRun.watch(w)
 		BotPal.watch(w)
+		BotBonds.watch(w.players, _lv_bots, w.tick_count)
+		BotLessons.watch(w.level_key, _lv_bots)
 
 
 ## A Jump that came to nothing is let go of: pressed while it couldn't jump (the end of a roll, a daze) and held on to,
@@ -789,6 +806,13 @@ static func _think(p: Player, w: World) -> Vector3:
 		if w.tick_count - mind.up_at > 2000 or mind.up_at < 0 or p.bot_order != "":
 			mind.up_at = w.tick_count
 			mind.lifted = p.head_grace <= 0.0 or p.bot_order != ""  # (picked up, or climbed up: it didn't just land there)
+		if BotBonds.riding(p):  # (up there because it wanted to be: in step with them, and off again when it's had enough)
+			var under := Stacking.bottom_of(p)
+			if not BotBonds.enough(p, under, _trouble(p, w), w.tick_count):
+				return StackSync.bot_ride(p)
+			if not p.input.is_held(InputFrame.JUMP):
+				BotBonds.done(mind, w.tick_count)
+				return BotRun.off_head(p, w, _leader(w, p))
 		if StackSync.under_person(p, w._devices):  # (someone on its own head brought it up here: it stays under them)
 			mind.lifted = true
 			p.bot_plan = ""
@@ -839,6 +863,14 @@ static func _think(p: Player, w: World) -> Vector3:
 			lead = boss_of
 	if lead == null:
 		return Vector3.ZERO
+	var on_to := BotBonds.ride(p, lead, w.players, _lv_bots, _trouble(p, w), w.tick_count) as Player if w.minigame == null and not fight and not racing \
+		and p.bot_order == "" and p.bot_plan in ["", "perch"] and (p.carried == null or BotBonds.carries(p)) and lead != p and not lead.finished else null
+	if on_to != null:  # (up onto a friend: BotBonds)
+		p.bot_plan = "perch"
+		lead = on_to
+	elif p.bot_plan == "" and BotBonds.waits(p, _lv_bots, w.tick_count):
+		return Vector3.ZERO  # (someone's getting up on it)
+	var captain := lead == p and not racing and not fight and w.minigame == null  # (leading the others: BotCaptain)
 	if p.bot_traits & PROTECTOR != 0 and not rival and Pvp.on(w):
 		var foe := _rival_near(p, w, lead)
 		if foe != null:  # a Rival going after the players: fight it back
@@ -868,7 +900,20 @@ static func _think(p: Player, w: World) -> Vector3:
 		BotRun.mind(p).plan = {}
 		BotRun.mind(p).board = null
 		return _stand(p, w, lead)
-	if not fight:
+	if captain:
+		if p.bot_plan == "lift" or (p.bot_plan == "plate" and not BotCaptain.holds(p, w, _lv_bots)):
+			p.bot_plan = ""  # (the others see to that for it, if there's enough of them)
+		if p.bot_plan == "" and w.tick_count % 20 == 0:
+			p.bot_target = _switch_near(p, w, p)
+			if BotCaptain.holds(p, w, _lv_bots):
+				p.bot_plan = "plate"
+		var slab: Variant = BotCaptain.slab(p, w)
+		if slab is Vector3:
+			return slab
+		var hands: Variant = BotCaptain.lift_up(p, w, _lv_bots) if p.bot_plan == "" else null
+		if hands is Vector3:
+			return hands
+	elif not fight and on_to == null:
 		_read_the_room(p, w, lead)
 	var buttons := 0
 	var move_y := 0.0
@@ -892,22 +937,29 @@ static func _think(p: Player, w: World) -> Vector3:
 		if target == null and p.bot_traits & FEARLESS != 0 and not racing:
 			target = _enemy_near(p.position, w, GUARD_REACH, p, true)  # (whatever comes near it)
 	var outside := w.room.size.x == 0.0  # (in a side room down a pipe the goal's the other side of a wall: a speedrunner stays with you till you're out)
-	if racing and not outside:
+	if captain and outside and p.grounded and p.carried == null and not is_finite(w.goal_x) and _red_flag(w) == null:
+		var door: Variant = BotCaptain.hub(p, w)
+		if door is Vector3:
+			return door
+	if (racing or captain) and not outside:
 		for e in w.entities:
-			if e.type == "warp" and w.room.has_point(e.position):
+			if e.type == "warp" and w.room.has_point(e.position) and str(e.prop("to", "")) != "":  # (not one that's only a way in)
+				var up: Variant = BotCaptain.up_pipe(p, e)
+				if up is Vector3:
+					return up
 				return _follow_pipe(p, w, e)
 	var coin := _coin_near(p, w) if p.bot_traits & COLLECTOR != 0 and target == null and not fight and not racing else null
 	if target != null and p.bot_plan == "":
 		aim_x = target.position.x
 	elif coin != null and p.bot_plan == "":
 		aim_x = coin.position.x
-	elif (p.bot_traits & SPEEDRUNNER != 0 or racing) and outside and is_finite(w.goal_x) and p.bot_plan == "" and p.bot_order == "" and not fight:
+	elif (p.bot_traits & SPEEDRUNNER != 0 or racing or captain) and outside and is_finite(w.goal_x) and p.bot_plan == "" and p.bot_order == "" and not fight:
 		aim_x = w.goal_x if w.goal_x > 0.0 else w.level.main_rect.end.x  # the speedrunner doesn't wait
 	elif p.bot_traits & CLOWN != 0 and p.bot_skill <= 2 and p.bot_plan == "" and not racing:
 		aim_x += DetMath.sin(float(w.tick_count) / 40.0 + p.slot * 2.0) * 220.0  # wandering about
 
 	# A red flag has to be grabbed: go to it once the leader's done (a speedrunner, straight away).
-	var flag: Entity = _red_flag(w) if not fight and outside and (lead.finished or p.bot_traits & SPEEDRUNNER != 0) else null
+	var flag: Entity = _red_flag(w) if not fight and outside and (lead.finished or captain or p.bot_traits & SPEEDRUNNER != 0) else null
 	if flag != null and p.bot_plan == "" and p.bot_order == "" and target == null:
 		aim_x = flag.position.x
 
@@ -924,6 +976,11 @@ static func _think(p: Player, w: World) -> Vector3:
 				p.bot_plan = ""
 			else:
 				aim_x = t.position.x
+				if t.type == "plate" and int(t.call("need")) > 1:  # (room for each of them on it)
+					var nth := 0
+					for q in w.players:
+						nth += int(q.slot < p.slot and q.bot_target == t and q.bot_plan == "plate")
+					aim_x += [0.0, -27.0, 27.0, -13.0, 13.0][nth % 5]
 				if p.bot_plan == "lever" and absf(t.position.x - p.position.x) < World.SPIN_REACH and p.spin_cd <= 0.0 \
 						and not p.input.is_held(InputFrame.SPIN):
 					buttons |= InputFrame.SPIN
@@ -982,12 +1039,14 @@ static func _think(p: Player, w: World) -> Vector3:
 		var it: Entity = target if target != null else coin
 		BotPal.takes(BotRun.mind(p), it, w.tick_count, p.position.distance_to(it.position))
 	# Nothing in particular to do: along with them (BotRun), or off on its own if it's free to roam
-	var alone := p.bot_follow == BotMind.NOBODY and not racing
-	var goal := BotRun.goal_at(w) if p.bot_traits & (SPEEDRUNNER | GUIDE) != 0 or racing or lead.finished else Vector2.INF
-	var rushes := goal.is_finite() and (p.bot_traits & SPEEDRUNNER != 0 or racing or lead.finished)  # (off to the finish, by the way there is)
-	var plain := not fight and (not racing or rushes) and target == null and coin == null and boss == null and (flag == null or rushes) and p.bot_plan == "" \
-		and p.bot_order == "" and (p.bot_traits & SPEEDRUNNER == 0 or not outside or not is_finite(w.goal_x) or rushes) and (not lead.finished or rushes) and (p.carried == null or aloft) \
+	var alone := p.bot_follow == BotMind.NOBODY and not racing and not captain
+	var goal := BotRun.goal_at(w) if p.bot_traits & (SPEEDRUNNER | GUIDE) != 0 or racing or captain or lead.finished else Vector2.INF
+	var rushes := goal.is_finite() and (p.bot_traits & SPEEDRUNNER != 0 or racing or captain or lead.finished)  # (off to the finish, by the way there is)
+	var plain := not fight and (not (racing or captain) or rushes) and not (captain and BotCaptain.blind(p, w)) and target == null and coin == null and boss == null and (flag == null or rushes) and p.bot_plan == "" \
+		and p.bot_order == "" and (p.bot_traits & SPEEDRUNNER == 0 or not outside or not is_finite(w.goal_x) or rushes) and (not lead.finished or rushes) and (p.carried == null or aloft or BotBonds.carries(p)) \
 		and p.mount != "turtle" and not (p.bot_traits & CLOWN != 0 and p.bot_skill <= 2)
+	if captain and goal.is_finite() and BotCaptain.stuck(BotRun.mind(p), goal.distance_to(p.position), 60.0, w.tick_count):
+		BotRun.forget(BotRun.mind(p))
 	var travel := Vector3.ZERO
 	var bound := BotRun.feet(lead)  # (where it's off to, all told)
 	# ...or good company: dancing along, a game of tag (BotPal)
@@ -1005,7 +1064,7 @@ static func _think(p: Player, w: World) -> Vector3:
 	if plain:
 		var reach := p.bot_warp * Level.TILE * 0.6
 		if rushes:
-			bound = goal if flag != null else Vector2(maxf(w.goal_x + 14.0, goal.x), goal.y)  # (on past a green flag's post; a red one's to be grabbed)
+			bound = goal if flag != null or not is_finite(w.goal_x) else Vector2(maxf(w.goal_x + 14.0, goal.x), goal.y)  # (on past a green flag's post; a red one's to be grabbed)
 			travel = BotRun.go(p, w, bound, 6.0, true)
 		elif p.bot_traits & GUIDE != 0 and goal.is_finite() and not alone:
 			travel = BotRun.lead_on(p, w, lead)
@@ -1050,7 +1109,7 @@ static func _think(p: Player, w: World) -> Vector3:
 	if plain and BotRun.mind(p).shuts > 3:  # (every way it tried came to nothing)
 		p.bot_stuck = STUCK_TIME
 	var too_far := not alone and dist > p.bot_warp * Level.TILE and p.bot_traits & SPEEDRUNNER == 0  # (a speedrunner's ahead on purpose)
-	if not fight and not racing and not alone and p.bot_traits & WARPS != 0 and not lead.dead and lead.carrier == null \
+	if not fight and not racing and not captain and not alone and p.bot_traits & WARPS != 0 and not lead.dead and lead.carrier == null \
 			and (too_far or p.bot_stuck >= STUCK_TIME or (lead.finished and p.bot_stuck >= 1.0)):
 		p.bot_stuck = 0.0
 		BotRun.forget(BotRun.mind(p))
@@ -1220,9 +1279,10 @@ static func _shot_at(p: Player, w: World) -> int:
 ## bot goes, two of them for a person, and the rest carry on. With Teams on, its own team; otherwise everyone, unless it's
 ## a Rival or Aggressive bot.
 static func _mate_in_bubble(p: Player, w: World) -> Player:
-	if p.bot_traits & RIVAL != 0:
+	var peace := BotBonds.peace(w)  # (PvP off: everyone's helped, whatever their team)
+	if p.bot_traits & RIVAL != 0 and not peace:
 		return null
-	if not Session.teams_on() and p.bot_traits & AGGRESSIVE != 0:
+	if not Session.teams_on() and p.bot_traits & AGGRESSIVE != 0 and not peace:
 		return null
 	var best: Player = null
 	var best_d := 1400.0 * 1400.0 if p.bot_traits & LIFESAVER == 0 else 3200.0 * 3200.0  # (not one way off across the level)
@@ -1230,7 +1290,7 @@ static func _mate_in_bubble(p: Player, w: World) -> Player:
 	for q in _lv_bubbled:
 		if q == p or not q.bubble or q.out or q.bubble_t < Tuning.BUBBLE_MIN_TIME * 0.5:
 			continue
-		if Session.teams_on() and not Pvp.allies(p, q):
+		if Session.teams_on() and not peace and not Pvp.allies(p, q):
 			continue
 		var d := q.position.distance_squared_to(p.position)
 		if d >= best_d:
@@ -1574,8 +1634,11 @@ static func _switch_near(p: Player, w: World, lead: Player) -> Entity:
 			continue
 		if absf(e.position.x - lead.position.x) > PLATE_REACH or absf(e.position.y - lead.position.y) > 400.0:
 			continue
-		if w.players.any(func(q: Player) -> bool: return q != p and q.bot_target == e and q.bot_plan in ["plate", "lever"]):
-			continue  # (one bot to a switch: the next one, then)
+		var at_it := 0
+		for q in w.players:
+			at_it += int(q != p and q.bot_target == e and q.bot_plan in ["plate", "lever"])
+		if at_it >= (int(e.call("need")) if e.type == "plate" else 1):
+			continue  # (as many as it takes: the next one, then)
 		if best == null or absf(e.position.x - p.position.x) < absf(best.position.x - p.position.x):
 			best = e
 	return best
@@ -2335,6 +2398,19 @@ static func _leader(w: World, p: Player) -> Player:
 	return mate if mate != null else best
 
 
+## Something nasty close by.
+static func _trouble(p: Player, w: World) -> bool:
+	_level_cache(w)
+	for e in _lv_foes:
+		if e.harmful and absf(e.position.x - p.position.x) < 520.0 and absf(e.position.y - p.position.y) < 300.0:
+			return true
+	return false
+
+
+static func _map_trouble(p: MapPlayer, map: Node) -> bool:
+	return map.enemies != null and map.enemies.nearest(p.global_position, 6.0) != null
+
+
 ## Who a Rival or Aggressive bot goes after: Aggressive, the nearest player not on its team; Rival,
 ## the nearest of the players who manage it (nobody ticked: any person). null: nobody (or neither).
 static func _foe_for(p: Player, w: World) -> Player:
@@ -2344,7 +2420,7 @@ static func _foe_for(p: Player, w: World) -> Player:
 		return null
 	var best: Player = null
 	for q in w.players:
-		if q == p or q.dead or q.finished or Pvp.allies(p, q):
+		if q == p or q.dead or q.finished or Pvp.allies(p, q) or BotBonds.spares(p, q, w.tick_count):
 			continue
 		var ok := aggressive
 		if not ok and rival:
@@ -2629,9 +2705,13 @@ static func _map_cache(map: Node) -> void:
 	_map_there = _map_people.filter(func(q: MapPlayer) -> bool: return not q.out)
 	if _map_there.is_empty():
 		_map_there = _map_people
+	if _map_people.is_empty() and not _map_bots.is_empty():  # (nobody real here: one of them leads - BotCaptain)
+		_map_there = [BotCaptain.choose(_map_bots, int(map.tick))]
 	if map.get("game") != null or map.collide == null:
 		return
 	BotPal.watch_map(map)
+	BotBonds.watch(map.players, _map_bots, int(map.tick))
+	BotLessons.watch(Session.map_path if not bool(map.call("in_section")) else str((map.section as Dictionary).get("key", "3d")), _map_bots)
 	var nav := MapNav.of(map)
 	nav.work(int(map.tick))
 	for q: MapPlayer in _map_people:  # (what people manage, bots can: it learns their ways)
@@ -2670,7 +2750,18 @@ static func think_map(p: MapPlayer, map: Node) -> Vector3:
 		return m.last
 	m.ticks = clampi(tick - m.thought_at, 1, 3)
 	m.thought_at = tick
+	if map.get("game") == null:
+		BotBonds.teams(p, map.players, map, bool(Session.rule("pvp")), tick)
+	var care := BotLessons.wary(p) if map.get("game") == null else 0.0
+	var good := p.bot_skill
+	var cares := p.bot_traits
+	if care > 0.0:
+		p.bot_skill = BotLessons.skill(p, care)
+		p.bot_traits |= CAUTIOUS
 	var out := _told_map(p, map)
+	if care > 0.0:
+		p.bot_skill = good
+		p.bot_traits = cares
 	if p.grounded() and map.get("game") == null:
 		out = BotPal.says(m, tick, BotPal.breaks_off(m, tick, p.dance, out, InputFrame.JUMP))
 	out = _fresh(out, m, int(out.z) & InputFrame.JUMP != 0 and map.get("game") == null and p.grounded() and not p.in_water)
@@ -2682,6 +2773,9 @@ static func think_map(p: MapPlayer, map: Node) -> Vector3:
 
 ## _told, on an island.
 static func _told_map(p: MapPlayer, map: Node) -> Vector3:
+	_map_cache(map)
+	if _map_people.is_empty() and p.bot_order != "":  # (whoever told it to has gone)
+		p.bot_order = ""
 	var said := p.bot_order
 	if not SOFT.has(said):
 		return _think_map(p, map)
@@ -2728,6 +2822,14 @@ static func _think_map(p: MapPlayer, map: Node) -> Vector3:
 		if p.bot_plan == "hop_off":
 			p.bot_plan = ""
 			return Vector3(0.0, 0.0, InputFrame.JUMP)
+		if BotBonds.riding(p):
+			_map_cache(map)
+			if not BotBonds.enough(p, _bottom(p), _map_trouble(p, map), int(map.tick)):
+				p.landed_head = -1
+				return StackSync.bot_ride(p)
+			if not p.input.is_held(InputFrame.JUMP):
+				BotBonds.done(BotWalk.mind(p), int(map.tick))
+				return BotWalk.off_head(p, map)
 		if StackSync.person(p, map._devices) == null and p.bot_order == "" and not p.input.is_held(InputFrame.JUMP):
 			return BotWalk.off_head(p, map)  # (landed on another bot: off again, or they'd both stand there for ever)
 		if p.landed_head >= 0 and p.bot_plan == "" and p.bot_order == "" and int(map.tick) - p.landed_head > 12 + p.slot * 3 \
@@ -2761,11 +2863,24 @@ static func _think_map(p: MapPlayer, map: Node) -> Vector3:
 		p.bot_stuck = 0.0
 		BotWalk.mind(p).far_from = -1
 		return _stand_map(p, map, lead)
-	_map_read_the_room(p, map, lead)
+	if lead != p:
+		_map_read_the_room(p, map, lead)
 	# a boss fight it's shut in with: the 3D boss book (the leader's in there too: the arena pulls everyone in)
 	var fight: MapEnemies.Foe = map.arenas.fighting() if map.get("arenas") != null else null
 	if fight != null and p.bot_plan == "" and p.bot_order in ["", "attack"] 			and fight.arena.has_point(Vector2(p.global_position.x, p.global_position.z)):
 		return MapBossBot.think(p, map, fight)
+	var on_to := BotBonds.ride(p, lead, map.players, _map_bots, _map_trouble(p, map), int(map.tick)) as MapPlayer if lead != p and p.bot_plan == "" and p.bot_order == "" else null
+	if on_to != null and not p.in_water:  # (up onto a friend: BotBonds)
+		if on_to.global_position.distance_to(p.global_position) < MapStacking.GRAB_RANGE:
+			return Vector3(on_to.slot / 127.0, 0.0, InputFrame.BOT_CLIMB)
+		return BotWalk.go(p, map, BotWalk.feet(on_to), MapStacking.GRAB_RANGE * 0.8, true, map.players)
+	if p.bot_plan == "" and p.bot_order == "" and BotBonds.waits(p, _map_bots, int(map.tick)):
+		return Vector3.ZERO  # (someone's getting up on it)
+	if lead == p and p.bot_plan == "":  # (nobody real here, and it's the one they all go with)
+		var down := _map_mate_in_bubble(p, map, p)
+		if down != null:
+			return BotWalk.go(p, map, down.global_position - Vector3(0.0, MapBubbles.FLOAT + MapPlayer.FEET, 0.0), 0.45, true, map.players)
+		return BotCaptain.island(p, map)
 
 	var goal := lead.global_position
 	var near := MAP_FOLLOW
@@ -2890,14 +3005,15 @@ static func _map_hazard_ahead(p: MapPlayer, map: Node, mv: Vector2) -> bool:
 ## Someone floating in a bubble for this bot to go back for, as in a level (_mate_in_bubble): the nearest free bot goes -
 ## two of them for a person - and the rest stay with whoever they're with. (A dark one's the chapel's: MapBubbles.)
 static func _map_mate_in_bubble(p: MapPlayer, map: Node, lead: MapPlayer) -> MapPlayer:
-	if p.bot_traits & RIVAL != 0 or (not Session.teams_on() and p.bot_traits & AGGRESSIVE != 0) or int(map.tick) < BotWalk.mind(p).leave_be:
+	var peace := not bool(Session.rule("pvp"))  # (PvP off: everyone's helped, whatever their team)
+	if not peace and (p.bot_traits & RIVAL != 0 or (not Session.teams_on() and p.bot_traits & AGGRESSIVE != 0)) or int(map.tick) < BotWalk.mind(p).leave_be:
 		return null
 	var best: MapPlayer = null
 	var best_d := MAP_RESCUE_REACH if lead.bubble or Vector2(lead.velocity.x, lead.velocity.z).length() < 4.0 else MAP_RESCUE_RUNNING
 	if p.bot_traits & LIFESAVER != 0:
 		best_d = MAP_RESCUE_REACH * 1.8
 	for q: MapPlayer in map.players:
-		if q == p or not q.bubble or q.out or q.dark or q.bubble_t < MapBubbles.MIN_TIME * 0.5 or (Session.teams_on() and not bool(map._pound_allies(p, q))):
+		if q == p or not q.bubble or q.out or q.dark or q.bubble_t < MapBubbles.MIN_TIME * 0.5 or (Session.teams_on() and not peace and not bool(map._pound_allies(p, q))):
 			continue
 		var d := q.global_position.distance_to(p.global_position)
 		if d >= best_d:

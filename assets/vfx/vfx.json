@@ -362,15 +362,16 @@
   },
   "warp": {
    "path": "res://assets/vfx/warp.png",
-   "w": 64,
-   "h": 60,
-   "frames": 10,
-   "fps": 22,
+   "w": 160,
+   "h": 160,
+   "frames": 14,
+   "cols": 7,
+   "fps": 26,
    "loop": false,
    "anchor": "center",
    "glow": true,
-   "scale": 1.8125,
-   "path_ink": "res://assets/vfx/warp_ink.png"
+   "scale": 0.55,
+   "smooth": true
   },
   "splash": {
    "path": "res://assets/vfx/splash.png",

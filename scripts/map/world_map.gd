@@ -4026,7 +4026,7 @@ func _add_player_one_action_hint(row: HBoxContainer, pad_action: String, key_act
 ## Who may start a level (or a minigame, or warp down a pipe): anyone, or only P1 with the
 ## "Anyone can start levels" rule off.
 func may_start(p: MapPlayer) -> bool:
-	return p.slot == Session.lead_slot() or bool(Session.rule("any_start"))  # (online: the room's rule, the same on every machine)
+	return p.slot == Session.lead_slot() or bool(Session.rule("any_start")) or Session.only_bots()  # (online: the room's rule, the same on every machine)
 
 
 func _update_card() -> void:

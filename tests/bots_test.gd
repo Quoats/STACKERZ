@@ -32,6 +32,8 @@ func _ready() -> void:
 	await _notices()
 	await _menu()
 	await _party()
+	await _on_their_own()
+	await _friends()
 	print("\n%d passed, %d failed" % [passed, failed])
 	get_tree().quit(1 if failed > 0 else 0)
 
@@ -362,3 +364,110 @@ func _party() -> void:
 				was[p.slot] = p.global_position
 		check(went.size() == 4 and went.values().all(func(d: float) -> bool: return d > 6.0), "%s: every bot gets going (%s)" % [lv, went.values().map(func(d: float) -> int: return int(d))])
 		Session.play_path = ""
+
+
+## Nobody real left: the bots play on - a level to its finish, an island to a level - and go back to following when someone's in.
+func _on_their_own() -> void:
+	print("== only bots left")
+	await boot([bot(0), bot(1), bot(2)], "res://levels/w1_1.json")
+	var from := world.players[0].position.x
+	await ticks(600)
+	var far := 0.0
+	for p in world.players:
+		far = maxf(far, p.position.x - from)
+	check(far > 1500.0, "in a level they get going by themselves (%d along)" % int(far))
+	for i in 90:
+		if world.state != World.State.PLAYING:
+			break
+		await ticks(60)
+	check(world.state != World.State.PLAYING and not world._game_over and world.players[0].finished, "...and finish it")
+	await boot([person(0), bot(1), bot(2)], "res://levels/w1_1.json")
+	await ticks(60)
+	world.players[1].bot_order = "wait"
+	world.players[1].bot_from = 0
+	world.players[2].bot_order = "wait"
+	world.players[2].bot_from = 0
+	world.drop_out(0)
+	from = world.players[0].position.x
+	await ticks(480)
+	check(world.players.size() == 2 and world.players.any(func(p: Player) -> bool: return p.position.x - from > 900.0),
+		"told to wait, and then you leave: they play on")
+	await shut()
+	Session.roster.assign([bot(0), bot(1), bot(2)])
+	Session.map_path = "res://maps/world_1.json"
+	Session.seen_maps = {"opening": true}
+	map = load("res://scenes/map.tscn").instantiate()
+	get_tree().root.add_child(map)
+	await ticks(90)
+	BotCaptain._since = -BotCaptain.LOOK_ROUND
+	for i in 60:
+		if not is_instance_valid(map) or map._leaving or not (map._dive as Dictionary).is_empty():
+			break
+		await ticks(60)
+	check(not is_instance_valid(map) or map._leaving or not (map._dive as Dictionary).is_empty(), "on an island they're off to a level, and go in")
+	await shut()
+
+
+## Friends, teams and learning (BotBonds, BotLessons).
+func _friends() -> void:
+	print("== friends, teams, lessons")
+	BotBonds.clear()
+	BotLessons.clear()
+	var T := BotBrain.DEFAULT_TRAITS
+	await boot([person(0), bot(1, 7, T), bot(2, 7, T), bot(3, 2, T & ~BotBrain.PROTECTOR | BotBrain.TIMID)], "res://levels/w1_1.json")
+	var a := world.players[1]
+	var b := world.players[2]
+	var was := BotBonds.between(1, 2)
+	BotBonds.helped(1, 2)
+	check(BotBonds.between(1, 2) > was and BotBonds.between(2, 1) == BotBonds.between(1, 2), "a hand from someone, and they get on better - both ways")
+	BotRun.mind(a).ride_on = 2  # (as if it had just had the idea)
+	BotRun.mind(a).ride_at = world.tick_count
+	BotRun.mind(a).ride_until = world.tick_count + 400
+	BotRun.mind(a).ride_why = "fun"
+	for i in 300:
+		if a.carrier == b:
+			break
+		await ticks(1)
+	check(a.carrier == b, "a bot gets up on a friend by itself")
+	await ticks(90)
+	check(a.carrier == b, "...and stays up there")
+	for i in 900:
+		if a.carrier == null:
+			break
+		await ticks(1)
+	check(a.carrier == null, "...and hops off when it's had enough")
+	# teams
+	var rules: Dictionary = {teams = Session.rule("teams"), pvp = Session.rule("pvp")}
+	Session.settings["teams"] = true
+	Session.settings["pvp"] = false
+	BotsPage.changed_sides(world, 1, 2)
+	BotsPage.changed_sides(world, 2, 1)
+	check(a.team == 2 and Session.team_of(1) == 2, "a bot goes over to another side")
+	for e in Session.roster:
+		if int(e.slot) == 0:
+			e.team = 1
+	world.players[0].team = 1
+	check(BotBrain.obeys(a, 0, false, null) and not BotBrain.obeys(a, 0, true, null), "PvP off, a public bot listens whatever its team; on, only to its own side")
+	Session.settings["pvp"] = true
+	check(Pvp.allies(b, world.players[0]) and not Pvp.hit(world, b, world.players[0], "spin"), "PvP on: your own team still can't hurt you")
+	BotBonds.bonds[BotBonds._key(1, 0)] = 1.0
+	a.bot_traits = a.bot_traits | BotBrain.AGGRESSIVE
+	check(BotBrain._foe_for(a, world) != world.players[0], "...and a good friend on another side leaves you be")
+	BotBonds.bonds[BotBonds._key(1, 0)] = -1.0
+	check(BotBonds.between(1, 0) < BotBonds.BITTER, "...fallen out, it remembers")
+	for k: String in rules:
+		Session.settings[k] = rules[k]
+	# lessons
+	await boot([person(0), bot(1, 2, T)], "res://levels/w1_1.json")
+	a = world.players[1]
+	await ticks(30)
+	check(BotLessons.wary(a) == 0.0, "nothing's gone wrong here yet")
+	a.die(false)
+	await ticks(3)
+	a.dead = false
+	check(BotLessons.wary(a) >= 1.0 and BotLessons.skill(a, 1.0) == 3, "it went down here: more care the next time")
+	a.position.x += 1400.0
+	check(BotLessons.wary(a) == 0.0, "...and not everywhere")
+	BotBonds.clear()
+	BotLessons.clear()
+	await shut()

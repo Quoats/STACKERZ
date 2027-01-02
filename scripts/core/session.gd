@@ -2625,6 +2625,11 @@ func lead_slot() -> int:
 	return out if out < 999 else 0
 
 
+## Nobody real is playing: only bots are left, and they play on (BotCaptain).
+func only_bots() -> bool:
+	return not roster.is_empty() and roster.all(func(e: Dictionary) -> bool: return int(e.get("device", 0)) >= BotBrain.DEVICE)
+
+
 ## Whether whoever is in `slot` is a bot (its roster device is a bot's).
 func is_bot_slot(slot: int) -> bool:
 	for e in roster:

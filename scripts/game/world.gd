@@ -1696,6 +1696,7 @@ func _bubble_target(p: Player) -> Player:
 func _pop_bubble(p: Player, by: Player = null) -> void:
 	if by != null and by != p:
 		faith_deed(by, true, "")  # (a friend rescued: a good deed)
+		BotBonds.helped(p.slot, by.slot)
 		if by.twin_of == null:
 			Goals.kind("pop", by.slot, p.slot, tick_count)
 	if by != null and by.is_a_bot() != p.is_a_bot():
@@ -3455,7 +3456,7 @@ func use_door(p: Player, door: Entity) -> void:
 		return
 	if state != State.PLAYING or section != null or _own == null or _own.is_open(p.slot) or not is_physics_processing():
 		return
-	if door.type != "house_door" and not (p.slot == Session.lead_slot() or bool(Session.rule("any_start"))):
+	if door.type != "house_door" and not (p.slot == Session.lead_slot() or bool(Session.rule("any_start")) or Session.only_bots()):
 		Sfx.play(&"ui_back")
 		hud.flash("Only P1 can start levels (Game rules: Anyone can start levels)", 1.6)
 		return

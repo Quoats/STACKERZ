@@ -133,6 +133,21 @@ func bot_team(s: int, team: int) -> void:
 	set_team(screen, s, team)
 
 
+## A bot's gone over to another side by itself (BotBonds): on every machine at once, for everyone to see. What you set for it
+## stays as it is for next time.
+static func changed_sides(on: Node, s: int, team: int) -> void:
+	var e := _entry_in(s)
+	if e.is_empty():
+		return
+	e.team = clampi(team, 0, Session.TEAMS.size() - 1)
+	var q = _player_in(on, s)
+	if q != null:
+		q.set(&"team", e.team)
+	on.on_cosmetics_changed(s)
+	if on.get("hud") != null and q != null:
+		on.hud.flash("%s joined the %s team!" % [Session.tag_of(s), Session.team_name(e.team)], 2.2, Hud.portrait(q.color, s), Session.team_color(e.team))
+
+
 static func set_team(on: Node, s: int, team: int) -> void:
 	var e := _entry_in(s)
 	team = clampi(team, 0, Session.TEAMS.size() - 1)
