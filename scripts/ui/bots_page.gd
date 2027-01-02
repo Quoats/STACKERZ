@@ -105,7 +105,7 @@ static func _remember(e: Dictionary) -> void:
 	var i := Net.slot_of(1, int(e.device))
 	if i < 0:
 		return
-	for k in ["name", "hat", "team", "bot_owners", "bot_skill", "bot_traits", "bot_warp"]:
+	for k in ["name", "hat", "team", "bot_owners", "bot_skill", "bot_traits", "bot_warp", "bot_learn"]:
 		if e.has(k):
 			Net.lobby[i][k] = e[k]
 
@@ -158,26 +158,40 @@ static func set_team(on: Node, s: int, team: int) -> void:
 		q.set(&"team", team)  # (a level's players have one; the map's don't need it)
 
 
-func bot_set(s: int, bot_owners: int, skill: int, traits: int, warp: int) -> void:
+## `learn`: what level 10 keeps about it (BotLearn); null: as it was.
+func bot_set(s: int, bot_owners: int, skill: int, traits: int, warp: int, learn: Variant = null) -> void:
 	if _online():
-		Net.roster_event({op = "bot_set", device = _device_of(s), owners = bot_owners, skill = skill, traits = traits, warp = warp})
+		var ev := {op = "bot_set", device = _device_of(s), owners = bot_owners, skill = skill, traits = traits, warp = warp}
+		if learn != null:
+			ev.learn = str(learn)
+		Net.roster_event(ev)
 		return
-	set_fields(screen, s, bot_owners, skill, traits, warp)
+	set_fields(screen, s, bot_owners, skill, traits, warp, learn)
 
 
-static func set_fields(on: Node, s: int, bot_owners: int, skill: int, traits: int, warp: int) -> void:
+static func set_fields(on: Node, s: int, bot_owners: int, skill: int, traits: int, warp: int, learn: Variant = null) -> void:
 	var e := _entry_in(s)
 	e.bot_owners = bot_owners
 	e.bot_skill = clampi(skill, 1, 9)
 	e.bot_traits = traits
 	e.bot_warp = clampi(warp, BotBrain.WARP_MIN, BotBrain.WARP_MAX)
+	e.bot_learn = BotLearn.fit(str(e.get("bot_learn", "") if learn == null else learn), traits, int(e.bot_skill))
 	_remember(e)
 	var q = _player_in(on, s)
 	if q != null:
-		q.bot_owners = bot_owners
-		q.bot_skill = int(e.bot_skill)
-		q.bot_traits = traits
-		q.bot_warp = int(e.bot_warp)
+		dress(q)
+
+
+## A bot out there (a Player or a MapPlayer) as the roster has it.
+static func dress(q: Node) -> void:
+	var e := _entry_in(q.slot)
+	if not e.has("bot_traits") or not BotBrain.is_bot(int(e.device)):
+		return
+	q.bot_owners = int(e.get("bot_owners", 0))
+	q.bot_skill = int(e.get("bot_skill", 5))
+	q.bot_traits = int(e.bot_traits)
+	q.bot_warp = int(e.get("bot_warp", BotBrain.WARP_DEFAULT))
+	q.bot_learn = str(e.get("bot_learn", ""))
 
 
 ## What whoever opened it steers with.
@@ -280,10 +294,8 @@ static func make_bot(on: Node, q) -> void:
 	e.bot_skill = 5
 	e.bot_traits = BotBrain.DEFAULT_TRAITS
 	e.bot_warp = BotBrain.WARP_DEFAULT
-	q.bot_owners = 0
-	q.bot_skill = 5
-	q.bot_traits = BotBrain.DEFAULT_TRAITS
-	q.bot_warp = BotBrain.WARP_DEFAULT
+	e.bot_learn = ""
+	dress(q)
 	on.on_cosmetics_changed(q.slot)
 	Achievements.reach("bots_party", Session.roster.filter(func(r: Dictionary) -> bool: return BotBrain.is_bot(int(r.device))).size())
 
@@ -313,7 +325,7 @@ static func set_preset(on: Node, s: int, one: Dictionary) -> void:
 	if e.is_empty():
 		return
 	BotPresets.put_on(s, e, one, Session.roster)
-	set_fields(on, s, int(e.get("bot_owners", 0)), int(e.bot_skill), int(e.bot_traits), int(e.bot_warp))
+	set_fields(on, s, int(e.get("bot_owners", 0)), int(e.bot_skill), int(e.bot_traits), int(e.bot_warp), str(e.bot_learn))
 	set_team(on, s, int(e.team))
 	var i := Net.slot_of(1, int(e.device))
 	if i >= 0:
@@ -344,16 +356,13 @@ func bot_duplicate(s: int) -> void:
 
 
 static func copy_bot(on: Node, src: Dictionary, e: Dictionary) -> void:
-	for k in ["bot_owners", "bot_skill", "bot_traits", "bot_warp", "team", "hat"]:
+	for k in ["bot_owners", "bot_skill", "bot_traits", "bot_warp", "bot_learn", "team", "hat"]:
 		if src.has(k):
 			e[k] = src[k]
 	e.name = Session.copy_name(str(src.get("name", "")), Session.roster.map(func(r: Dictionary) -> String: return str(r.get("name", ""))))
 	var q = _player_in(on, int(e.slot))
 	if q != null:
-		q.bot_owners = int(e.bot_owners)
-		q.bot_skill = int(e.bot_skill)
-		q.bot_traits = int(e.bot_traits)
-		q.bot_warp = int(e.bot_warp)
+		dress(q)
 		q.set(&"team", int(e.get("team", 0)))
 	_remember(e)
 	on.on_cosmetics_changed(int(e.slot))

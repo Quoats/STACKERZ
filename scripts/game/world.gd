@@ -272,6 +272,7 @@ func _ready() -> void:
 		p.bot_skill = int(entry.get("bot_skill", 5))
 		p.bot_traits = int(entry.get("bot_traits", BotBrain.DEFAULT_TRAITS))
 		p.bot_warp = int(entry.get("bot_warp", BotBrain.WARP_DEFAULT))
+		p.bot_learn = str(entry.get("bot_learn", ""))
 		if not from_editor:
 			p.set_trail(Session.trail_of(p.slot))
 			p.set_costume(Session.costume_of(p.slot))
@@ -2200,6 +2201,8 @@ func _section_books() -> void:
 			Session.roster.assign(final)
 		for p in players:
 			on_cosmetics_changed(p.slot)
+	for p in players:
+		BotsPage.dress(p)  # (bots changed in there: so they are here)
 	_section_ops.clear()
 	_section_roster.clear()
 	for p in players:

@@ -818,7 +818,8 @@ func _apply(peer: int, device: int, action: int, arg: int) -> void:
 							bot_owners = int(lobby[k].get("bot_owners", 0)),
 							bot_skill = int(lobby[k].get("bot_skill", 5)),
 							bot_traits = int(lobby[k].get("bot_traits", BotBrain.DEFAULT_TRAITS)),
-							bot_warp = int(lobby[k].get("bot_warp", BotBrain.WARP_DEFAULT))})
+							bot_warp = int(lobby[k].get("bot_warp", BotBrain.WARP_DEFAULT)),
+							bot_learn = str(lobby[k].get("bot_learn", ""))})
 					Session.new_game(roster)
 					_start_round(roster, _first_round())
 				return
@@ -909,20 +910,23 @@ func add_bot() -> bool:
 	lobby[-1].bot_skill = 5
 	lobby[-1].bot_traits = BotBrain.DEFAULT_TRAITS
 	lobby[-1].bot_warp = BotBrain.WARP_DEFAULT
+	lobby[-1].bot_learn = ""
 	_sync_lobby()
 	return true
 
 
-## A bot's owners (BotBrain.answers_to), skill (1-9), traits (BotBrain.TRAITS) and warp distance (tiles).
-func set_bot(i: int, bot_owners: int, skill: int, traits: int, warp: int) -> void:
+## A bot's owners (BotBrain.answers_to), skill (1-9), traits (BotBrain.TRAITS), warp distance (tiles) and what level 10
+## keeps about it (BotLearn; null: as it was).
+func set_bot(i: int, bot_owners: int, skill: int, traits: int, warp: int, learn: Variant = null) -> void:
 	if mode == Mode.JOINED:
-		_bot_request.rpc_id(1, "set", i, [bot_owners, skill, traits, warp])
+		_bot_request.rpc_id(1, "set", i, [bot_owners, skill, traits, warp] + ([] if learn == null else [str(learn)]))
 		return
 	if i >= 0 and i < lobby.size() and BotBrain.is_bot(int(lobby[i].device)):
 		lobby[i].bot_owners = bot_owners
 		lobby[i].bot_skill = clampi(skill, 1, 9)
 		lobby[i].bot_traits = traits
 		lobby[i].bot_warp = clampi(warp, BotBrain.WARP_MIN, BotBrain.WARP_MAX)
+		lobby[i].bot_learn = BotLearn.fit(str(lobby[i].get("bot_learn", "") if learn == null else learn), traits, int(lobby[i].bot_skill))
 		_sync_lobby()
 
 
@@ -945,7 +949,7 @@ func duplicate_bot(i: int) -> int:
 		return -1
 	var src := lobby[i]
 	var dst := lobby[-1]
-	for k in ["bot_owners", "bot_skill", "bot_traits", "bot_warp", "team", "hat"]:
+	for k in ["bot_owners", "bot_skill", "bot_traits", "bot_warp", "bot_learn", "team", "hat"]:
 		if src.has(k):
 			dst[k] = src[k]
 	dst.name = Session.copy_name(str(src.get("name", "")), lobby.map(func(e: Dictionary) -> String: return str(e.get("name", ""))))
@@ -1016,8 +1020,11 @@ func _bot_request(op: String, i: int, args: Array) -> void:
 		"remove": remove_bot(i)
 		"dup": duplicate_bot(i)
 		"set":
-			if args.size() == 4:
-				set_bot(i, int(args[0]), int(args[1]), int(args[2]), int(args[3]))
+			if args.size() == 4 or args.size() == 5:
+				var learn: Variant = null
+				if args.size() == 5:
+					learn = str(args[4]).left(200)
+				set_bot(i, int(args[0]), int(args[1]), int(args[2]), int(args[3]), learn)
 		"team":
 			if args.size() == 1:
 				set_bot_team(i, int(args[0]))
@@ -1346,6 +1353,13 @@ func sin_event(slot: int, why: String, light := false) -> void:
 			MapFaith.sin_event(get_tree().current_scene if is_inside_tree() else null, slot, why, light)
 
 
+## A level 10 bot changes a trait of its own (BotLearn.tick, on the host): on the same tick everywhere. Not one of
+## EVENT_OPS: it's never a guest's to ask for.
+func bot_learns(ev: Dictionary) -> void:
+	if lockstep != null and mode == Mode.HOSTING:
+		_host_event(1, ev)
+
+
 signal pet_met(v: int, fresh: bool)   # a secret pet's name said in chat (fresh: new to someone here)
 
 ## A secret pet's name said in chat (host or offline; Followers.CODE_PETS): everyone playing gets it. In an online
@@ -1421,7 +1435,7 @@ func roster_joined(entry: Dictionary) -> void:
 		return
 	var e := {peer = peer, device = int(entry.device), color = int(entry.get("color", 0)), ready = false,
 		hat = int(entry.get("hat", -1)), name = str(entry.get("name", ""))}
-	for k in ["bot_owners", "bot_skill", "bot_traits", "bot_warp", "team", "look"]:
+	for k in ["bot_owners", "bot_skill", "bot_traits", "bot_warp", "bot_learn", "team", "look"]:
 		if entry.has(k):
 			e[k] = entry[k]
 	lobby.append(e)
@@ -1640,7 +1654,7 @@ func enter_lobby() -> void:
 				look = e.get("look", {}), name = str(e.get("name", "")), team = int(e.get("team", 0)),
 				bot_owners = int(e.get("bot_owners", 0)),
 				bot_skill = int(e.get("bot_skill", 5)), bot_traits = int(e.get("bot_traits", BotBrain.DEFAULT_TRAITS)),
-				bot_warp = int(e.get("bot_warp", BotBrain.WARP_DEFAULT))})
+				bot_warp = int(e.get("bot_warp", BotBrain.WARP_DEFAULT)), bot_learn = str(e.get("bot_learn", ""))})
 	Session.roster.clear()
 	if not _continued and mode != Mode.JOINED:
 		_continued = true  # first time in the lobby: start on the world you were last on

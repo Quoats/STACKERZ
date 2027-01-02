@@ -175,6 +175,7 @@ var bot_owners := 0          # (as Player) a bot: who manages and signals it (0:
 var bot_skill := 5
 var bot_traits := BotBrain.DEFAULT_TRAITS
 var bot_warp := BotBrain.WARP_DEFAULT
+var bot_learn := ""  # (BotLearn)
 var bot_follow: int:
 	get: return BotBrain.follow_of(bot_traits)          # a bot: who it goes with (BotMind.AUTO, NEAREST, NOBODY, or PICK + a slot)
 var bot_mind: RefCounted = null  # a bot: what it has in mind (BotMind; only on the machine that thinks for it)

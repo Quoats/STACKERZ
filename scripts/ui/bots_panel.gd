@@ -13,7 +13,7 @@ class_name BotsPanel extends PanelContainer
 ##   bot_list() -> [{slot, entry}] ... everyone playing
 ##   bot_me() -> int ................. the slot of whoever opened it
 ##   bot_device() -> int ............. ...and what they steer it with (the hints at the bottom)
-##   bot_set(slot, owners, skill, traits, warp), bot_team(slot, team), bot_name(slot),
+##   bot_set(slot, owners, skill, traits, warp, learn), bot_team(slot, team), bot_name(slot),
 ##   bot_look(slot), bot_things(slot)  its looks, and its inventory
 ##   bot_preset(slot, saved) ......... a saved bot joins (slot -1), or that bot becomes it
 ##   bot_add(), bot_remove(slot), bot_remove_all(slots), bot_duplicate(slot) (a copy of that bot), bot_close()
@@ -53,10 +53,16 @@ var _search: LineEdit
 var _rows: VBoxContainer       # where a tab's rows go (it scrolls)
 var _tab_scroll: ScrollContainer
 var _about: Label              # what the trait that's pointed at does
+var _foot: HFlowContainer      # ...and what it can't go with
+var _told := 0                 # ...which one that is
+var _its := {}                 # the bot whose page is up (its entry)
+var _shown := {}               # a trait -> where it is on the page
+var _flash := 0                # the traits that just changed along with the one that was pressed: they blink, once
+var _armed := 0                # a finger pressed one that turns others off: once more does it (there's no pointing at it first)
 var _fresh := true             # another page than before the redraw: it starts at its top
 var _was_on := -1              # the bot whose page was up last: back on the list, the cursor's on it
 
-static var _before := {}       # a bot's device -> its toggles before the dice (Undo)
+static var _before := {}       # a bot's device -> its toggles before the dice, {traits, learn} (Undo)
 static var _rolled := -1       # the bot the dice just changed (it hops, once)...
 static var _rolled_at := 0
 static var _typed_until := 0   # (msec: somebody's typing in the search, or was a moment ago - the Enter that ended it isn't for the menu)
@@ -119,14 +125,129 @@ func find_trait(t: String) -> void:
 
 ## What the cursor's on (PadNav): its words, at the bottom of All traits.
 func nav_at(c: Control) -> void:
-	if c.has_meta(&"trait"):
+	if c.has_meta(&"lock"):
+		_tell_lock(int(c.get_meta(&"trait")), bool(c.get_meta(&"lock")))
+	elif c.has_meta(&"trait"):
 		_tell(int(c.get_meta(&"trait")))
 
 
+## Trait `bit` is pointed at: what it does, and what it can't go with (marked in the list too).
 func _tell(bit: int) -> void:
+	_told = bit
 	if _about != null and is_instance_valid(_about):
-		_about.text = "%s:  %s" % [BotBrain.trait_name(bit), _help_of(bit)]
+		_about.text = "%s:  %s%s" % [BotBrain.trait_name(bit), _help_of(bit), "  Tap again to switch it on." if _armed == bit else ""]
 		_about.add_theme_color_override("font_color", UiKit.readable((BotBrain.SIGNS[bit][1] as Color).lightened(0.3)))
+	if _foot == null or not is_instance_valid(_foot):
+		return
+	_clear_foot()
+	var traits := int(_its.get("bot_traits", BotBrain.DEFAULT_TRAITS))
+	var rest := BotLearn.clashing(bit)
+	var bars := BotLearn.barred(traits, str(_its.get("bot_learn", "")), bit)
+	var offs := rest & traits if bars == 0 else 0
+	for other: int in _shown:
+		if rest & other != 0:
+			_mark(_shown[other], (offs | bars) & other != 0)
+	if bars != 0:
+		_foot_chips("", bars, "is locked" if BotLearn.bits(bars).size() == 1 else "are locked", ORANGE)
+	if offs != 0:
+		_foot_chips("Turns off", offs, "", ORANGE)
+	if rest & ~(offs | bars) != 0:
+		_foot_chips("Can't go with" if offs | bars == 0 else "Also can't go with", rest & ~(offs | bars), "", UiKit.HINT_COLOR)
+
+
+func _tell_lock(bit: int, shut: bool) -> void:
+	_told = 0
+	if _foot == null or not is_instance_valid(_foot):
+		return
+	_clear_foot()
+	_foot_words(("%s is locked: it never changes that one itself." if shut else "Lock %s, and it never changes that one itself.") % BotBrain.trait_name(bit), UiKit.HINT_COLOR)
+
+
+## Under a page of traits: what the one that's pointed at can't go with. Always as high, so nothing jumps about.
+func _add_foot() -> void:
+	_foot = HFlowContainer.new()
+	_foot.name = "Clashes"
+	_foot.custom_minimum_size = Vector2(PAGE.x, 68)
+	_foot.add_theme_constant_override("h_separation", 14)
+	_foot.add_theme_constant_override("v_separation", 2)
+	_foot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tab_page.add_child(_foot)
+
+
+func _clear_foot() -> void:
+	for c in _foot.get_children():
+		_foot.remove_child(c)
+		c.queue_free()
+	for c: Variant in _shown.values():
+		var old: Node = (c as Node).get_node_or_null(^"Clash") if is_instance_valid(c) else null
+		if old != null:
+			old.get_parent().remove_child(old)
+			old.queue_free()
+
+
+func _foot_words(words: String, c: Color) -> void:
+	var l := UiKit.text(24, c)
+	l.text = words
+	_foot.add_child(l)
+
+
+func _foot_chips(before: String, which: int, after: String, c: Color) -> void:
+	if before != "":
+		_foot_words(before, c)
+	for bit in BotLearn.bits(which):
+		var one := HBoxContainer.new()
+		one.add_theme_constant_override("separation", 5)
+		one.add_child(MenuGlyph.new(str(BotBrain.SIGNS[bit][0]), BotBrain.SIGNS[bit][1], 26.0))
+		var l := UiKit.text(24, UiKit.readable((BotBrain.SIGNS[bit][1] as Color).lightened(0.3)))
+		l.text = BotBrain.trait_name(bit)
+		one.add_child(l)
+		_foot.add_child(one)
+	if after != "":
+		_foot_words(after, c)
+
+
+## This one can't go with the one that's pointed at. `now`: it's on, so it'd go off (or it's locked, and in the way).
+func _mark(c: Control, now: bool) -> void:
+	var edge := Panel.new()
+	edge.name = "Clash"
+	edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var st := UiKit.box(Color(0, 0, 0, 0), ORANGE if now else Color(RED, 0.55), 3 if now else 2, 14, 0)
+	st.draw_center = false
+	edge.add_theme_stylebox_override("panel", st)
+	edge.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.add_child(edge)
+	edge.add_child(_corner("nope", ORANGE if now else RED, false))
+
+
+## A little sign on a button's corner: the top right one, or the top left.
+func _corner(sign: String, c: Color, right := true) -> MenuGlyph:
+	var g := MenuGlyph.new(sign, c, 24.0)
+	g.set_anchors_preset(Control.PRESET_TOP_RIGHT if right else Control.PRESET_TOP_LEFT)
+	g.offset_left = -18.0 if right else -6.0
+	g.offset_right = g.offset_left + 24.0
+	g.offset_top = -6.0
+	g.offset_bottom = 18.0
+	return g
+
+
+## Two soft blinks: look, this one's changed (or: this one's in the way).
+func _blink(which: int) -> void:
+	for bit in BotLearn.bits(which):
+		var c: Control = _shown.get(bit)
+		if c == null or not is_instance_valid(c) or not c.is_inside_tree():
+			continue
+		var over := Panel.new()
+		over.name = "Blink"
+		over.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		over.add_theme_stylebox_override("panel", UiKit.box(Color(ORANGE, 0.55), ORANGE.lightened(0.4), 3, 14, 0))
+		over.set_anchors_preset(Control.PRESET_FULL_RECT)
+		over.modulate.a = 0.0
+		c.add_child(over)
+		var tw := over.create_tween()
+		for k in 2:
+			tw.tween_property(over, "modulate:a", 1.0, 0.09)
+			tw.tween_property(over, "modulate:a", 0.0, 0.26)
+		tw.tween_callback(over.queue_free)
 
 
 ## LB / RB (PadNav): the next tab of a bot's page.
@@ -210,6 +331,12 @@ func _redraw() -> void:
 
 ## Draws the page afresh (PadNav finds its place again by the controls' names).
 func rebuild() -> void:
+	if _fresh:
+		_told = 0
+	_armed = 0
+	_shown = {}
+	_foot = null
+	_its = {}
 	var was := 0 if _fresh or _tab_scroll == null or not is_instance_valid(_tab_scroll) else _tab_scroll.scroll_vertical
 	_fresh = false
 	_shut_popup()
@@ -322,7 +449,7 @@ func _card(slot: int, s: Dictionary, people: Array[Dictionary], me: int) -> Cont
 	what.text = BotBrain.title_of(int(s.get("bot_traits", BotBrain.DEFAULT_TRAITS)))
 	what.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(what)
-	col.add_child(_skill_row(int(s.get("bot_skill", 5))))
+	col.add_child(_skill_row(_level_of(s)))
 	var with := UiKit.text(24, UiKit.HINT_COLOR if mine else UiKit.DIM_COLOR)
 	with.text = _goes_with(s, people) if mine else "Only %s can change it" % _names(owners, people)
 	with.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -355,6 +482,10 @@ func _card(slot: int, s: Dictionary, people: Array[Dictionary], me: int) -> Cont
 	return card
 
 
+static func _level_of(s: Dictionary) -> int:
+	return BotLearn.level_of(int(s.get("bot_skill", 5)), str(s.get("bot_learn", "")))
+
+
 func _skill_row(how_good: int) -> Control:
 	var skill := HBoxContainer.new()
 	skill.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -362,13 +493,15 @@ func _skill_row(how_good: int) -> Control:
 	var pips := Pips.new()
 	pips.value = how_good
 	skill.add_child(pips)
+	if how_good >= BotLearn.LEVEL:
+		skill.add_child(MenuGlyph.new("brain", BotLearn.PINK, 30.0))
 	var word := UiKit.text(24, UiKit.HEAD_COLOR)
-	word.text = BotBrain.skill_name(how_good)
+	word.text = BotLearn.level_name(how_good)
 	skill.add_child(word)
 	return skill
 
 
-## Its BOT badge and its name, in its colour.
+## Its BOT badge and its name, in its colour (and a brain at level 10).
 func _name_row(s: Dictionary, size := 24) -> HBoxContainer:
 	var colour := Session.look_color(int(s.color))
 	var row := HBoxContainer.new()
@@ -380,6 +513,10 @@ func _name_row(s: Dictionary, size := 24) -> HBoxContainer:
 	var n := UiKit.text(size, UiKit.readable(colour.lightened(0.2)))
 	n.text = Session.clean_name(str(s.get("name", ""))) if str(s.get("name", "")) != "" else "Bot"
 	row.add_child(n)
+	if BotLearn.is_on(str(s.get("bot_learn", ""))):
+		var brain := MenuGlyph.new("brain", BotLearn.PINK, size + 6.0)
+		brain.name = "Brain"
+		row.add_child(brain)
 	return row
 
 
@@ -427,10 +564,10 @@ func _dice(slot: int, s: Dictionary, mine: bool, words: String) -> Button:
 
 func _undo(slot: int, s: Dictionary, mine: bool, words: String) -> Button:
 	var b := UiKit.pill(words, "undo", ORANGE, func() -> void:
-		var was := int(_before.get(int(s.device), s.get("bot_traits", 0)))
+		var was: Dictionary = _before.get(int(s.device), {})
 		_before.erase(int(s.device))
 		Sfx.play(&"ui_back")
-		_change(slot, s, {traits = was})
+		_change(slot, s, was)
 		_redraw())
 	b.name = "undo%d" % slot
 	b.disabled = not mine or not _before.has(int(s.device))  # (always there, so nothing moves about)
@@ -442,10 +579,10 @@ func _roll(slot: int, s: Dictionary, quiet := false) -> void:
 	var device := int(s.device)
 	var was := int(s.get("bot_traits", BotBrain.DEFAULT_TRAITS))
 	if not _before.has(device):
-		_before[device] = was  # (rolled again and again, Undo still goes back to what you had)
+		_before[device] = {traits = was, learn = str(s.get("bot_learn", ""))}  # (rolled again and again, Undo still goes back to what you had)
 	_rolled = device
 	_rolled_at = Time.get_ticks_msec()
-	_change(slot, s, {traits = BotBrain.roll(was)})
+	_change(slot, s, BotLearn.rolled(BotBrain.roll(was), was, str(s.get("bot_learn", ""))))
 	if not quiet:
 		Sfx.play(&"pop")
 
@@ -538,10 +675,11 @@ func _spin(sign: Control) -> void:
 	tw.tween_property(sign, "scale", Vector2.ONE, 0.6).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
-## Change something about a bot: {owners, skill, traits, warp}, whichever of them.
+## Change something about a bot: {owners, skill, traits, warp, learn}, whichever of them.
 func _change(slot: int, s: Dictionary, what: Dictionary) -> void:
 	host.bot_set(slot, int(what.get("owners", s.get("bot_owners", 0))), int(what.get("skill", s.get("bot_skill", 5))),
-		int(what.get("traits", s.get("bot_traits", BotBrain.DEFAULT_TRAITS))), int(what.get("warp", s.get("bot_warp", BotBrain.WARP_DEFAULT))))
+		int(what.get("traits", s.get("bot_traits", BotBrain.DEFAULT_TRAITS))), int(what.get("warp", s.get("bot_warp", BotBrain.WARP_DEFAULT))),
+		str(what.get("learn", s.get("bot_learn", ""))))
 
 
 # ============================================================================
@@ -589,6 +727,7 @@ func _bot_page(slot: int, s: Dictionary, people: Array[Dictionary]) -> void:
 	_tab_page.add_theme_constant_override("separation", 10)
 	right.add_child(_tab_page)
 	_rows = _tab_page
+	_its = s
 	if tab == 0:
 		_basics(slot, s, people, mine)
 	elif tab == ALL:
@@ -599,6 +738,12 @@ func _bot_page(slot: int, s: Dictionary, people: Array[Dictionary]) -> void:
 			_switch(slot, s, bit, mine)
 			if bit == BotBrain.WARPS and traits & BotBrain.WARPS != 0:
 				_warp_row(slot, s, mine)
+		_add_foot()
+	if _told != 0:
+		_tell(_told)
+	if _flash != 0:
+		_blink.call_deferred(_flash)
+		_flash = 0
 
 
 ## The rows that go in `under`, scrolling when there are more than fit.
@@ -660,9 +805,10 @@ func _all_traits(slot: int, s: Dictionary, mine: bool) -> void:
 	_about = UiKit.text(24, UiKit.HINT_COLOR)
 	_about.text = "Press one to switch it on or off. Its name and what it does both count in the search."
 	_about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_about.custom_minimum_size = Vector2(PAGE.x, 64)
+	_about.custom_minimum_size = Vector2(PAGE.x, 40)
 	_about.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_tab_page.add_child(_about)
+	_add_foot()
 	_fill_traits(into, slot, s, mine)
 	_search.text_changed.connect(func(t: String) -> void:
 		_find = t
@@ -676,6 +822,7 @@ func _fill_traits(into: VBoxContainer, slot: int, s: Dictionary, mine: bool) -> 
 	for c in into.get_children():
 		into.remove_child(c)
 		c.queue_free()
+	_shown = {}
 	_about.visible = _find.strip_edges() == ""
 	if _find.strip_edges() != "":
 		_rows = into
@@ -691,6 +838,8 @@ func _fill_traits(into: VBoxContainer, slot: int, s: Dictionary, mine: bool) -> 
 			into.add_child(none)
 		return
 	var traits := int(s.get("bot_traits", BotBrain.DEFAULT_TRAITS))
+	var learn := str(s.get("bot_learn", ""))
+	var kept := BotLearn.read(learn, traits)
 	for g: String in BotBrain.GROUPS:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 12)
@@ -709,7 +858,8 @@ func _fill_traits(into: VBoxContainer, slot: int, s: Dictionary, mine: bool) -> 
 		for bit: int in BotBrain.GROUPS[g]:
 			var on := traits & bit != 0
 			var info: Array = BotBrain.SIGNS[bit]
-			var b := UiKit.pill(BotBrain.trait_name(bit), str(info[0]), info[1] if on else UiKit.DIM_COLOR, func() -> void: _turn(slot, s, bit, not on))
+			var bars := BotLearn.barred(traits, learn, bit)
+			var b := UiKit.pill(BotBrain.trait_name(bit), str(info[0]) if bars == 0 else "lock", info[1] if on else UiKit.DIM_COLOR, func() -> void: _press(slot, s, bit, not on))
 			b.name = "all%d_%d" % [slot, bit]
 			b.set_meta(&"trait", bit)
 			b.set_meta(&"nav_plain", true)
@@ -723,13 +873,69 @@ func _fill_traits(into: VBoxContainer, slot: int, s: Dictionary, mine: bool) -> 
 					b.add_theme_stylebox_override(k, st)
 			else:
 				(b.get_node("Sign") as Control).modulate = Color(1, 1, 1, 0.45)
+			if bars != 0:
+				b.self_modulate = Color(1, 1, 1, 0.45)
 			b.mouse_entered.connect(_tell.bind(bit))
-			flow.add_child(b)
+			_shown[bit] = b
+			if kept.got.has(bit):
+				b.add_child(_corner("brain", BotLearn.PINK))
+			if kept.on and on:
+				var two := HBoxContainer.new()
+				two.add_theme_constant_override("separation", 3)
+				two.add_child(b)
+				two.add_child(_lock(slot, s, bit, mine))
+				flow.add_child(two)
+			else:
+				flow.add_child(b)
+
+
+## Level 10's little lock beside a trait that's on: shut, the bot never changes that one itself.
+func _lock(slot: int, s: Dictionary, bit: int, mine: bool) -> Button:
+	var learn := str(s.get("bot_learn", ""))
+	var traits := int(s.get("bot_traits", BotBrain.DEFAULT_TRAITS))
+	var shut := BotLearn.read(learn, traits).locks & bit != 0
+	var b := UiKit.pill("", "lock" if shut else "unlocked", UiKit.HEAD_COLOR if shut else UiKit.DIM_COLOR, func() -> void:
+		_change(slot, s, BotLearn.locked(traits, learn, bit, not shut))
+		Sfx.play(&"ui_back" if shut else &"ui_confirm")
+		_redraw.call_deferred())
+	b.name = "lock%d_%d" % [slot, bit]
+	b.tooltip_text = "Unlock it" if shut else "Lock it: it never changes this one itself"
+	b.set_meta(&"trait", bit)
+	b.set_meta(&"lock", shut)
+	b.set_meta(&"nav_plain", true)
+	b.disabled = not mine
+	b.mouse_filter = Control.MOUSE_FILTER_PASS
+	b.mouse_entered.connect(_tell_lock.bind(bit, shut))
+	return b
+
+
+## A trait pressed in All traits. A finger can't point at it first to see what it'd turn off: its first tap says that.
+func _press(slot: int, s: Dictionary, bit: int, on: bool) -> void:
+	var traits := int(s.get("bot_traits", BotBrain.DEFAULT_TRAITS))
+	var offs := BotLearn.clashing(bit, traits)
+	if on and offs != 0 and _armed != bit and TouchPad.active() and BotLearn.barred(traits, str(s.get("bot_learn", "")), bit) == 0:
+		_armed = bit
+		Sfx.play(&"ui_move")
+		_tell(bit)
+		_blink(offs)
+		return
+	_turn(slot, s, bit, on)
 
 
 func _turn(slot: int, s: Dictionary, bit: int, on: bool) -> void:
+	var traits := int(s.get("bot_traits", BotBrain.DEFAULT_TRAITS))
+	var learn := str(s.get("bot_learn", ""))
+	var bars := BotLearn.barred(traits, learn, bit) if on else 0
+	if bars != 0:  # (a locked one's in the way: that one blinks)
+		Sfx.play(&"ui_back")
+		_armed = 0
+		_tell(bit)
+		_blink(bars)
+		return
 	_before.erase(int(s.device))
-	_change(slot, s, {traits = BotBrain.switched(int(s.get("bot_traits", BotBrain.DEFAULT_TRAITS)), bit, on)})
+	var now := BotLearn.turned(traits, learn, bit, on)
+	_flash = (traits ^ int(now.traits)) & ~bit & BotLearn.all()
+	_change(slot, s, now)
 	Sfx.play(&"ui_confirm" if on else &"ui_back")
 	_redraw.call_deferred()
 
@@ -779,7 +985,7 @@ func _saved_card(i: int, one: Dictionary, for_bot: Dictionary) -> Control:
 	if index < 0:
 		index = Session.COLORS.size() + 200 + i
 		Session.set_custom_look(index, BotPresets.look_of(one))
-	var s := {name = one.name, color = index, hat = Hats.index_of(str(one.hat)) if str(one.hat) != "" else -1, costume = str(one.costume)}
+	var s := {name = one.name, color = index, hat = Hats.index_of(str(one.hat)) if str(one.hat) != "" else -1, costume = str(one.costume), bot_learn = str(one.learn)}
 	var card := PanelContainer.new()
 	card.name = "saved%d" % i
 	card.custom_minimum_size = Vector2(CARD_W, 0)
@@ -793,7 +999,7 @@ func _saved_card(i: int, one: Dictionary, for_bot: Dictionary) -> Control:
 	what.text = BotBrain.title_of(int(one.traits))
 	what.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(what)
-	col.add_child(_skill_row(int(one.skill)))
+	col.add_child(_skill_row(BotLearn.level_of(int(one.skill), str(one.learn))))
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 8)
@@ -964,32 +1170,54 @@ func _line(words: String, help: String) -> HBoxContainer:
 
 
 const SKILL_WORDS := ["", "Trips over its own feet", "Falls in most of the holes", "Still learning", "Getting the hang of it", "Keeps up, mostly",
-	"Knows what it's doing", "Hard to catch out", "Knows every trick", "Plays better than most people"]
+	"Knows what it's doing", "Hard to catch out", "Knows every trick", "Plays better than most people", BotLearn.SAYS]
 
 
 func _basics(slot: int, s: Dictionary, people: Array[Dictionary], mine: bool) -> void:
-	var skill := int(s.get("bot_skill", 5))
-	var row := _line("How good it is", str(SKILL_WORDS[skill]))
+	var level := _level_of(s)
+	var row := _line("How good it is", str(SKILL_WORDS[level]))
 	var says: Label = row.get_meta(&"help")
 	var sl := HSlider.new()
 	sl.name = "skill%d" % slot
 	sl.theme = UiKit.skin()
 	sl.min_value = 1
-	sl.max_value = 9
+	sl.max_value = BotLearn.LEVEL
 	sl.step = 1
-	sl.value = skill
+	sl.value = level
 	sl.custom_minimum_size = Vector2(430, 36)
 	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	sl.focus_mode = Control.FOCUS_NONE
 	sl.editable = mine
 	row.add_child(sl)
 	var word := UiKit.text(24, UiKit.HEAD_COLOR)
-	word.text = "%d  %s" % [skill, BotBrain.skill_name(skill)]
+	word.text = "%d  %s" % [level, BotLearn.level_name(level)]
+	var brain := MenuGlyph.new("brain", BotLearn.PINK, 36.0)
+	brain.name = "Brain"
+	brain.visible = level >= BotLearn.LEVEL
+	row.add_child(brain)
 	row.add_child(word)
+	var drag := {on = false, late = false}  # (held by the mouse: no redrawing it under there)
+	sl.drag_started.connect(func() -> void: drag.on = true)
+	sl.drag_ended.connect(func(_changed: bool) -> void:
+		drag.on = false
+		if drag.late:
+			_redraw.call_deferred())
 	sl.value_changed.connect(func(v: float) -> void:
-		word.text = "%d  %s" % [int(v), BotBrain.skill_name(int(v))]
-		says.text = str(SKILL_WORDS[int(v)])
-		_change(slot, s, {skill = int(v)}))
+		var to := int(v)
+		word.text = "%d  %s" % [to, BotLearn.level_name(to)]
+		says.text = str(SKILL_WORDS[to])
+		brain.visible = to >= BotLearn.LEVEL
+		var was := int(s.get("bot_traits", BotBrain.DEFAULT_TRAITS))
+		var learns := BotLearn.is_on(str(s.get("bot_learn", "")))
+		var now := BotLearn.at_level(was, str(s.get("bot_learn", "")), to)
+		now.skill = mini(to, 9)
+		if learns != (to >= BotLearn.LEVEL):  # (its traits are its people's again, or its own to change)
+			_before.erase(int(s.device))
+			if drag.on:
+				drag.late = true
+			else:
+				_redraw.call_deferred()
+		_change(slot, s, now))
 
 	row = _line("Goes with", "")
 	var who := _options("follow%d" % slot, mine)
@@ -1037,7 +1265,8 @@ func _basics(slot: int, s: Dictionary, people: Array[Dictionary], mine: bool) ->
 
 	# what it's like, at a glance, and the way to choose
 	var traits := int(s.get("bot_traits", BotBrain.DEFAULT_TRAITS))
-	row = _line("Personality", "")
+	var kept := BotLearn.read(str(s.get("bot_learn", "")), traits)
+	row = _line("Personality", BotLearn.story(traits, str(s.get("bot_learn", ""))))
 	var on := HFlowContainer.new()
 	on.add_theme_constant_override("h_separation", 8)
 	on.add_theme_constant_override("v_separation", 8)
@@ -1048,6 +1277,10 @@ func _basics(slot: int, s: Dictionary, people: Array[Dictionary], mine: bool) ->
 			if traits & bit != 0:
 				var b := UiKit.pill(BotBrain.trait_name(bit), str(BotBrain.SIGNS[bit][0]), BotBrain.SIGNS[bit][1], _show_tab.bind(ALL))
 				b.name = "on%d_%d" % [slot, bit]
+				if kept.got.has(bit):
+					b.add_child(_corner("brain", BotLearn.PINK))
+				elif kept.on and kept.locks & bit != 0:
+					b.add_child(_corner("lock", UiKit.HEAD_COLOR))
 				on.add_child(b)
 	var choose := UiKit.pill("Pick traits", "plus", GREEN, _show_tab.bind(ALL))
 	choose.name = "choose%d" % slot
@@ -1071,13 +1304,43 @@ func _options(node_name: String, mine: bool) -> OptionButton:
 func _switch(slot: int, s: Dictionary, bit: int, mine: bool) -> void:
 	var traits := int(s.get("bot_traits", BotBrain.DEFAULT_TRAITS))
 	var info: Array = BotBrain.SIGNS.get(bit, ["star", Color.WHITE])
+	var learn := str(s.get("bot_learn", ""))
+	var kept := BotLearn.read(learn, traits)
+	var bars := BotLearn.barred(traits, learn, bit)
+	var offs := BotLearn.clashing(bit, traits) if traits & bit == 0 else 0
 	var b := Switch.new(BotBrain.trait_name(bit), _help_of(bit), str(info[0]), info[1], traits & bit != 0)
+	if bars != 0:
+		b.note("%s %s locked" % [BotLearn.names(bars), "is" if BotLearn.bits(bars).size() == 1 else "are"], "lock", ORANGE)
+		b.fade()
+	elif offs != 0:
+		b.note("Turns off " + BotLearn.names(offs), "nope", ORANGE)
+	elif kept.got.has(bit):
+		b.note("Picked up itself", "brain", BotLearn.PINK)
 	b.name = "trait%d_%d" % [slot, bit]
 	b.set_meta(&"nav_plain", true)  # (PadNav: an outline does it, no tint over its own colours)
 	b.disabled = not mine
 	b.mouse_filter = Control.MOUSE_FILTER_PASS
-	b.toggled.connect(func(on: bool) -> void: _turn(slot, s, bit, on))
-	_rows.add_child(b)
+	b.set_meta(&"trait", bit)
+	b.mouse_entered.connect(_tell.bind(bit))
+	b.toggled.connect(func(on: bool) -> void:
+		if bars != 0:
+			b.set_pressed_no_signal(false)
+		_turn(slot, s, bit, on))
+	_shown[bit] = b
+	if not kept.on:
+		_rows.add_child(b)
+		return
+	var two := HBoxContainer.new()
+	two.add_theme_constant_override("separation", 8)
+	_rows.add_child(two)
+	two.add_child(b)
+	if traits & bit != 0:
+		two.add_child(_lock(slot, s, bit, mine))
+	else:
+		var gap := Control.new()  # (so the switches stay in line)
+		gap.custom_minimum_size.x = 58.0
+		gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		two.add_child(gap)
 
 
 static func _help_of(bit: int) -> String:
@@ -1218,6 +1481,7 @@ class Switch extends Button:
 	const TRACK := Vector2(76, 38)
 	var tint := Color.WHITE
 	var _at := 0.0  # where the knob is: 0 off, 1 on
+	var _top: HBoxContainer  # its name, and a word about it (note)
 
 	func _init(words: String, help: String, sign: String, colour: Color, on: bool) -> void:
 		tint = colour
@@ -1250,7 +1514,11 @@ class Switch extends Button:
 		row.add_child(col)
 		var l := UiKit.text(24, Color.WHITE if on else Color(0.9, 0.92, 1.0))
 		l.text = words
-		col.add_child(l)
+		_top = HBoxContainer.new()
+		_top.add_theme_constant_override("separation", 8)
+		_top.mouse_filter = MOUSE_FILTER_IGNORE
+		_top.add_child(l)
+		col.add_child(_top)
 		var h := UiKit.text(24, UiKit.HINT_COLOR if on else UiKit.DIM_COLOR.lightened(0.15))
 		h.text = help
 		h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1269,6 +1537,25 @@ class Switch extends Button:
 		word.offset_left = -(TRACK.x + 88.0)
 		word.offset_right = -(TRACK.x + 32.0)
 		add_child(word)
+
+	## A word beside its name: "Turns off Clown", "Serious is locked".
+	func note(words: String, sign: String, c: Color) -> void:
+		var gap := Control.new()
+		gap.custom_minimum_size.x = 6.0
+		gap.mouse_filter = MOUSE_FILTER_IGNORE
+		_top.add_child(gap)
+		_top.add_child(MenuGlyph.new(sign, c, 24.0))
+		var l := UiKit.text(24, c.lightened(0.2))
+		l.name = "Note"
+		l.text = words
+		l.size_flags_horizontal = SIZE_EXPAND_FILL
+		l.clip_text = true
+		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_top.add_child(l)
+
+	## It can't be switched on just now.
+	func fade() -> void:
+		self_modulate = Color(1, 1, 1, 0.5)
 
 	func _process(dt: float) -> void:
 		var to := float(button_pressed)

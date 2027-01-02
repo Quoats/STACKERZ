@@ -18,7 +18,7 @@ const LEASH := 4.6         # tag keeps this near to whoever it's with
 
 ## The bubbles over a bot's head, drawn as a signal's are (PassHints). Sent as a move of its own (InputFrame.BOT_SAYS, the
 ## stick saying which), so they're there on everyone's screen.
-const SAYS: Array[String] = ["note", "spot", "heart", "laugh", "sleepy", "wave"]
+const SAYS: Array[String] = ["note", "spot", "heart", "laugh", "sleepy", "wave", "brain"]
 const SAY_TIME := 1.3
 const SAY_EVERY := 420     # ticks from one of a bot's bubbles to its next...
 const SAY_APART := 70      # ...and between any two of them
@@ -190,6 +190,7 @@ static func playing(m: BotMind, tick: int) -> String:
 ## A level, once a tick (BotBrain._watch).
 static func watch(w: World) -> void:
 	_here(w)
+	BotLearn.tick(w)
 	for q: Player in BotBrain._lv_people:
 		antics(q.slot).see(w.tick_count, Vector2(q.position.x / Level.TILE, 0.0), Vector2(q.velocity.x / Level.TILE, 0.0), q.grounded, q.input,
 			q.dance, q.cheer_t > 0.0, not q.dead and not q.bubble and not q.finished and q.carrier == null and q.mount == "" and not q.is_warping())
@@ -205,6 +206,7 @@ static func watch(w: World) -> void:
 ## An island, or a 3D part of a level (BotBrain._map_cache).
 static func watch_map(map: Node) -> void:
 	_here(map)
+	BotLearn.tick(map)
 	var tick := int(map.tick)
 	for q: MapPlayer in BotBrain._map_people:
 		antics(q.slot).see(tick, Vector2(q.global_position.x, q.global_position.z) / BotBrain.MAP_TILES,

@@ -1,6 +1,6 @@
 """The bubbles over a bot's head when it's got something to say (BotPal.SAYS, drawn by PassHints in a level and
 MapPlayer on an island): a round white speech bubble with a dark outline and a picture in it. One row, in the order of
-BotPal.SAYS: a note, an exclamation mark, a heart, a laughing face, two sleepy Zs, a waving hand.
+BotPal.SAYS: a note, an exclamation mark, a heart, a laughing face, two sleepy Zs, a waving hand, a brain.
 Run: python tools/make_bot_says.py [out_dir]
 """
 import math
@@ -165,6 +165,26 @@ def wave(p):
     p.stroke(arc(62, 62, 41, math.radians(-44), math.radians(-18), 12), 2.0, (110, 160, 235, 255))
 
 
+def brain(p):
+    """From the front, its two halves all in folds (MenuGlyph's "brain", at 0.72)."""
+    k = 72.0
+
+    def at(x, y):
+        return 64 + (x - 0.5) * k, 57 + (y - 0.52) * k
+
+    def draw(q, c, g):
+        for x, y, r in ((0.37, 0.24, 0.15), (0.23, 0.38, 0.155), (0.19, 0.57, 0.145), (0.28, 0.73, 0.15), (0.42, 0.79, 0.12), (0.36, 0.5, 0.22)):
+            for m in (-1, 1):
+                q.dot(*at(0.5 + m * (0.5 - x), y), r * k + g, c)
+    two_tone(p, draw, (255, 142, 186, 255), (255, 206, 224, 255))
+    fold = (186, 62, 120, 255)
+    for m in (-1, 1):
+        for x, y, rx, ry, a0, a1 in ((0.17, 0.3, 0.11, 0.1, 20, 200), (0.26, 0.52, 0.13, 0.1, 180, 340), (0.19, 0.72, 0.11, 0.1, 170, 340)):
+            cx, cy = at(0.5 + m * x, y)
+            p.stroke(arc(cx, cy, rx * k, math.radians(a0), math.radians(a1), 16, ry * k), 1.7, fold)
+    p.stroke([at(0.5, 0.14), at(0.5, 0.88)], 1.9, INK)
+
+
 # --- the bot commands' pictures (WheelInput.BOT_KINDS, PassHints.signal_texture): no bubble, bigger ---
 
 def figure(q, x, y, s, c, g):
@@ -256,7 +276,7 @@ def c_dance(p):
 
 def main(out_dir=None):
     out = out_dir or os.path.join(os.path.dirname(__file__), "..", "assets", "gen")
-    row = [note, spot, heart, laugh, sleepy, wave]
+    row = [note, spot, heart, laugh, sleepy, wave, brain]
     sheet = Image.new("RGBA", (CELL * len(row), CELL), (0, 0, 0, 0))
     for i, what in enumerate(row):
         p = bubble()

@@ -322,5 +322,25 @@ func _draw() -> void:
 			_shape(PackedVector2Array([Vector2(0.18, 0.42), Vector2(0.82, 0.42), Vector2(0.82, 0.92), Vector2(0.18, 0.92)]), tint)
 			_dot(Vector2(0.5, 0.63), 0.07, INK, false)
 			_line(PackedVector2Array([Vector2(0.5, 0.63), Vector2(0.5, 0.78)]), INK, 0.07)
+		"unlocked":  # (the lock, open: its bar swung up out of one side)
+			_inked(PackedVector2Array([Vector2(0.3, 0.46), Vector2(0.3, 0.3)]) + _arc(Vector2(0.5, 0.28), Vector2(0.2, 0.2), 180, 350, 14), light, 0.09)
+			_shape(PackedVector2Array([Vector2(0.18, 0.46), Vector2(0.82, 0.46), Vector2(0.82, 0.92), Vector2(0.18, 0.92)]), tint)
+			_dot(Vector2(0.5, 0.69), 0.07, INK, false)
+		"nope":  # (can't be with the one that's picked)
+			_dot(Vector2(0.5, 0.5), 0.43, tint)
+			_line(PackedVector2Array([Vector2(0.33, 0.33), Vector2(0.67, 0.67)]), Color.WHITE, 0.13)
+			_line(PackedVector2Array([Vector2(0.67, 0.33), Vector2(0.33, 0.67)]), Color.WHITE, 0.13)
+		"brain":  # (from the front: its two halves, all in folds)
+			var lumps := [[0.37, 0.24, 0.15], [0.23, 0.38, 0.155], [0.19, 0.57, 0.145], [0.28, 0.73, 0.15], [0.42, 0.79, 0.12], [0.36, 0.5, 0.22]]
+			for pass_ in 2:
+				for l: Array in lumps:
+					for m: float in [-1.0, 1.0]:
+						_dot(Vector2(0.5 + m * (0.5 - float(l[0])), l[1]), float(l[2]) + (0.045 if pass_ == 0 else 0.0), INK if pass_ == 0 else tint, false)
+			for m: float in [-1.0, 1.0]:
+				_line(_arc(Vector2(0.5 + m * 0.17, 0.3), Vector2(0.11, 0.1), 20, 200), dark, 0.05)
+				_line(_arc(Vector2(0.5 + m * 0.26, 0.52), Vector2(0.13, 0.1), 180, 340), dark, 0.05)
+				_line(_arc(Vector2(0.5 + m * 0.19, 0.72), Vector2(0.11, 0.1), 170, 340), dark, 0.05)
+			_line(_arc(Vector2(0.27, 0.4), Vector2(0.11, 0.12), 190, 265, 8), Color.WHITE, 0.05)
+			_line(PackedVector2Array([Vector2(0.5, 0.14), Vector2(0.5, 0.88)]), INK, 0.055)
 		_:
 			super()

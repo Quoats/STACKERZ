@@ -53,7 +53,7 @@ static func of(slot: int, e: Dictionary) -> Dictionary:
 		color = int(e.color) if int(e.color) < Session.COLORS.size() else -1,
 		tint = (look.color as Color).to_html(false), metal = float(look.metallic), rough = float(look.roughness), glow = float(look.emissive),
 		called = str(look.name), skill = int(e.get("bot_skill", 5)), traits = int(e.get("bot_traits", BotBrain.DEFAULT_TRAITS)),
-		warp = int(e.get("bot_warp", BotBrain.WARP_DEFAULT)), team = int(e.get("team", 0))})
+		warp = int(e.get("bot_warp", BotBrain.WARP_DEFAULT)), learn = str(e.get("bot_learn", "")), team = int(e.get("team", 0))})
 
 
 ## One as it may come from a file or another machine: every part there, and in range. (Who it follows is by seat, which means
@@ -70,12 +70,13 @@ static func clean(p: Dictionary) -> Dictionary:
 		if v.is_valid_int() and int(v) >= 0 and int(v) < Followers.NAMES.size() and not pets.has(v) and pets.size() < Followers.MAX_PER_PLAYER:
 			pets.append(v)
 	var tint := str(p.get("tint", "ffffff"))
+	var skill := clampi(int(p.get("skill", 5)), 1, 9)
 	return {name = Session.clean_name(str(p.get("name", "Bot"))), hat = hat if Hats.index_of(hat) >= 0 else "",
 		costume = costume if Costumes.ids().has(costume) else "", trail = trail if MapMenus.TRAILS.has(trail) else "", pets = ",".join(pets),
 		color = clampi(int(p.get("color", -1)), -1, Session.COLORS.size() - 1), tint = tint if tint.is_valid_html_color() else "ffffff",
 		metal = clampf(float(p.get("metal", 0.0)), 0.0, 1.0), rough = clampf(float(p.get("rough", Session.PAINT_ROUGHNESS)), 0.0, 1.0),
 		glow = clampf(float(p.get("glow", 0.0)), 0.0, 2.0), called = str(p.get("called", "Custom")).left(16),
-		skill = clampi(int(p.get("skill", 5)), 1, 9), traits = traits, warp = clampi(int(p.get("warp", BotBrain.WARP_DEFAULT)), BotBrain.WARP_MIN, BotBrain.WARP_MAX),
+		skill = skill, traits = traits, learn = BotLearn.fit(str(p.get("learn", "")), traits, skill), warp = clampi(int(p.get("warp", BotBrain.WARP_DEFAULT)), BotBrain.WARP_MIN, BotBrain.WARP_MAX),
 		team = clampi(int(p.get("team", 0)), 0, Session.TEAMS.size() - 1)}
 
 
@@ -99,6 +100,7 @@ static func put_on(slot: int, e: Dictionary, p: Dictionary, all: Array) -> void:
 	e.bot_skill = int(p.skill)
 	e.bot_traits = int(p.traits)
 	e.bot_warp = int(p.warp)
+	e.bot_learn = str(p.learn)
 	var color := int(p.color)
 	if color >= 0 and not colours.has(color):
 		e.color = color
