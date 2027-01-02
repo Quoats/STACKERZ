@@ -1,6 +1,6 @@
 class_name Scripture extends RefCounted
 
-## The word of God in the game: verses from the Holy Bible (New Living Translation, Catholic Edition) shown on the loading screen, under
+## The word of God in the game: verses from the Holy Bible (New Living Translation, the standard edition: never a Catholic one) shown on the loading screen, under
 ## the title's blessing and on the islands' hilltop crosses - and mixed in on the loading screen, a nudge to go and
 ## enjoy real life (REMINDERS). Presentation only: nothing here touches the game.
 
@@ -90,7 +90,7 @@ const BLESSINGS: Array[String] = [
 ]
 
 ## Tyndale's terms for quoting the NLT (up to 500 verses) ask for this notice: shown small on the title.
-const NOTICE := "Scripture quotations are taken from the Holy Bible, New Living Translation, Catholic Edition, copyright (c) 1996, 2004, 2015 by Tyndale House Foundation. Used by permission of Tyndale House Publishers, Carol Stream, Illinois 60188. All rights reserved."
+const NOTICE := "Scripture quotations are taken from the Holy Bible, New Living Translation, copyright (c) 1996, 2004, 2015 by Tyndale House Foundation. Used by permission of Tyndale House Publishers, Carol Stream, Illinois 60188. All rights reserved."
 
 ## Said when a course is cleared (with a verse under it).
 const PRAISE: Array[String] = [

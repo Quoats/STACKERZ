@@ -2938,7 +2938,7 @@ func _deeds_tick(dt: float) -> void:
 				_carry_t[p.slot] = -1.0
 				faith_deed(p, true, "")
 				if not p.is_a_bot():
-					hud.flash("%s carried a friend along: a good deed.  \"Carry each other's burdens.\" - Galatians 6:2"
+					hud.flash("%s carried a friend along: a good deed.  \"Share each other's burdens.\" - Galatians 6:2"
 						% Session.tag_of(p.slot), 2.5, null, Color(1.0, 0.82, 0.4))
 		if not p.bubble:
 			_neglect_t.erase(p.slot)

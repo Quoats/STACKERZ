@@ -4305,7 +4305,7 @@ func _faith_tests() -> void:
 	var deeds: Array = Session.faith_deeds(0)
 	var said := " ".join(faith_view.find_children("*", "Label", true, false).filter(func(l: Label) -> bool: return l.visible).map(func(l: Label) -> String: return l.text))
 	check(said.contains("Light  %d" % deeds[0]) and said.contains("Dark  %d" % deeds[1]) and said.contains("The Armor of God") and said.contains("Belt of Truth")
-		and said.contains("God is light") and said.contains("New Living Translation"), "the achievements' Faith tab has your light and dark, the armor, a verse, and whose translation it is")
+		and said.contains("God is light") and said.contains("New Living Translation") and not (said + Scripture.NOTICE).contains("Catholic"), "the achievements' Faith tab has your light and dark, the armor, a verse, and whose translation it is")
 	faith_view.free()
 	# the Deceiver in the desert: his chest is a dark deed, a stomp hurts him
 	await _load_map(MapFaith.DESERT)

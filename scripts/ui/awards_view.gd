@@ -12,7 +12,7 @@ const SIDE := 400.0             # the one under the cursor, beside the grid
 const BODY := 620.0             # ...and how tall they are, whatever the tab
 const DARK := Color(0.2, 0.2, 0.27, 0.85)
 const VERSE := ["God is light, and there is no darkness in him at all.", "1 John 1:5"]
-const CREDIT := "Scripture quotations: Holy Bible, New Living Translation, Catholic Edition (Tyndale)."
+const CREDIT := "Scripture quotations: Holy Bible, New Living Translation (Tyndale)."
 
 var menu: Awards
 var _color := Color.WHITE

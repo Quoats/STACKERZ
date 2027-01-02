@@ -2142,6 +2142,18 @@ more than sprites on an RX 9060 XT.
   pound lands. Boss benchmark: `godot --headless --fixed-fps 60 --path . res://tests/bot_bosses.tscn`.
 - The Sky Dragon needs a synced pound on its back: bots ride it and pound together with whoever
   else is up there; two bots alone don't manage it yet.
+- **On their own** (`scripts/game/bot_captain.gd`): when everyone real has dropped out, one bot leads and the rest go with it
+  as they'd go with a person: on an island it picks the next level, in a level it heads for the finish (holding plates and
+  pounding slabs together), and one that gets nowhere lets another lead. Someone drops back in: they're with them again.
+- **Friends and teams** (`bot_bonds.gd`): how well any two get on, bots and people alike (rescues, rides, hits), kept by name
+  while the game's open. Friends ride on each other to catch up, when scared, or for fun. PvP off: everyone's at peace and
+  public bots listen whatever their team. PvP on: a bot may change its own team (`bot_team` with `own`, the same tick
+  everywhere; a short truce first) and lets good friends on other teams be. Your own team can never hurt you.
+- **Lessons** (`bot_lessons.gd`): near where one went down it plays more carefully, till it has got past a few times.
+- **Level 10** (`bot_learn.gd`, `bot_learn` beside `bot_traits`): really stuck, it changes its own traits, never a locked one.
+- **Picked up busy** (`bot_busy.gd`, `StackSync.finish`): it stays on your head, lit gold, and finishes what it was at.
+- **What moves** (`Entity.bot_hurts`): fire bars and saws tell the bots where each part will be over the next two seconds.
+
 Add AI players from the lobby menu's **Bots** page (online too: they're the host's players and come
 along when it hosts; joining someone else's game leaves this machine's bots behind). They count as ready, and play through the same `InputFrame`s as a
 controller (`scripts/game/bot_brain.gd`), so they get stacked on, carried and thrown
@@ -2883,7 +2895,7 @@ are saved in the progress file's "achievements" section.
 ## v117 notes
 
 - **God bless this game**: the title screen carries a blessing and a verse, every gravestone on the islands is a stone cross, and each island has a wooden cross on its highest hill with a verse from the Bible over it.
-- **The word of God on loading screens**: each load shows a verse from the Bible (New Living Translation, Catholic Edition), and now and then a reminder to go enjoy real life: go outside, touch grass, try something new.
+- **The word of God on loading screens**: each load shows a verse from the Bible (the standard New Living Translation), and now and then a reminder to go enjoy real life: go outside, touch grass, try something new.
 - **Pets in one row**: the little inventory has one Pet row. Left and right go through your favourite pets, and pressing brings that one along or sends it home.
 - **Dance and walk**: you can walk while dancing. Jumping, attacking, grabbing or ground pounding stops the dance.
 - **Mouse controls**: left click spins and uses power-up weapons, and middle click opens the power-up wheel.
@@ -2891,7 +2903,7 @@ are saved in the progress file's "achievements" section.
 
 ## v118 notes
 
-- **Light against darkness**: the story now centres on the battle of Light and Dark. Every island has a chapel (a sanctuary, and solid now: you kneel to pray in it), shadows that whisper lies and only the light drives off, verse scrolls for the Book, the nine Fruit of the Spirit, the six pieces of the Armor of God, and the Deceiver in the desert. Verses are from the New Living Translation, Catholic Edition.
+- **Light against darkness**: the story now centres on the battle of Light and Dark. Every island has a chapel (a sanctuary, and solid now: you kneel to pray in it), shadows that whisper lies and only the light drives off, verse scrolls for the Book, the nine Fruit of the Spirit, the six pieces of the Armor of God, and the Deceiver in the desert. Verses are from the standard New Living Translation.
 - **Sins are dark deeds**: stealing, hurting a friend, cruelty to pets, leaving a friend in their bubble, and unkind words in chat each leave a burden. Repent at a chapel and do something good to come back to the Light.
 - **Read aloud**: finding a verse or committing a sin pauses the game for a second and reads it aloud in the computer's voice (Settings: Read aloud).
 - **Light and Dark auras**: each player glows gold in the Light or wears a dark shadow in the Dark, and the light is always the greater.
