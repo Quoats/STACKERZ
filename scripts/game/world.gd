@@ -2842,12 +2842,13 @@ func collect_scroll(n: int, at: Vector2, p: Player) -> void:
 	if p != null:
 		SoulLight.lift(p.slot, SoulLight.FIND)
 	var said := scroll_got(n, p.slot if p != null else -1)
+	var pic := VerseWax.icon(MapFaith.level_place(level_key, n))  # (its verse's own stamp)
 	Sfx.play(&"medal", at)
 	effect("sparkle", at)
 	if p != null and not p.dead:  # held up overhead a moment, as a crown is
 		p.cheer_t = Player.CHEER_TIME
-		CrownGet.start_item_2d(self, p, Art.icon("scroll"), at, Player.CHEER_TIME)
-	hud.flash_read(said[0], said[1], 5.0, Art.icon("scroll"), Color(1.0, 0.85, 0.4))
+		CrownGet.start_item_2d(self, p, pic, at, Player.CHEER_TIME)
+	hud.flash_read(said[0], said[1], 5.0, pic, Color(1.0, 0.85, 0.4))
 
 
 ## A deed in a level (as MapFaith's on an island): kept, a dark one a burden till they repent at a chapel and do
@@ -3950,7 +3951,7 @@ func _show_results(on: Hud = hud) -> void:
 		var v := int(rescue_kinds[0]) if not rescue_kinds.is_empty() else 0
 		tiles.append({"icon": func() -> Texture2D: return Hud.pet_icon_edged(v), "value": "%d/%d" % [rescued, rescue_total], "label": "Rescued", "done": rescued >= rescue_total})
 	if scrolls_total > 0:
-		tiles.append({"icon": pic.call("scroll"), "value": "%d/%d" % [scrolls_found(), scrolls_total], "label": "Scrolls", "done": scrolls_found() >= scrolls_total})
+		tiles.append({"icon": Art.icon.bind("scroll"), "material": VerseWax.fade(), "value": "%d/%d" % [scrolls_found(), scrolls_total], "label": "Scrolls", "done": scrolls_found() >= scrolls_total})
 	var news: Array = []
 	if Session.twist != "":
 		var badge := "remix_" + Session.twist

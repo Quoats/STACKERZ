@@ -1,8 +1,9 @@
 """The story's own counters' pictures: the verse scroll and the Spirit's fruit with God's armor.
 
 "scroll": an open parchment between two rollers with gold knobs, lines of writing, and a
-red ribbon with a wax seal bearing a cross. Drawn big and brought down smooth (anti-aliased), four frames: a gleam crosses
-it. The HUD's counter, the levels' scrolls, the Collectables and the editors' palettes all show this one.
+ribbon with a wax seal bearing a cross. Drawn big and brought down smooth (anti-aliased), four frames: a gleam crosses
+it. Each verse's stamp has a colour of its own (scripts/game/verse_wax.gd: read from there), so the sheet has a row for each:
+"wax0", "wax1"... ("idle", the plain picture, is the first). The HUD's counter, the levels' scrolls, the Collectables and the editors' palettes all show this one.
 "fruit_armor": a shield with an apple on it, for the two counted together in the HUD.
 
     python tools/make_faith_icons.py      (their sheets, and their place in atlas.json; make_art.py runs it too)
@@ -10,7 +11,9 @@ it. The HUD's counter, the levels' scrolls, the Collectables and the editors' pa
 import json
 import math
 import os
+import re
 
+import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,7 +26,50 @@ GOLD, GOLD_D, GOLD_L = (255, 201, 64, 255), (206, 134, 28, 255), (255, 240, 170,
 RED, RED_D, RED_L = (214, 48, 62, 255), (150, 24, 44, 255), (246, 110, 110, 255)
 
 
-def _art():
+def waxes():
+    """The stamps' colours (VerseWax.COLORS)."""
+    with open(os.path.join(HERE, "..", "scripts", "game", "verse_wax.gd"), encoding="utf-8") as fh:
+        src = fh.read()
+    src = src[src.index("const COLORS"):]
+    return [tuple(int(h[i:i + 2], 16) for i in (0, 2, 4)) for h in re.findall(r'Color\("#([0-9a-f]{6})"\)', src[:src.index("\n]")])]
+
+
+def _mix(a, b, t):
+    return tuple(round(x + (y - x) * t) for x, y in zip(a[:3], b[:3])) + (255,)
+
+
+def _seal(im, wax, cx, cy, r):
+    """A blob of wax pressed with a cross: shaped as a height at each point, then lit from the top left."""
+    y, x = np.mgrid[0:im.size[1], 0:im.size[0]] + 0.5
+    dx, dy = x / K - cx, y / K - cy
+    a = np.arctan2(dy, dx)
+    d = np.hypot(dx, dy) / (r * (1 + 0.05 * np.sin(a * 3 + 0.6) + 0.035 * np.sin(a * 5 + 2.1) + 0.02 * np.sin(a * 8)))
+
+    def step(lo, hi, v):
+        t = np.clip((v - lo) / (hi - lo), 0, 1)
+        return t * t * (3 - 2 * t)
+    rim = step(0.60, 0.78, d) * (1 - step(0.84, 1.02, d))
+    h = 0.55 * (1 - step(0.88, 1.03, d)) + 0.75 * rim  # the face, sunk inside its rim
+
+    def bar(w, top, foot):  # how far inside one of the cross's bars (soft edges)
+        return np.minimum(1 - step(w * 0.55, w * 1.15, np.abs(dx)), step(top - 0.3, top + 0.3, dy) * (1 - step(foot - 0.3, foot + 0.3, dy)))
+    cross = np.maximum(bar(0.95, -3.0, 3.1), bar(2.6, -1.7, 0.1))
+    h += 0.55 * cross
+    gy, gx = np.gradient(h * 1.5 * K)
+    nz = 1 / np.sqrt(1 + gx * gx + gy * gy)
+    lit = (gx * 0.52 + gy * 0.62 + 0.59) * nz  # (the light's from the top left: a slope that rises to the right and down faces it)
+    c = np.array(wax[:3], float)
+    dark, light = np.array(_mix(wax, (26, 8, 26), 0.55)[:3], float), np.array(_mix(wax, (255, 246, 232), 0.5)[:3], float)
+    k = np.clip((lit - 0.59) * 1.5, -1, 1)[..., None]
+    rgb = np.where(k < 0, c + (dark - c) * -k, c + (light - c) * k)
+    rgb = rgb + (light - rgb) * (cross * 0.5)[..., None]
+    gleam = np.exp(-(((dx + r * 0.52) / (r * 0.24)) ** 2 + ((dy + r * 0.56) / (r * 0.16)) ** 2))[..., None]
+    rgb = rgb + (255 - rgb) * gleam * 0.6
+    alpha = np.clip((1 - d) * r * K + 0.5, 0, 1) * 255
+    im.alpha_composite(Image.fromarray(np.dstack([np.clip(rgb, 0, 255), alpha]).astype("uint8"), "RGBA"))
+
+
+def _art(wax):
     im = Image.new("RGBA", (W * K, H * K))
     d = ImageDraw.Draw(im)
 
@@ -73,17 +119,14 @@ def _art():
             x = 24 + side * 12.9
             box(x - 1.0, y - 3.7, x + 1.0, y + 3.7, 0.4, GOLD_D)
             box(x - 1.0, y - 3.7, x + 1.0, y + 1.8, 0.4, GOLD)
-    # the ribbon's tails and the wax seal, a cross pressed in it
+    # the ribbon's tails and the wax seal over them, in the verse's own colour: a dark edge, so it stands off the parchment
+    deep = _mix(wax, (26, 8, 26), 0.42)
+    cx, cy = 29.8, 29.8
     for side in (-1, 1):
-        pts = [(29.6 + side * 0.4, 31), (29.6 + side * 4.4, 42.6), (29.6 + side * 2.2, 41.4), (29.6 + side * 0.9, 43.4), (29.6 - side * 1.0, 32)]
-        d.polygon([(x * K, y * K) for x, y in pts], fill=RED_D if side < 0 else RED)
-    d.polygon([((29.6 + (5.5 + 0.55 * math.cos(i * 2.9)) * math.cos(i * math.tau / 84)) * K,
-                (30.8 + (5.5 + 0.55 * math.cos(i * 2.9)) * math.sin(i * math.tau / 84)) * K) for i in range(84)], fill=RED_D)
-    ball(29.4, 30.5, 5.0, RED)
-    ball(29.4, 30.5, 3.9, RED_D)
-    ball(29.5, 30.8, 3.7, RED)
-    line([(29.5, 28.4), (29.5, 33.2)], 1.3, RED_L)
-    line([(27.8, 30.0), (31.2, 30.0)], 1.3, RED_L)
+        pts = [(cx + side * 0.4, 32), (cx + side * 5.0, 43.2), (cx + side * 2.6, 41.8), (cx + side * 1.0, 44.0), (cx - side * 1.0, 33)]
+        d.polygon([(x * K, y * K) for x, y in pts], fill=_mix(deep, INK, 0.25) if side < 0 else deep)
+    _seal(im, _mix(wax, INK, 0.72), cx + 0.15, cy + 0.25, 7.5)
+    _seal(im, wax, cx, cy, 6.9)
     return im
 
 
@@ -184,14 +227,19 @@ def frames(base):
 
 def build(sprites):
     """Their sheets, and their entries in the atlas's sprites (smooth in both looks: there's no pixel one)."""
-    for name, art in (("scroll", _art()), ("fruit_armor", _gifts())):
-        sheet = Image.new("RGBA", (W * 4, H))
-        for i, f in enumerate(frames(art)):
-            sheet.paste(f, (i * W, 0))
+    for name, arts in (("scroll", [_art(c) for c in waxes()]), ("fruit_armor", [_gifts()])):
+        sheet = Image.new("RGBA", (W * 4, H * len(arts)))
+        for row, art in enumerate(arts):
+            for i, f in enumerate(frames(art)):
+                sheet.paste(f, (i * W, row * H))
         for sub in ("sprites", os.path.join("sprites", "ink")):
             sheet.save(os.path.join(OUT, sub, name + ".png"))
         sprites[name] = {"path": f"res://assets/gen/sprites/{name}.png", "w": W, "h": H,
                          "anims": {"idle": [0, 4, 5, True]}, "ink": f"res://assets/gen/sprites/ink/{name}.png"}
+        if len(arts) > 1:
+            sprites[name]["cols"] = sprites[name]["ink_cols"] = 4
+            for row in range(len(arts)):
+                sprites[name]["anims"][f"wax{row}"] = [row * 4, 4, 5, True]
 
 
 if __name__ == "__main__":

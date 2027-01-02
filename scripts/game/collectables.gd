@@ -87,12 +87,12 @@ static func _list(slot: int) -> Array[Dictionary]:
 		for k in Session.ISLE_SCROLLS:
 			var v: Array = MapFaith.scroll_verse(MapFaith.isle_scroll(i, k))
 			out.append(_one(4, "Scroll: " + str(v[1]), "\"%s\"\nHidden on %s island." % [v[0], _of(Session.WORLDS[i].name)],
-				int(Session.faith_scroll(str(paths[i]), k)), 1, Art.icon("scroll")))
+				int(Session.faith_scroll(str(paths[i]), k)), 1, VerseWax.icon(MapFaith.scroll_place(MapFaith.isle_scroll(i, k)))))
 	for i in Session.LEVELS.size():
 		for k in Session.LEVEL_SCROLLS:
 			var v: Array = MapFaith.level_verse(Session.LEVELS[i], k + 1)
 			out.append(_one(4, "Scroll: " + str(v[1]), "\"%s\"\nHidden in level %s." % [v[0], Session.level_label(i)],
-				int(Session.faith_scroll(Session.LEVELS[i], k)), 1, Art.icon("scroll")))
+				int(Session.faith_scroll(Session.LEVELS[i], k)), 1, VerseWax.icon(MapFaith.level_place(Session.LEVELS[i], k + 1))))
 	for f in MapFaith.FRUITS.size():  # (one an island, and the last on the first one too: MapFaith)
 		out.append(_one(5, "Fruit: " + str(MapFaith.FRUITS[f][0]), "One of the fruit the Holy Spirit grows in us (Galatians 5:22-23). Hidden on %s island."
 			% _of(Session.WORLDS[f % paths.size()].name), int(Session.faith_bit("fruit", f)), 1, _icon("fruit%d" % f)))

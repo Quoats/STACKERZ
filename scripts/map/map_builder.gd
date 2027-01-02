@@ -61,6 +61,7 @@ static func clear_cache() -> void:
 	LockedLook.clear_cache()
 	PlaceModels.clear_cache()
 	EntranceModels.clear_cache()
+	VerseWax.clear_cache()
 	WorldTrees.clear_cache()
 	InkLines.clear_cache()
 	_grass_shader = null
@@ -806,7 +807,7 @@ static func build(parent: Node3D, m: MapData, state := {}) -> Dictionary:
 			sprite.set_meta(&"seed_n", seed_n)
 			sprite.set_meta(&"seed_kind", seed_kind)  # (MapProps' model of it, MapThings' show when it's found)
 		if type == "scroll":  # (its own model, rolled up, as the islands' are)
-			sprite.add_child(MapFaith.scroll_model())
+			sprite.add_child(MapFaith.scroll_model(MapFaith.level_place(str(state.get("verses", m.path)), clampi(int(entity.get("n", 1)), 1, 8))))
 			sprite.layers = 0
 		parent.add_child(sprite)
 		if type == "warp":  # (a warp pad: a little Start pad, its picture hidden - warp_pad)

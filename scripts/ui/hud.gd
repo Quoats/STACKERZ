@@ -103,7 +103,7 @@ var _sprout_part: Array = []
 var _green_part: Array = []
 var _find_plate: Control        # what's found of the fruit, armor and scrolls (hidden where there are no scrolls)
 var _gifts: Label               # the fruit of the Spirit and the Armor of God found (on the plate beside the scrolls)
-var _scroll_icon: TextureRect
+var _scroll_icon: Control       # (its place: drawn live over it, the stamp going through the verses' colours)
 var _scrolls: Label
 var _shown_scrolls := -1
 var _tally_on := true
@@ -213,8 +213,7 @@ func _ready() -> void:
 	tally.add_child(_seed_icon)
 	_seed_part.append(_seed_icon)
 	_gifts = Hud.gifts_part(find_row)
-	_scroll_icon = _icon(Hud.sprite_icon("scroll"), 40)
-	HudArt.smooth(_scroll_icon)
+	_scroll_icon = HudGlint.scrolls(self, 40).slot
 	_scrolls = UiKit.text(28)
 	for c: Control in [divider(), _scroll_icon, times_label(), _scrolls]:
 		find_row.add_child(c)

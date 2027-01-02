@@ -5,7 +5,7 @@ class_name ClearScreen extends Control
 ## for everything counted, what's new (a pet, a sticker, a badge), everyone in finishing order, and a verse.
 ## World makes `data` (clear_data and the rest) and decides how long it stays; Hud.show_clear puts it up. Presentation only.
 ##   title, sub, tone ("clear" / "party" / "over"), crowns [bool x3] (none: no crowns), next, hold (seconds it stays)
-##   tiles: [{icon: Callable or "clock", value, label, done}]      news: [{icon: Callable, or sticker: id, text, tint}]
+##   tiles: [{icon: Callable or "clock", value, label, done, material: its picture's, if it has one}]      news: [{icon: Callable, or sticker: id, text, tint}]
 ##   rows: [{place, slot, color, name, note}]   rows_title         praise, verse
 
 const TONES := {
@@ -154,7 +154,10 @@ func _tiles(to: Control, wide: float, most: int) -> void:
 		row.add_theme_constant_override("separation", 12)
 		card.add_child(row)
 		if t.icon is Callable:
-			row.add_child(_picture(t.icon, 54.0))
+			var pic := _picture(t.icon, 54.0)
+			if t.has("material"):
+				pic.material = t.material
+			row.add_child(pic)
 		else:
 			var clock := Clock.new()
 			clock.custom_minimum_size = Vector2(54, 54)

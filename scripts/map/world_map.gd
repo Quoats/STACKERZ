@@ -570,6 +570,7 @@ func _build_world() -> void:
 		"medal": Session.has_medal,
 		"taken": func(key: String) -> bool: return Session.map_taken.has(key) or Session.has_island_crown(key),
 		"seed": has_seed,
+		"verses": str(_level_world().get(&"level_key")) if _level_world() != null else map.path,
 		"seed_base": int(_level_world().call(&"seed_base", str(section.get("path", "")))) if _level_world() != null else 0,
 	})
 	_seeds_total = int(made.get("seeds", 0))
@@ -3808,10 +3809,7 @@ func _build_hud() -> void:
 	var scrolls := scroll_count()
 	find_plate.visible = scrolls.y > 0
 	find_row.add_child(_divider())
-	var sc_icon := Hud._icon(Hud.sprite_icon("scroll"), 40)
-	sc_icon.name = "Scrolls"
-	HudArt.smooth(sc_icon)
-	find_row.add_child(sc_icon)
+	find_row.add_child(HudGlint.scrolls(hud, 40).slot)
 	find_row.add_child(_times())
 	_scroll_label = UiKit.text(28)
 	_scroll_label.text = "%d/%d" % [scrolls.x, scrolls.y]
