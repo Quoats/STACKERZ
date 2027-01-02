@@ -74,8 +74,7 @@ func knocked_out(p: MapPlayer) -> void:
 
 func enter(p: MapPlayer) -> void:
 	p.ladder = {}  # (knocked off a ladder too)
-	if p.carrier != null or p.carried != null:
-		MapStacking.dismount(p.carried if p.carried != null else p, Vector3.ZERO)
+	MapStacking.leave(p)
 	if p.mount != "" and map.mounts != null:
 		map.mounts.dismount(p, false)
 	var at := p.global_position
@@ -93,8 +92,7 @@ func enter(p: MapPlayer) -> void:
 
 
 func _sit_out(p: MapPlayer) -> void:
-	if p.carrier != null or p.carried != null:
-		MapStacking.dismount(p.carried if p.carried != null else p, Vector3.ZERO)
+	MapStacking.leave(p)
 	if p.mount != "" and map.mounts != null:
 		map.mounts.dismount(p, false)
 	p.out = true

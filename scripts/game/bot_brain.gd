@@ -20,8 +20,8 @@ class_name BotBrain
 ## crumbling floors, painting, waves, laser tag, racing, rugby, dodgeball and hot potato.
 ## On the map it walks along.
 ## Players can redirect it on top of all that (signals()): a bot answers to its owner
-## (or anyone, if it's public): Attack (go after the enemies near them), Stack (climb
-## on them; again, hop off) and Throw (come and throw them).
+## (or anyone, if it's public), and never to the other side (obeys). The commands are WheelInput.BOT_KINDS:
+## attack, come, wait, stack (one more, or everyone), throw, fetch coins, lead on, copy, dance (take_command).
 ## Each bot has its own settings on the lobby's Bots page. Its skill (1-9) is how GOOD
 ## it is: 1 is clumsy (slow to notice things, walks into pits), 7 and up dodges what's
 ## coming. Its traits are what it CARES about, in any mix (TRAITS): Helper, Protector,
@@ -53,6 +53,12 @@ const PLATE_LEASH := 1000.0     # ...and held until the leader's this far away
 const IDLE_TIME := 3.0          # the leader standing around this long: time for some fun
 const NO_PLAN := Vector3(0.0, 0.0, -1.0)
 const ORDER_TIME := 8.0         # how long an Attack (or Stack) signal lasts
+const ORDER_TIMES := {"here": 4.0, "wait": 600.0, "coins": 25.0, "lead": 40.0, "copy": 15.0, "dance": 7.0}
+## Orders that are just a way of being for a while: what it cares about meanwhile, on top of its usual self less WILFUL.
+const SOFT := {"here": CLOSE | WARPS, "coins": COLLECTOR, "lead": GUIDE}
+const WILFUL := SPEEDRUNNER | GUIDE | ROAMER | ROOMY | HUNTER | COLLECTOR | CLOWN | CLOSE | SLEEPY | PLAYFUL | DANCER
+const HERE_FAR := 12.0          # tiles: told to come from further off than this, it warps
+const WAIT_LEASH := 45.0        # tiles: in a level, left this far behind it comes along, and waits there
 const SIGNAL_SHOW := 1.2        # the bubble over someone's head after a signal
 const DODGE_FROM := 7           # at this skill and up, it dodges what's coming...
 ## What a bot cares about (a bitmask on the roster entry: bot_traits).
@@ -363,7 +369,7 @@ static func act_map(p: MapPlayer, map: Node) -> void:
 		p.velocity = Vector3.ZERO
 		Vfx.sound(&"tp_join", p.global_position, p.color, 1.0, p.facing)
 		Achievements.add("bot_warps")
-	elif p.input.is_held(InputFrame.BOT_CLIMB) and p.carrier == null and p.carried == null:
+	elif p.input.is_held(InputFrame.BOT_CLIMB) and p.carrier == null and p.carried == null and not _down(lead) and not _down(p):
 		MapStacking.attach(p, MapStacking.top_of(lead), MapStacking.CLIMB_TIME)
 
 
@@ -438,6 +444,16 @@ static func finder(p, on: Node, left: bool):
 	return null if left else p
 
 
+## Coins `p` picks up: theirs who sent it for some, if it's out fetching.
+static func fetched(p, on: Node):
+	if p.bot_order != "coins" or p.bot_for < 0:
+		return p
+	for q in on.players:
+		if q.slot == p.bot_for and not q.out:
+			return q
+	return p
+
+
 ## The same on an island, and in the 3D parts of levels.
 static func leaves_on(p: MapPlayer, map: Node) -> bool:
 	return not p.thrown and map.get("game") == null and leaves_goal(p, map)
@@ -468,42 +484,110 @@ static func signals(w: World, dt: float) -> void:
 			b.bot_order = ""
 			if b.bot_plan == "perch":
 				b.bot_plan = ""
+	_keep_orders(w.players)
 	for p in w.players:
 		if p.dead or is_bot(int(w._devices.get(p.slot, 0))):
 			continue
-		if p.input.pressed & SIGNAL_BUTTONS != 0 and not _bots_of(p, w).is_empty():
-			Achievements.add("bot_signals")
-		if p.input.just(InputFrame.SIG_ATTACK):
-			_signal(p, "attack")
-			for b in _bots_of(p, w):
-				_order(b, p, "attack", ORDER_TIME)
-		if p.input.just(InputFrame.SIG_STACK):
-			_signal(p, "stack")
-			var climbers := _bots_of(p, w).filter(func(b: Player) -> bool: return b.bot_order == "stack" or b.carrier != null and Stacking.same_stack(b, p))
-			var next := _nearest_free(p, w)
-			if next != null:  # one more each time it's pressed (the ones up already stay)...
-				_order(next, p, "stack", ORDER_TIME * 2.0)
-				next.bot_plan = "perch"
-				for b: Player in climbers:
+		var kind := asked(p.input)
+		if kind != "":
+			_signal(p, kind)
+			take_command(p, kind, _bots_of(p, w), _nearest_free(p, w), w)
+
+
+## The command `f` gives ("" none): off the wheel, or a signal's own key.
+static func asked(f: InputFrame) -> String:
+	if f.command > 0:
+		return WheelInput.BOT_KINDS[mini(f.command, WheelInput.BOT_KINDS.size()) - 1]
+	if f.pressed & SIGNAL_BUTTONS != 0:
+		for kind: String in WheelInput.BOT_BITS:
+			if f.just(int(WheelInput.BOT_BITS[kind])):
+				return kind
+	return ""
+
+
+## Orders that can't be done any more are off (whoever gave it is out, or in a bubble: nobody climbs on that), and the
+## dancers dance. In levels and on islands, on every machine.
+static func _keep_orders(all: Array) -> void:
+	if bool(Session.rule("team_stack")):  # (turned on, or a side changed, while they were stacked)
+		for p in all:
+			if p.carrier != null and not Session.may_stack(p.slot, p.carrier.slot):
+				if p is Player:
+					Stacking.detach(p, Vector2(0.0, -420.0))
+				else:
+					MapStacking.dismount(p, Vector3.ZERO)
+	for b in all:
+		if b.bot_order == "dance" and b.dance == "" and b.bot_order_t > 1.0:
+			var with = _in(all, b.bot_for)
+			b.start_dance(with.dance if with != null and with.dance != "" else WheelInput.DANCES[b.slot % WheelInput.DANCES.size()])
+		if b.bot_order == "stack":
+			var on = _in(all, b.bot_from)
+			if on == null or _down(on):
+				b.bot_order = ""
+				b.bot_order_t = 0.0
+				if b.bot_plan == "perch":
+					b.bot_plan = ""
+
+
+static func _in(all: Array, slot: int):
+	for q in all:
+		if q.slot == slot:
+			return q
+	return null
+
+
+## Out of it for now: knocked out, or floating in a bubble.
+static func _down(p) -> bool:
+	return p.out or p.bubble or (p is Player and p.dead)
+
+
+## `p` tells its `bots` what to do (`free`: the nearest with nobody on it or under it), in a level or on an island (`on`).
+static func take_command(p, kind: String, bots: Array, free, on: Node) -> void:
+	if bots.is_empty():
+		if on.hud != null and on.get("game" if p is MapPlayer else "minigame") == null:
+			on.hud.flash("No bots here take orders from %s" % Session.tag_of(p.slot), 1.6, Hud.portrait(p.color, p.slot), Hud.INFO)
+		return
+	Achievements.add("bot_signals")
+	match kind:
+		"stack", "stack_all":
+			var up := bots.filter(func(b) -> bool: return b.bot_order == "stack" or b.carrier != null and _bottom(b) == _bottom(p))
+			var more := bots.filter(func(b) -> bool: return b.carrier == null and b.carried == null and b.bot_order != "stack" and Session.may_stack(b.slot, p.slot)) if kind == "stack_all" \
+				else ([free] if free != null and Session.may_stack(free.slot, p.slot) else [])
+			for b in more:  # one more each time (the ones up already stay), or the lot...
+				_give(b, p, "stack", ORDER_TIME * 2.0)
+				if b is Player:
+					b.bot_plan = "perch"
+			for b in up:  # ...and once they're all on, everyone hops off
+				if not more.is_empty():
 					b.bot_order = "stack"
 					b.bot_order_t = maxf(b.bot_order_t, ORDER_TIME * 2.0)
 					b.bot_from = p.slot
-			else:  # ...and once they're all on, everyone hops off
-				for b: Player in climbers:
+				else:
 					b.bot_order = ""
 					b.bot_plan = "hop_off" if b.carrier != null else ""
-		if p.input.just(InputFrame.SIG_THROW):
-			_signal(p, "throw")
-			var b := _nearest_free(p, w)
-			if b != null:
-				_order(b, p, "throw", 0.1)
-				b.signal_kind = "throw"
-				b.signal_t = SIGNAL_SHOW
-				b.bot_plan = "lift"
-				b.bot_wait = 0.0
-				b.bot_from = p.slot
-				b.bot_dir = signf(p.input.move_x) if absf(p.input.move_x) > 0.3 else float(p.facing)
-				b.bot_high = p.input.move_y < -0.5
+		"throw":
+			if free == null or not Session.may_stack(free.slot, p.slot):
+				return
+			_give(free, p, "throw", 0.1)
+			if free is MapPlayer:
+				_map_lift_plan(free, p, Vector2(p.input.move_x, p.input.move_y).length() < 0.3)
+				return
+			free.bot_plan = "lift"
+			free.bot_wait = 0.0
+			free.bot_dir = signf(p.input.move_x) if absf(p.input.move_x) > 0.3 else float(p.facing)
+			free.bot_high = p.input.move_y < -0.5
+		_:
+			for b in bots:
+				_give(b, p, kind, float(ORDER_TIMES.get(kind, ORDER_TIME)))
+				b.bot_plan = ""
+				# (up on someone, it gets down to do it - but on your own stack, what can be done up there is)
+				if b.carrier != null and (_bottom(b) != _bottom(p) or kind in ["wait", "coins", "lead"]):
+					b.bot_plan = "hop_off"
+
+
+static func _bottom(p):
+	while p.carrier != null:
+		p = p.carrier
+	return p
 
 
 static func _signal(p: Player, kind: String) -> void:
@@ -512,10 +596,11 @@ static func _signal(p: Player, kind: String) -> void:
 	Sfx.play(&"ui_move", p.position, 1.3)
 
 
-static func _order(b: Player, from: Player, order: String, seconds: float) -> void:
+static func _give(b, from, order: String, seconds: float) -> void:
 	b.bot_order = order
 	b.bot_order_t = seconds
 	b.bot_from = from.slot
+	b.bot_for = from.slot
 	b.signal_kind = order
 	b.signal_t = SIGNAL_SHOW
 
@@ -526,11 +611,25 @@ static func answers_to(owners: int, slot: int) -> bool:
 	return owners == 0 or owners & (1 << slot) != 0
 
 
+## Does bot `b` do what the player in seat `slot` says? One of theirs, or anyone's (answers_to) - and not on the other
+## side: another team's, one you're up against in a fighting game, or, with PvP on, a public bot that's out to get you.
+static func obeys(b, slot: int, fighting: bool, mg: Minigame) -> bool:
+	if not answers_to(b.bot_owners, slot):
+		return false
+	if mg != null and mg.team_game():
+		return Minigame.team_of(b.slot) == Minigame.team_of(slot)
+	var side := Session.team_of(b.slot) if Session.teams_on() else 0
+	var ours := side != 0 and side == Session.team_of(slot)
+	if side != 0 and not ours or mg != null and mg.pvp() and not ours:
+		return false
+	return ours or not fighting or b.bot_owners != 0 or b.bot_traits & (RIVAL | AGGRESSIVE) == 0
+
+
 ## The bots that take orders from `p`: its own and the public ones.
 static func _bots_of(p: Player, w: World) -> Array:
 	var out: Array = []
 	for b in w.players:
-		if b != p and is_bot(int(w._devices.get(b.slot, 0))) and not b.dead and answers_to(b.bot_owners, p.slot):
+		if b != p and is_bot(int(w._devices.get(b.slot, 0))) and not b.dead and obeys(b, p.slot, Pvp.on(w), w.minigame):
 			out.append(b)
 	return out
 
@@ -618,12 +717,45 @@ static func think(p: Player, w: World) -> Vector3:
 		return m.last
 	m.ticks = clampi(tick - m.thought_at, 1, 2)
 	m.thought_at = tick
-	var out := _think(p, w)
+	var out := _told(p, w)
 	if p.grounded:
 		out = BotPal.says(m, tick, BotPal.breaks_off(m, tick, p.dance, out, InputFrame.POUND))  # (a pound does nothing on the ground)
 	out = _fresh(out, m, int(out.z) & InputFrame.JUMP != 0 and p.grounded and not p._in_water())
 	m.last = out
 	return out
+
+
+## _think, doing what it's been told to (SOFT): itself, but caring about that for now.
+static func _told(p: Player, w: World) -> Vector3:
+	var said := p.bot_order
+	if not SOFT.has(said):
+		return _think(p, w)
+	var to := w._player(p.bot_from)
+	if said == "here" and to != null and not to.dead and not to.finished and to.carrier == null and not to.is_warping() and p.carrier == null and p.carried == null \
+			and not p.dead and not p.finished and not p.is_warping() and p.mount == "" and p.position.distance_to(to.position) > HERE_FAR * Level.TILE:
+		BotRun.forget(BotRun.mind(p))
+		return Vector3(to.slot / 127.0, 0.0, InputFrame.BOT_WARP)
+	var was := p.bot_traits
+	p.bot_traits = with_follow(was & ~WILFUL | int(SOFT[said]), BotMind.PICK + p.bot_from)
+	p.bot_order = ""
+	var out := _think(p, w)
+	p.bot_traits = was
+	p.bot_order = said
+	return out
+
+
+## Waiting where it was told to, or dancing: it stands there, and only whacks what comes at it. Copying: whatever they do.
+static func _stand(p: Player, w: World, lead: Player) -> Vector3:
+	if p.bot_order == "copy":
+		var x := lead.input.move_x
+		if p.grounded and lead.grounded and x != 0.0 and _edge_ahead(p, w, signf(x)):
+			x = 0.0  # (not off an edge they aren't at)
+		return Vector3(x, lead.input.move_y, lead.input.held & COPIES)
+	var foe := _enemy_near(p.position, w, SPIN_REACH) if p.grounded and p.spin_cd <= 0.0 and not p.input.is_held(InputFrame.SPIN) else null
+	return Vector3(0.0, 0.0, InputFrame.SPIN if foe != null else 0)
+
+
+const COPIES := InputFrame.JUMP | InputFrame.RUN | InputFrame.SPIN | InputFrame.CROUCH | InputFrame.DOWN | InputFrame.POUND
 
 
 static func _watch(w: World) -> void:
@@ -657,6 +789,10 @@ static func _think(p: Player, w: World) -> Vector3:
 		if w.tick_count - mind.up_at > 2000 or mind.up_at < 0 or p.bot_order != "":
 			mind.up_at = w.tick_count
 			mind.lifted = p.head_grace <= 0.0 or p.bot_order != ""  # (picked up, or climbed up: it didn't just land there)
+		if StackSync.under_person(p, w._devices):  # (someone on its own head brought it up here: it stays under them)
+			mind.lifted = true
+			p.bot_plan = ""
+			return StackSync.bot_ride(p)
 		if not mind.lifted and p.bot_plan != "perch" and w.tick_count - mind.up_at > 12 + p.slot * 5 and not p.input.is_held(InputFrame.JUMP) \
 				and StackSync.person(p, w._devices) != null:
 			return BotRun.off_head(p, w, _leader(w, p))  # (just came down on their head: off again)
@@ -726,6 +862,12 @@ static func _think(p: Player, w: World) -> Vector3:
 				(p.bot_mind as BotMind).plan = {}
 				(p.bot_mind as BotMind).board = null
 			return StackSync.bot_carry(p, up_there)  # a friend up on it: where they point (a bot just gets off)
+	if p.bot_order in ["wait", "copy", "dance"] and p.bot_plan == "" and not p._in_water() and not (lead.finished and p.bot_order == "wait") \
+			and p.position.distance_to(lead.position) < WAIT_LEASH * Level.TILE:
+		p.bot_stuck = 0.0
+		BotRun.mind(p).plan = {}
+		BotRun.mind(p).board = null
+		return _stand(p, w, lead)
 	if not fight:
 		_read_the_room(p, w, lead)
 	var buttons := 0
@@ -2374,49 +2516,20 @@ static func map_signals(map: Node, dt: float) -> void:
 			b.bot_order_t = maxf(b.bot_order_t, 3.0)  # (moving as one: it stays on for as long as that lasts)
 		if b.bot_order_t == 0.0 and b.bot_order != "":
 			b.bot_order = ""
+	_keep_orders(map.players)
 	for p: MapPlayer in map.players:
-		if is_bot(int(map._devices.get(p.slot, 0))):
+		if p.bubble or p.out or is_bot(int(map._devices.get(p.slot, 0))):
 			continue
-		if p.input.pressed & SIGNAL_BUTTONS != 0 and not _map_bots_of(p, map).is_empty():
-			Achievements.add("bot_signals")
-		if p.input.just(InputFrame.SIG_ATTACK):
-			_map_signal(p, "attack")
-			for b: MapPlayer in _map_bots_of(p, map):
-				_map_order(b, p, "attack", ORDER_TIME)
-		if p.input.just(InputFrame.SIG_STACK):
-			_map_signal(p, "stack")
-			var up := _map_bots_of(p, map).filter(func(b: MapPlayer) -> bool: return b.bot_order == "stack" or b.carrier != null and MapStacking.same_stack(b, p))
-			var next := _map_nearest_free(p, map)
-			if next != null:  # one more each time it's pressed (the ones up already stay)...
-				_map_order(next, p, "stack", ORDER_TIME * 2.0)
-				for b: MapPlayer in up:
-					b.bot_order = "stack"
-					b.bot_order_t = maxf(b.bot_order_t, ORDER_TIME * 2.0)
-					b.bot_from = p.slot
-			else:  # ...and once they're all on, everyone hops off
-				for b: MapPlayer in up:
-					b.bot_order = ""
-					b.bot_plan = "hop_off" if b.carrier != null else ""
-		if p.input.just(InputFrame.SIG_THROW):
-			_map_signal(p, "throw")
-			var b := _map_nearest_free(p, map)
-			if b != null:
-				_map_order(b, p, "throw", 0.1)
-				_map_lift_plan(b, p, Vector2(p.input.move_x, p.input.move_y).length() < 0.3)
+		var kind := asked(p.input)
+		if kind != "":
+			_map_signal(p, kind)
+			take_command(p, kind, _map_bots_of(p, map), _map_nearest_free(p, map), map)
 
 
 static func _map_signal(p: MapPlayer, kind: String) -> void:
 	p.signal_kind = kind
 	p.signal_t = SIGNAL_SHOW
 	Sfx.play(&"ui_move", p.global_position, 1.3)
-
-
-static func _map_order(b: MapPlayer, from: MapPlayer, order: String, seconds: float) -> void:
-	b.bot_order = order
-	b.bot_order_t = seconds
-	b.bot_from = from.slot
-	b.signal_kind = order
-	b.signal_t = SIGNAL_SHOW
 
 
 static func _map_lift_plan(b: MapPlayer, lead: MapPlayer, high: bool) -> void:
@@ -2430,8 +2543,11 @@ static func _map_lift_plan(b: MapPlayer, lead: MapPlayer, high: bool) -> void:
 
 static func _map_bots_of(p: MapPlayer, map: Node) -> Array:
 	var out: Array = []
+	if map.get("game") != null:
+		return out  # (a party game in 3D: they're busy playing it)
 	for b: MapPlayer in map.players:
-		if b != p and is_bot(int(map._devices.get(b.slot, 0))) and answers_to(b.bot_owners, p.slot):
+		if b != p and is_bot(int(map._devices.get(b.slot, 0))) and not b.bubble and not b.out \
+				and obeys(b, p.slot, bool(Session.rule("pvp")), null):
 			out.append(b)
 	return out
 
@@ -2554,7 +2670,7 @@ static func think_map(p: MapPlayer, map: Node) -> Vector3:
 		return m.last
 	m.ticks = clampi(tick - m.thought_at, 1, 3)
 	m.thought_at = tick
-	var out := _think_map(p, map)
+	var out := _told_map(p, map)
 	if p.grounded() and map.get("game") == null:
 		out = BotPal.says(m, tick, BotPal.breaks_off(m, tick, p.dance, out, InputFrame.JUMP))
 	out = _fresh(out, m, int(out.z) & InputFrame.JUMP != 0 and map.get("game") == null and p.grounded() and not p.in_water)
@@ -2564,12 +2680,48 @@ static func think_map(p: MapPlayer, map: Node) -> Vector3:
 	return out
 
 
+## _told, on an island.
+static func _told_map(p: MapPlayer, map: Node) -> Vector3:
+	var said := p.bot_order
+	if not SOFT.has(said):
+		return _think_map(p, map)
+	var to: MapPlayer = _in(map.players, p.bot_from)
+	if said == "here" and to != null and not to.out and not to.bubble and to.carrier == null and p.carrier == null and p.carried == null and not p.bubble and not p.out \
+			and p.mount == "" and map.get("game") == null and map.collide != null and p.global_position.distance_to(to.global_position) > HERE_FAR * MAP_TILES and _map_over_land(to, map):
+		BotWalk.forget(BotWalk.mind(p))
+		return Vector3(to.slot / 127.0, 0.0, InputFrame.BOT_WARP)
+	var was := p.bot_traits
+	p.bot_traits = with_follow(was & ~WILFUL | int(SOFT[said]), BotMind.PICK + p.bot_from)
+	p.bot_order = ""
+	var out := _think_map(p, map)
+	p.bot_traits = was
+	p.bot_order = said
+	return out
+
+
+## _stand, on an island.
+static func _stand_map(p: MapPlayer, map: Node, lead: MapPlayer) -> Vector3:
+	if p.bot_order == "copy":
+		var way := DetMath.yaw(Vector3(lead.input.move_x, 0.0, lead.input.move_y), lead.input.yaw)  # (the way their camera has it)
+		var mv := Vector2(way.x, way.z)
+		if p.grounded() and mv.length() > 0.2 and _map_hazard_ahead(p, map, mv.normalized()):
+			mv = Vector2.ZERO
+		return Vector3(mv.x, mv.y, lead.input.held & COPIES)
+	var foe: MapEnemies.Foe = map.enemies.nearest(p.global_position, 1.6) if map.enemies != null and p.grounded() and p.spin_cd <= 0.0 \
+		and not p.input.is_held(InputFrame.SPIN) else null
+	return Vector3(0.0, 0.0, InputFrame.SPIN if foe != null else 0)
+
+
 static func _think_map(p: MapPlayer, map: Node) -> Vector3:
 	if map.collide == null or float(map.get("_game_results_t")) >= 0.0:  # (still being set up; or it's over)
 		return Vector3.ZERO
 	if map.get("game") != null:  # (a party game in 3D: its own simple plan - chase, collect, hold, paint)
 		return (map.get("game") as MapGame).bot_think(p)
 	if p.carrier != null:
+		if StackSync.under_person(p, map._devices):  # (someone on its own head brought it up here: it stays under them)
+			p.landed_head = -1
+			p.bot_plan = ""
+			return StackSync.bot_ride(p)
 		if p.bot_plan == "" and map.get("arenas") != null and map.arenas.fighting() != null:
 			# (landed on someone's head in a boss fight: off again, to fight)
 			return Vector3.ZERO if p.input.is_held(InputFrame.JUMP) else Vector3(0.0, 0.0, InputFrame.JUMP)
@@ -2605,6 +2757,10 @@ static func _think_map(p: MapPlayer, map: Node) -> Vector3:
 		p.bot_help = 0.0
 		var aim := DetMath.atan2(p.bot_aim.x, p.bot_aim.z) / PI  # (act_map turns them that way: MapStacking throws the way you face)
 		return Vector3(aim, -1.0 if p.bot_high else 0.0, InputFrame.GRAB | InputFrame.BOT_AIM)
+	if p.bot_order in ["wait", "copy", "dance"] and p.bot_plan == "" and not p.in_water:
+		p.bot_stuck = 0.0
+		BotWalk.mind(p).far_from = -1
+		return _stand_map(p, map, lead)
 	_map_read_the_room(p, map, lead)
 	# a boss fight it's shut in with: the 3D boss book (the leader's in there too: the arena pulls everyone in)
 	var fight: MapEnemies.Foe = map.arenas.fighting() if map.get("arenas") != null else null

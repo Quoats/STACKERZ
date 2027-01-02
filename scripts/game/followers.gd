@@ -219,6 +219,15 @@ func bring_parade() -> void:
 			add(p.position + Vector2(-30.0 * p.facing, 0), int(v), p)
 
 
+## A line with one of each kind in it (older saves could hold the same pet several times over).
+static func once(list: Array) -> Array:
+	var out := []
+	for v: Variant in list:
+		if not out.has(posmod(int(v), VARIANTS)):
+			out.append(posmod(int(v), VARIANTS))
+	return out
+
+
 ## Save who's following whom for the next level.
 func store_parade() -> void:
 	if not enabled:
@@ -236,6 +245,10 @@ func store_parade() -> void:
 func add(at: Vector2, variant: int, leader: Player) -> void:
 	if leader == null:
 		return
+	for o: Sprout in _line(leader.slot):  # (one of each kind: the one you have is glad of it, no second one joins)
+		if is_instance_valid(o) and o.variant == posmod(variant, VARIANTS):
+			Vfx.spawn("sparkle", o.position, -1, {scale = 1.0})
+			return
 	var s := Sprout.new(posmod(variant, VARIANTS))
 	s.grow(PetGrowth.stage_of(leader.slot, s.variant))
 	s.position = at

@@ -180,6 +180,8 @@ func _rows(hud: Hud, people: int, bots: int, what: String) -> void:
 	var wide := {}
 	var need := 0.0
 	for c: Hud.Chip in hud.bot_list.rows.get_children():
+		if not c.visible or not c._mates.is_empty():
+			continue  # (stacked up: part of another's row)
 		wide[[c._name.size.x, roundi(c.size.x)]] = true
 		need = maxf(need, c.wants().x)
 	check(wide.size() == 1 and absf(float((wide.keys()[0] as Array)[0]) - need) < 2.0, "...every row the same, its name's space just the longest name's (%s, %.0f)" % [str(wide.keys()), need])
@@ -193,6 +195,28 @@ func _list_2d() -> void:
 	await ticks(90)
 	var hud: Hud = world.hud
 	_rows(hud, 2, 3, "a level")
+	# stacked up, they share a row; on your stack, they're on your card
+	var pl: Array[Player] = world.players
+	hud.set_stacks([])
+	var row := func(i: int) -> Hud.Chip: return hud._chips_by_slot[i]
+	var wide: float = row.call(1).size.x
+	pl[1].carried = pl[2]
+	pl[2].carrier = pl[1]
+	hud.set_stacks(pl)
+	check(row.call(1).visible and not row.call(2).visible and row.call(4).visible and row.call(1)._mates.size() == 1, "two bots stacked: one row between them")
+	hud.bot_list.line_up()
+	check(row.call(1).get_combined_minimum_size().x <= maxf(wide, row.call(4).get_combined_minimum_size().x) + 1.0, "...no wider than the others")
+	check(row.call(1)._coins.text == "%d" % (Session.coins_of(pl[1].slot) + Session.coins_of(pl[2].slot)), "...their coins added up")
+	pl[2].carried = pl[0]
+	pl[0].carrier = pl[2]
+	hud.set_stacks(pl)
+	check(not row.call(1).visible and not row.call(2).visible and row.call(0)._mates.size() == 2, "...you up on them: they're on your card")
+	pl[1].carried = null
+	pl[2].carrier = null
+	pl[2].carried = null
+	pl[0].carrier = null
+	hud.set_stacks(pl)
+	check(row.call(1).visible and row.call(2).visible and row.call(0)._mates.is_empty(), "...and apart again, a row each")
 	InputHub.in_play = true
 	var key := InputEventKey.new()
 	key.keycode = KEY_G

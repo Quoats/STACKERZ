@@ -125,6 +125,7 @@ var bot_mind: RefCounted = null  # a bot: what it has in mind (BotMind; only on 
 var bot_order := ""          # a bot: what it was signalled to do ("attack", "stack")...
 var bot_order_t := 0.0       # ...for how much longer...
 var bot_from := -1           # ...by which slot
+var bot_for := -1            # ...and who told it last (who its coins are for: the same on every machine)
 var signal_kind := ""        # the signal bubble over this player's head (presentation)
 var signal_t := 0.0
 var bot_x := 0.0             # a bot's memory (BotBrain): where it was at its last check...
@@ -2427,6 +2428,12 @@ class Tag extends Node2D:
 			var text_width := font.get_string_size(token.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 			token["width"] = text_width + 6.0  # snug: names and plus signs nearly touch
 			total_width += float(token.width)
+		var teams := Session.teams_in(members.map(func(m: Player) -> int: return m.slot))
+		for i in teams.size():  # (their teams' colours under the names, a stretch of each)
+			var c := Session.team_color(teams[i])
+			var long := total_width / teams.size()
+			draw_rect(Rect2(-total_width * 0.5 + long * i - 1.0, -13.0, long + 2.0, 4.0), Session.team_edge(c))
+			draw_rect(Rect2(-total_width * 0.5 + long * i, -12.0, long, 2.0), c)
 		var cursor := -total_width * 0.5
 		for token: Dictionary in tokens:
 			var text := str(token.text)

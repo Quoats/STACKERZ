@@ -37,6 +37,30 @@ const SNAP_TIME := 0.08
 const CLIMB_TIME := 0.35
 
 
+## Set by the WorldMap: thrower -> what the one on their head would be thrown at (MapWeapons.throw_target), {} for nobody.
+static var lock_hook := Callable()
+
+
+static func lock_of(p: MapPlayer) -> Dictionary:
+	return lock_hook.call(p) if lock_hook.is_valid() and p.carried != null else {}
+
+
+## The launch that brings `rider` down on `aim`'s middle (leading a moving one), as the sim steps a flight: MapCarry._aimed's
+## sums with the rider's own gravity, in the thrower's frame - slower the further down it is, so the fall cap never cuts it short.
+static func lob(p: MapPlayer, rider: MapPlayer, aim: Dictionary) -> Vector3:
+	var g := MapPlayer.GRAVITY * rider.grav_mult()
+	var cap := MapPlayer.MAX_FALL * (Tuning.MOON_FALL if rider.has_power("moon_boots") else 1.0)
+	var tv := p.unturned(aim.vel as Vector3)
+	var to := p.unturned((aim.mid as Vector3) - rider.global_position)
+	var flight := MapCarry.AIM_FLIGHT.x
+	for i in 2:  # (where it'll be by then, twice over)
+		flight = clampf(Vector2(to.x + tv.x * flight, to.z + tv.z * flight).length() / THROW_SPEED, MapCarry.AIM_FLIGHT.x, MapCarry.AIM_FLIGHT.y)
+	var drop := maxf(-to.y, 0.0)
+	var least := (cap - sqrt(maxf(cap * cap - 2.0 * g * drop, 0.0))) / g
+	flight = maxf(flight, least)
+	return Vector3(to.x / flight + tv.x, to.y / flight + 0.5 * g * flight + 0.5 * g / float(Net.TICK_HZ), to.z / flight + tv.z)
+
+
 static func bottom_of(p: MapPlayer) -> MapPlayer:
 	while p.carrier != null:
 		p = p.carrier
@@ -118,6 +142,10 @@ static func on_grab(p: MapPlayer, players: Array[MapPlayer]) -> bool:
 static func attach(rider: MapPlayer, base: MapPlayer, climb_time := SNAP_TIME) -> void:
 	if rider == base or rider.carrier != null or base.carried != null or same_stack(rider, base):
 		return
+	if rider.bubble or rider.out or bottom_of(base).bubble or base.bubble or base.out:
+		return  # (nobody rides a bubble: it would float off with the lot of them)
+	if not Session.may_stack(rider.slot, base.slot):
+		return
 	rider.climb_from = rider.global_position
 	rider.climb_t = climb_time
 	rider.climb_dur = climb_time
@@ -148,6 +176,8 @@ static func attach(rider: MapPlayer, base: MapPlayer, climb_time := SNAP_TIME) -
 	if climb_time <= 0.0:
 		rider.set_up(base.ground_up, base.global_position)
 		rider.global_position = base.global_position + base.ground_up * HEAD_OFFSET
+	rider.stack_names = []  # (it was the bottom of its own stack: the whole one's names are on its new bottom)
+	rider.stack_name_signature = ""
 	_sync_stack_presentation(base)
 
 
@@ -205,6 +235,9 @@ static func throw_velocity(p: MapPlayer, rider: MapPlayer, players: Array[MapPla
 		return Vector3((to.x - from.x) / flight,
 			(to.y - from.y) / flight + 0.5 * MapPlayer.GRAVITY * flight,
 			(to.z - from.z) / flight).limit_length(PASS_MAX_SPEED)
+	var aim := lock_of(p)
+	if not aim.is_empty():  # (locked on, as a prop is)
+		return lob(p, rider, aim)
 	if p.input.move_y < -0.5:
 		return (p.face_dir * THROW_UP_SPEED + Vector3.UP * THROW_UP_LIFT) * PetGrowth.more(p.skills, "throw") + momentum(p)
 	return (p.face_dir * THROW_SPEED + Vector3.UP * THROW_LIFT) * PetGrowth.more(p.skills, "throw") + momentum(p)
@@ -238,8 +271,7 @@ static func preview(p: MapPlayer, players: Array[MapPlayer]) -> Dictionary:
 		return {}
 	var tower := p.carrier == null and p.grounded() and p.carried.carried != null
 	if tower:
-		var tower_velocity := p.face_dir * TOWER_THROW_SPEED + Vector3.UP * TOWER_THROW_LIFT + momentum(p)
-		return {velocity = tower_velocity, catcher = null, tower = true, duration = ARC_TIME}
+		return {velocity = tower_velocity(p), catcher = null, tower = true, duration = ARC_TIME}
 	var catcher := pass_target(p, p.carried, players)
 	var velocity := throw_velocity(p, p.carried, players)
 	var duration := ARC_TIME
@@ -249,7 +281,16 @@ static func preview(p: MapPlayer, players: Array[MapPlayer]) -> Dictionary:
 	return {velocity = velocity, catcher = catcher, tower = false, duration = duration}
 
 
+## The whole tower's launch (the lowest of it): at whoever it's locked on to, else ahead.
+static func tower_velocity(p: MapPlayer) -> Vector3:
+	var aim := lock_of(p)
+	if not aim.is_empty():
+		return lob(p, p.carried, aim)
+	return p.face_dir * TOWER_THROW_SPEED + Vector3.UP * TOWER_THROW_LIFT + momentum(p)
+
+
 static func tower_throw(p: MapPlayer) -> void:
+	var first := tower_velocity(p)
 	var tower: Array[MapPlayer] = []
 	var rider := p.carried
 	while rider != null:
@@ -257,8 +298,7 @@ static func tower_throw(p: MapPlayer) -> void:
 		rider = rider.carried
 	for i in tower.size():
 		rider = tower[i]
-		var launch := p.face_dir * TOWER_THROW_SPEED + momentum(p)
-		launch.y += TOWER_THROW_LIFT + i * TOWER_THROW_STEP
+		var launch := first + Vector3.UP * i * TOWER_THROW_STEP
 		rider.face_dir = p.face_dir
 		detach(rider, launch)
 		if MapFaith.current != null:
@@ -280,6 +320,14 @@ static func scatter(base: MapPlayer, dir: Vector3) -> void:
 		r.jumps_used = 1
 		r.stun_on_land = true
 		k += 1
+
+
+## `p` is out of the stack altogether (knocked out, gone): whoever's on them is off, and so are they.
+static func leave(p: MapPlayer) -> void:
+	if p.carried != null:
+		dismount(p.carried, Vector3.ZERO)
+	if p.carrier != null:
+		dismount(p, Vector3.ZERO)
 
 
 static func dismount(rider: MapPlayer, dir: Vector3, spin := false) -> void:
@@ -347,7 +395,7 @@ static func catches(players: Array[MapPlayer], tick := 0) -> void:
 			continue
 		for rider in players:
 			if rider == catcher or not rider.thrown or rider.carrier != null or rider.carried != null \
-					or same_stack(catcher, rider):
+					or same_stack(catcher, rider) or not Session.may_stack(catcher.slot, rider.slot):
 				continue
 			if catcher.global_position.distance_to(rider.global_position) <= CATCH_RANGE:
 				attach(rider, catcher, SNAP_TIME)
@@ -360,5 +408,5 @@ static func catches(players: Array[MapPlayer], tick := 0) -> void:
 
 
 static func _can_pickup(p: MapPlayer, other: MapPlayer) -> bool:
-	return other != p and other.carrier == null and other.carried == null \
-		and (other.pickup_cd <= 0.0 or other.thrown) and not same_stack(p, other)
+	return other != p and not other.bubble and not other.out and not p.bubble and other.carrier == null and other.carried == null \
+		and (other.pickup_cd <= 0.0 or other.thrown) and not same_stack(p, other) and Session.may_stack(p.slot, other.slot)

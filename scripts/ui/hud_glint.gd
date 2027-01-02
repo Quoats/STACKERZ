@@ -50,6 +50,8 @@ uniform float shine = 1.0;
 uniform float period = 3.2;
 uniform float phase = 0.0;
 uniform vec2 box = vec2(100.0, 30.0);
+uniform int hues_n = 0;         // white letters take these colours in turn, each melting into the next (a stack's "+3")
+uniform vec4 hues[24] : source_color;
 //SHARP
 varying vec2 at;
 varying vec4 tint;
@@ -62,6 +64,11 @@ void vertex() {
 void fragment() {
 	vec2 px = UV / TEXTURE_PIXEL_SIZE;
 	vec4 c = tint * textureGrad(TEXTURE, sharp_px(px, fwidth(px)) * TEXTURE_PIXEL_SIZE, dFdx(UV), dFdy(UV));  // (Hud.SHARP_FN)
+	if (hues_n > 0) {
+		float turn = fract(TIME / (1.6 * float(hues_n))) * float(hues_n) - at.x * 0.35 + float(hues_n);
+		int a = int(floor(turn)) % hues_n;
+		c.rgb *= mix(hues[a].rgb, hues[(a + 1) % hues_n].rgb, smoothstep(0.35, 1.0, fract(turn)));
+	}
 	float pos = fract((TIME + phase) / period) * 2.6 - 0.8;
 	float d = (at.x + at.y) * 0.5 - pos;
 	float band = exp(-d * d / 0.006) * shine;
@@ -290,6 +297,34 @@ static func text_over(hud: Hud, label: Label) -> HudGlint:
 	label.self_modulate.a = 0.0
 	g.set_meta(&"text", l)
 	return g
+
+
+## The same over how many more are on a stack's card: in everyone's colours, one melting into the next (`set_hues`).
+static func hues_over(hud: Hud, label: Label) -> HudGlint:
+	var g := text_over(hud, label)
+	label.self_modulate.a = 1.0
+	var m := ShaderMaterial.new()
+	m.shader = _text_shader()
+	m.set_shader_parameter("period", 2.4)
+	var l := g.get_meta(&"text") as Label
+	l.material = m
+	l.add_theme_color_override("font_color", Color.WHITE)
+	g.set_meta(&"hues", m)
+	label.set_meta(&"hues", m)
+	return g
+
+
+## `colours` for a label `hues_over` is over; none: the label itself shows, in its own colour.
+static func set_hues(label: Label, colours: PackedColorArray) -> void:
+	var m := label.get_meta(&"hues", null) as ShaderMaterial
+	if m == null:
+		return
+	label.self_modulate.a = 1.0 if colours.is_empty() else 0.0
+	var out := PackedColorArray()
+	for i in 24:
+		out.append(colours[i] if i < colours.size() else Color.WHITE)
+	m.set_shader_parameter("hues", out)
+	m.set_shader_parameter("hues_n", mini(colours.size(), 24))
 
 
 static var _text: Shader
@@ -534,7 +569,7 @@ func _process(_dt: float) -> void:
 	if slot == null or not is_instance_valid(slot):
 		queue_free()
 		return
-	if not slot.is_visible_in_tree():
+	if not slot.is_visible_in_tree() or (slot.self_modulate.a > 0.0 and has_meta(&"hues")):  # (set_hues: none)
 		visible = false
 		return
 	var a := 1.0
@@ -606,6 +641,9 @@ func _fit_text(l: Label, src: Label) -> void:
 	l.scale = Vector2.ONE
 	l.size = src.size * k
 	var high := roundi(l.size.y)
+	if has_meta(&"hues"):  # (its own: a stack's colours)
+		(l.material as ShaderMaterial).set_shader_parameter("box", Vector2(high * 1.6, high))
+		return
 	if int(get_meta(&"high", -1)) != high:  # (one material for every count this tall: they're all drawn in one go)
 		set_meta(&"high", high)
 		if not _text_mats.has(high):

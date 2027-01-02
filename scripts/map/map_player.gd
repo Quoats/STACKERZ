@@ -181,6 +181,7 @@ var bot_mind: RefCounted = null  # a bot: what it has in mind (BotMind; only on 
 var bot_order := ""
 var bot_order_t := 0.0
 var bot_from := -1
+var bot_for := -1            # ...and who told it last (who its coins are for: the same on every machine)
 var bot_plan := ""
 var bot_help := 0.0
 var bot_wait := 0.0
@@ -505,10 +506,10 @@ func _show_signal() -> void:
 	signal_sprite.frame = 0
 	signal_sprite.hframes = BotPal.SAYS.size() if says >= 0 else 1
 	signal_sprite.frame = maxi(says, 0)
-	signal_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR if says >= 0 else BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	signal_sprite.pixel_size = 1.45 / PassHints.SAYS_CELL * maxf(BotPal.says_size(signal_t), 0.01) if says >= 0 else 0.035
+	signal_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+	signal_sprite.pixel_size = 1.45 / PassHints.SAYS_CELL * maxf(BotPal.says_size(signal_t), 0.01) if says >= 0 else 1.3 / PassHints.SAYS_CELL
 	signal_sprite.texture = PassHints.says_sheet() if says >= 0 else PassHints.signal_texture(signal_kind)
-	signal_sprite.modulate = Color.WHITE if says >= 0 else Session.look_color(color).lerp(Color.WHITE, 0.6)
+	signal_sprite.modulate = Color.WHITE
 	signal_sprite.visible = true
 
 

@@ -165,6 +165,95 @@ def wave(p):
     p.stroke(arc(62, 62, 41, math.radians(-44), math.radians(-18), 12), 2.0, (110, 160, 235, 255))
 
 
+# --- the bot commands' pictures (WheelInput.BOT_KINDS, PassHints.signal_texture): no bubble, bigger ---
+
+def figure(q, x, y, s, c, g):
+    """A little person: a head over round shoulders."""
+    q.dot(x, y - 13 * s, 10.5 * s + g, c)
+    q.stroke([(x - 8 * s, y + 9 * s), (x + 8 * s, y + 9 * s)], 8.0 * s + g, c)
+
+
+def arrow(q, pts, r, head, c, g):
+    """A line that ends in an arrow's head."""
+    q.stroke(pts, r + g, c)
+    (ax, ay), (bx, by) = pts[-2], pts[-1]
+    a = math.atan2(by - ay, bx - ax)
+    for t in (2.45, -2.45):
+        q.stroke([(bx, by), (bx + math.cos(a + t) * head, by + math.sin(a + t) * head)], r + g, c)
+
+
+BLUE, PALE_BLUE = (64, 150, 255, 255), (176, 216, 255, 255)
+GREEN, PALE_GREEN = (66, 196, 92, 255), (188, 244, 190, 255)
+GOLD, PALE_GOLD = (255, 190, 36, 255), (255, 238, 160, 255)
+RED, PALE_RED = (255, 74, 84, 255), (255, 182, 178, 255)
+VIOLET, PALE_VIOLET = (150, 92, 255, 255), (214, 184, 255, 255)
+STEEL, PALE_STEEL = (196, 210, 232, 255), (255, 255, 255, 255)
+
+
+def c_attack(p):
+    def blade(q, c, g):
+        q.stroke([(50, 78), (90, 38)], 9.0 + g, c, 7.0 + g)
+        q.shape([(80 - g, 32 - g), (106 + g * 1.5, 22 - g * 1.5), (96 + g, 48 + g)], c)
+    two_tone(p, blade, STEEL, PALE_STEEL)
+    two_tone(p, lambda q, c, g: (q.stroke([(34, 66), (62, 94)], 6.0 + g, c), q.stroke([(46, 82), (29, 99)], 6.5 + g, c), q.dot(27, 101, 7.5 + g, c)), RED, PALE_RED)
+
+
+def c_here(p):
+    two_tone(p, lambda q, c, g: figure(q, 88, 60, 1.35, c, g), GREEN, PALE_GREEN)
+    two_tone(p, lambda q, c, g: arrow(q, [(18, 64), (34, 64), (52, 64)], 6.5, 19, c, g), GOLD, PALE_GOLD)
+
+
+def c_wait(p):
+    def sign(q, c, g):
+        q.shape([(64 + math.cos(math.radians(22.5 + 45 * i)) * (46 + g), 64 + math.sin(math.radians(22.5 + 45 * i)) * (46 + g)) for i in range(8)], c)
+    two_tone(p, sign, RED, PALE_RED)
+    for x in (50, 78):
+        p.stroke([(x, 46), (x, 82)], 7.0, (255, 255, 255, 255))
+
+
+def c_stack(p):
+    two_tone(p, lambda q, c, g: figure(q, 54, 90, 1.15, c, g), BLUE, PALE_BLUE)
+    two_tone(p, lambda q, c, g: figure(q, 54, 42, 1.15, c, g), GREEN, PALE_GREEN)
+    two_tone(p, lambda q, c, g: (q.stroke([(100, 34), (100, 58)], 5.5 + g, c), q.stroke([(88, 46), (112, 46)], 5.5 + g, c)), GOLD, PALE_GOLD)
+
+
+def c_stack_all(p):
+    for y, c1, c2 in ((101, BLUE, PALE_BLUE), (70, GREEN, PALE_GREEN), (39, GOLD, PALE_GOLD)):
+        two_tone(p, lambda q, c, g: figure(q, 46, y, 0.84, c, g), c1, c2)
+    two_tone(p, lambda q, c, g: arrow(q, [(94, 102), (94, 60), (94, 28)], 6.5, 21, c, g), VIOLET, PALE_VIOLET)
+
+
+def c_throw(p):
+    two_tone(p, lambda q, c, g: figure(q, 32, 90, 1.1, c, g), BLUE, PALE_BLUE)
+    two_tone(p, lambda q, c, g: arrow(q, arc(72, 78, 34, math.radians(196), math.radians(338), 20, 46) , 6.0, 20, c, g), GOLD, PALE_GOLD)
+
+
+def c_coins(p):
+    for x, y, r in ((46, 82, 25), (84, 76, 25), (63, 44, 27)):
+        two_tone(p, lambda q, c, g: q.dot(x, y, r + g, c), GOLD, PALE_GOLD)
+        p.stroke([(x, y - r * 0.38), (x, y + r * 0.38)], 4.0, (190, 112, 12, 255))
+
+
+def c_lead(p):
+    two_tone(p, lambda q, c, g: q.stroke([(40, 20), (40, 108)], 5.0 + g, c), STEEL, PALE_STEEL)
+    two_tone(p, lambda q, c, g: q.shape([(44 - g, 20 - g * 1.4), (106 + g * 2.2, 43), (44 - g, 68 + g * 1.4)], c), GREEN, PALE_GREEN)
+
+
+def c_copy(p):
+    two_tone(p, lambda q, c, g: figure(q, 82, 58, 1.3, c, g), PALE_VIOLET, (255, 255, 255, 255))
+    two_tone(p, lambda q, c, g: figure(q, 48, 74, 1.45, c, g), VIOLET, PALE_VIOLET)
+
+
+def c_dance(p):
+    def draw(q, c, g):
+        q.dot(40, 92, 15 + g, c, 11.5 + g, -0.35)
+        q.dot(90, 82, 15 + g, c, 11.5 + g, -0.35)
+        q.stroke([(52, 88), (52, 34)], 4.5 + g, c)
+        q.stroke([(102, 78), (102, 24)], 4.5 + g, c)
+        q.stroke([(52, 36), (102, 26)], 8.0 + g, c)
+    two_tone(p, draw, (255, 92, 170, 255), (255, 200, 226, 255))
+
+
 def main(out_dir=None):
     out = out_dir or os.path.join(os.path.dirname(__file__), "..", "assets", "gen")
     row = [note, spot, heart, laugh, sleepy, wave]
@@ -175,6 +264,14 @@ def main(out_dir=None):
         sheet.paste(p.im.resize((CELL, CELL), Image.LANCZOS), (i * CELL, 0))
     sheet.save(os.path.join(out, "bot_says.png"), optimize=True)
     print("wrote bot_says.png", sheet.size)
+    row = [c_attack, c_here, c_wait, c_stack, c_stack_all, c_throw, c_coins, c_lead, c_copy, c_dance]  # (WheelInput.BOT_KINDS)
+    sheet = Image.new("RGBA", (CELL * len(row), CELL), (0, 0, 0, 0))
+    for i, what in enumerate(row):
+        p = Pen()
+        what(p)
+        sheet.paste(p.im.resize((CELL, CELL), Image.LANCZOS), (i * CELL, 0))
+    sheet.save(os.path.join(out, "bot_commands.png"), optimize=True)
+    print("wrote bot_commands.png", sheet.size)
 
 
 if __name__ == "__main__":

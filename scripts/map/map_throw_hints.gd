@@ -9,6 +9,7 @@ var _dot_groups: Array[Array] = []
 var _rings: Array[MeshInstance3D] = []
 var _materials: Dictionary = {}
 var _outline_material: StandardMaterial3D
+var _stack_dots: Dictionary = {}  # slot -> its dots' own materials, for a stack's colours flowing along them
 
 
 func _init(p_world: Node3D) -> void:
@@ -137,7 +138,11 @@ func _refresh() -> void:
 	if bool(world.get("_paused")) or bool(world.get("_leaving")):
 		return
 	var players: Array[MapPlayer] = world.get("players")
+	var devices: Dictionary = world.get("_devices")
+	var now := Time.get_ticks_msec() * 0.001
 	for p in players:
+		if (p.carried == null and p.held_item < 0) or StackSync.thrower(p, devices) != p:  # (one path a stack)
+			continue
 		var plan := MapStacking.preview(p, players) if p.carried != null else {}
 		if plan.is_empty() and p.held_item < 0:
 			continue
@@ -145,7 +150,8 @@ func _refresh() -> void:
 		if points.size() < 2:
 			continue
 		var catcher: MapPlayer = plan.get("catcher")
-		var material := _material(Session.look_color(p.color))  # (the thrower's colour)
+		var cols := StackSync.colours(p)  # (the thrower's colour, or the whole stack's in turn)
+		var material := _material(cols[0]) if cols.size() == 1 else null
 		var slot_index := clampi(p.slot, 0, _dot_groups.size() - 1)
 		_make_slot(slot_index)
 		_shown.append(slot_index)
@@ -165,7 +171,12 @@ func _refresh() -> void:
 			var u := clampf((at - lengths[seg - 1]) / span, 0.0, 1.0) if span > 0.0001 else 0.0
 			var dot: MeshInstance3D = dots[i]
 			dot.position = points[seg - 1].lerp(points[seg], u)
-			if dot.material_override != material:
+			if material == null:
+				var own := _own_material(slot_index, i)
+				own.albedo_color = StackSync.blend(cols, now * PassHints.FLOW - k * 1.5)
+				if dot.material_override != own:
+					dot.material_override = own
+			elif dot.material_override != material:
 				dot.material_override = material
 			dot.scale = Vector3.ONE * (1.0 - 0.35 * k)
 			dot.visible = true
@@ -185,6 +196,15 @@ func _hide_all() -> void:
 		if _rings[slot] != null:
 			_rings[slot].visible = false
 	_shown.clear()
+
+
+func _own_material(slot: int, i: int) -> StandardMaterial3D:
+	if not _stack_dots.has(slot):
+		var mine: Array[StandardMaterial3D] = []
+		for k in DOT_COUNT:
+			mine.append(_material(Color.WHITE).duplicate())
+		_stack_dots[slot] = mine
+	return _stack_dots[slot][i]
 
 
 func _material(color: Color) -> StandardMaterial3D:

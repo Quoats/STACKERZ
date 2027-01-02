@@ -134,12 +134,15 @@ func _process(_delta: float) -> void:
 		if img != null and not img.is_empty():
 			if _busy.begins_with("side|"):  # (kept square on its origin: the gear's fastening point is the middle)
 				img = _side(img, _busy.ends_with("|pixel"))
+			elif _busy.begins_with("player|") and _busy.ends_with("|1"):
+				_cache[_busy] = _bust(img)
 			else:
-				img = _trim(img, _busy.begins_with("player|") and _busy.ends_with("|1"))
+				img = _trim(img)
 				if _busy.begins_with("model|seed_") or _busy.ends_with("|edge"):  # (the islands' seeds, the top bar's
 					# sprouts: a thin white edge, to read on any ground)
 					img = _outline(img, 3, Color.WHITE)
-			_cache[_busy] = ImageTexture.create_from_image(img)
+			if not _cache.has(_busy):
+				_cache[_busy] = ImageTexture.create_from_image(img)
 		if is_instance_valid(_subject):
 			_subject.queue_free()
 		_subject = null
@@ -167,7 +170,10 @@ func _process(_delta: float) -> void:
 		_side_camera()
 	else:
 		_cam.projection = Camera3D.PROJECTION_PERSPECTIVE
-		_frame(_subject, key.begins_with("player|") and key.ends_with("|1"), key.begins_with("model|seed_"))
+		if key.begins_with("player|") and key.ends_with("|1"):
+			_frame_head(_subject)
+		else:
+			_frame(_subject, key.begins_with("model|seed_"))
 	_busy = key
 	_wait = FRAMES
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -202,20 +208,38 @@ static func _side(img: Image, pixel: bool) -> Image:
 	return img
 
 
-## What the render drew, squared up with a little room round it (a portrait: the head and shoulders).
-static func _trim(img: Image, head: bool) -> Image:
+## A portrait, drawn with its square the bottom middle half of the picture (_frame_head): everyone's head is the same size, at the
+## same height in it. What you get is that square; the texture it's cut from also has whatever of their
+## hat reaches out of it (Hud.Face draws a card's with its hat poking out of the card).
+static func _bust(img: Image) -> AtlasTexture:
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	var half := img.get_width() / 2
+	var square := Rect2i(half / 2, half, half, half)
+	var all := square.merge(img.get_used_rect()) if img.get_used_rect().has_area() else square
+	var k := 128.0 / half
+	var out := img.get_region(all)
+	out.resize(roundi(all.size.x * k), roundi(all.size.y * k), Image.INTERPOLATE_LANCZOS)
+	var t := AtlasTexture.new()
+	t.atlas = ImageTexture.create_from_image(out)
+	t.region = Rect2(Vector2(square.position - all.position) * k, Vector2(128, 128))
+	t.set_meta(&"bust", true)
+	return t
+
+
+## What the render drew, squared up with a little room round it.
+static func _trim(img: Image) -> Image:
 	if img.is_compressed():
 		img.decompress()
 	img.convert(Image.FORMAT_RGBA8)
 	var used := img.get_used_rect()
 	if used.size.x <= 0 or used.size.y <= 0:
 		return img
-	if head:
-		used.size.y = mini(used.size.y, maxi(int(used.size.x * 1.15), int(used.size.y * 0.42)))
 	var side := int(maxi(used.size.x, used.size.y) * 1.08) + 2
 	var out := Image.create(side, side, false, Image.FORMAT_RGBA8)
 	out.fill(Color(0, 0, 0, 0))
-	out.blit_rect(img, used, Vector2i((side - used.size.x) / 2, side - used.size.y - (side - used.size.y) / 2 if not head else side - used.size.y))
+	out.blit_rect(img, used, Vector2i((side - used.size.x) / 2, side - used.size.y - (side - used.size.y) / 2))
 	if side > 128:
 		out.resize(128, 128, Image.INTERPOLATE_LANCZOS)
 	return out
@@ -295,9 +319,28 @@ func _make(key: String) -> Node3D:
 	return null
 
 
-## The camera on the subject: from its front and a little to the side and above; `head`: just the head and
-## shoulders (a card's portrait), else all of it.
-func _frame(subject: Node3D, head: bool, left := false) -> void:
+const BUST := 24.0      # a portrait's square is this many of the rig's units across (a head's ~12)
+const BUST_HEAD := 0.5  # ...with the middle of the head this far up it
+
+
+## The camera on a figure's head, from as far and at the same height whatever they wear.
+func _frame_head(subject: Node3D) -> void:
+	var sk := subject.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	var ends: PackedVector3Array = RigModel.data().frames[0]
+	var h := RigModel.PART_OF.find(Costumes.HEAD) * 2
+	var unit := sk.global_basis.y.length()
+	var head := sk.global_transform * ((ends[h] + ends[h + 1]) * 0.5)
+	var side := BUST * unit
+	var dist := side / tan(deg_to_rad(_cam.fov * 0.5))  # (the picture's two squares high)
+	var at := head + Vector3.UP * side * (1.0 - BUST_HEAD)
+	_cam.position = at + Vector3(0.85, 0.28, 0.45).normalized() * dist
+	_cam.look_at(at, Vector3.UP)
+	_cam.near = maxf(dist - side * 4.0, 0.01)
+	_cam.far = dist + side * 4.0
+
+
+## The camera on the subject: from its front and a little to the side and above.
+func _frame(subject: Node3D, left := false) -> void:
 	var box := AABB()
 	var first := true
 	for mi in subject.find_children("*", "MeshInstance3D", true, false):

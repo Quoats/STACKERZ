@@ -5,26 +5,40 @@ class_name SyncFlame extends RefCounted
 ## shader (rising noise in a flame's shape), in levels and on the islands. Presentation only.
 
 const FIRE := """
-float sf_hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// Smooth noise about 0. Its random numbers are whole-number sums: the same for a corner from every square that shares it, on
+// every graphics card (fract(sin()) wasn't: the squares showed).
+vec2 sf_grad(ivec2 i) {
+	uint q = (uint(i.x) * 1597334677u) ^ (uint(i.y) * 3812015801u);
+	q *= 1597334677u;
+	q ^= q >> 15u;
+	q *= 2246822519u;
+	q ^= q >> 13u;
+	return vec2(float(q & 65535u), float(q >> 16u)) / 32767.5 - 1.0;
+}
 float sf_noise(vec2 p) {
-	vec2 i = floor(p);
+	ivec2 i = ivec2(floor(p));
 	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(sf_hash(i), sf_hash(i + vec2(1.0, 0.0)), f.x), mix(sf_hash(i + vec2(0.0, 1.0)), sf_hash(i + vec2(1.0, 1.0)), f.x), f.y);
+	vec2 w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	return mix(mix(dot(sf_grad(i), f), dot(sf_grad(i + ivec2(1, 0)), f - vec2(1.0, 0.0)), w.x),
+		mix(dot(sf_grad(i + ivec2(0, 1)), f - vec2(0.0, 1.0)), dot(sf_grad(i + ivec2(1, 1)), f - vec2(1.0, 1.0)), w.x), w.y);
 }
 // u: x -1..1 across, y 0 at the feet to 1 at the top. Premultiplied, and a little of it added on top: it glows.
 vec4 sf_fire(vec2 u, float t, float pw, float sd, vec3 tint) {
 	float up = u.y / mix(0.6, 1.0, pw);
-	float n = sf_noise(vec2(u.x * 2.3 + sd, u.y * 3.0 - t * 2.4)) * 0.65 + sf_noise(vec2(u.x * 5.2 - sd, u.y * 6.0 - t * 4.2)) * 0.35;
-	float wide = mix(0.84, 0.10, smoothstep(0.25, 1.0, up)) * mix(0.8, 1.0, pw) * smoothstep(-0.05, 0.14, u.y);
-	float side = abs(u.x + (n - 0.5) * 0.55 * up) / max(wide, 0.01);
-	float d = 1.0 - side + (n - 0.5) * (0.7 + 0.9 * up);
-	float top = 1.0 - smoothstep(0.72, 1.0, up + (n - 0.5) * 0.35);
-	float body = smoothstep(0.0, 0.38, d) * top;
-	float core = smoothstep(0.35, 0.95, d) * top;
-	vec3 deep = tint * tint * 0.9;  // (its edges a deeper, stronger colour: it stands out over bright grass and sky)
-	vec3 c = mix(mix(deep, tint, smoothstep(0.1, 0.6, d)), mix(tint, vec3(1.0), 0.78), core * (0.45 + 0.5 * pw));
-	float a = body * mix(0.7, 0.98, pw) * smoothstep(1.0, 0.86, abs(u.x));
+	float warp = sf_noise(vec2(u.x * 1.5 + sd, u.y * 1.7 - t * 1.3));  // (the whole flame swaying, and its tongues curling)
+	float n = sf_noise(vec2(u.x * 2.4 + sd + warp * 0.8, u.y * 2.6 - t * 2.3)) * 0.75
+		+ sf_noise(vec2(u.x * 5.0 - sd + warp, u.y * 4.6 - t * 3.9)) * 0.38
+		+ sf_noise(vec2(u.x * 10.0 + sd, u.y * 8.5 - t * 6.3)) * 0.14;
+	float wide = mix(0.74, 0.07, smoothstep(0.2, 1.02, up)) * mix(0.8, 1.0, pw) * smoothstep(-0.3, 0.2, u.y);
+	float x = u.x + warp * 0.5 * up;
+	float d = 1.0 - (sqrt(x * x + 0.012) - 0.06) / max(wide, 0.01) + n * (0.7 + 1.5 * up);
+	float top = 1.0 - smoothstep(0.6, 1.0, up + n * 0.35);
+	float body = smoothstep(0.0, 0.5, d) * top * smoothstep(0.0, 0.12, u.y - 0.14 * u.x * u.x / max(wide * wide, 0.0001));  // (a round foot)
+	float core = smoothstep(0.45, 1.3, d) * top;
+	float halo = smoothstep(-0.9, 0.4, d) * top * 0.22 * smoothstep(0.0, 0.12, u.y);  // (a soft glow round it)
+	vec3 deep = mix(tint * tint, tint, 0.35);  // (its edges a deeper, stronger colour: it stands out over bright grass and sky)
+	vec3 c = mix(mix(deep, tint, smoothstep(0.05, 0.5, d)), mix(tint, vec3(1.0), 0.8), core * (0.45 + 0.5 * pw));
+	float a = max(body * mix(0.7, 0.96, pw), halo * pw) * smoothstep(1.0, 0.7, abs(u.x));
 	return vec4(c * a * mix(1.0, 1.1, pw), a * 0.92);
 }
 """

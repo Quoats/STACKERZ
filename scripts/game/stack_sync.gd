@@ -158,6 +158,55 @@ static func person(p, devices: Dictionary):
 	return null
 
 
+## Whose throw `p`'s stack shows (one dotted path a stack, PassHints and MapThrowHints): what a press of Grab does there. The
+## lowest person's: what they hold, whoever's on their head, or, driving a stack of bots from its top, themselves off the
+## head they're on. All bots: the bottom's. Presentation.
+static func thrower(p, devices: Dictionary):
+	if p.carrier == null and p.carried == null:
+		return p
+	var b = p
+	while b.carrier != null:
+		b = b.carrier
+	var who = person(p, devices)
+	if who == null:
+		return b
+	if who.carried != null or (who.held_item >= 0 if who is MapPlayer else who.held_prop != null):
+		return who
+	return who.carrier if who.stack_drive else b
+
+
+## Everyone on `p`'s stack's colours, from the bottom up. Presentation.
+static func colours(p) -> PackedColorArray:
+	var b = p
+	while b.carrier != null:
+		b = b.carrier
+	var out := PackedColorArray()
+	while b != null:
+		out.append(Session.look_color(b.color))
+		b = b.carried
+	return out
+
+
+## `cols` in turn, each melting into the next: the one at `turn` (1.0: a whole colour on). Presentation.
+static func blend(cols: PackedColorArray, turn: float) -> Color:
+	var n := cols.size()
+	if n == 1:
+		return cols[0]
+	var at := fposmod(turn, float(n))
+	var i := mini(int(at), n - 1)
+	return cols[i].lerp(cols[(i + 1) % n], smoothstep(0.3, 1.0, at - i))
+
+
+## Someone playing is up on `p`'s own head (or higher)?
+static func under_person(p, devices: Dictionary) -> bool:
+	var q = p.carried
+	while q != null:
+		if not BotBrain.is_bot(int(devices.get(q.slot, 0))):
+			return true
+		q = q.carried
+	return false
+
+
 # --- Driving a stack of bots -------------------------------------------------------------------------------
 ## The lowest person on a stack with a bot at its bottom drives it: every move they make is the bottom's (bot_carry), none
 ## of them takes them off. Grab does that: a tap throws (whoever's on their head, else them, off the head they're on), held

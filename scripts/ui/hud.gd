@@ -128,6 +128,7 @@ func _ready() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_cache = UiCache.new()
+	RenderingServer.frame_pre_draw.connect(_settle)
 	add_child(_cache)
 	_cache.holder.add_child(root)
 	_glints = Control.new()  # (moving icons over the cached picture's still plates: HudGlint)
@@ -1006,6 +1007,7 @@ func update_chips(players: Array[Player], scores: Minigame = null, followers: Fo
 			UiDodge.solid(c)  # (out in its own window too: float_cards)
 			HudGlint.over(self, c._coin_icon, 0.0, true)  # (each card's coin shimmering, gold, silver, bronze)
 			HudGlint.text_over(self, c._coins)  # (...and its count)
+			HudGlint.hues_over(self, c._more_names)
 			layout_changed = true
 		var old_size := c.get_combined_minimum_size()
 		c.show_player(p, scores.score_text(p.slot) if scores != null else "",
@@ -1020,11 +1022,12 @@ func update_chips(players: Array[Player], scores: Minigame = null, followers: Fo
 
 ## Stacked up, you're one: the card of whoever's in a stack here shows the whole of it - every face, their lives, coins,
 ## pets and power-ups added up, its edge and heart shared out in everyone's colours - and comes apart again when they do.
-## Two people of this screen in one stack share one card. Every frame; `players`: the level's or the island's.
+## Two people of this screen in one stack share one card, and the rows down the side join up alike. Every frame; `players`: the level's or the island's.
 func set_stacks(players: Array, followers: Followers = null) -> void:
 	stack_hints.look(players)
 	var members := {}  # slot -> its card's others
 	var into := {}
+	var joined := {}  # the list's rows that are part of another for now
 	for base: Variant in players:
 		if base.carrier != null or base.carried == null:
 			continue
@@ -1043,6 +1046,30 @@ func set_stacks(players: Array, followers: Followers = null) -> void:
 				continue
 			shown[at] = m.slot
 			members[m.slot] = all.filter(func(o: Variant) -> bool: return o != m).map(_member.bind(followers))
+		# their rows in the list down the side: on the card above if there's one, else one row between them
+		var listed_: Array = all.filter(func(m: Variant) -> bool: return _chips_by_slot.has(m.slot) and _bots.has(m.slot))
+		if listed_.is_empty():
+			continue
+		var head: Variant = listed_[0]
+		for m: Variant in listed_:
+			if _listed_before(m.slot, head.slot):
+				head = m
+		for m: Variant in listed_:
+			if m != head or not cards.is_empty():
+				joined[m.slot] = true
+		if cards.is_empty():
+			members[head.slot] = all.filter(func(o: Variant) -> bool: return o != head).map(_member.bind(followers))
+	for slot: int in _bots:
+		var c: Chip = _chips_by_slot.get(slot)
+		if c == null or not is_instance_valid(c):
+			continue
+		c.merge(members.get(slot, []))
+		if c.visible == joined.has(slot):
+			c.visible = not joined.has(slot)
+			if c.visible:  # (off the stack: its row's back)
+				var full := c.modulate.a
+				c.modulate.a = 0.0
+				create_tween().tween_property(c, "modulate:a", maxf(full, 0.6), 0.25)
 	for slot: int in _people:
 		var c: Chip = _chips_by_slot.get(slot)
 		if c == null or not is_instance_valid(c):
@@ -1051,6 +1078,15 @@ func set_stacks(players: Array, followers: Followers = null) -> void:
 		if c.visible == into.has(slot):
 			c.visible = not into.has(slot)
 	_into = into
+
+
+## Right before a frame's drawn: the containers have laid out whatever changed in it by now, so the live pieces over the cards
+## and rows go where their places are (or they'd trail the kept picture by a frame, when rows join up or come apart).
+func _settle() -> void:
+	if _cache.marked() and visible and is_inside_tree():
+		for g in _glints.get_children():
+			if g is HudGlint and not g.is_queued_for_deletion():
+				(g as HudGlint)._process(0.0)
 
 
 ## What someone brings to the card of the stack they're in.
@@ -1398,6 +1434,7 @@ func add_roster_card(e: Dictionary) -> void:
 	UiDodge.solid(c)
 	HudGlint.over(self, c._coin_icon, 0.0, true)
 	HudGlint.text_over(self, c._coins)
+	HudGlint.hues_over(self, c._more_names)
 	var lives := Session.lives_of(int(e.slot)) if Session.lives_enabled() else -1
 	c.show_static(lives, (Session.parade.get(int(e.slot), []) as Array).size(), Session.coins_of(int(e.slot)),
 		Session.map_powers_for(int(e.slot)))
@@ -1428,6 +1465,37 @@ func set_card_score(slot: int, score: String, out: bool) -> void:
 		c.show_score(score, out)
 
 
+## A player's portrait on a card: every head the same size and height (IconStudio._bust), a tall hat poking out over the top.
+class Face extends Control:
+	var texture: Texture2D:
+		set(v):
+			if v != texture:
+				texture = v
+				queue_redraw()
+	var cut := false  # keep to the square
+
+	func _init(t: Texture2D, px: float) -> void:
+		texture = t
+		custom_minimum_size = Vector2(px, px)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		Hud.sharp(self)
+
+	func _draw() -> void:
+		if texture == null:
+			return
+		if texture.has_meta(&"bust") and not cut:
+			draw_texture_rect((texture as AtlasTexture).atlas, whole(texture, size), false)
+			return
+		var s := texture.get_size()
+		s *= minf(size.x / s.x, size.y / s.y)
+		draw_texture_rect(texture, Rect2((size - s) * 0.5, s), false)
+
+	## Where a bust's whole picture goes, for its square to fill `size`.
+	static func whole(t: AtlasTexture, size_: Vector2) -> Rect2:
+		var k := size_ / t.region.size
+		return Rect2(-t.region.position * k, t.atlas.get_size() * k)
+
+
 ## A player's corner card: portrait, lives, power-up, and how they're doing
 ## (in a bubble, out of lives, knocked out). Redraws only when something changed.
 class Chip extends PanelContainer:
@@ -1442,7 +1510,7 @@ class Chip extends PanelContainer:
 	var _pal_icon: TextureRect
 	var _coin_icon: TextureRect
 	var _coins: Label           # this player's own wallet
-	var _face: TextureRect
+	var _face: Face
 	var _style: StyleBoxFlat
 	var _color: Color
 	var _shown := ""
@@ -1454,13 +1522,14 @@ class Chip extends PanelContainer:
 	var _power_kinds: Array = []  # the power-ups shown, newest first (their 3D pictures swap in once rendered)
 	var _art_t := 0.0
 	var _team_shown := 0          # the team ring drawn round the card (0: none)
+	var _teams: Array[int] = []   # ...and every team on it, when it's a stack's
 	const FACES := 10             # this many of a stack's faces; the rest are in its "+12"
 	const GEAR := 8               # ...and kinds of power-up
 	var _who: HBoxContainer
 	var _more_names: Label        # " + Bot 2", or how many more
 	var _mates: Array = []        # who else is in this card's stack (Hud._member), bottom first
 	var _mates_key := ""
-	var _mate_faces: Array[TextureRect] = []
+	var _mate_faces: Array[Face] = []
 	var _own := {text = "", lives = -1, extra = "", coins = 0, pals = 0, powers = []}  # what's this player's alone
 	var _gear: HBoxContainer
 	var slim := false             # a bot's row in the list down the side (BotList): its name, smaller, no border
@@ -1515,7 +1584,8 @@ class Chip extends PanelContainer:
 		var who := _section(row)
 		if slim:
 			row.alignment = BoxContainer.ALIGNMENT_BEGIN
-		_face = Hud._icon(Hud.portrait(color, slot), 46 if not slim else 38)
+		_face = Face.new(Hud.portrait(color, slot), 46 if not slim else 38)
+		_face.cut = slim  # (a row in the list: another one's right above it)
 		_face.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		who.add_child(_face)
 		_name = Hud.number_label(22, UiKit.readable(_color.lightened(0.25)))
@@ -1528,7 +1598,7 @@ class Chip extends PanelContainer:
 			_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		who.add_child(_name)
 		_who = who
-		_more_names = Hud.number_label(22)
+		_more_names = Hud.number_label(22) if not slim else UiKit.text(24)
 		_more_names.visible = false
 		_more_names.z_index = 4
 		_more_names.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -1599,8 +1669,10 @@ class Chip extends PanelContainer:
 		_mates_key = key
 		var grew := mates.size() != _mates.size()
 		_mates = mates
-		while _mate_faces.size() < mini(mates.size(), FACES - 1):
-			var f := Hud._icon(null, 46)
+		var faces := FACES if not slim else SLIM_FACES
+		while _mate_faces.size() < mini(mates.size(), faces - 1):
+			var f := Face.new(null, 46 if not slim else 38)
+			f.cut = slim
 			f.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			f.z_index = 1
 			_who.add_child(f)
@@ -1613,11 +1685,23 @@ class Chip extends PanelContainer:
 		_more_names.visible = not mates.is_empty()
 		if mates.size() == 1:
 			var tag := Session.tag_of(mates[0].slot)
-			_more_names.text = "+ " + (tag if tag.length() <= 10 else tag.left(9) + ".")
+			var long := 10 if not slim else 7
+			_more_names.text = "+ " + (tag if tag.length() <= long else tag.left(long - 1) + ".")
 			_more_names.add_theme_color_override("font_color", UiKit.readable(Session.look_color(mates[0].color).lightened(0.25)))
 		elif not mates.is_empty():
 			_more_names.text = "+%d" % mates.size()
 			_more_names.add_theme_color_override("font_color", Color.WHITE)
+		if slim:
+			aligned = false
+			_name.visible = mates.size() < 2  # (more than two: their faces, and how many more there are)
+			if mates.size() > 1:
+				_more_names.visible = mates.size() >= faces
+				_more_names.text = "+%d" % (mates.size() - faces + 1)
+		var hues := PackedColorArray()
+		if mates.size() > 1:
+			for c in _colours():
+				hues.append(UiKit.readable(c.lightened(0.25)))
+		HudGlint.set_hues(_more_names, hues)
 		_style.border_color = _color if mates.is_empty() else Color(_color, 0.0)  # (_draw: everyone's, in turn)
 		_split_heart()
 		_fill()
@@ -1711,30 +1795,39 @@ class Chip extends PanelContainer:
 				fill.corner_radius_bottom_right = 10
 			var x0 := roundf(lerpf(2.0, size.x - 2.0, float(i) / n))
 			draw_style_box(fill, Rect2(x0, 2.0, roundf(lerpf(2.0, size.x - 2.0, float(i + 1) / n)) - x0, size.y - 4.0))
-		var edge := Hud.round_path(Rect2(Vector2(1.5, 1.5), size - Vector2(3.0, 3.0)), 10.5)
+		_draw_bands(Rect2(Vector2(1.5, 1.5), size - Vector2(3.0, 3.0)), 10.5, cols, 3.0)
+
+	## A rounded line round `r` in these colours, a band of each from left to right.
+	func _draw_bands(r: Rect2, radius: float, cols: PackedColorArray, width: float) -> void:
+		var n := cols.size()
+		var x0 := r.position.x
+		var wide := r.size.x
+		var edge := Hud.round_path(r, radius)
 		var run := PackedVector2Array()
 		var was := 0
 		for k in edge.size():
 			var a := edge[k]
 			var b := edge[(k + 1) % edge.size()]
 			if run.is_empty():
-				was = clampi(int(a.x / size.x * n), 0, n - 1)
+				was = clampi(int((a.x - x0) / wide * n), 0, n - 1)
 				run.append(a)
 			while true:  # (cut where it crosses into the next band)
-				var to := clampi(int(b.x / size.x * n), 0, n - 1)
+				var to := clampi(int((b.x - x0) / wide * n), 0, n - 1)
 				if to == was or is_equal_approx(a.x, b.x):
 					break
 				var step := signi(to - was)
-				var cut := size.x * (was + (1 if step > 0 else 0)) / n
+				var cut := x0 + wide * (was + (1 if step > 0 else 0)) / n
 				var at := a.lerp(b, clampf((cut - a.x) / (b.x - a.x), 0.0, 1.0))
 				run.append(at)
-				draw_polyline(run, cols[was], 3.0, true)
+				draw_polyline(run, cols[was], width, true)
 				run = PackedVector2Array([at])
 				was += step
 			run.append(b)
-		draw_polyline(run, cols[was], 3.0, true)
+		draw_polyline(run, cols[was], width, true)
 
 	const NAME_MAX := 168.0
+	const SLIM_FACES := 5         # (a row's share of a stack's faces; the rest are in its "+3")
+	var aligned := false          # this row's been lined up since its stack last changed (BotList)
 
 	## How wide this row's name, hearts and coins would like to be (BotList makes every row's the same).
 	func wants() -> Vector3:
@@ -1744,10 +1837,23 @@ class Chip extends PanelContainer:
 			var l := labels[i]
 			out[i] = ceilf(l.get_theme_font("font").get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.get_theme_font_size("font_size")).x)
 		out.x = minf(out.x + 2.0, NAME_MAX)
+		if not _mates.is_empty():  # (a stack's: faces, and names or how many more)
+			out.x = minf(out.x, 100.0) if _name.visible else -5.0
+			out.x += 43.0 * mini(_mates.size(), SLIM_FACES - 1)
+			if _more_names.visible:
+				out.x += 5.0 + ceilf(_more_names.get_combined_minimum_size().x)
 		return out
 
 	func line_up(w: Vector3) -> void:
-		_name.custom_minimum_size.x = w.x
+		aligned = true
+		_who.alignment = BoxContainer.ALIGNMENT_BEGIN
+		var orb := 0.0
+		for c in _who.get_children():
+			if c is SoulOrb:
+				orb = (c as Control).get_combined_minimum_size().x + 5.0
+		_who.custom_minimum_size.x = 43.0 + w.x + orb
+		_name.custom_minimum_size.x = w.x if _mates.is_empty() else minf(ceilf(_name.get_theme_font("font").get_string_size(_name.text,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, _name.get_theme_font_size("font_size")).x) + 2.0, 100.0)
 		_lives.custom_minimum_size.x = w.y
 		_coins.custom_minimum_size.x = w.z
 
@@ -1964,6 +2070,14 @@ class Chip extends PanelContainer:
 			_draw_shared()
 		if _team_shown <= 0:
 			return
+		if _teams.size() > 1:  # (a stack of more than one team: a band of each)
+			for ring: Array in ([[RING, 4, 0.3], [5.0, 3, 0.95]] if not slim else [[1.0, 3, 0.95]]):
+				var cols := PackedColorArray()
+				for t in _teams:
+					var tc := Session.team_color(t)
+					cols.append(Color(1.0, 1.0, 1.0, 0.6) if Session.team_edge(tc) == Color.WHITE and ring[1] == 4 else Color(tc, ring[2]))
+				_draw_bands(Rect2(Vector2.ZERO, size).grow(float(ring[0]) - float(ring[1]) * 0.5), 12.0 + float(ring[0]), cols, float(ring[1]))
+			return
 		var c := Session.team_color(_team_shown)
 		var dark := Session.team_edge(c) == Color.WHITE  # (a black team: a pale line outside it)
 		for ring: Array in ([[RING, 4, 0.3], [5.0, 3, 0.95]] if not slim else [[1.0, 3, 0.95]]):
@@ -2002,10 +2116,12 @@ class Chip extends PanelContainer:
 				var ride := Hud.mount_icon(_ride_kind)
 				if ride != _ride.texture:
 					_ride.texture = ride
-		var team := Session.team_of(_slot) if Session.teams_on() else 0
-		if team != _team_shown:
-			_team_shown = team
-			queue_redraw()
+		if Session.teams_on() or not _teams.is_empty():
+			var teams := Session.teams_in([_slot] + _mates.map(func(m: Dictionary) -> int: return int(m.slot)))
+			if teams != _teams:
+				_teams = teams
+				_team_shown = teams[0] if not teams.is_empty() else 0
+				queue_redraw()
 		if _bump > 0.0:
 			_bump = maxf(_bump - delta * 2.5, 0.0)
 			_face.pivot_offset = _face.size * 0.5

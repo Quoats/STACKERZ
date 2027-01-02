@@ -20,12 +20,14 @@ static func target(p: Player, from: Vector2, skip: Player = null, seen := false)
 		return {}
 	var out := {}
 	var best := RANGE
+	var low := Stacking.bottom_of(p).position.y if p.carrier != null or p.carried != null else from.y  # (up on a stack: from its foot too)
 	for e in w.entities:
 		if not (e is Enemy) or not e.alive or not e.active or (e as Enemy).dying:
 			continue
 		var mid := e.hit_rect().get_center()
 		var d := mid - from
-		if d.x * p.facing <= 8.0 or absf(d.y) > HIGH:
+		d.y = minf(absf(d.y), absf(mid.y - low))
+		if d.x * p.facing <= 8.0 or d.y > HIGH:
 			continue
 		var dist := d.length()
 		if dist < best and (not seen or clear(w, from, mid)):
@@ -39,7 +41,8 @@ static func target(p: Player, from: Vector2, skip: Player = null, seen := false)
 				continue
 			var mid := q.body_rect().get_center()
 			var d := mid - from
-			if d.x * p.facing <= 8.0 or absf(d.y) > HIGH:
+			d.y = minf(absf(d.y), absf(mid.y - low))
+			if d.x * p.facing <= 8.0 or d.y > HIGH:
 				continue
 			var dist := d.length()
 			if dist < best and (not seen or clear(w, from, mid)):

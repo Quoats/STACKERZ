@@ -642,9 +642,11 @@ func _stacking_tests(base: MapPlayer, rider: MapPlayer) -> void:
 		and map_node.throw_hints._rings[base.slot].visible,
 		"the map renders the trajectory dots and landing marker")
 	var dot0: MeshInstance3D = map_node.throw_hints._dot_groups[base.slot][0]
-	check((dot0.material_override as StandardMaterial3D).albedo_color == Session.look_color(base.color)
-		and dot0.get_child_count() == 1,
-		"the arc's dots are the thrower's colour, outlined in black")
+	var both := StackSync.colours(base)
+	check(both.size() == 2 and StackSync.blend(both, 0.0) == both[0] and StackSync.blend(both, 1.0) == both[1]
+		and dot0.material_override == map_node.throw_hints._stack_dots[base.slot][0] and dot0.get_child_count() == 1,
+		"a stack's arc is in both its colours, outlined in black")
+	check(map_node.throw_hints._shown.size() == 1, "...and there's one arc for the stack")
 	var normal_throw := MapStacking.throw_velocity(base, rider, map_node.players)
 	check(normal_throw.x > 0.0 and normal_throw.y > 0.0
 		and is_equal_approx(normal_throw.x - MapStacking.momentum(base).x, MapStacking.THROW_SPEED)
@@ -659,8 +661,33 @@ func _stacking_tests(base: MapPlayer, rider: MapPlayer) -> void:
 	check(high_throw.y > normal_throw.y
 		and Vector2(high_throw.x, high_throw.z).length() <= MapPlayer.RUN * 0.3 + 0.01,
 		"holding up produces a higher arc with less forward travel")
-	base.velocity = keep_v
 	base.input = InputFrame.empty()
+	var mark := _foe("walker", rider.global_position + base.face_dir * 4.0 + Vector3.DOWN * 1.2)
+	mark.speed = 0.0
+	map_node.weapons.lock.clear()
+	check(MapStacking.lock_of(base).get("foe") == mark, "a throw off your head locks on to an enemy ahead")
+	var near := INF
+	for point in map_node.throw_hints.trajectory_for(base):
+		near = minf(near, point.distance_to(mark.at + Vector3.UP * mark.tall * 0.5))
+	check(near < 0.9, "...its path comes down on them (%.2f off)" % near)
+	rider.powers.append("blaster")
+	check(map_node.weapons.aim_point(rider).is_empty(), "...and nobody on a stack has a crosshair for a shot they can't fire")
+	rider.powers.erase("blaster")
+	map_node.enemies.foes.erase(mark)
+	mark.node.queue_free()
+	check(MapStacking.lock_of(base).is_empty(), "...nobody there: no lock")
+	var third := MapPlayer.new()
+	map_node.add_child(third)
+	third.setup(98, 0)
+	third.slot = 98
+	check(base.stack_names.size() == 3, "two up: their names over the bottom one")
+	var spot := base.global_position
+	MapStacking.attach(base, third)
+	check(third.stack_names.size() == 5 and base.stack_names.is_empty(), "...up on a third together: one set of names, over the new bottom")
+	MapStacking.detach(base, Vector3.ZERO)
+	base.global_position = spot
+	third.queue_free()
+	base.velocity = keep_v
 	var catcher := MapPlayer.new()
 	map_node.add_child(catcher)
 	catcher.setup(99, 0)
@@ -1785,7 +1812,7 @@ func _inventory_tests() -> void:
 	await _press(0, J)
 	check(Session.parade.get(0, []).is_empty() and not map_node.followers._lines.has(p0)
 		and (Session.owned_of(0).pets_on as Array).is_empty(), "...and Jump again sends it home")
-	Session.parade = {0: [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3]}
+	Session.parade = {0: range(3, 3 + Followers.MAX_PER_PLAYER)}
 	inv.sel = 20
 	await _press(0, J)
 	check((Session.parade[0] as Array).size() == Followers.MAX_PER_PLAYER, "twelve follow you at most")
@@ -2167,7 +2194,9 @@ func _qol_tests() -> void:
 	check(map_node._card_level.visible and map_node._card_level.words().contains("SPROUTS"),
 		"a level's card shows its sprouts rescued (%s)" % map_node._card_level.words())
 	check(map_node._card_level.find_child("Boss", true, false) == null, "...and no boss's sign on one without")
-	map_node._card_level.set_place("Blob King's Glade", {number = "1-5", boss = true})
+	check(map_node._card_level.find_child("Flat", true, false) != null and not Session.is_three_d_level("res://levels/w1_1.json") and Session.is_three_d_level("res://levels/west_run_3d.json"), "a 2D level's card says 2D")
+	map_node._card_level.set_place("Blob King's Glade", {number = "1-5", boss = true, solid = true})
+	check(map_node._card_level.find_child("Solid", true, false) != null, "...and a 3D one's 3D")
 	check(map_node._card_level.find_child("Boss", true, false) != null and not map_node._card_level.words().contains("BOSS"), "a boss's has its sign instead of the word")
 
 	# continue where you left off (reads only: nothing is saved while testing)
@@ -3677,7 +3706,9 @@ func _pet_rock_tests(q: MapPlayer) -> void:
 	await ticks(2)
 	# A tree trunk on their trail, between two pets of the line (their leader stood ahead): their leader walks on,
 	# and the pets behind it go round it, not through it.
-	Session.parade[q.slot] = [0, 0, 0, 0, 0]  # (walkers all: one lane, one file)
+	var walkers := range(PropModels.PETS.size()).filter(func(v: int) -> bool:
+		return not str(PropModels.PETS[v][2]) in MapFollowers.FLY_KINDS + MapFollowers.SEA_KINDS)
+	Session.parade[q.slot] = walkers.slice(0, 5)  # (walkers all: one lane, one file)
 	fol.rebuild(q)
 	line = fol._lines.get(q, [])
 	q.face_dir = Vector3(1, 0, 0)
@@ -4672,6 +4703,15 @@ func _thing_tests() -> void:
 	check(hero0.tag.modulate == UiKit.readable(Color(0, 0, 1)), "changing from one saved look to another recolours the name tag at once")
 	check(card0._style.border_color == Color(0, 0, 1) and card0._face.texture != old_face,
 		"...and the HUD card: its edge and its portrait")
+	var figure := Image.create(384, 384, false, Image.FORMAT_RGBA8)  # (a portrait's square: the bottom middle quarter)
+	figure.fill_rect(Rect2i(150, 250, 80, 134), Color.RED)
+	var plain := IconStudio._bust(figure)
+	figure.fill_rect(Rect2i(170, 100, 40, 150), Color.BLUE)
+	var tall := IconStudio._bust(figure)
+	var sq := Vector2(46, 46)
+	check(Hud.Face.whole(plain, sq) == Rect2(Vector2.ZERO, sq) and Hud.Face.whole(tall, sq).position.y < -10.0
+		and absf(Hud.Face.whole(tall, sq).end.y - 46.0) < 0.3 and plain.get_size() == tall.get_size(),
+		"every portrait's head is in the same place, a tall hat reaching out over the card (%s)" % Hud.Face.whole(tall, sq))
 	check(not IconStudio.ready(IconStudio.player_key(own, "", -1)), "...with no picture of the old look kept")
 	check(old_sig.is_empty() or map_node.minimap._sig()[9] != old_sig[9], "...and the minimap's arrow")
 	me0.clear()
@@ -4950,6 +4990,51 @@ func _bot_signal_tests() -> void:
 			break
 	check(b.carrier == null, "map: ...and hops off when you signal again")
 	await ticks(60)
+	# knocked out under a stack: it comes apart, and nobody climbs back on the bubble
+	place.call()
+	await ticks(10)
+	cur[0] = Vector3(0, 0, InputFrame.SIG_STACK)
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	MapStacking.attach(b, p, 0.0)
+	map_node.bubbles.enter(p)
+	check(p.bubble and p.carried == null and b.carrier == null, "map: knocked out at the bottom of a stack, it comes apart")
+	MapStacking.attach(b, p, 0.0)
+	check(b.carrier == null, "map: ...nobody can ride a bubble")
+	await ticks(40)
+	check(b.carrier == null and b.bot_order != "stack", "map: ...and a bot told to stack gives it up")
+	if p.bubble:
+		map_node.bubbles.pop(p)
+	await ticks(60)
+	# the newer commands
+	var tell := func(kind: String) -> void:
+		cur[0] = Vector3(0, 0, InputFrame.COMMAND | ((WheelInput.BOT_KINDS.find(kind) + 1) << InputFrame.SWAP_SHIFT))
+		await ticks(2)
+		cur[0] = Vector3.ZERO
+	place.call()
+	await ticks(20)
+	await tell.call("wait")
+	await ticks(20)
+	var stood := b.global_position
+	p.global_position = home + Vector3(2.5, 0.0, 0.0)
+	await ticks(120)
+	check(b.bot_order == "wait" and b.global_position.distance_to(stood) < 0.6, "map: Wait here: it stays put (%.2f)" % b.global_position.distance_to(stood))
+	await tell.call("dance")
+	await ticks(30)
+	check(b.dance != "", "map: Dance party: it dances")
+	await tell.call("copy")
+	await ticks(20)
+	cur[0] = Vector3(0, 0, InputFrame.JUMP)
+	var copied := false
+	for k in 12:
+		await ticks(1)
+		copied = copied or not b.grounded()
+	cur[0] = Vector3.ZERO
+	check(copied, "map: Copy me: you jump, it jumps")
+	await ticks(60)
+	await tell.call("here")
+	await ticks(90)
+	check(b.global_position.distance_to(p.global_position) < 4.0, "map: Come here: it does (%.1f)" % b.global_position.distance_to(p.global_position))
 	# on a bot's head: what it touches is yours
 	place.call()
 	await ticks(10)
@@ -7057,7 +7142,7 @@ func _full_map_tests() -> void:
 		for g: HudGlint in card_coins:
 			tiered = tiered and g.has_meta(&"tiers") and g.has_node("Coin2") and g.has_node("Coin3")
 		check(tiered, "...going gold, silver, bronze with the crowns")
-		var counts: Array = glints.filter(func(g: HudGlint) -> bool: return g.has_meta(&"text"))
+		var counts: Array = glints.filter(func(g: HudGlint) -> bool: return g.has_meta(&"text") and not g.has_meta(&"hues"))  # (hues: a stack's "+3")
 		var same := counts.size() == card_coins.size()
 		for g: HudGlint in counts:
 			same = same and (g.get_meta(&"text") as Label).text == (g.slot as Label).text and is_zero_approx(g.slot.self_modulate.a)

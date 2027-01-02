@@ -40,7 +40,7 @@ static func caption(words: String, colour := SUB, size := 17) -> Label:
 	return l
 
 
-## `about`: number ("1-5"), boss, locked, kind (a caption over the name), best (seconds), sprouts, more (small lines under it).
+## `about`: number ("1-5"), boss, locked, solid (played in 3D; false: in 2D; left out: no icon), kind (a caption over the name), best (seconds), sprouts, more (small lines under it).
 func set_place(title: String, about := {}) -> void:
 	for c in get_children():
 		remove_child(c)
@@ -62,6 +62,8 @@ func set_place(title: String, about := {}) -> void:
 	if str(about.get("number", "")) != "":
 		head.add_child(_badge(str(about.number), SUB if locked else (BOSS if boss else GOLD)))
 	head.add_child(_words(title, 36, SUB if locked else (Color("#ffd9c8") if boss else Color.WHITE)))
+	if about.has("solid"):
+		head.add_child(_dims(bool(about.solid), locked))
 	if locked:
 		var shut := _row(8)
 		shut.add_child(MenuGlyph.new("lock", GOLD, 30.0))
@@ -114,6 +116,21 @@ func _badge(number: String, colour: Color) -> PanelContainer:
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(_words(number, 24, colour.lightened(0.25)))
+	return b
+
+
+## A cube and "3D", or a flat picture and "2D": how most of it is played.
+func _dims(solid: bool, locked: bool) -> HBoxContainer:
+	var colour := Color("#c9a6ff") if solid else Color("#6fd6d0")
+	var b := HBoxContainer.new()
+	b.name = "Solid" if solid else "Flat"
+	b.add_theme_constant_override("separation", 4)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(MenuGlyph.new("cube" if solid else "flat", colour, 32.0))
+	b.add_child(_words("3D" if solid else "2D", 24, colour.lightened(0.15)))
+	if locked:
+		b.modulate = Color(0.6, 0.6, 0.66)
 	return b
 
 

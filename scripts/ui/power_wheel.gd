@@ -5,7 +5,7 @@ class_name PowerWheel extends Control
 ## touch button, let go, and the one you point at happens. The game never stops for it.
 ##   power (Storage held): your stored power-ups; the pick becomes the one you hold, and the one it takes over
 ##       from goes into storage in its place. What you hold now shows in the middle.
-##   bots: the bot commands (the signals: attack, stack on me / hop off, throw me).
+##   bots: the bot commands (WheelInput.BOT_KINDS), for the bots that take orders from you (BotBrain.obeys).
 ##   dance: a dance, done by hand.
 ## This only draws: WheelInput reads the hold and the aim and sends the pick as input, and the host acts on it
 ## on every machine alike.
@@ -253,7 +253,7 @@ func _draw() -> void:
 		_text(font, "BOTS" if kind == "bots" else "DANCE", Vector2(0, small * 0.36), small, Color(UiKit.HEAD_COLOR, a))
 	# under the ring: the name of the one pointed at (or what to do)
 	var empty := kind == "power" and not kinds.any(func(x: Variant) -> bool: return str(x) != "")
-	var words := "Nothing stored" if n == 0 or empty else str({"power": "Aim, let go to use", "bots": "Aim, let go to signal",
+	var words := "Nothing stored" if n == 0 or empty else str({"power": "Aim, let go to use", "bots": "Aim, let go to tell them",
 		"dance": "Aim, let go to dance"}.get(kind, ""))
 	var ink := UiKit.HINT_COLOR
 	if sel >= 0 and sel < n:

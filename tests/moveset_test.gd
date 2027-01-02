@@ -1539,11 +1539,28 @@ func _tall_stack() -> void:
 		coins += Session.coins_of(q.slot)
 	check(card._mates.size() == 2 and card._coins.text == str(coins) and card._more_names.text == "+2" and card._colours().size() == 3,
 		"...and one card for all three: their coins together (%s), +2, three colours" % card._coins.text)
+	check(int((card._more_names.get_meta(&"hues") as ShaderMaterial).get_shader_parameter("hues_n")) == 3, "...and the +2 in all three")
 	press(0, STK); await ticks(2); press(0, 0)
 	await until(func() -> bool: return Stacking.tower_above(p(0)).is_empty(), 90)
 	check(Stacking.tower_above(p(0)).is_empty(), "...and with both up, once more takes them off")
 	await ticks(2)
 	check(card._mates.is_empty() and card._coins.text == str(Session.coins_of(0)) and not card._more_names.visible, "...your card is only yours again")
+	# on one bot, and down with it onto another: three high, and they stay
+	await boot(3)
+	world._devices[1] = BotBrain.DEVICE
+	world._devices[2] = BotBrain.DEVICE + 1
+	await put(0, 30)
+	await put(1, 27)
+	await put(2, 25)
+	await ticks(10)
+	Stacking.attach(p(0), p(1), 0.0)
+	await ticks(5)
+	Stacking._land_on_head(p(1), p(2), p(2).top_y())
+	check(p(1).carrier == p(2) and p(0).carrier == p(1), "down on another bot with the one you're on: three high")
+	await ticks(150)
+	check(p(1).carrier == p(2) and p(0).carrier == p(1), "...and the one in the middle doesn't hop off with you")
+	press(0, RUN, 1.0); await ticks(60); press(0, 0)
+	check(p(1).carrier == p(2) and p(0).carrier == p(1), "...running along too")
 	await boot(2)
 	Stacking.attach(p(1), p(0), 0.0)
 	await ticks(3)
@@ -1597,6 +1614,11 @@ func _tall_stack() -> void:
 	await ticks(60)
 
 
+## Player `i` picks a command off the bot wheel.
+func _tell(i: int, kind: String) -> void:
+	press(i, InputFrame.COMMAND | ((WheelInput.BOT_KINDS.find(kind) + 1) << InputFrame.SWAP_SHIFT)); await ticks(2); press(i, 0); await ticks(1)
+
+
 ## Signalling bots: attack, stack, throw; owners; skill.
 func _bot_signals() -> void:
 	print("== bot signals")
@@ -1638,6 +1660,81 @@ func _bot_signals() -> void:
 	await until(func() -> bool: return p(0).carrier == null, 60)
 	check(p(0).thrown or absf(p(0).velocity.x) > 300.0, "...and throws you")
 	await until(func() -> bool: return p(0).grounded, 200)
+
+	# the Team Stack rule
+	await boot(2)
+	var sides: Array = Session.roster.map(func(e: Dictionary) -> int: return int(e.get("team", 0)))
+	Session.settings["teams"] = true
+	Session.settings["team_stack"] = true
+	Session.roster[0].team = 1
+	Session.roster[1].team = 2
+	await put(0, 30)
+	await put(1, 30)
+	check(not Stacking._can_pickup(p(0), p(1)), "Team Stack: no picking up the other team")
+	Stacking._land_on_head(p(0), p(1), p(1).top_y())
+	check(p(0).carrier == null and p(0).velocity.y < 0.0, "...you bounce off their heads")
+	check(Session.teams_in([0, 1]) == [1, 2], "both teams' colours on a mixed stack")
+	Session.roster[1].team = 1
+	check(Stacking._can_pickup(p(0), p(1)) and Session.teams_in([0, 1]) == [1], "...your own team you can")
+	Stacking.attach(p(0), p(1), 0.0)
+	Session.roster[1].team = 2
+	await ticks(2)
+	check(p(0).carrier == null, "...and one of you changing sides takes it apart")
+	Session.settings["teams"] = false
+	check(Stacking._can_pickup(p(0), p(1)) or p(1).pickup_cd > 0.0 or p(0).pickup_cd > 0.0, "...and with Teams off it doesn't matter")
+	Session.settings["team_stack"] = false
+	for i in 2:
+		Session.roster[i].team = sides[i]
+	# the newer commands
+	await boot(3)
+	world._devices[1] = BotBrain.DEVICE
+	world._devices[2] = BotBrain.DEVICE + 1
+	await put(0, 30)
+	await put(1, 27)
+	await put(2, 26)
+	await ticks(10)
+	await _tell(0, "wait")
+	check(p(1).bot_order == "wait" and p(2).bot_order == "wait" and p(1).signal_kind == "wait", "Wait here: they take it")
+	await ticks(20)
+	var x1 := p(1).position.x
+	await put(0, 38)
+	await ticks(150)
+	check(absf(p(1).position.x - x1) < 40.0, "...and stay put while you go (%.0f)" % (p(1).position.x - x1))
+	await _tell(0, "here")
+	await ticks(200)
+	check(absf(p(1).position.x - p(0).position.x) < 320.0 and absf(p(2).position.x - p(0).position.x) < 320.0, "Come here: they do (%.0f, %.0f)" % [p(1).position.x - p(0).position.x, p(2).position.x - p(0).position.x])
+	await _tell(0, "dance")
+	await ticks(90)
+	check(p(1).dance != "" and p(2).dance != "", "Dance party: they dance")
+	await _tell(0, "copy")
+	await ticks(30)
+	press(0, InputFrame.JUMP); await ticks(6)
+	check(not p(1).grounded and not p(2).grounded, "Copy me: you jump, they jump")
+	press(0, 0); await ticks(60)
+	await _tell(0, "stack_all")
+	await until(func() -> bool: return p(1).carrier != null and p(2).carrier != null, 420)
+	check(Stacking.bottom_of(p(1)) == p(0) and Stacking.bottom_of(p(2)) == p(0), "Everyone stack: they all climb on")
+	await _tell(0, "stack_all")
+	await until(func() -> bool: return p(1).carrier == null and p(2).carrier == null, 120)
+	check(p(0).carried == null, "...and again, they all hop off")
+	await ticks(40)
+	var mine := Session.coins_of(0)
+	await _tell(0, "coins")
+	world.spawn("coin", p(1).position + Vector2(150, 0), {})
+	await until(func() -> bool: return Session.coins_of(0) > mine, 300)
+	check(Session.coins_of(0) > mine, "Fetch coins: what they pick up is yours (%d)" % (Session.coins_of(0) - mine))
+	# who listens
+	var b1 := p(1)
+	check(BotBrain.obeys(b1, 0, false, null) and BotBrain.obeys(b1, 0, true, null), "a public bot takes orders")
+	var traits := b1.bot_traits
+	b1.bot_traits |= BotBrain.RIVAL
+	check(not BotBrain.obeys(b1, 0, true, null), "...a public Rival with PvP on doesn't: it's your enemy")
+	b1.bot_owners = 1
+	check(BotBrain.obeys(b1, 0, true, null), "...your own does")
+	b1.bot_owners = 4
+	check(not BotBrain.obeys(b1, 0, false, null), "...someone else's never")
+	b1.bot_owners = 0
+	b1.bot_traits = traits
 
 	await boot(3)
 	world._devices[2] = BotBrain.DEVICE

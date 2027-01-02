@@ -1966,6 +1966,30 @@ func _new_power_tests(sandbox: int) -> void:
 	check(Aim2D.target(p(0), p(0).position + Player.FIRE_HAND * Vector2(-1, 1), null, true).is_empty(), "...not one behind")
 	check(not Aim2D.clear(world, hand, hand + Vector2(0, 200)), "...nor one through the floor")
 
+	# up on two bots: the throw (off the head you're on) locks on where you look
+	await boot(3, sandbox)
+	world._devices[0] = BotBrain.DEVICE
+	world._devices[1] = BotBrain.DEVICE + 1
+	p(0).place(at, false)
+	Stacking.attach(p(1), p(0), 0.0)
+	Stacking.attach(p(2), p(1), 0.0)
+	p(0).facing = 1
+	p(1).facing = -1  # (the one between looks the other way)
+	p(2).facing = 1
+	var prey: Entity = world.spawn("walker", at + Vector2(330, 0), {"speed": 0})
+	await ticks(4)
+	check(p(2).stack_drive and StackSync.thrower(p(2), world._devices) == p(1) and StackSync.thrower(p(0), world._devices) == p(1),
+		"on top of two bots: one path for the stack, off the head you're on")
+	check(p(1).facing == 1 and Aim2D.target(p(1), p(2).position, p(2)).get("enemy") == prey, "...locked on to who you're looking at")
+	press(2, InputFrame.GRAB); await ticks(3); press(2, 0)
+	var got := false
+	for i in 90:
+		await ticks(1)
+		if not is_instance_valid(prey) or not prey.alive or prey.dying:
+			got = true
+			break
+	check(got, "...and a tap throws you right at them")
+
 	# the lobby's shuffled music
 	var heard: Array[String] = []
 	Music.play("")
@@ -3617,6 +3641,8 @@ func _entity_tests() -> void:
 	press(0, SPIN); await ticks(1); press(0, 0); await ticks(5)
 	check(world.rescued == 1, "spinning next to a cage frees the captive")
 	check(world.followers.count(0) == 1, "the rescued sprout follows its rescuer")
+	world.followers.add(p(0).position, world.followers.kinds(0)[0], p(0))
+	check(world.followers.count(0) == 1 and Followers.once([4, 9, 4, 4, 9]) == [4, 9], "...and freeing its kind again brings no second one")
 	press(0, 0, 1.0); await ticks(60); press(0, 0); await ticks(30)
 	var pal: Node2D = world.followers.get_child(0)
 	check(pal.position.x < p(0).position.x and pal.position.distance_to(p(0).position) < 200.0, "...trailing behind them")
@@ -3828,12 +3854,21 @@ func _wheel_tests() -> void:
 		and Bindings.KEY_ACTIONS.all(func(a: String) -> bool: return Bindings.LABELS.has(a))
 		and Bindings.PAD_ACTIONS.has("bot_wheel") and Bindings.PAD_ACTIONS.has("dance_wheel"),
 		"the bot command and dance wheels have their own hold buttons, keyboard and pad, in Controls")
-	# the bot wheel: a pad's D-pad down held, the stick right (the second of three: stack on me), let go
+	# the bot wheel: a pad's D-pad down held, the stick at Stack, let go
 	var bp := 7
-	var got: Array = await _hold_wheel(bp, JOY_BUTTON_DPAD_DOWN, Vector2(1, 0))
+	var slice := func(kind: String) -> Vector2: return Vector2.UP.rotated(TAU * WheelInput.BOT_KINDS.find(kind) / WheelInput.BOT_KINDS.size())
+	var got: Array = await _hold_wheel(bp, JOY_BUTTON_DPAD_DOWN, slice.call("stack"))
 	var sig := InputFrame.make(0, 0, 0, int(got[1]))
 	check(got[0] == "bots" and sig.just(InputFrame.SIG_STACK) and sig.swap == 0,
 		"the bot wheel's pick presses that bot signal, once, like its own key (%s)" % got[0])
+	check(WheelInput.BOT_KINDS.size() == WheelInput.BOT_NAMES.size() and WheelInput.BOT_KINDS.size() < 16
+		and WheelInput.BOT_KINDS.all(func(k: String) -> bool: return PassHints.signal_texture(k) != null), "every bot command has a name and a picture")
+	got = await _hold_wheel(bp, JOY_BUTTON_DPAD_DOWN, slice.call("dance"))
+	var told := InputFrame.make(0, 0, 0, int(got[1]))
+	var heard := InputFrame.decode(0, told.encode())
+	check(BotBrain.asked(told) == "dance" and BotBrain.asked(heard) == "dance" and told.swap == 0 and heard.swap == 0 and told.pressed == 0,
+		"the newer commands go out as one pick, the same over the wire")
+	check(BotBrain.asked(InputFrame.make(told.held, 0, 0, int(got[1]))) == "", "...and only the once")
 	# the dance wheel: the D-pad's up held, up (the first: Cheer), let go
 	got = await _hold_wheel(bp, JOY_BUTTON_DPAD_UP, Vector2(0, -1))
 	check(got[0] == "dance" and InputFrame.make(0, 0, 0, int(got[1])).swap == WheelInput.DANCE_BASE,
@@ -3885,8 +3920,8 @@ func _wheel_tests() -> void:
 	WheelInput.filter(pad, Vector3.ZERO)
 	await ticks(1)
 	var bw: PowerWheel = world._wheels.get(0)
-	check(bw != null and bw.kind == "bots" and bw.labels.size() == 3 and bw.icons.all(func(t: Variant) -> bool: return t is Texture2D),
-		"holding the bot wheel's button opens its wheel: the three commands, each with its bubble")
+	check(bw != null and bw.kind == "bots" and bw.labels.size() == WheelInput.BOT_KINDS.size() and bw.icons.all(func(t: Variant) -> bool: return t is Texture2D),
+		"holding the bot wheel's button opens its wheel: every command, each with its picture")
 	_pad_button(pad, JOY_BUTTON_DPAD_DOWN, false)
 	await ticks(1)
 	WheelInput.filter(pad, Vector3.ZERO)

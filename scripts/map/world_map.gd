@@ -601,6 +601,7 @@ func _build_world() -> void:
 	carry = MapCarry.new(self, made.get("loose", []))
 	MapPlayer.carry = carry
 	MapPlayer.weapon_hook = weapons.fire
+	MapStacking.lock_hook = weapons.throw_target
 	MapPlayer.water_hook = func(at: Vector3) -> float:
 		if cave != null and cave.contains(at):
 			return cave.water_y  # (down in the island's cave: its own water)
@@ -815,8 +816,7 @@ func drop_out(slot: int) -> void:
 			gone = p
 	if gone == null:
 		return
-	if gone.carrier != null or gone.carried != null:
-		MapStacking.dismount(gone.carried if gone.carried != null else gone, Vector3.ZERO)
+	MapStacking.leave(gone)
 	if gone.mount != "" and mounts != null:
 		mounts.dismount(gone, false)
 	if carry != null:
@@ -1491,6 +1491,7 @@ func _exit_tree() -> void:
 	UiDodge.more.clear()
 	UiDodge.calm = Vector2.INF
 	MapPlayer.weapon_hook = Callable()  # (static: nothing may still point into this map once it's gone)
+	MapStacking.lock_hook = Callable()
 	MapPlayer.water_hook = Callable()
 	if MapCave.current == cave:
 		MapCave.current = null
@@ -2575,7 +2576,7 @@ func _player_contacts(dt := 1.0 / 60.0) -> void:
 			continue
 		var feet := a.global_position.y - MapPlayer.FEET
 		var was := feet - a.velocity.y * dt  # (where the feet were a step ago: a fast fall can't skip past a head)
-		var rides := head_rides and game == null and a.pound == MapPlayer.Pound.NONE and a.mount == "" \
+		var can_ride := head_rides and game == null and a.pound == MapPlayer.Pound.NONE and a.mount == "" \
 			and not a.input.is_held(InputFrame.JUMP) and not a.thrown and not a.stun_on_land and a.bonk_t <= 0.0 and a.pickup_cd <= 0.0
 			# (not someone flung off a stack, thrown, or only just let go of: they land, or bounce, as they did)
 		var pull: MapPlayer = null
@@ -2583,6 +2584,7 @@ func _player_contacts(dt := 1.0 / 60.0) -> void:
 		for b in players:
 			if a == b or b.bubble or b.out or MapStacking.same_stack(a, b):
 				continue
+			var rides := can_ride and Session.may_stack(a.slot, b.slot)
 			var flat := Vector2(a.global_position.x - b.global_position.x, a.global_position.z - b.global_position.z)
 			var head := b.global_position.y + HEAD_TOP
 			if b.ground_up != Vector3.UP:  # (b on a steep face: over their head is out from it)
@@ -2906,7 +2908,7 @@ func _blocks_and_coins(dt: float) -> void:
 				var gets = BotBrain.finder(p, self, kind in ["green", "green_crown"] and BotBrain.leaves_on(p, self) or kind_c == "powerup" and BotBrain.leaves_power_on(p, self))
 				if gets == null:
 					continue  # (a bot: that's for the people)
-				p = gets
+				p = BotBrain.fetched(gets, self) if kind_c == "coin" else gets
 				if kind in ["green", "green_crown", "blue"]:
 					sp.queue_free()
 					_coins.remove_at(i)
@@ -4073,7 +4075,7 @@ func _update_card() -> void:
 			var path := str(n.get("level", ""))
 			var data = Content.json(path)
 			var title := str(data.get("name", "?")) if data is Dictionary else "?"
-			about = {number = str(n.id), boss = bool(n.get("boss", false)), locked = not unlocked}
+			about = {number = str(n.id), boss = bool(n.get("boss", false)), locked = not unlocked, solid = Session.is_three_d_level(path)}
 			place = title
 			if unlocked:
 				var s: Dictionary = Session.stats.get(path, {})

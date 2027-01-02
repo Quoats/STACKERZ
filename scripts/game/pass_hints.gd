@@ -10,17 +10,12 @@ class_name PassHints extends Node2D
 ## whoever it would go to, in their colour), the same way.
 
 const DOTS := 16
+const FLOW := 0.8          # a stack's path: how many of its colours go by a second
 const SIM_STEP := 1.0 / 60.0
 const MAX_TIME := 1.4      # how far ahead a plain throw's path is traced (s)
-## The bot signals' symbols, centred on (0, 0).
-const SIGNAL_RECTS := {
-	"attack": [Rect2(-2, -16, 4, 22), Rect2(-9, 4, 18, 4), Rect2(-2, 8, 4, 8), Rect2(-1, -19, 2, 3)],
-	"stack": [Rect2(-6, -16, 12, 12), Rect2(-9, -3, 18, 4), Rect2(-6, 2, 12, 12), Rect2(-9, 13, 18, 4)],
-	"throw": [Rect2(-2, -8, 4, 22), Rect2(-10, -8, 20, 4), Rect2(-7, -12, 14, 4), Rect2(-4, -16, 8, 4), Rect2(-1, -19, 2, 3)],
-}
-
 const SAYS_SHEET := "res://assets/gen/bot_says.png"  # what bots say (BotPal.SAYS), in a row (tools/make_bot_says.py)
 const SAYS_CELL := 128.0
+const COMMANDS_SHEET := "res://assets/gen/bot_commands.png"  # the bot commands' pictures, in WheelInput.BOT_KINDS' order (the same tool)
 
 var world: World
 var _t := 0.0
@@ -48,22 +43,23 @@ func _draw() -> void:
 			continue
 		if _hands_up(p):
 			_draw_hands(p.position + Vector2(0, -124.0 + sin(_t * 9.0 + p.slot) * 4.0), Session.look_color(p.color))  # over the name tag
-		if p.carried != null and p.carrier == null and not p.carried.dead:
+		var shows: bool = StackSync.thrower(p, world._devices) == p  # (one path a stack)
+		if p.carried != null and shows and not p.carried.dead:
 			_draw_throw(p, p.carried)
-			if not (p.grounded and p.carried.carried != null):
+			if (p.carrier == null and p.grounded and p.carried.carried != null) or Stacking.pass_target(p, p.carried, world.players) == null:
 				_draw_lock(Aim2D.target(p, p.carried.position, p.carried))
-		elif p.held_prop != null and p.held_prop.alive and p.held_prop.call("held_by", p):
+		elif shows and p.held_prop != null and p.held_prop.alive and p.held_prop.call("held_by", p):
 			var aim := Aim2D.target(p, p.position + Vector2(0, -80.0))
-			_draw_dots(p.held_prop.call("throw_path", MAX_TIME), Session.look_color(p.color), aim.is_empty())  # (the thrower's colour)
+			_draw_dots(p.held_prop.call("throw_path", MAX_TIME), StackSync.colours(p), aim.is_empty())  # (the thrower's colour, or the whole stack's in turn)
 			_draw_lock(aim)
-		elif p.weapon() == "fire_flower" and p.mount == "" and p.carried == null:
+		elif p.weapon() == "fire_flower" and p.mount == "" and p.carried == null and p.carrier == null:  # (nobody shoots from a stack)
 			_draw_lock(Aim2D.target(p, p.position + Player.FIRE_HAND * Vector2(p.facing, 1.0), null, true))
 		elif world.minigame != null:
 			var ball := _ball_of(p)
 			if ball != null:
 				var to: Player = ball.call("throw_target", p)
 				_draw_dots(ball.call("throw_path", p, MAX_TIME),
-					Session.look_color(p.color), to == null)
+					StackSync.colours(p), to == null)
 		if p.signal_t > 0.0 and BotPal.SAYS.has(p.signal_kind):
 			_draw_says(p.position + Vector2(0, -98.0), BotPal.SAYS.find(p.signal_kind), p.signal_t)
 		elif p.signal_t > 0.0:
@@ -83,16 +79,13 @@ static func _hands_up(p: Player) -> bool:
 		and p.mount == "" and p.pound == Player.Pound.NONE
 
 
-## A bot signal over someone's head, in the hands' style: a ring in their colour
-## and a white pixel symbol with a black edge. Attack: a sword. Stack: two heads,
-## one on the other. Throw: an arrow up and over.
+## A bot command over someone's head: a ring in their colour and its picture.
 func _draw_signal(at: Vector2, kind: String, color: Color) -> void:
-	draw_circle(at, 22.0, Color(color, 0.25))
-	var rects: Array = SIGNAL_RECTS.get(kind, [])
-	for r: Rect2 in rects:
-		draw_rect(Rect2(r.position + at, r.size).grow(2.0), Color.BLACK)
-	for r: Rect2 in rects:
-		draw_rect(Rect2(r.position + at, r.size), Color.WHITE)
+	var tex := signal_texture(kind)
+	if tex == null:
+		return
+	draw_circle(at, 25.0, Color(color, 0.4), true, -1.0, true)
+	draw_texture_rect(tex, Rect2(at - Vector2(22.0, 22.0), Vector2(44.0, 44.0)), false)
 
 
 ## A bot's speech bubble (BotPal), the tip of its tail at `at`: it springs out over its head, and goes again.
@@ -113,24 +106,15 @@ static func says_sheet() -> Texture2D:
 static var _signal_textures: Dictionary = {}
 
 
-## The same symbol as a picture, for the world map's billboards.
+## A bot command's picture (null: there's no such command), for the wheel and the bubbles.
 static func signal_texture(kind: String) -> Texture2D:
-	if _signal_textures.has(kind):
-		return _signal_textures[kind]
-	const SIZE := 48
-	var img := Image.create(SIZE, SIZE, false, Image.FORMAT_RGBA8)
-	var mid := Vector2(SIZE, SIZE) * 0.5
-	for y in SIZE:
-		for x in SIZE:
-			if Vector2(x + 0.5, y + 0.5).distance_to(mid) <= 22.0:
-				img.set_pixel(x, y, Color(1, 1, 1, 0.3))
-	var rects: Array = SIGNAL_RECTS.get(kind, [])
-	for r: Rect2 in rects:
-		img.fill_rect(Rect2i(Rect2(r.position + mid, r.size).grow(2.0)), Color.BLACK)
-	for r: Rect2 in rects:
-		img.fill_rect(Rect2i(Rect2(r.position + mid, r.size)), Color.WHITE)
-	_signal_textures[kind] = ImageTexture.create_from_image(img)
-	return _signal_textures[kind]
+	var i := WheelInput.BOT_KINDS.find(kind)
+	if i >= 0 and not _signal_textures.has(kind):
+		var t := AtlasTexture.new()
+		t.atlas = load(COMMANDS_SHEET)
+		t.region = Rect2(i * SAYS_CELL, 0.0, SAYS_CELL, SAYS_CELL)
+		_signal_textures[kind] = t
+	return _signal_textures.get(kind)
 
 
 ## Two little open hands, palms out, with a ring behind them in the player's colour.
@@ -151,11 +135,11 @@ func _draw_hands(at: Vector2, color: Color) -> void:
 ## out to its catcher; any other throw is traced (with the thrown player's
 ## gravity) until it would hit something solid.
 func _draw_throw(p: Player, rider: Player) -> void:
-	var tower := p.grounded and rider.carried != null
+	var tower := p.carrier == null and p.grounded and rider.carried != null
 	var catcher: Player = null if tower else Stacking.pass_target(p, rider, world.players)
 	var v: Vector2
 	if tower:
-		v = Vector2(Tuning.TOWER_THROW.x * p.facing, Tuning.TOWER_THROW.y)
+		v = Stacking.tower_velocity(p)
 	else:
 		v = Stacking.throw_velocity(p, rider, world.players)
 	var span := MAX_TIME
@@ -173,7 +157,7 @@ func _draw_throw(p: Player, rider: Player) -> void:
 		if world.level.is_solid_cell(Level.cell_of(pos + Vector2(0, Tuning.FEET_Y))):
 			break
 		pts.append(pos)
-	_draw_dots(pts, Session.look_color(p.color), catcher == null)  # (the thrower's colour)
+	_draw_dots(pts, StackSync.colours(p), catcher == null)
 
 
 ## The lock-on (Aim2D): turning brackets round what the throw will land on, red.
@@ -191,8 +175,8 @@ func _draw_lock(aim: Dictionary) -> void:
 	draw_circle(at, 2.5, red)
 
 
-## A throw's path as crawling dots, fading out along it, and (`landing`) a ring where it comes down.
-func _draw_dots(pts: PackedVector2Array, color: Color, landing: bool) -> void:
+## A throw's path as crawling dots, in `cols` flowing along it, fading out, and (`landing`) a ring where it comes down.
+func _draw_dots(pts: PackedVector2Array, cols: PackedColorArray, landing: bool) -> void:
 	if pts.is_empty():
 		return
 	var alpha := 1.0
@@ -201,7 +185,7 @@ func _draw_dots(pts: PackedVector2Array, color: Color, landing: bool) -> void:
 		var k := (i + crawl) / DOTS
 		var at := pts[mini(int(k * (pts.size() - 1)), pts.size() - 1)]
 		draw_circle(at, 7.0, Color(0, 0, 0, 0.85 - 0.3 * k))
-		draw_circle(at, 5.0, Color(color, alpha - 0.4 * k))
+		draw_circle(at, 5.0, Color(StackSync.blend(cols, _t * FLOW - k * 1.5), alpha - 0.4 * k))
 	if landing:  # where it comes down
 		var end := pts[pts.size() - 1]
 		draw_arc(end, 12.0, 0.0, TAU, 20, Color(0, 0, 0, 0.6), 5.0)

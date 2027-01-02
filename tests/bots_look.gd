@@ -34,11 +34,49 @@ func _ready() -> void:
 		await _door()
 	if all or q.contains("only=card"):
 		await _place_cards()
+	if all or q.contains("only=wheel"):
+		await _wheel()
 	if all or q.contains("only=awards"):
 		await _awards()
 	if all or q.contains("only=shops"):
 		await _shops()
 	JavaScriptBridge.eval("window.__shot = 'done'", true)
+
+
+## The bot command wheel over your card, a stack moving as one, and who takes a command.
+func _wheel() -> void:
+	_crew(1, 5)
+	var m := await _isle()
+	const DEV := 7
+	for kind: String in ["coins", "stack_all"]:
+		WheelInput._st[DEV] = {"kind": "bots", "phase": "open", "from": 0, "aim": Vector2.ZERO, "n": WheelInput.BOT_KINDS.size(), "sel": WheelInput.BOT_KINDS.find(kind)}
+		var w := PowerWheel.new(m.hud, 0, DEV, "bots")
+		m.hud.add_mini(w)
+		await shot("wheel_" + kind, 30)
+		w.queue_free()
+		WheelInput._st.erase(DEV)
+	Session.settings.teams = true
+	for i in Session.roster.size():
+		Session.roster[i].team = [1, 2, 2, 4, 9, 5][i]
+	for i in [1, 2]:
+		MapStacking.attach(m.players[i], MapStacking.top_of(m.players[0]), 0.0)
+	MapStacking.attach(m.players[4], m.players[3], 0.0)
+	_hold(m, [1, 2, 3, 4])
+	await shot("teams", 40)
+	for i in [1, 2, 4]:
+		MapStacking.detach(m.players[i], Vector3.ZERO)
+	Session.settings.teams = false
+	BotBrain.take_command(m.players[0], "dance", BotBrain._map_bots_of(m.players[0], m), null, m)
+	await shot("told", 20)
+	for i in range(1, 5):
+		MapStacking.attach(m.players[i], MapStacking.top_of(m.players[0]), 0.0)
+	for i in 60:
+		for p: MapPlayer in m.players:
+			p.stack_sync = StackSync.FULL
+		await get_tree().process_frame
+	await shot("flame", 1)
+	m.queue_free()
+	await get_tree().process_frame
 
 
 ## A save about half played.
@@ -175,12 +213,43 @@ func _island(n: int) -> Node:
 	return m
 
 
+## These bots stay as they are (stacked up, they'd hop off each other).
+func _hold(m: Node, slots: Array) -> void:
+	for i: int in slots:
+		m.players[i].bot_order = "stack" if m.players[i].carrier != null else "wait"
+		m.players[i].bot_from = 0
+		m.players[i].bot_order_t = 30.0
+
+
+## How far the live coins and counts are from their places over the next frames, as drawn (the picture's name says: px).
+func _trail(m: Node, what: String) -> void:
+	var worst := 0.0
+	for i in 20:
+		await RenderingServer.frame_post_draw
+		for g in m.hud._glints.get_children():
+			if g is HudGlint and g.visible and is_instance_valid(g.slot) and g.grow == 1.0 and g.nudge == Vector2.ZERO:
+				worst = maxf(worst, g.global_position.distance_to(g.slot.global_position))
+	await shot("trail_%s_%d" % [what, roundi(worst)], 1)
+
+
 ## The bots' list down the side: on an island, split in three, and in a level.
 func _bot_list() -> void:
 	for crew: Array in [[1, 3], [1, 8], [2, 21], [3, 6]]:
 		_crew(crew[0], crew[1])
 		var m := await _isle()
 		await shot("isle_%d_%d" % crew, 60)
+		if crew == [1, 8]:  # (bots on each other: shared rows)
+			MapStacking.attach(m.players[2], m.players[1], 0.0)
+			for i in range(4, 9):
+				if i < 8:
+					MapStacking.attach(m.players[i], MapStacking.top_of(m.players[3]), 0.0)
+			_hold(m, range(1, 8))
+			await _trail(m, "join")
+			await shot("rows_shared", 40)
+			for i in [2, 4, 5, 6, 7]:
+				MapStacking.detach(m.players[i], Vector3.ZERO)
+			await _trail(m, "part")
+			await shot("rows_apart", 40)
 		for n: int in ([1, 2, 5] if crew[1] == 8 else []):  # (and up on a stack of them)
 			for k in range(MapStacking.tower_above(m.players[1]).size(), n):
 				var top: MapPlayer = MapStacking.top_of(m.players[1])
@@ -280,7 +349,7 @@ func _place_cards() -> void:
 		map.players[0].velocity = Vector3.ZERO
 		await shot("card_" + kind, 50)
 	map.set_physics_process(false)
-	map._card_level.set_place("Blob King's Glade", {number = "1-5", boss = true, locked = true})
+	map._card_level.set_place("Blob King's Glade", {number = "1-5", boss = true, locked = true, solid = true})
 	await shot("card_locked", 20)
 	map.queue_free()
 

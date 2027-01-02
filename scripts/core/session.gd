@@ -190,13 +190,13 @@ var host_stats = null
 const DEFAULT_SETTINGS := {"volume": 1.0, "music": 0.7, "sfx": 0.9, "ambience": 0.8, "shake": true, "chat_bubbles": true, "read_aloud": true, "lighting": true, "fullscreen": false, "allow_portrait": false,
 	"editor_scale": 1.0, "editor_left_w": 300.0, "editor_right_w": 350.0, "editor_contrast": false,
 	"world_editor_edit3d": true, "world_editor_view": 2, "join_code": "", "names": {}, "cloud_code": "", "_styles_migrated": false, "_art3d": false, "lives": true, "rumble": true, "host_port": 7777, "join_ip": "127.0.0.1", "join_port": 7777,
-	"mode_3d": false, "pvp": false, "teams": false, "player_collision": true, "models": "auto", "art_style": "3d", "coin_drop": false,
+	"mode_3d": false, "pvp": false, "teams": false, "team_stack": false, "player_collision": true, "models": "auto", "art_style": "3d", "coin_drop": false,
 	"idle_dances": true, "any_start": true, "spin_kills": false, "enemies_follow": false, "offscreen_ko": false, "infinite_lives": false, "anti_grav": true, "experimental": false, "stick_pound": false, "stick_jump": false, "touch_controls": "auto", "touch_size": "t_100", "touch_alpha": 0.5, "hats_3d": true, "quality": "high", "performance": false, "shadows": true,
 	"players_style": "3d", "hats_style": "3d", "pets_style": "3d", "enemies_style": "3d", "items_style": "3d", "hud_style": "3d", "cam_zoom": 0.0, "ui_size": "ui_auto", "render_scale": "res_auto", "double_tap_sprint": false, "wii_tilt": true, "cam_p1": true, "cam_p2": false, "cam_p3": false, "cam_p4": false,
 	"separate_keyboards": false, "main_keyboard": "", "mouse_links": {}, "phone_defaults": false, "auto_update": true,
 	"players": {}, "wear": {}, "bot_presets": [], "bot_list": true}
 ## Settings that change the game itself, not just this machine: online, the host's decide (host_rules).
-const RULES: Array[String] = ["lives", "pvp", "teams", "player_collision", "coin_drop", "spin_kills", "enemies_follow", "any_start",
+const RULES: Array[String] = ["lives", "pvp", "teams", "team_stack", "player_collision", "coin_drop", "spin_kills", "enemies_follow", "any_start",
 	"offscreen_ko", "infinite_lives", "mode_3d", "anti_grav", "experimental"]
 ## Teams (the "teams" rule): name, colour. Team 0 is nobody's, so it's against everyone.
 const TEAMS := [["No team", Color(0.8, 0.82, 0.88)], ["Red", Color(0.95, 0.27, 0.27)], ["Blue", Color(0.3, 0.55, 1.0)],
@@ -1468,7 +1468,7 @@ func set_pets_on(slot: int, vs: Array) -> void:
 	if owned_of(slot).get("pets_on", []) == vs:
 		return
 	var o: Dictionary = owned_of(slot).duplicate(true)
-	o.pets_on = vs.duplicate()
+	o.pets_on = Followers.once(vs)
 	set_owned(slot, o)
 
 
@@ -1528,7 +1528,7 @@ func new_game(players: Array = []) -> void:
 	for e in (players if not players.is_empty() else roster):  # the pets each player picked come along (the new roster: Session.roster is still the last round's)
 		var on: Array = owned_of(int(e.slot)).get("pets_on", [])
 		if not on.is_empty():
-			parade[int(e.slot)] = on.duplicate()
+			parade[int(e.slot)] = Followers.once(on)
 
 
 func lives_of(slot: int) -> int:
@@ -1562,6 +1562,22 @@ func team_of(slot: int) -> int:
 		if int(e.slot) == slot:
 			return int(e.get("team", 0))
 	return 0
+
+
+## May these two be in one stack? The Team Stack rule (with Teams on): only with your own team (those on none, together).
+func may_stack(a: int, b: int) -> bool:
+	return not bool(rule("team_stack")) or not teams_on() or team_of(a) == team_of(b)
+
+
+## The teams of everyone in `slots` (Teams on), each once, those on none left out.
+func teams_in(slots: Array) -> Array[int]:
+	var out: Array[int] = []
+	if teams_on():
+		for s: int in slots:
+			var t := team_of(s)
+			if t != 0 and not out.has(t):
+				out.append(t)
+	return out
 
 
 ## The next team along, for a player on the pause menu.
@@ -2679,7 +2695,7 @@ func grant_worn(slot: int, wear: Dictionary) -> void:
 		if not pets.has(int(v)):
 			pets.append(int(v))
 	o.pets = pets
-	o.pets_on = (wear.get("pets", []) as Array).duplicate()
+	o.pets_on = Followers.once(wear.get("pets", []))
 	set_owned(slot, o)
 	if not (o.pets_on as Array).is_empty():
 		parade[slot] = (o.pets_on as Array).duplicate()

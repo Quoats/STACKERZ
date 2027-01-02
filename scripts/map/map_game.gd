@@ -376,8 +376,7 @@ func race_goal(p: MapPlayer) -> void:
 	mg.scores[p.slot] = Minigame.RACE_POINTS[place - 1] if place <= Minigame.RACE_POINTS.size() else 3.0
 	map.hud.flash("%s finishes %s!" % [Session.tag_of(p.slot), Minigame.ordinal(place)], 1.6, null, Session.look_color(Session.color_index_of(p.slot)))
 	Sfx.play(&"goal" if place == 1 else &"checkpoint", p.global_position)
-	if p.carrier != null or p.carried != null:
-		MapStacking.dismount(p.carried if p.carried != null else p, Vector3.ZERO)
+	MapStacking.leave(p)
 	p.out = true
 	p.velocity = Vector3.ZERO
 
@@ -505,8 +504,7 @@ func _respawn(p: MapPlayer, among: Array[Vector3] = []) -> void:
 	_spawn_n += 1
 	var from: Array[Vector3] = among if not among.is_empty() else spawns
 	var at := from[(_spawn_n * 3 + p.slot) % from.size()]
-	if p.carrier != null or p.carried != null:
-		MapStacking.dismount(p.carried if p.carried != null else p, Vector3.ZERO)
+	MapStacking.leave(p)
 	if p.mount != "" and map.mounts != null:
 		map.mounts.dismount(p, false)
 	p.global_position = at
@@ -585,8 +583,7 @@ func _knock_out(p: MapPlayer, by: int) -> void:
 	if int(mg.stocks[p.slot]) <= 0:
 		if not mg.knocked_out.has(p.slot):
 			mg.knocked_out.append(p.slot)
-		if p.carrier != null or p.carried != null:
-			MapStacking.dismount(p.carried if p.carried != null else p, Vector3.ZERO)
+		MapStacking.leave(p)
 		p.out = true
 		p.velocity = Vector3.ZERO
 		map.hud.flash("%s is out!" % Session.tag_of(p.slot), 1.8, Hud.portrait(p.color, p.slot), Hud.BAD)
@@ -886,8 +883,7 @@ func _draw_paint() -> void:
 func _out(p: MapPlayer, back := false) -> void:
 	if p.out:
 		return
-	if p.carrier != null or p.carried != null:
-		MapStacking.dismount(p.carried if p.carried != null else p, Vector3.ZERO)
+	MapStacking.leave(p)
 	_drop_ball(p, Vector3.ZERO)
 	Vfx.spawn("poof", p.global_position)
 	Sfx.play(&"boom" if mode != "waves" else &"hurt", p.global_position)
@@ -1799,8 +1795,7 @@ func _try(slot: int) -> void:
 	for p: MapPlayer in map.players:
 		var t := Minigame.team_of(p.slot)
 		var side := _side_spawns(t)
-		if p.carrier != null or p.carried != null:
-			MapStacking.dismount(p.carried if p.carried != null else p, Vector3.ZERO)
+		MapStacking.leave(p)
 		p.global_position = side[k[t] % side.size()]
 		p.velocity = Vector3.ZERO
 		k[t] += 1

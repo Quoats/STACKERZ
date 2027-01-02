@@ -1,7 +1,8 @@
 class_name MapCrosshair extends Node3D
 
 ## A simple crosshair in 3D for each player holding a power-up that shoots (MapWeapons.aim_point): a ring
-## ahead of them where the shot goes, snapping onto the enemy it would help itself toward (turning red).
+## ahead of them where the shot goes, snapping onto the enemy it would help itself toward (turning red). On a stack, it's on
+## what the stack's throw is locked on to.
 ## Presentation only: it reads the sim, never changes it.
 
 const SIZE := 0.84  # (its mark fills less of the square now: room round it for the outlines)
@@ -48,7 +49,19 @@ func _process(delta: float) -> void:
 			if p._is_bot():
 				continue
 			var carry: MapCarry = world.get("carry")
-			var aim := carry.aim_point(p) if carry != null and p.held_item >= 0 else weapons.aim_point(p)
+			var aim := {}
+			if carry != null and p.held_item >= 0:
+				aim = carry.aim_point(p)
+			elif p.carrier != null or p.carried != null:  # (a stack: one mark, on what its throw is locked on to)
+				var devices: Dictionary = world.get("_devices")
+				if StackSync.person(p, devices) == p and world.get("game") == null:
+					var by: MapPlayer = StackSync.thrower(p, devices)
+					if by.carried != null and (MapStacking.preview(by, players).get("catcher") == null):
+						var on := MapStacking.lock_of(by)
+						if not on.is_empty():
+							aim = {at = on.mid, locked = true}
+			else:
+				aim = weapons.aim_point(p)
 			if aim.is_empty():
 				continue
 			var m := _marks[p.slot]

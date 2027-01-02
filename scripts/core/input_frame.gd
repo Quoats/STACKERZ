@@ -22,6 +22,8 @@ const STORAGE := 8192  # open the world-map power-up storage
 const SIG_ATTACK := 16384  # bot signals (BotBrain.signal_from): go for the enemies...
 const SIG_STACK := 32768   # ...climb on me...
 const SIG_THROW := 65536   # ...pick me up and throw me
+## All three at once: a bot command off the wheel, its number (WheelInput.BOT_KINDS, from 1) in the wheel's bits.
+const COMMAND := SIG_ATTACK | SIG_STACK | SIG_THROW
 ## A bot's own moves, as its input (BotBrain.act): every machine makes them on the same tick, online
 ## where only the host thinks for the bots. move_x carries who they're about (a slot, as slot / 127),
 ## or for BOT_AIM the way to face (an angle, as angle / PI).
@@ -48,6 +50,7 @@ var held := 0
 var pressed := 0
 var jump_retrigger := false
 var swap := 0  # the wheel's pick this tick: stored power-up index + 1 (0: none)
+var command := 0  # the bot wheel's pick this tick: its place in WheelInput.BOT_KINDS + 1 (0: none)
 var burst := Vector2i.ZERO   # a click's presses (BURST): along, down...
 var burst_button := 0        # ...and the button
 ## Which way round this player's camera is (radians), for the 3D map: the stick moves them that way
@@ -97,6 +100,11 @@ static func make(prev_held: int, x: float, y: float, buttons: int, p_yaw := 0.0)
 		f.swap = 0
 		return f
 	f.pressed = f.held & ~prev_held
+	if f.held & COMMAND == COMMAND:
+		if prev_held & COMMAND != COMMAND:  # (read for two ticks, it's still the one pick)
+			f.command = f.swap
+		f.swap = 0
+		f.pressed &= ~COMMAND
 	if f.jump_retrigger:
 		f.pressed |= JUMP
 	return f
@@ -193,7 +201,7 @@ static func yaw_of(byte: int) -> float:
 func encode() -> PackedByteArray:
 	var b := PackedByteArray()
 	b.resize(SIZE)
-	var h := (held & WIRE_MASK) | burst_button | (JUMP_RETRIGGER if jump_retrigger else 0) | ((swap << SWAP_SHIFT) & SWAP_BITS)
+	var h := (held & WIRE_MASK) | burst_button | (JUMP_RETRIGGER if jump_retrigger else 0) | (((command if command > 0 else swap) << SWAP_SHIFT) & SWAP_BITS)
 	b.encode_s8(0, int(move_x * 127.0) + burst.x)
 	b.encode_s8(1, int(move_y * 127.0) + burst.y)
 	b.encode_u16(2, h & 0xFFFF)

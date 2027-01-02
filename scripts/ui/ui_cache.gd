@@ -84,6 +84,11 @@ func mark() -> void:
 		renders += 1
 
 
+## Is the picture being made again this frame?
+func marked() -> bool:
+	return _set_frame == Engine.get_process_frames()
+
+
 func _relist() -> void:
 	_list_dirty = false
 	for it in _items:

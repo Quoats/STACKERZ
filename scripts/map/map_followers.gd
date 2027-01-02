@@ -27,11 +27,20 @@ func _init() -> void:
 	name = "MapFollowers"
 
 
+## Who's in `p`'s line: one of each kind.
+static func _variants(p: MapPlayer) -> Array:
+	var on: Array = Session.parade.get(p.slot, [])
+	var out := Followers.once(on)
+	if out.size() != on.size():
+		Session.parade[p.slot] = out
+	return out
+
+
 func setup(players: Array) -> void:
 	models_on = Styles.models("pets")
 	for p: MapPlayer in players:
 		var line: Array = []
-		var variants: Array = Session.parade.get(p.slot, [])
+		var variants := _variants(p)
 		for i in variants.size():
 			var s := Sprout.new(int(variants[i]))
 			add_child(s)
@@ -572,7 +581,7 @@ func rebuild(p: MapPlayer) -> void:
 		(keep[s.variant] as Array).append(s)
 	_lines.erase(p)
 	var line: Array = []
-	var variants: Array = Session.parade.get(p.slot, [])
+	var variants := _variants(p)
 	for i in variants.size():
 		var v := posmod(int(variants[i]), Followers.VARIANTS)
 		var old: Array = keep.get(v, [])

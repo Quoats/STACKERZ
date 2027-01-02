@@ -344,7 +344,7 @@ func touch(p: Player) -> void:
 		var gets = BotBrain.finder(p, world, (type in THEIRS or kind == "1up") and BotBrain.leaves(p, world) or type == "powerup" and BotBrain.leaves_power(p, world))
 		if gets == null:
 			return  # (a bot: that's for the people)
-		p = gets
+		p = BotBrain.fetched(gets, world) if type in ["coin", "red_coin"] else gets
 	match type:
 		"goal_interact":
 			if p.input.just(InputFrame.GRAB) and not p.finished and not p.dead and world.room.size.x == 0.0:

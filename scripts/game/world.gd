@@ -1233,6 +1233,8 @@ func _tick(dt: float) -> void:
 			p.stack_drive = false
 			p.stack_hold = -1
 		if p.stack_drive:
+			if p.carried == null:
+				p.carrier.facing = p.facing  # (the head you're on throws you where you look: the path and the lock show it)
 			if asks != 0 and not p.dead:
 				Stacking.drive_grab(p, asks, free, _devices)
 			continue

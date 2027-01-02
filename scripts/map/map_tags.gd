@@ -116,10 +116,21 @@ func _process(_delta: float) -> void:
 		var stack: bool = not p.stack_names.is_empty()
 		if t.text == "" or not (p.is_visible_in_tree() if stack else t.is_visible_in_tree()):
 			continue
-		var key: String = (p.stack_name_signature if stack else t.text) + "|" + t.modulate.to_html() + "|" + p.tag_bar.to_html()
+		var key: String = (p.stack_name_signature if stack else t.text) + "|" + t.modulate.to_html() 
+		var bars := PackedColorArray()
+		if stack:  # (their teams' colours under the names, a stretch of each)
+			var q := p
+			while q != null:
+				if q.tag_bar.a > 0.0 and not bars.has(q.tag_bar):
+					bars.append(q.tag_bar)
+				q = q.carried
+		elif p.tag_bar.a > 0.0:
+			bars.append(p.tag_bar)
+		for c in bars:
+			key += "|" + c.to_html()
 		var e: Variant = _entries.get(key)
 		if e == null:
-			e = _add(key, p.stack_names if stack else [{text = t.text, color = t.modulate, outline = Color.BLACK, outline_size = _outline}], p.tag_bar)
+			e = _add(key, p.stack_names if stack else [{text = t.text, color = t.modulate, outline = Color.BLACK, outline_size = _outline}], bars)
 		if f < int(e[1]):
 			continue  # (its words go into the atlas this frame: shown from the next)
 		var r: Rect2 = e[0]
@@ -149,7 +160,7 @@ func _process(_delta: float) -> void:
 
 
 ## A new name (or colour) into the atlas: on the shelf, or the atlas started again when it's full.
-func _add(key: String, words: Array, bar: Color) -> Array:
+func _add(key: String, words: Array, bars: PackedColorArray) -> Array:
 	if _entries.size() >= 96:  # (names come and go - stacks, renames: start again rather than grow for ever)
 		_entries.clear()
 		_order.clear()
@@ -163,7 +174,7 @@ func _add(key: String, words: Array, bar: Color) -> Array:
 		if str(d.text).begins_with(Session.CROWN_MARK):  # (the host: the lobby's crown before the name)
 			long += _crown_w(s)
 	var w := ceili(long) + o + PAD * 2
-	var h := ceili(_font.get_height(s)) + o + PAD * 2 + (BAR * 2 if bar.a > 0.0 else 0)  # (the name stays in the middle)
+	var h := ceili(_font.get_height(s)) + o + PAD * 2 + (BAR * 2 if not bars.is_empty() else 0)  # (the name stays in the middle)
 	w = mini(w, ATLAS_W)
 	if _shelf.x + w > ATLAS_W:
 		_shelf = Vector2i(0, _shelf.y + _row_h)
@@ -178,7 +189,7 @@ func _add(key: String, words: Array, bar: Color) -> Array:
 			e[1] = Engine.get_process_frames() + 1
 	var e := [r, Engine.get_process_frames() + 1]
 	_entries[key] = e
-	_order.append([words, bar, r])
+	_order.append([words, bars, r])
 	_ink.queue_redraw()
 	_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	return e
@@ -191,12 +202,13 @@ func _draw_atlas() -> void:
 	var o := _outline * SCALE
 	for d: Array in _order:
 		var r: Rect2 = d[2]
-		var bar: Color = d[1]
-		var at := Vector2(r.position.x + PAD + o * 0.5, r.position.y + PAD + o * 0.5 + _font.get_ascent(s) + (BAR if bar.a > 0.0 else 0))
-		if bar.a > 0.0:
-			var under := Rect2(r.position.x + PAD, r.end.y - BAR - 2, r.size.x - PAD * 2, BAR)
-			_ink.draw_rect(under, Session.team_edge(bar))
-			_ink.draw_rect(under.grow(-2.0), bar)
+		var bars: PackedColorArray = d[1]
+		var at := Vector2(r.position.x + PAD + o * 0.5, r.position.y + PAD + o * 0.5 + _font.get_ascent(s) + (BAR if not bars.is_empty() else 0))
+		for k in bars.size():
+			var long := (r.size.x - PAD * 2) / bars.size()
+			var under := Rect2(r.position.x + PAD + long * k, r.end.y - BAR - 2, long, BAR)
+			_ink.draw_rect(under, Session.team_edge(bars[k]))
+			_ink.draw_rect(under.grow(-2.0), bars[k])
 		for w: Dictionary in d[0]:
 			var text := str(w.text)
 			if text.begins_with(Session.CROWN_MARK):

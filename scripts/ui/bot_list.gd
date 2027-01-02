@@ -4,7 +4,8 @@ class_name BotList extends Node
 ## coins, pets and power-ups, or its score in a party game - so the cards along the bottom are only for who's playing here. It grows with
 ## the crew (smaller rows, then more columns), sits clear of whatever else is over on that side (the corner plates,
 ## the hints, people's cards, a phone's stick), and slides away and back like a drawer: its key (Bindings "bot_list"), or a
-## press on its tab. Whether it's open is remembered. Drawing only: nothing here touches the game.
+## press on its tab. Whether it's open is remembered.
+## Rows stacked together are one row, and those on your own stack are on your card (Hud.set_stacks). Drawing only: nothing here touches the game.
 
 const GAP := 10.0
 const BIGGEST := 0.9
@@ -81,6 +82,9 @@ func _devices() -> Array:
 
 func _process(delta: float) -> void:
 	var n := rows.get_child_count()
+	var up := 0  # (the rows there are to see: a stack shares one, or is on your own card)
+	for c in rows.get_children():
+		up += int((c as Control).visible)
 	var busy := hud._panel.visible or hud.clear_screen != null  # (a menu over the game, the results)
 	if tab.visible != (n > 0 and not busy):
 		tab.visible = n > 0 and not busy
@@ -89,7 +93,7 @@ func _process(delta: float) -> void:
 		_at = Vector2.INF
 		return
 	_out = move_toward(_out, 1.0 if is_open() else 0.0, delta * 4.5)
-	panel.visible = _out > 0.0
+	panel.visible = _out > 0.0 and up > 0
 	_say(n)
 	line_up()
 	var tab_size := tab.get_combined_minimum_size()
@@ -104,7 +108,7 @@ func _process(delta: float) -> void:
 	var best := 1
 	var k := 0.0
 	for cols in range(1, COLUMNS + 1):
-		var down := ceili(float(n) / cols)
+		var down := ceili(maxf(up, 1.0) / cols)
 		var fits := minf(BIGGEST, minf(tall / (down * (one.y + 4.0) + 16.0), screen.x * (0.45 if hud.windows.size() < 2 else 0.41) / (cols * (one.x + 6.0) + 16.0)))
 		if fits > k + 0.02:
 			k = fits
@@ -136,10 +140,12 @@ func _process(delta: float) -> void:
 ## Every row the same: its name's space just fits the longest name, and the dividers stand in line.
 func line_up() -> void:
 	var w := Vector3.ZERO
+	var fresh := false
 	for c in rows.get_children():
 		if c is Hud.Chip:
 			w = w.max((c as Hud.Chip).wants())
-	if _wide != w or _lined != rows.get_child_count():
+			fresh = fresh or not (c as Hud.Chip).aligned
+	if fresh or _wide != w or _lined != rows.get_child_count():
 		_wide = w
 		_lined = rows.get_child_count()
 		for c in rows.get_children():

@@ -2167,9 +2167,19 @@ shows the signal, in the style of the raised hands (`PassHints`), and on the bot
 took it. Pick one from the bot command wheel (hold D-pad down, or B). Each can also have
 a button of its own in Controls (none by default, but Numpad 7 8 9 for Keyboard 2):
 
-- **Attack:** every bot you command goes after enemies near you (8 s).
-- **Stack:** the nearest climbs on your head and stays; press again and they hop off.
-- **Throw:** the nearest comes, picks you up and throws you (hold up for a high throw).
+- **Attack!** every bot you command goes after enemies near you (8 s).
+- **Come here:** they drop what they're doing and come, warping if they're far off.
+- **Wait here:** they stay where they are till told otherwise (in a level, left far behind they catch up, and wait there).
+- **One more on the stack:** the nearest climbs on your head and stays; once they're all on, they hop off.
+- **Everyone stack!** the lot of them; again, and they all hop off.
+- **Throw me:** the nearest comes, picks you up and throws you (hold up for a high throw).
+- **Fetch coins for me:** they go round the coins near you (25 s), and what they pick up is yours.
+- **Lead the way:** they go on ahead towards the goal, and wait for you (40 s).
+- **Copy me:** they move, jump and spin as you do (15 s).
+- **Dance party:** they dance: your dance, if you're at one.
+
+Only bots you manage, or that anyone can, do as you say: never the other team's, nor one you're up against in a fighting
+game, nor (PvP on) a public Rival or Aggressive bot.
 
 Signals work on the **world map** too. There are no enemies there, so Attack sends
 bots to smash the nearest closed chest, and what's in it is yours. Throw with the
@@ -3110,6 +3120,24 @@ Mostly for phones, in the browser.
 - **Far fewer freezes on the islands.** The game used to stop for a moment each time something new came into view: a level's door, a lamp, an enemy. It now gets those ready while the film plays. Coming back from a level to see what you've unlocked, and a boss's entrance, are much smoother too.
 - **Less work for a phone's graphics.** Water, lamps, portals, the touch buttons and the colour settings are all drawn in lighter ways, with nothing made blurrier. Phones that can't keep up run at a steady 30 frames a second instead of a jumpy rate.
 - **Less to get ready in any browser.** The game skips building hundreds of effects it never uses.
+
+## v153 notes
+
+- **Stacks:** one dotted throw line per stack in everyone's colours (`StackSync.thrower / colours / blend`, `PassHints`,
+  `MapThrowHints`), throws lock on in 2D and 3D (`MapStacking.lock_of`, `Aim2D`), a smooth sync flame (`SyncFlame`), and a
+  bot with someone on its head stays under them when it lands on another (`StackSync.under_person`): three high and up.
+- **Bubbles and stacks (islands):** whoever's knocked out leaves the stack altogether (`MapStacking.leave`), nobody can
+  climb on a bubble (`attach`), and bots told to stack on someone who's out give it up (`BotBrain._keep_orders`).
+- **Bot commands:** ten on the wheel (`WheelInput.BOT_KINDS`, `BotBrain.take_command`), sent as `InputFrame.COMMAND` with
+  the number in the wheel's bits. `BotBrain.obeys` says who listens. Orders that are a way of being (come here, fetch
+  coins, lead the way) lend the bot traits while they last (`SOFT`, `_told`). Coins it's sent for are yours (`fetched`).
+  Pictures: `tools/make_bot_says.py` -> `bot_commands.png`.
+- **Teams and stacks:** a stack of more than one team shows a band of each team's colour round its card and under its names
+  (`Session.teams_in`). The **Team Stack** rule (off by default): with Teams on, you only stack with your own team
+  (`Session.may_stack`).
+- **Rows:** the list down the side joins stacks up as the cards do (`Hud.set_stacks`).
+- **Cards:** heads line up and tall hats poke out (`IconStudio._bust`, `Hud.Face`), the "+3" in the stack's colours
+  (`HudGlint.hues_over`), 2D / 3D on the level name card (`LevelCard._dims`), one of each pet per line (`Followers.once`).
 
 ## v152 notes
 

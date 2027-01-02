@@ -181,7 +181,7 @@ static func on_grab(p: Player, players: Array[Player]) -> void:
 
 static func _can_pickup(p: Player, t: Player) -> bool:
 	return t != p and not t.dead and not t.is_warping() and t.carrier == null and t.carried == null and (t.pickup_cd <= 0.0 or t.thrown) \
-		and not t.finished and not same_stack(p, t) and t.mount == ""
+		and not t.finished and not same_stack(p, t) and t.mount == "" and Session.may_stack(p.slot, t.slot)
 
 
 static func throw(p: Player, players: Array[Player] = []) -> void:
@@ -242,7 +242,7 @@ static func catches(players: Array[Player]) -> void:
 				or c.is_warping() or c.pound != Player.Pound.NONE or not c.input.is_held(InputFrame.GRAB):
 			continue
 		for r in players:
-			if r == c or not r.thrown or r.dead or r.carrier != null or r.carried != null or same_stack(c, r):
+			if r == c or not r.thrown or r.dead or r.carrier != null or r.carried != null or same_stack(c, r) or not Session.may_stack(c.slot, r.slot):
 				continue
 			if c.position.distance_to(r.position) <= Tuning.CATCH_RANGE:
 				attach(r, c, Tuning.SNAP_TIME)
@@ -259,10 +259,19 @@ static func catches(players: Array[Player]) -> void:
 				break
 
 
+## The whole tower's launch (the lowest of it; each one higher gets TOWER_THROW_STEP more): at whoever it's locked on to, else ahead.
+static func tower_velocity(p: Player) -> Vector2:
+	var aim := Aim2D.target(p, p.carried.position, p.carried)
+	if not aim.is_empty():
+		return Aim2D.lob(p.carried.position, aim, Tuning.GRAVITY).limit_length(Tuning.PASS_MAX_SPEED)
+	return Vector2(Tuning.TOWER_THROW.x * p.facing, Tuning.TOWER_THROW.y)
+
+
 static func tower_throw(p: Player) -> void:
 	var tower := tower_above(p)
+	var first := tower_velocity(p)
 	for i in tower.size():
-		var v := Vector2(Tuning.TOWER_THROW.x * p.facing, Tuning.TOWER_THROW.y + i * Tuning.TOWER_THROW_STEP)
+		var v := first + Vector2(0.0, i * Tuning.TOWER_THROW_STEP)
 		detach(tower[i], v)
 		tower[i].thrown = true
 	p.grab_cd = Tuning.TOWER_THROW_COOLDOWN
@@ -320,7 +329,7 @@ static var bounce_hook := Callable()
 
 
 static func _land_on_head(a: Player, b: Player, head: float) -> void:
-	if a.input.is_held(InputFrame.JUMP) or a.mount != "":  # (you can stand on a mount's rider, not ride onto a head)
+	if a.input.is_held(InputFrame.JUMP) or a.mount != "" or not Session.may_stack(a.slot, b.slot):  # (you can stand on a mount's rider, not ride onto a head)
 		if bounce_hook.is_valid():
 			bounce_hook.call(a, b)
 		# Holding jump: bounce straight off like a trampoline.

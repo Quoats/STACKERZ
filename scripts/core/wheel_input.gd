@@ -5,8 +5,8 @@ class_name WheelInput extends RefCounted
 ## a slice, and letting go sends the pick once, as input, so every machine acts on it on the same tick:
 ##   "power" (Storage): your stored power-ups - the pick swaps with the one you hold (Session.swap_stored).
 ##       A quick tap still presses Storage, on the let-go, for one tick: the inventory opens as it always did.
-##   "bots" (its own button): the bot commands - the pick presses that signal (SIG_ATTACK...) for one tick,
-##       exactly as its own key does (those still work too).
+##   "bots" (its own button): the bot commands - attack, stack and throw press their signal (SIG_ATTACK...) for one tick,
+##       exactly as their own keys do (those still work too); the rest go as InputFrame.COMMAND.
 ##   "dance" (its own button): a dance, done by hand (Player.start_dance, MapPlayer.start_dance).
 ## The power-up and dance picks ride in the frame's wheel value (InputFrame.SWAP_BITS): 1-8 a storage slot,
 ## DANCE_BASE + i a dance.
@@ -22,10 +22,12 @@ const STILL := InputFrame.JUMP | InputFrame.JUMP_RETRIGGER | InputFrame.DOWN  # 
 const KINDS: Array[String] = ["power", "bots", "dance"]
 const ACTIONS := {"bots": "bot_wheel", "dance": "dance_wheel"}  # (power: "power_wheel" where bound, else the Storage bit)
 
-## The bot commands, slice by slice: the signal each presses, its name and its bubble (PassHints.signal_texture).
-const BOT_BITS: Array[int] = [InputFrame.SIG_ATTACK, InputFrame.SIG_STACK, InputFrame.SIG_THROW]
-const BOT_KINDS: Array[String] = ["attack", "stack", "throw"]
-const BOT_NAMES: Array[String] = ["Attack!", "Stack on me / hop off", "Throw me"]
+## The bot commands, slice by slice: what each is (BotBrain.take_command), its name and its picture
+## (PassHints.signal_texture). The first three have keys of their own too, and go out as those do.
+const BOT_KINDS: Array[String] = ["attack", "here", "wait", "stack", "stack_all", "throw", "coins", "lead", "copy", "dance"]
+const BOT_NAMES: Array[String] = ["Attack!", "Come here", "Wait here", "One more on the stack", "Everyone stack! / hop off", "Throw me",
+	"Fetch coins for me", "Lead the way", "Copy me", "Dance party"]
+const BOT_BITS := {"attack": InputFrame.SIG_ATTACK, "stack": InputFrame.SIG_STACK, "throw": InputFrame.SIG_THROW}
 ## The dances: the figures' own (RigModel anims) and the idle dances' moves (Player._idle_dance).
 const DANCES: Array[String] = ["dance_cheer", "dance_disco", "dance_shuffle", "dance_jacks", "bounce", "sway", "spin"]
 const DANCE_NAMES: Array[String] = ["Cheer", "Disco", "Shuffle", "Jacks", "Bounce", "Sway", "Spin"]
@@ -66,7 +68,7 @@ static func filter(device: int, v: Vector3) -> Vector3:
 		for k: String in KINDS:
 			if down[k] and not waits.has(k) and (k != "power" or on):
 				s = {"kind": k, "phase": "down", "from": Time.get_ticks_msec(), "aim": Vector2.ZERO, "sel": -1,
-					"n": BOT_BITS.size() if k == "bots" else (DANCES.size() if k == "dance" else 0)}
+					"n": BOT_KINDS.size() if k == "bots" else (DANCES.size() if k == "dance" else 0)}
 				_st[device] = s
 				break
 		if s.is_empty():
@@ -93,7 +95,7 @@ static func filter(device: int, v: Vector3) -> Vector3:
 		match kind:
 			"power": b |= (sel + 1) << InputFrame.SWAP_SHIFT
 			"dance": b |= (DANCE_BASE + sel) << InputFrame.SWAP_SHIFT
-			"bots": b |= BOT_BITS[sel]
+			"bots": b |= int(BOT_BITS.get(BOT_KINDS[sel], InputFrame.COMMAND | ((sel + 1) << InputFrame.SWAP_SHIFT)))
 	return Vector3(0.0, 0.0, b & ~STILL)  # (the stick was aiming, not walking)
 
 

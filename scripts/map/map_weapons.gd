@@ -134,7 +134,7 @@ func fire(p: MapPlayer) -> bool:
 ## Where `p`'s shot would go (for the crosshair, presentation only): {at, locked}, or {} with nothing aimable held.
 func aim_point(p: MapPlayer) -> Dictionary:
 	var w := weapon_of(p)
-	if w == "" or w == "cutlass" or p.carried != null:
+	if w == "" or w == "cutlass" or p.carried != null or p.carrier != null or p.mount != "":  # (as fire: nobody shoots from a stack)
 		return {}
 	var fwd := Vector3(p.face_dir.x, 0.0, p.face_dir.z)
 	fwd = fwd.normalized() if fwd.length_squared() > 0.0001 else Vector3.RIGHT
@@ -144,6 +144,20 @@ func aim_point(p: MapPlayer) -> Dictionary:
 	if not target.is_empty():
 		return {at = target.mid, locked = true}
 	return {at = from + fwd * 5.5, locked = false}
+
+
+## What throwing whoever's on `p`'s head locks on to (MapStacking.lock_hook), or {}. A bot's own throws don't: it has a place in mind.
+func throw_target(p: MapPlayer) -> Dictionary:
+	if p.carried == null or p.held_item >= 0:
+		return {}
+	var devices: Dictionary = world.get("_devices")
+	if BotBrain.is_bot(int(devices.get(p.slot, 0))):
+		var who = StackSync.person(p, devices)
+		if who == null or not who.stack_drive:
+			return {}
+	var fwd := Vector3(p.face_dir.x, 0.0, p.face_dir.z)
+	fwd = fwd.normalized() if fwd.length_squared() > 0.0001 else Vector3.RIGHT
+	return aim_target(p, p.turned(fwd), p.carried.global_position, pvp_on(), MapCarry.AIM_RANGE)
 
 
 ## Players count as targets: PvP on (the rule), or a battle / laser tag game.
@@ -168,7 +182,7 @@ func aim_target(p: MapPlayer, fwd: Vector3, from: Vector3, players_too: bool, ra
 			if not f.alive or f.state == MapEnemies.State.DYING or f.state == MapEnemies.State.HIDDEN or f.bubbled:
 				continue
 			var dist := Vector2(f.at.x - from.x, f.at.z - from.z).length()
-			if dist >= 0.05 and dist <= range and absf(f.at.y - p.global_position.y) <= AIM_UP:
+			if dist >= 0.05 and dist <= range and _up_off(p, f.at.y) <= AIM_UP:
 				near.append([dist, f])
 		if near.size() >= 1 and near.size() <= FEW_FOES:
 			near.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
@@ -180,7 +194,7 @@ func aim_target(p: MapPlayer, fwd: Vector3, from: Vector3, players_too: bool, ra
 				continue
 			var d := Vector3(f.at.x - from.x, 0.0, f.at.z - from.z)
 			var dist := d.length()
-			if dist < 0.05 or dist > range or absf(f.at.y - p.global_position.y) > AIM_UP:
+			if dist < 0.05 or dist > range or _up_off(p, f.at.y) > AIM_UP:
 				continue
 			var dot := d.normalized().dot(fwd)
 			var score := _aim_score(dist, dot)
@@ -193,7 +207,7 @@ func aim_target(p: MapPlayer, fwd: Vector3, from: Vector3, players_too: bool, ra
 				continue
 			var d := Vector3(q.global_position.x - from.x, 0.0, q.global_position.z - from.z)
 			var dist := d.length()
-			if dist < 0.05 or dist > range or absf(q.global_position.y - p.global_position.y) > AIM_UP:
+			if dist < 0.05 or dist > range or _up_off(p, q.global_position.y) > AIM_UP:
 				continue
 			var dot := d.normalized().dot(fwd)
 			var score := _aim_score(dist, dot)
@@ -201,6 +215,11 @@ func aim_target(p: MapPlayer, fwd: Vector3, from: Vector3, players_too: bool, ra
 				out = {mid = q.global_position, vel = q.velocity, player = q}
 				best = score
 	return out
+
+
+## How far above or below `p` that is: from the foot of their stack when that's nearer (up on a tall one, the ground's in reach too).
+static func _up_off(p: MapPlayer, y: float) -> float:
+	return minf(absf(y - p.global_position.y), absf(y - MapStacking.bottom_of(p).global_position.y))
 
 
 ## Near and straight ahead beats far, or near but off to the side (lower is better).
@@ -239,7 +258,7 @@ func _held_lock(p: MapPlayer, fwd: Vector3, from: Vector3, players_too: bool, ra
 		out = {mid = q.global_position, vel = q.velocity, player = q}
 	var d := Vector3(at.x - from.x, 0.0, at.z - from.z)
 	var dist := d.length()
-	if dist < 0.05 or dist > range * AIM_HOLD or absf(at.y - p.global_position.y) > AIM_UP:
+	if dist < 0.05 or dist > range * AIM_HOLD or _up_off(p, at.y) > AIM_UP:
 		return {}
 	if d.normalized().dot(fwd) < AIM_KEEP:
 		return {}

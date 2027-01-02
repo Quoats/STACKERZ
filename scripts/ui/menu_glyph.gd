@@ -292,6 +292,16 @@ func _draw() -> void:
 			_shape(PackedVector2Array([Vector2(0.26, 0.8), Vector2(0.96, 0.8), Vector2(0.94, 0.94), Vector2(0.28, 0.94)]), Color.WHITE)
 			_shape(PackedVector2Array([Vector2(0.44, 0.58), Vector2(0.3, 0.64), Vector2(0.12, 0.56), Vector2(0.03, 0.36), Vector2(0.14, 0.4), Vector2(0.1, 0.18), Vector2(0.28, 0.34)]), Color("#fff3c8"))
 			_line(PackedVector2Array([Vector2(0.6, 0.6), Vector2(0.7, 0.52)]), Color.WHITE, 0.05)
+		"cube":  # (a block in 3D: its top and two sides)
+			_shape(PackedVector2Array([Vector2(0.5, 0.05), Vector2(0.9, 0.27), Vector2(0.9, 0.73), Vector2(0.5, 0.95), Vector2(0.1, 0.73), Vector2(0.1, 0.27)]), tint)
+			draw_colored_polygon(_at([Vector2(0.5, 0.05), Vector2(0.9, 0.27), Vector2(0.5, 0.49), Vector2(0.1, 0.27)]), light)
+			draw_colored_polygon(_at([Vector2(0.9, 0.27), Vector2(0.9, 0.73), Vector2(0.5, 0.95), Vector2(0.5, 0.49)]), tint.darkened(0.35))
+			_line(PackedVector2Array([Vector2(0.1, 0.27), Vector2(0.5, 0.49), Vector2(0.9, 0.27)]), INK, 0.05)
+			_line(PackedVector2Array([Vector2(0.5, 0.49), Vector2(0.5, 0.95)]), INK, 0.05)
+		"flat":  # (a flat picture: hills under a sun)
+			_shape(PackedVector2Array([Vector2(0.06, 0.16), Vector2(0.94, 0.16), Vector2(0.94, 0.84), Vector2(0.06, 0.84)]), tint.darkened(0.45))
+			draw_colored_polygon(_at([Vector2(0.06, 0.84), Vector2(0.06, 0.64), Vector2(0.34, 0.42), Vector2(0.56, 0.64), Vector2(0.7, 0.52), Vector2(0.94, 0.7), Vector2(0.94, 0.84)]), tint)
+			_dot(Vector2(0.72, 0.33), 0.08, Color("#ffd23a"), false)
 		"boss":  # (a horned face with a crown on)
 			for m: float in [-1.0, 1.0]:
 				_shape(PackedVector2Array([Vector2(0.5 + m * 0.26, 0.5), Vector2(0.5 + m * 0.38, 0.4), Vector2(0.5 + m * 0.46, 0.18), Vector2(0.5 + m * 0.48, 0.42),
