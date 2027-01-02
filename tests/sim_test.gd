@@ -3279,6 +3279,60 @@ func _secret_tests() -> void:
 			break
 	press(0, 0)
 	check(went_itself, "a bot follows a player down a pipe by itself")
+	await _stacks_down_pipes(secrets, pipe_top)
+
+
+## A whole stack goes down a pipe and comes out of the other end still stacked (Player._warp_stacked).
+func _stacks_down_pipes(secrets: int, pipe_top: float) -> void:
+	await boot(3, secrets)
+	var on_pipe := Vector2(21.0 * Level.TILE, pipe_top - Tuning.FEET_Y)
+	var room: Rect2 = world.level.rooms[0]
+	var pile := func(at: Vector2) -> void:
+		p(0).place(at, false)
+		for i in range(1, 3):
+			p(i).place(at + Tuning.HEAD_OFFSET * i, false)
+			if p(i).carrier == null:
+				Stacking.attach(p(i), p(i - 1), 0.0)
+	var stacked := func() -> bool: return p(1).carrier == p(0) and p(2).carrier == p(1)
+	var clear := func() -> bool: return range(3).all(func(i: int) -> bool: return not world._rect_solid(Rect2(p(i).position - Vector2(12, 24), Vector2(24, 34))))
+	pile.call(on_pipe)
+	await ticks(8)
+	for i in 3:
+		p(i).stack_sync = 400
+	press(0, CROUCH)
+	await until(func() -> bool: return p(0).is_warping(), 30)
+	press(0, 0)
+	check(range(3).all(func(i: int) -> bool: return p(i).is_warping()) and stacked.call(), "a stack of three goes down a pipe together")
+	await until(func() -> bool: return not p(0).is_warping() and room.has_point(p(0).position), 400)
+	check(stacked.call() and range(3).all(func(i: int) -> bool: return room.has_point(p(i).position) and not p(i).is_warping()) and clear.call(),
+		"...and comes out of the other end still stacked, nobody in a wall")
+	check(p(0).stack_sync > 0, "...as in step as they were (%d)" % p(0).stack_sync)
+	await ticks(40)
+	check(stacked.call() and p(0).grounded, "...and lands as one")
+	# no room for them all over the way out: the top ones come out after, by the pipe
+	await boot(3, secrets)
+	for x in range(50, 62):
+		world.level.set_ch(x, 6, "#")
+	pile.call(on_pipe)
+	await ticks(8)
+	press(0, CROUCH)
+	await until(func() -> bool: return p(0).is_warping(), 30)
+	press(0, 0)
+	await until(func() -> bool: return range(3).all(func(i: int) -> bool: return room.has_point(p(i).position) and not p(i).is_warping()), 500)
+	await ticks(40)
+	check(range(3).all(func(i: int) -> bool: return room.has_point(p(i).position)) and clear.call(), "under a low ceiling they all get out, nobody in a wall")
+	# up on bots, you're the one who says when
+	await boot(3, secrets)
+	world._devices[0] = BotBrain.DEVICE
+	world._devices[1] = BotBrain.DEVICE
+	pile.call(on_pipe)
+	await ticks(8)
+	press(2, CROUCH)
+	await until(func() -> bool: return p(0).is_warping(), 40)
+	press(2, 0)
+	check(range(3).all(func(i: int) -> bool: return p(i).is_warping()) and stacked.call(), "riding bots, you hold Down and the stack goes in")
+	await until(func() -> bool: return not p(0).is_warping() and room.has_point(p(0).position), 400)
+	check(stacked.call(), "...still up on them on the other side")
 
 
 func _minigame_tests() -> void:
@@ -3728,6 +3782,22 @@ func _section_tests() -> void:
 		await ticks(2)
 		check(p(0).warp_portal or p(1).warp_portal, "...and back out of a 3D section, spun out of the portal's middle")
 		await until(func() -> bool: return not p(0).is_warping() and not p(1).is_warping(), 120)
+	# a stack: stacked in the 3D part, and stacked again back out here
+	await ticks(30)
+	p(1).place(p(0).position + Tuning.HEAD_OFFSET, false)
+	if p(1).carrier == null:
+		Stacking.attach(p(1), p(0), 0.0)
+	await ticks(4)
+	world._open_section_key("s1", "p2")
+	await ticks(6)
+	check(world.section != null and world.section.players[1].carrier == world.section.players[0], "a stack is still one in a level's 3D part")
+	if world.section != null:
+		world.section.leave_section("")
+		await until(func() -> bool: return world.section == null, 90)
+		await until(func() -> bool: return not p(0).is_warping() and not p(1).is_warping(), 180)
+		check(p(1).carrier == p(0), "...and back out of it")
+		Stacking.detach(p(1), Vector2(200, -200))
+		await ticks(60)
 	p(0).give("twin")
 	p(0).give("twin")
 	var t0: int = world.tick_count
