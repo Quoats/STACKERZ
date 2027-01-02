@@ -197,6 +197,49 @@ static func blend(cols: PackedColorArray, turn: float) -> Color:
 	return cols[i].lerp(cols[(i + 1) % n], smoothstep(0.3, 1.0, at - i))
 
 
+## Every stack there is, its people from the bottom up, each as [slot, their sync]: what a pipe to another scene, or a 3D
+## part, takes along (relink).
+static func chains(players: Array) -> Array:
+	var out: Array = []
+	for b in players:
+		if b.carrier != null or b.carried == null:
+			continue
+		var row: Array = []
+		var q = b
+		while q != null:
+			row.append([int(q.slot), int(q.stack_sync)])
+			q = q.carried
+		out.append(row)
+	return out
+
+
+## ...and there they stand on each other again: `attach`(rider, base) for each.
+static func relink(players: Array, rows: Array, attach: Callable) -> void:
+	var by := {}
+	for p in players:
+		by[int(p.slot)] = p
+	for row: Variant in rows:
+		var under = null
+		for one: Variant in (row as Array):
+			var p = by.get(int(one[0]))
+			if p == null or p.carrier != null or p.carried != null:
+				continue
+			if under != null:
+				attach.call(p, under)
+			p.stack_sync = clampi(int(one[1]), 0, FULL)
+			under = p
+
+
+## Whoever drives the stack `b` is the bottom of (drive()), or null.
+static func driver(b):
+	var r = b.carried
+	while r != null:
+		if r.stack_drive:
+			return r
+		r = r.carried
+	return null
+
+
 ## Someone playing is up on `p`'s own head (or higher)?
 static func under_person(p, devices: Dictionary) -> bool:
 	var q = p.carried

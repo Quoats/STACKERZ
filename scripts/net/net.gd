@@ -1838,6 +1838,7 @@ func _begin_round(id: int, info: Dictionary, roster: Array) -> void:
 		Session.map_path = str(info.map)
 		Session.map_return = info.get("map_return", {})
 		Session.map_arrive = str(info.get("map_arrive", ""))
+		Session.map_stacks = (info.get("map_stacks", []) as Array).duplicate(true)
 		Session.hubs = []
 		Session.hub_arrive = ""
 		Loading.go(MAP_SCENE)
@@ -1868,7 +1869,7 @@ func world_finished(path: String) -> void:
 				"twist": Session.twist, "night": Session.night}
 		MAP_SCENE:
 			info = {"scene": "map", "level_index": Session.level_index, "map": Session.map_path,
-				"map_return": Session.map_return, "map_arrive": Session.map_arrive}
+				"map_return": Session.map_return, "map_arrive": Session.map_arrive, "map_stacks": Session.map_stacks}
 	if not info.is_empty():
 		# (whoever went offline meanwhile leaves the roster for good, and everyone after them moves up a slot -
 		# with their lives, sprouts and power-ups - so the next round's slots have no hole in them: a gap was a

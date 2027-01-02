@@ -2055,7 +2055,7 @@ func _anchor_spot(anchor: Player) -> Vector2:
 func enter_warp(p: Player, from: Entity, to: Entity) -> void:
 	if p.twin_of != null:
 		return  # (copies wait outside: they come out beside you)
-	if state != State.PLAYING or p.is_warping() or p.carrier != null or p.carried != null:
+	if state != State.PLAYING or p.is_warping() or p.carrier != null:
 		return
 	if _warp_from == null:
 		_warp_from = from
@@ -2066,13 +2066,38 @@ func enter_warp(p: Player, from: Entity, to: Entity) -> void:
 				2.0, Hud.portrait(p.color, p.slot), Session.look_color(p.color))
 	elif _warp_from != from:
 		return
+	var stack := _stack_of(p)  # (whoever's on their head comes along, still up there)
 	if _is_portal(from):  # (2D <-> 3D: drawn into its middle, spinning away)
-		p.enter_portal(from.call("centre"))
+		for i in stack.size():
+			stack[i].enter_portal(from.call("centre"), i, stack.size())
 		Sfx.play(&"tp_join", from.position, 0.8)
 		effect("sparkle", from.call("centre"))
 	else:
-		p.enter_pipe(from.mouth())
+		for i in stack.size():
+			stack[i].enter_pipe(from.mouth(), i, stack.size())
 		Sfx.play(&"pipe", from.position)
+
+
+## `p` and everyone on their head, from the bottom up, settled on each other.
+func _stack_of(p: Player) -> Array[Player]:
+	var out: Array[Player] = [p]
+	out.append_array(Stacking.tower_above(p))
+	for q in out:
+		q.climb_t = 0.0
+		q.sync_roll = false
+	return out
+
+
+## Down held by `p`, or by whoever drives the stack on their head (StackSync.drive): into a pipe.
+func holds_down(p: Player) -> bool:
+	var who = StackSync.driver(p)
+	return p.holding_down() or (who != null and who.holding_down())
+
+
+## ...and Up just pushed, standing: into a portal.
+func holds_up(p: Player) -> bool:
+	var who = StackSync.driver(p)
+	return p.up_pushed() or (who != null and p.grounded and who.up_pushed())
 
 
 ## A portal (2D <-> 3D) rather than a pipe: the swirling ring kind of portal3d.
@@ -2157,7 +2182,8 @@ func _open_section_key(key: String, from: String) -> void:
 	if _section_scene == null:
 		_section_scene = load(SECTION_SCENE)
 	var m: Node = _section_scene.instantiate()
-	var info := {"world": self, "path": str(src.path), "tick": tick_count, "wire": _wire.duplicate(), "from": _section_from}
+	var info := {"world": self, "path": str(src.path), "tick": tick_count, "wire": _wire.duplicate(), "from": _section_from,
+		"stacks": StackSync.chains(players)}  # (still stacked in there)
 	if src.has("dict"):
 		info["dict"] = src.dict
 	m.set("section", info)
@@ -2238,6 +2264,12 @@ func end_section(exit_id: String) -> void:
 	if m == null:
 		return
 	_section_books()
+	var stacks := StackSync.chains(m.get("players"))  # (as they're stacked now, not as they went in)
+	for p in players:
+		p.carrier = null
+		p.carried = null
+	StackSync.relink(players.filter(func(p: Player) -> bool: return not p.dead), stacks,
+		func(r: Player, base: Player) -> void: Stacking.attach(r, base, 0.0))
 	tick_count = int(m.get("tick"))
 	section = null
 	remove_child(m)
@@ -2319,19 +2351,30 @@ func _come_out(mouth: Vector2, dt: float, portal: Entity = null) -> void:
 	for c: StageCamera in cams.values():
 		c.bounds = room if room.size.x > 0.0 else level.main_rect
 	_room_entry = mouth
-	var k := 0
+	# (each stack comes out as one, as tall as there's room for; whoever's left over comes out after, on their own)
+	var out: Array = []
+	var over: Array = []
+	var from := (portal.call("centre") as Vector2) + Vector2(0, Tuning.FEET_Y) if portal != null else mouth
 	for p in players:
-		if p.dead:
+		if p.dead or p.carrier != null:
 			continue
-		if p.carrier != null:
-			Stacking.detach(p, Vector2.ZERO)
-		if p.carried != null:
-			Stacking.detach(p.carried, Vector2.ZERO)
+		var stack := _stack_of(p)
+		var room_for := _stack_room(from, stack.size())
+		for r: Player in stack.slice(room_for):
+			Stacking.detach(r, Vector2.ZERO)
+			over.append([r])
+		out.append(stack.slice(0, room_for))
+	out.append_array(over)
+	var k := 0
+	var wait := 0.0
+	for stack: Array in out:
 		var side := 1.0 if k % 2 == 0 else -1.0
-		if portal != null:  # (spun out of the portal's middle, one after another)
-			p.leave_portal(portal.call("centre"), k * 0.14, side * (110.0 + (k / 2) * 40.0))
-		else:
-			p.leave_pipe(mouth, k * 0.18, side * (140.0 + (k / 2) * 45.0))
+		for i in stack.size():
+			if portal != null:  # (spun out of the portal's middle, one after another)
+				(stack[i] as Player).leave_portal(portal.call("centre"), wait, side * (110.0 + (k / 2) * 40.0), i, stack.size())
+			else:
+				(stack[i] as Player).leave_pipe(mouth, wait, side * (140.0 + (k / 2) * 45.0), i, stack.size())
+		wait += (0.14 if portal != null else 0.18) + Player.warp_extra(stack.size())
 		k += 1
 	for p in players:
 		if p.bubble:  # bubbles come along
@@ -2348,6 +2391,17 @@ func _come_out(mouth: Vector2, dt: float, portal: Entity = null) -> void:
 		effect("sparkle", portal.call("centre"))
 	else:
 		Sfx.play(&"pipe", mouth)
+
+
+## How many of a stack of `n` there's room for, stood with its feet at `feet`: one at least.
+func _stack_room(feet: Vector2, n: int) -> int:
+	var fit := 1
+	while fit < n:
+		var at := feet + Tuning.HEAD_OFFSET * fit
+		if _rect_solid(Rect2(at.x - Tuning.BODY_W * 0.5, at.y - Tuning.BODY_H, Tuning.BODY_W, Tuning.BODY_H)):
+			break
+		fit += 1
+	return fit
 
 
 ## A block bumped: what's on top gets knocked, a coin brick pays, a ? block's
@@ -4306,7 +4360,7 @@ func state_values() -> PackedFloat64Array:
 		v.append_array(PackedFloat64Array([p.slot, p.position.x, p.position.y, p.velocity.x, p.velocity.y,
 			p.mode, p.mode_t, p.facing, p.carrier.slot if p.carrier != null else -1,
 			p.carried.slot if p.carried != null else -1, int(p.grounded), p.jumps_used,
-			int(p.finished), ",".join(p.powers).hash(), p.star_t, p.invuln, p.spin_t, int(p.dead), p.dead_t, p.warp, p.warp_t, int(p.warp_portal), int(p.up_now) | int(p.up_stand) << 1,
+			int(p.finished), ",".join(p.powers).hash(), p.star_t, p.invuln, p.spin_t, int(p.dead), p.dead_t, p.warp, p.warp_t, int(p.warp_portal) + p.warp_up * 2 + p.warp_tall * 128, int(p.up_now) | int(p.up_stand) << 1,
 			p.jump_chain, p.chain_t, p.flip_t, p.lives, int(p.bubble), p.bubble_t, int(p.out), p.stomp_chain,
 			p.pound, p.pound_t, p.dizzy_t, p.mount.hash(), p.flutter_t, int(p.ladder), p.wind, int(p.air_roll), p.pound_tick, p.sync_tick,
 			p.power_cd, p.dash_t, int(p.dashed), p.last_ground.x, p.last_ground.y, p.paddle_t,
