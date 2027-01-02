@@ -121,42 +121,41 @@ func _presets() -> void:
 ## Level 10: what its people picked is kept, locks hold, and what it may change itself.
 func _level_ten() -> void:
 	print("== level 10")
-	const B := BotBrain
-	var mine := B.CLOWN | B.COLLECTOR | B.WARPS
-	var with := B.with_follow(mine, BotMind.NEAREST)
+	var mine := BotBrain.CLOWN | BotBrain.COLLECTOR | BotBrain.WARPS
+	var with := BotBrain.with_follow(mine, BotMind.NEAREST)
 	var ten := BotLearn.at_level(with, "", 10)
 	check(BotLearn.is_on(ten.learn) and int(ten.traits) == with and BotLearn.level_of(9, ten.learn) == 10 and BotLearn.level_of(7, "") == 7, "level 10 is a mark of its own, on a 9")
-	var got := BotLearn.taken(ten.traits, ten.learn, B.HUNTER, B.CLOWN)
-	check(int(got.traits) == B.with_follow(B.HUNTER | B.COLLECTOR | B.WARPS, BotMind.NEAREST), "it picks up Hunter for Clown, and goes with whoever it did")
+	var got := BotLearn.taken(ten.traits, ten.learn, BotBrain.HUNTER, BotBrain.CLOWN)
+	check(int(got.traits) == BotBrain.with_follow(BotBrain.HUNTER | BotBrain.COLLECTOR | BotBrain.WARPS, BotMind.NEAREST), "it picks up Hunter for Clown, and goes with whoever it did")
 	check(BotLearn.story(got.traits, got.learn) == "Picked up itself: Hunter in place of Clown.", "...the page says so (%s)" % BotLearn.story(got.traits, got.learn))
-	var more := BotLearn.taken(got.traits, got.learn, B.HELPER, B.HUNTER)
+	var more := BotLearn.taken(got.traits, got.learn, BotBrain.HELPER, BotBrain.HUNTER)
 	check(BotLearn.story(more.traits, more.learn) == "Picked up itself: Helper in place of Clown.", "...and Helper for that: still in place of Clown")
-	var back := BotLearn.taken(more.traits, more.learn, B.CLOWN, B.HELPER)
+	var back := BotLearn.taken(more.traits, more.learn, BotBrain.CLOWN, BotBrain.HELPER)
 	check(int(back.traits) == with and BotLearn.story(back.traits, back.learn) == "", "...Clown again: just as it was")
 	for lv in [9, 4]:
 		var down := BotLearn.at_level(more.traits, more.learn, lv)
 		check(int(down.traits) == with and not BotLearn.is_on(down.learn), "down to %d: its people's traits again" % lv)
 	# locks
-	var shut := BotLearn.locked(ten.traits, ten.learn, B.CLOWN, true)
-	check(BotLearn.taken(shut.traits, shut.learn, B.HUNTER, B.CLOWN) == shut, "a locked trait isn't traded")
-	check(BotLearn.taken(shut.traits, shut.learn, B.SERIOUS, 0) == shut and BotLearn.barred(shut.traits, shut.learn, B.SERIOUS) == B.CLOWN, "...nor turned off by one that can't go with it")
-	check(BotLearn.barred(ten.traits, ten.learn, B.SERIOUS) == 0 and BotLearn.clashing(B.SERIOUS, ten.traits) == B.CLOWN, "...unlocked, it would be")
+	var shut := BotLearn.locked(ten.traits, ten.learn, BotBrain.CLOWN, true)
+	check(BotLearn.taken(shut.traits, shut.learn, BotBrain.HUNTER, BotBrain.CLOWN) == shut, "a locked trait isn't traded")
+	check(BotLearn.taken(shut.traits, shut.learn, BotBrain.SERIOUS, 0) == shut and BotLearn.barred(shut.traits, shut.learn, BotBrain.SERIOUS) == BotBrain.CLOWN, "...nor turned off by one that can't go with it")
+	check(BotLearn.barred(ten.traits, ten.learn, BotBrain.SERIOUS) == 0 and BotLearn.clashing(BotBrain.SERIOUS, ten.traits) == BotBrain.CLOWN, "...unlocked, it would be")
 	var nine := BotLearn.at_level(shut.traits, shut.learn, 9)
 	var again := BotLearn.at_level(nine.traits, nine.learn, 10)
-	check(BotLearn.read(again.learn, again.traits).locks == B.CLOWN and BotLearn.barred(nine.traits, nine.learn, B.SERIOUS) == 0, "down to 9 and back up: the lock's still there (and does nothing at 9)")
+	check(BotLearn.read(again.learn, again.traits).locks == BotBrain.CLOWN and BotLearn.barred(nine.traits, nine.learn, BotBrain.SERIOUS) == 0, "down to 9 and back up: the lock's still there (and does nothing at 9)")
 	for i in 40:
-		var mix := BotLearn.rolled(B.roll(shut.traits), shut.traits, shut.learn)
-		if int(mix.traits) & B.CLOWN == 0 or not BotLearn.is_on(mix.learn) or BotLearn.story(mix.traits, mix.learn) != "" or BotLearn.clashing(B.CLOWN, mix.traits) != 0:
+		var mix := BotLearn.rolled(BotBrain.roll(shut.traits), shut.traits, shut.learn)
+		if int(mix.traits) & BotBrain.CLOWN == 0 or not BotLearn.is_on(mix.learn) or BotLearn.story(mix.traits, mix.learn) != "" or BotLearn.clashing(BotBrain.CLOWN, mix.traits) != 0:
 			check(false, "the dice keep what's locked")
 			break
 	# its people change things meanwhile
-	var hush := BotLearn.turned(got.traits, got.learn, B.TIMID, true)
-	check(int(hush.traits) & B.HUNTER == 0 and int(hush.traits) & (B.TIMID | B.CLOWN) == B.TIMID | B.CLOWN, "switch on what can't go with its pick: that goes, and what it replaced is back")
-	var off := BotLearn.turned(got.traits, got.learn, B.HUNTER, false)
+	var hush := BotLearn.turned(got.traits, got.learn, BotBrain.TIMID, true)
+	check(int(hush.traits) & BotBrain.HUNTER == 0 and int(hush.traits) & (BotBrain.TIMID | BotBrain.CLOWN) == BotBrain.TIMID | BotBrain.CLOWN, "switch on what can't go with its pick: that goes, and what it replaced is back")
+	var off := BotLearn.turned(got.traits, got.learn, BotBrain.HUNTER, false)
 	check(int(off.traits) == with, "...or switch its pick off")
 	check(BotLearn.at_level(hush.traits, hush.learn, 9).traits == hush.traits, "...and what they picked since is theirs too")
-	var plain := BotLearn.turned(mine, "", B.SERIOUS, true)
-	check(int(plain.traits) == B.switched(mine, B.SERIOUS, true) and plain.learn == "", "any other bot: as ever")
+	var plain := BotLearn.turned(mine, "", BotBrain.SERIOUS, true)
+	check(int(plain.traits) == BotBrain.switched(mine, BotBrain.SERIOUS, true) and plain.learn == "", "any other bot: as ever")
 	check(BotLearn.fit(got.learn, got.traits, 5) == "" and BotLearn.fit("nonsense", 3, 9) == "" and BotLearn.fit("1/x/99999999/a:b,7", mine, 9) != "", "odd ones are put right")
 	# new ones are never that, and saved ones are
 	Net.lobby.clear()
@@ -193,8 +192,7 @@ func _stuck(p: Player, why: String, n: int) -> void:
 
 func _learns() -> void:
 	print("== learning")
-	const B := BotBrain
-	var mine := B.DANCER | B.PROTECTOR | B.WARPS
+	var mine := BotBrain.DANCER | BotBrain.PROTECTOR | BotBrain.WARPS
 	var ten := func(slot: int, traits: int, lock := 0) -> Dictionary:
 		var b := bot(slot, 9, traits)
 		b.bot_learn = BotLearn.at_level(traits, "", 10).learn
@@ -202,52 +200,52 @@ func _learns() -> void:
 			b.bot_learn = BotLearn.locked(traits, b.bot_learn, lock, true).learn
 		return b
 	BotLearn.forget()
-	await boot([person(0), ten.call(1, mine), bot(2, 9, B.HELPER)])
+	await boot([person(0), ten.call(1, mine), bot(2, 9, BotBrain.HELPER)])
 	var p: Player = world.players[1]
 	check(p.bot_learn != "" and p.bot_skill == 9, "a level 10 bot plays as a 9")
 	_stuck(p, "collect", 600)
 	check(p.bot_traits == mine, "stuck for ten seconds: nothing yet")
 	_stuck(p, "collect", 700)
-	check(p.bot_traits == B.COLLECTOR | B.PROTECTOR | B.WARPS, "really stuck for want of a Collector: it's one now (%s)" % BotLearn.names(p.bot_traits))
+	check(p.bot_traits == BotBrain.COLLECTOR | BotBrain.PROTECTOR | BotBrain.WARPS, "really stuck for want of a Collector: it's one now (%s)" % BotLearn.names(p.bot_traits))
 	check(int(Session.roster[1].bot_traits) == p.bot_traits and Session.roster[1].bot_learn == p.bot_learn, "...in the roster too")
 	check(p.signal_kind == "brain" and p.signal_t > 0.0, "...with a brain over its head")
-	check(world.players[2].bot_traits == B.HELPER, "...and nobody else is any different")
+	check(world.players[2].bot_traits == BotBrain.HELPER, "...and nobody else is any different")
 	_stuck(p, "collect", 1400)
-	check(p.bot_traits & B.COLLECTOR != 0 and BotLearn.memory(B.DEVICE + 1).score("collect", B.COLLECTOR) == -1, "that didn't help: remembered, but no other change for a good while")
+	check(p.bot_traits & BotBrain.COLLECTOR != 0 and BotLearn.memory(BotBrain.DEVICE + 1).score("collect", BotBrain.COLLECTOR) == -1, "that didn't help: remembered, but no other change for a good while")
 	_stuck(p, "collect", BotLearn.WAIT - 1000)
-	check(p.bot_traits & B.SPOTTER != 0 and p.bot_traits & (B.COLLECTOR | B.PROTECTOR) == B.PROTECTOR, "...then something else, in place of what was no use (%s)" % BotLearn.names(p.bot_traits))
+	check(p.bot_traits & BotBrain.SPOTTER != 0 and p.bot_traits & (BotBrain.COLLECTOR | BotBrain.PROTECTOR) == BotBrain.PROTECTOR, "...then something else, in place of what was no use (%s)" % BotLearn.names(p.bot_traits))
 	BotLearn.helped(p, world)
 	_stuck(p, "", 60)
-	check(BotLearn.memory(B.DEVICE + 1).score("collect", B.SPOTTER) == 1, "that one helped")
+	check(BotLearn.memory(BotBrain.DEVICE + 1).score("collect", BotBrain.SPOTTER) == 1, "that one helped")
 	for i in BotLearn.WAIT:
 		BotLearn.tick(world)
 	for i in 4:
 		BotLearn.failed(p, world, "danger")
 	_stuck(p, "", 60)
-	check(p.bot_traits & (B.CAUTIOUS | B.SPOTTER) == B.CAUTIOUS | B.SPOTTER, "caught out four times in the same place: Cautious, and what helped stays (%s)" % BotLearn.names(p.bot_traits))
+	check(p.bot_traits & (BotBrain.CAUTIOUS | BotBrain.SPOTTER) == BotBrain.CAUTIOUS | BotBrain.SPOTTER, "caught out four times in the same place: Cautious, and what helped stays (%s)" % BotLearn.names(p.bot_traits))
 	# not a level 10, and everything locked
 	BotLearn.forget()
-	await boot([person(0), bot(1, 9, mine), ten.call(2, B.DANCER, B.DANCER)])
+	await boot([person(0), bot(1, 9, mine), ten.call(2, BotBrain.DANCER, BotBrain.DANCER)])
 	_stuck(world.players[1], "collect", 1400)
 	check(world.players[1].bot_traits == mine, "a 9 never changes")
 	_stuck(world.players[2], "collect", 1400)
-	check(world.players[2].bot_traits == B.DANCER, "nor one with everything locked")
+	check(world.players[2].bot_traits == BotBrain.DANCER, "nor one with everything locked")
 	# someone has it already: they swap
 	BotLearn.forget()
-	await boot([person(0), ten.call(1, B.DANCER), ten.call(2, B.COLLECTOR | B.SPOTTER | B.ROAMER)])
+	await boot([person(0), ten.call(1, BotBrain.DANCER), ten.call(2, BotBrain.COLLECTOR | BotBrain.SPOTTER | BotBrain.ROAMER)])
 	_stuck(world.players[1], "collect", 1400)
-	check(world.players[1].bot_traits == B.COLLECTOR and world.players[2].bot_traits == B.DANCER | B.SPOTTER | B.ROAMER, "the group has a Collector already: two level 10s swap (%s / %s)"
+	check(world.players[1].bot_traits == BotBrain.COLLECTOR and world.players[2].bot_traits == BotBrain.DANCER | BotBrain.SPOTTER | BotBrain.ROAMER, "the group has a Collector already: two level 10s swap (%s / %s)"
 		% [BotLearn.names(world.players[1].bot_traits), BotLearn.names(world.players[2].bot_traits)])
 	# the same change on two machines, and one that came too late
 	var ends := []
 	for machine in 2:
-		await boot([person(0), ten.call(1, mine), ten.call(2, B.HELPER, B.HELPER)])
-		for ev: Dictionary in [{op = "bot_learn", device = B.DEVICE + 1, take = B.HUNTER, drop = B.DANCER, other = -1},
-				{op = "bot_learn", device = B.DEVICE + 1, take = B.HELPER, drop = B.HUNTER, other = B.DEVICE + 2},
-				{op = "bot_learn", device = B.DEVICE + 9, take = B.HELPER, drop = 0, other = -1}]:
+		await boot([person(0), ten.call(1, mine), ten.call(2, BotBrain.HELPER, BotBrain.HELPER)])
+		for ev: Dictionary in [{op = "bot_learn", device = BotBrain.DEVICE + 1, take = BotBrain.HUNTER, drop = BotBrain.DANCER, other = -1},
+				{op = "bot_learn", device = BotBrain.DEVICE + 1, take = BotBrain.HELPER, drop = BotBrain.HUNTER, other = BotBrain.DEVICE + 2},
+				{op = "bot_learn", device = BotBrain.DEVICE + 9, take = BotBrain.HELPER, drop = 0, other = -1}]:
 			RosterEvents.apply(world, ev)
 		ends.append(str([Session.roster[1].bot_traits, Session.roster[1].bot_learn, world.players[1].bot_traits, world.players[1].bot_learn, Session.roster[2], world.players[2].bot_traits]))
-	check(ends[0] == ends[1] and world.players[1].bot_traits == B.HUNTER | B.PROTECTOR | B.WARPS and world.players[2].bot_traits == B.HELPER,
+	check(ends[0] == ends[1] and world.players[1].bot_traits == BotBrain.HUNTER | BotBrain.PROTECTOR | BotBrain.WARPS and world.players[2].bot_traits == BotBrain.HELPER,
 		"sent as a roster change, it lands the same on every machine (and a swap for a locked one doesn't happen)")
 	check(Net.clean_event({op = "bot_learn", device = 1001, take = 4}).is_empty(), "a guest can't ask for one")
 	check(Net.clean_event({op = "bot_set", device = 1001, learn = Session.roster[1].bot_learn}).learn == Session.roster[1].bot_learn, "...but its own settings for a bot go through")
@@ -478,7 +476,6 @@ func _menu() -> void:
 func _menu_ten() -> void:
 	print("== the menu, level 10")
 	await shut()
-	const B := BotBrain
 	Session.roster.clear()
 	Net.lobby.clear()
 	var lb: Node = load("res://scenes/lobby.tscn").instantiate()
@@ -489,46 +486,46 @@ func _menu_ten() -> void:
 	await ticks(3)
 	var panel := lb.get_node_or_null("BotsPanel") as BotsPanel
 	var at := Session.seats_of(Net.lobby).find(true)
-	var mine := B.CLOWN | B.HELPER | B.WARPS
+	var mine := BotBrain.CLOWN | BotBrain.HELPER | BotBrain.WARPS
 	Net.set_bot(at, 0, 7, mine, 17)
 	panel.show_bot(at)
 	panel._show_tab(0)
 	await ticks(3)
 	var find := func(what: String) -> Node: return panel.find_child(what, true, false)
-	check(find.call("lock%d_%d" % [at, B.CLOWN]) == null, "no locks below level 10")
+	check(find.call("lock%d_%d" % [at, BotBrain.CLOWN]) == null, "no locks below level 10")
 	(find.call("skill%d" % at) as HSlider).value = 10
 	await ticks(3)
 	check(int(Net.lobby[at].bot_skill) == 9 and BotLearn.is_on(Net.lobby[at].bot_learn), "the slider goes to 10: self-improving, playing as a 9")
 	check((find.call("skill%d" % at) as HSlider).value == 10 and panel.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.text == BotLearn.SAYS and l.is_visible_in_tree()), "...and the page says what that means")
 	check(find.call("Brain") != null, "...with a brain by its name")
-	var got := BotLearn.taken(Net.lobby[at].bot_traits, Net.lobby[at].bot_learn, B.HUNTER, B.HELPER)
+	var got := BotLearn.taken(Net.lobby[at].bot_traits, Net.lobby[at].bot_learn, BotBrain.HUNTER, BotBrain.HELPER)
 	Net.set_bot(at, 0, 9, got.traits, 17, got.learn)
 	panel.rebuild()
 	check(panel.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.text == "Picked up itself: Hunter in place of Helper."), "...and what it's picked up itself")
 	panel._show_tab(BotsPanel.ALL)
 	await ticks(3)
-	var serious: Button = find.call("all%d_%d" % [at, B.SERIOUS])
-	var clown: Button = find.call("all%d_%d" % [at, B.CLOWN])
+	var serious: Button = find.call("all%d_%d" % [at, BotBrain.SERIOUS])
+	var clown: Button = find.call("all%d_%d" % [at, BotBrain.CLOWN])
 	panel.nav_at(serious)
-	check(clown.get_node_or_null(^"Clash") != null and (find.call("all%d_%d" % [at, B.DANCER]) as Node).get_node_or_null(^"Clash") != null and (find.call("all%d_%d" % [at, B.HELPER]) as Node).get_node_or_null(^"Clash") == null,
+	check(clown.get_node_or_null(^"Clash") != null and (find.call("all%d_%d" % [at, BotBrain.DANCER]) as Node).get_node_or_null(^"Clash") != null and (find.call("all%d_%d" % [at, BotBrain.HELPER]) as Node).get_node_or_null(^"Clash") == null,
 		"pointing at Serious marks what it can't go with")
 	var foot := func() -> String: return " ".join(panel._foot.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text))
 	check(str(foot.call()).begins_with("Turns off Clown Also can't go with"), "...and says so beforehand (%s)" % str(foot.call()).left(60))
-	(find.call("lock%d_%d" % [at, B.CLOWN]) as Button).pressed.emit()
+	(find.call("lock%d_%d" % [at, BotBrain.CLOWN]) as Button).pressed.emit()
 	await ticks(3)
-	check(BotLearn.read(Net.lobby[at].bot_learn, Net.lobby[at].bot_traits).locks == B.CLOWN, "its lock shuts")
-	serious = find.call("all%d_%d" % [at, B.SERIOUS])
+	check(BotLearn.read(Net.lobby[at].bot_learn, Net.lobby[at].bot_traits).locks == BotBrain.CLOWN, "its lock shuts")
+	serious = find.call("all%d_%d" % [at, BotBrain.SERIOUS])
 	serious.pressed.emit()
 	await ticks(3)
-	check(int(Net.lobby[at].bot_traits) & (B.SERIOUS | B.CLOWN) == B.CLOWN and str(foot.call()).begins_with("Clown is locked"), "...and Serious can't be picked now: Clown is locked")
-	(find.call("lock%d_%d" % [at, B.CLOWN]) as Button).pressed.emit()
+	check(int(Net.lobby[at].bot_traits) & (BotBrain.SERIOUS | BotBrain.CLOWN) == BotBrain.CLOWN and str(foot.call()).begins_with("Clown is locked"), "...and Serious can't be picked now: Clown is locked")
+	(find.call("lock%d_%d" % [at, BotBrain.CLOWN]) as Button).pressed.emit()
 	await ticks(3)
-	(find.call("all%d_%d" % [at, B.SERIOUS]) as Button).pressed.emit()
+	(find.call("all%d_%d" % [at, BotBrain.SERIOUS]) as Button).pressed.emit()
 	await ticks(2)
-	check(int(Net.lobby[at].bot_traits) & (B.SERIOUS | B.CLOWN) == B.SERIOUS and (find.call("all%d_%d" % [at, B.CLOWN]) as Node).get_node_or_null(^"Blink") != null, "unlocked it can, and Clown blinks as it goes off")
+	check(int(Net.lobby[at].bot_traits) & (BotBrain.SERIOUS | BotBrain.CLOWN) == BotBrain.SERIOUS and (find.call("all%d_%d" % [at, BotBrain.CLOWN]) as Node).get_node_or_null(^"Blink") != null, "unlocked it can, and Clown blinks as it goes off")
 	panel._show_tab(4)  # (Fun)
 	await ticks(2)
-	check((find.call("trait%d_%d" % [at, B.CLOWN]) as Node).find_children("Note", "Label", true, false).any(func(l: Label) -> bool: return l.text == "Turns off Serious"), "the pages by kind say it on the switch")
+	check((find.call("trait%d_%d" % [at, BotBrain.CLOWN]) as Node).find_children("Note", "Label", true, false).any(func(l: Label) -> bool: return l.text == "Turns off Serious"), "the pages by kind say it on the switch")
 	for t in BotsPanel.TABS.size():
 		panel._show_tab(t)
 		await ticks(2)
@@ -538,7 +535,7 @@ func _menu_ten() -> void:
 	await ticks(2)
 	(find.call("skill%d" % at) as HSlider).value = 9
 	await ticks(3)
-	check(Net.lobby[at].bot_learn == "" and int(Net.lobby[at].bot_traits) & (B.HELPER | B.HUNTER) == B.HELPER, "back to 9: Helper again, as it was picked")
+	check(Net.lobby[at].bot_learn == "" and int(Net.lobby[at].bot_traits) & (BotBrain.HELPER | BotBrain.HUNTER) == BotBrain.HELPER, "back to 9: Helper again, as it was picked")
 	lb.queue_free()
 	Net.lobby.clear()
 	await ticks(3)
