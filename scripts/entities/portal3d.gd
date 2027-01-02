@@ -58,9 +58,9 @@ func touch(p: Player) -> void:
 	if str(prop("section", "")) == "":
 		return
 	if pipe_look():
-		if not p.grounded or not p.holding_down() or absf(p.position.x - position.x) > 26.0:
+		if not p.grounded or not world.holds_down(p) or absf(p.position.x - position.x) > 26.0:
 			return
-	elif not (p.up_pushed() and absf(p.position.x - position.x) < PORTAL_W * 0.5):
+	elif not (world.holds_up(p) and absf(p.position.x - position.x) < PORTAL_W * 0.5):
 		return  # (a portal: stand in it and push Up - not Down, which is for pipes; jumping through with W isn't in)
 	world.enter_section(p, self)
 

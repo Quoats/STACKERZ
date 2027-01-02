@@ -3,7 +3,8 @@ extends Entity
 ## Warp pipe: crouch on top of it to go down, and come out of the warp whose
 ## `id` matches this one's `to` (usually a bonus room past the end of the level,
 ## with a pipe back out). Place it on the pipe's LEFT top cell. A warp with no
-## `to` is an exit only. The World moves the whole group (World.enter_warp).
+## `to` is an exit only. The World moves the whole group (World.enter_warp). A stack goes down it together: whoever drives
+## it (its bottom, or the person up on a stack of bots) holds down.
 
 
 func setup() -> void:
@@ -25,7 +26,7 @@ func hit_rect() -> Rect2:
 
 func touch(p: Player) -> void:
 	var to := str(prop("to", ""))
-	if to == "" or not p.grounded or not p.holding_down():
+	if to == "" or not p.grounded or not world.holds_down(p):
 		return
 	if absf(p.position.x - position.x) > 26.0:
 		return

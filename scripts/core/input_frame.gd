@@ -31,6 +31,7 @@ const BOT_WARP := 131072   # warp to them (left behind, or stuck)
 const BOT_CLIMB := 262144  # climb up on top of them (the map)
 const BOT_AIM := 524288    # face that way first (the map's throws go the way you face)
 const BOT_MOVES := BOT_WARP | BOT_CLIMB | BOT_AIM
+const BOT_DRIVE := BOT_CLIMB | BOT_AIM  # these two at once: picked up busy, and seeing it through (BotBusy, StackSync.finish)
 const BOT_SAYS := BOT_WARP | BOT_CLIMB  # the two at once: a bubble over its head (BotPal.SAYS, move_x says which)
 ## A click in a menu: every press it takes to get there, all in the one tick (steps()), so the cursor lands straight on
 ## what was clicked. The three of a bot's moves at once (nobody else sends them); move_y and move_x are then how many
@@ -107,6 +108,20 @@ static func make(prev_held: int, x: float, y: float, buttons: int, p_yaw := 0.0)
 		f.pressed &= ~COMMAND
 	if f.jump_retrigger:
 		f.pressed |= JUMP
+	return f
+
+
+## A bot's frame moving someone else's stack (StackSync.finish): its stick and its moves, and everything else - Grab, Pause,
+## the menus - still `own`'s. (A bot's stick goes by the world, not by anyone's camera: no yaw.)
+func driving(own: InputFrame) -> InputFrame:
+	const MOVES := JUMP | RUN | CROUCH | SPIN | DOWN | POUND
+	var f := InputFrame.new()
+	f.move_x = move_x
+	f.move_y = move_y
+	f.held = held & MOVES | own.held & ~MOVES
+	f.pressed = pressed & MOVES | own.pressed & ~MOVES
+	f.swap = own.swap
+	f.command = own.command
 	return f
 
 

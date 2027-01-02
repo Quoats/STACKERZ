@@ -719,7 +719,11 @@ func _spawn_players() -> void:
 			p.popping = true
 			p.pop_pets_t = -1.0
 			p.dive_centre = map.cell_top(map.node_cell(_pop_pending))
-	if Session.twist == "stack" and in_section():  # (Remix: they start as a stack)
+	# (who came down the stump, or into this 3D part, on whose head: still there)
+	var stacks: Array = section.get("stacks", []) if in_section() else ([] if _pop_pending.is_empty() else Session.map_stacks)
+	Session.map_stacks = []
+	StackSync.relink(players, stacks, func(r: MapPlayer, base: MapPlayer) -> void: MapStacking.attach(r, base, 0.0))
+	if Session.twist == "stack" and in_section() and stacks.is_empty():  # (Remix: they start as a stack)
 		for i in range(1, players.size()):
 			if i % Remix.TOWER != 0:
 				MapStacking.attach(players[i], players[i - 1], 0.0)
@@ -1735,7 +1739,7 @@ func state_values() -> PackedFloat64Array:
 		v.append_array(PackedFloat64Array([p.slot, at.x, at.y, at.z, p.velocity.x, p.velocity.y, p.velocity.z,
 			int(p.grounded()), int(p.was_on_floor), p.coyote_t, p.buffer_t, p.bounce_t, p.mode, p.mode_t,
 			p.roll_dir.x, p.roll_dir.y, p.roll_dir.z, p.jumps_used, p.jump_chain, p.chain_t, p.powers.size(),
-			p.stack_sync, p.sync_wait[0] + p.sync_wait[2] * 16 + int(p.sync_roll) * 256, p.ground_up.x, p.ground_up.y, p.ground_up.z]))
+			p.stack_sync, p.busy_t * 2 + int(p.busy_on), p.sync_wait[0] + p.sync_wait[2] * 16 + int(p.sync_roll) * 256, p.ground_up.x, p.ground_up.y, p.ground_up.z]))
 		for power in p.powers:
 			v.append(float(str(power).hash()))
 		v.append_array(PackedFloat64Array([
@@ -1878,7 +1882,7 @@ func _tick(dt: float) -> void:
 	visitors.tick(dt)  # (first: Grab at the travelling shop's cart is its own)
 	var grab_used := {}
 	for p in players:
-		var mine: bool = game == null and not p.bubble and not p.out and (carry == null or carry.held_by(p).is_empty())
+		var mine: bool = game == null and not p.bubble and not p.out and p.warp_t <= 0.0 and (carry == null or carry.held_by(p).is_empty())
 		var asks := StackSync.drive(p, _devices) if mine else 0
 		if not mine:
 			p.stack_drive = false
@@ -1893,7 +1897,7 @@ func _tick(dt: float) -> void:
 			if asks != 0:
 				MapStacking.drive_grab(p, asks, players, _devices)
 			continue
-		if not p.input.just(InputFrame.GRAB) or p.bubble or p.out:
+		if not p.input.just(InputFrame.GRAB) or p.bubble or p.out or p.warp_t > 0.0:
 			continue
 		if carry != null:
 			carry.ready_catch(p)  # (a prop thrown at you right now: caught)
@@ -1915,7 +1919,11 @@ func _tick(dt: float) -> void:
 		if mounts != null and (p.mount != "" or p.carried == null) and mounts.on_grab(p):
 			grab_used[p.slot] = true  # (climbed on or hopped off a mount)
 			continue
-		var has_target := MapStacking.on_grab(p, players) or carry != null and carry.try_pickup(p)
+		var had := p.carried
+		var picked := MapStacking.on_grab(p, players)
+		if had == null and p.carried != null and game == null:
+			StackSync.grabbed(p.carried, p, _devices, weapons.pvp_on() and not _pound_allies(p, p.carried))
+		var has_target := picked or carry != null and carry.try_pickup(p)
 		if has_target or Bindings.is_keyboard(device) or moving:
 			grab_used[p.slot] = true
 
@@ -1948,6 +1956,7 @@ func _tick(dt: float) -> void:
 	if collide != null:
 		collide.adopt()
 		collide.carry = carry
+	StackSync.finish(players, _devices)
 	StackSync.tick(players, tick)  # (who's in step on each stack: before anyone moves)
 	for p in players:
 		if p.bubble or p.out:
@@ -2182,11 +2191,13 @@ var _crowd: Array[Dictionary] = []
 
 ## Who comes along with `p`, nearest first; they wait in rows behind `spot` (the first one's, on the way in, which goes
 ## `into`), and the first of them hops at `at`. How long it all takes on top.
-func _gather(p: MapPlayer, spot: Vector3, into: Vector3, at: float, room: float) -> float:
+## A stack comes as one (_bring_riders); `sinks`: down a stump, where a tall one takes a little longer to be all in.
+func _gather(p: MapPlayer, spot: Vector3, into: Vector3, at: float, room: float, sinks := false) -> float:
 	_crowd = []
+	_riders_dive(p)
 	var near: Array[MapPlayer] = []
 	for q in players:
-		if q != p and not q.out and not q.bubble and q.global_position.distance_to(spot) < CROWD_NEAR:
+		if q != p and q.carrier == null and not q.out and not q.bubble and q.global_position.distance_to(spot) < CROWD_NEAR:
 			near.append(q)
 	near.sort_custom(func(a: MapPlayer, b: MapPlayer) -> bool:
 		var da := a.global_position.distance_squared_to(spot)
@@ -2195,6 +2206,7 @@ func _gather(p: MapPlayer, spot: Vector3, into: Vector3, at: float, room: float)
 	var flat := Vector3(into.x, 0.0, into.z).normalized()
 	var side := Vector3(-flat.z, 0.0, flat.x)
 	var gap := minf(CROWD_GAP, CROWD_ALL / maxf(near.size(), 1))
+	var extra := 0.0
 	for i in near.size():
 		var q := near[i]
 		var row := i / 4
@@ -2203,11 +2215,42 @@ func _gather(p: MapPlayer, spot: Vector3, into: Vector3, at: float, room: float)
 		wait.y = _stand_y(wait, spot.y)
 		var from := q.global_position
 		var far := Vector2(wait.x - from.x, wait.z - from.z).length()
-		_crowd.append({"p": q, "from": from, "wait": wait, "at": at + i * gap, "run": clampf(far / 8.5, 0.15, maxf(at - 0.1 + i * gap, 0.2)),
-			"far": far, "wake": 0.05 * (q.slot % 5)})
+		var hop_at := at + i * gap + extra
+		var sink := Player.warp_extra(MapStacking.tower_above(q).size() + 1) if sinks else 0.0
+		_crowd.append({"p": q, "from": from, "wait": wait, "at": hop_at, "run": clampf(far / 8.5, 0.15, maxf(hop_at - 0.1, 0.2)),
+			"far": far, "wake": 0.05 * (q.slot % 5), "sink": sink})
+		extra += sink
 		q.diving = true
 		q.dive_pets_t = -1.0
-	return 0.0 if near.is_empty() else (near.size() - 1) * gap + CROWD_HOP
+		_riders_dive(q)
+	return 0.0 if near.is_empty() else (near.size() - 1) * gap + CROWD_HOP + extra
+
+
+## Whoever's on `base`'s head goes in with them.
+func _riders_dive(base: MapPlayer) -> void:
+	for r in MapStacking.tower_above(base):
+		r.diving = true
+		r.dive_pets_t = -1.0
+		r.dive_grip = []
+
+
+## The stack on `base`'s head, wherever `base` is this tick: stood on each other, doing as it does, each one gone as they go
+## under `rim` (a stump's), or with it (a doorway).
+func _bring_riders(base: MapPlayer, rim := -INF) -> void:
+	var under := base
+	for r in MapStacking.tower_above(base):
+		r.global_position = under.global_position + Vector3.UP * MapStacking.HEAD_OFFSET * under.dive_k.y
+		r.face_dir = base.face_dir
+		r.dive_pose = base.dive_pose
+		r.dive_f = base.dive_f
+		r.dive_k = base.dive_k
+		r.dive_spin = base.dive_spin
+		r.dive_face_cam = base.dive_face_cam
+		r.dive_r = base.dive_r
+		r.dive_centre = base.dive_centre
+		r.dive_pets_t = base.dive_pets_t
+		r.dive_gone = base.dive_gone if rim == -INF else r.global_position.y - MapPlayer.FEET + MapPlayer.DIVE_HEIGHT * r.dive_k.y < rim
+		under = r
 
 
 ## The height of someone standing at `at`, by the ground there (`like`: what it is when there's no telling).
@@ -2266,10 +2309,19 @@ func _tick_crowd(t: float, dt: float, goal: Vector3, small: bool, under := -INF)
 				Vfx.spawn("sparkle", goal if small else Vector3(goal.x, under + 0.3, goal.z), q.color)
 			q.dive_gone = true
 			q.dive_pose = "run"
-			q.dive_pets_t = t - float(c.at) - CROWD_HOP
+			q.dive_pets_t = t - float(c.at) - CROWD_HOP - float(c.sink)
+			if float(c.sink) > 0.0:  # (a stack: on down, till the last of them is in)
+				var down := MapStacking.HEAD_OFFSET * MapStacking.tower_above(q).size() + 0.5
+				q.global_position = goal - Vector3.UP * down * clampf((u - 1.0) * CROWD_HOP / float(c.sink), 0.0, 1.0)
+				q.dive_pose = "jump"
+				q.dive_k = Vector2(0.7, 1.15)
+	for c in _crowd:
+		if is_instance_valid(c.p):
+			_bring_riders(c.p, -INF if small else under)
 
 
 func _start_door(n: Dictionary, p: MapPlayer) -> void:
+	p = MapStacking.bottom_of(p)  # (up on someone: the one whose feet are on the ground walks in, with the lot of them)
 	var path := str(n.get("level", ""))
 	var vis: Dictionary = _node_vis.get(str(n.id), {})
 	var ent: Variant = vis.get("door")
@@ -2378,6 +2430,7 @@ func _tick_door(dt: float) -> void:
 		if _passed(t, dt, shut):
 			Sfx.play(&"thud", mouth)
 			Vfx.spawn("poof", mouth + Vector3.UP * 0.4 * ns - into * 0.15 * ns, p.color)
+	_bring_riders(p)
 	if t >= shut + DOOR_TIME - DOOR_SHUT:
 		var lv := str(_door.path)
 		var id := str(_door.id)
@@ -4788,6 +4841,7 @@ const DIVE_TIME := 2.3    # the pets have hopped in after them: off to the next 
 
 
 func _start_dive(n: Dictionary, p: MapPlayer) -> void:
+	p = MapStacking.bottom_of(p)  # (a stack goes in as one: its bottom climbs up with them all, then down they slide)
 	var centre := map.cell_top(map.node_cell(n))
 	var flat := Vector3(centre.x - p.global_position.x, 0.0, centre.z - p.global_position.z)
 	var dir := flat.normalized() if flat.length() > 0.05 else Vector3(p.face_dir.x, 0.0, p.face_dir.z).normalized()
@@ -4795,7 +4849,9 @@ func _start_dive(n: Dictionary, p: MapPlayer) -> void:
 		dir = Vector3(0, 0, -1)
 	var on_top := p.global_position.y - MapPlayer.FEET > centre.y + STUMP_RIM * 0.6
 	_dive = {"p": p, "t": DIVE_VAULT if on_top else 0.0, "from": p.global_position, "centre": centre,
-		"r": 0.66 * MapBuilder.node_scale(map, "pipe"), "dir": dir, "land_from": p.global_position}
+		"r": 0.66 * MapBuilder.node_scale(map, "pipe"), "dir": dir, "land_from": p.global_position,
+		"riders": MapStacking.tower_above(p).size()}
+	_dive.extra = Player.warp_extra(int(_dive.riders) + 1)
 	hud.hide_panel()
 	for q in players:
 		q.velocity = Vector3.ZERO
@@ -4803,7 +4859,7 @@ func _start_dive(n: Dictionary, p: MapPlayer) -> void:
 	p.diving = true
 	p.dive_centre = centre
 	p.dive_r = float(_dive.r)
-	_dive.more = _gather(p, Vector3(centre.x - dir.x * float(_dive.r), centre.y + MapPlayer.FEET, centre.z - dir.z * float(_dive.r)), dir, DIVE_SINK - 0.1, 1.15)
+	_dive.more = _gather(p, Vector3(centre.x - dir.x * float(_dive.r), centre.y + MapPlayer.FEET, centre.z - dir.z * float(_dive.r)), dir, DIVE_SINK - 0.1 + float(_dive.extra), 1.15, true)
 	for c in _crowd:
 		(c.p as MapPlayer).dive_r = p.dive_r
 		(c.p as MapPlayer).dive_centre = centre
@@ -4825,6 +4881,7 @@ func _tick_dive(dt: float) -> void:
 		_dive = {}
 		_transition(MAP_SCENE)
 		return
+	var sunk: float = DIVE_SINK + float(_dive.extra)
 	var c: Vector3 = _dive.centre
 	var dir: Vector3 = _dive.dir
 	var side := Vector3(-dir.z, 0.0, dir.x)
@@ -4902,9 +4959,9 @@ func _tick_dive(dt: float) -> void:
 		p.dive_f = 0.999
 		p.dive_face_cam = true
 		p.dive_k = Vector2(1.0 - 0.22 * f, 1.0 + 0.3 * f)
-	elif t < DIVE_SINK:  # (sucked down the tube: squeezed thin, spun, and not drawn once all of them is under the rim)
-		var f := (t - DIVE_PULL) / (DIVE_SINK - DIVE_PULL)
-		p.global_position = top + Vector3.UP * 0.16 - Vector3.UP * 3.4 * f * f
+	elif t < sunk:  # (sucked down the tube: squeezed thin, spun, and not drawn once all of them is under the rim)
+		var f := (t - DIVE_PULL) / (sunk - DIVE_PULL)
+		p.global_position = top + Vector3.UP * 0.16 - Vector3.UP * (3.4 + MapStacking.HEAD_OFFSET * int(_dive.riders)) * f * f
 		p.dive_pose = "dance_cheer"
 		p.dive_f = 0.999
 		p.dive_face_cam = true
@@ -4916,12 +4973,14 @@ func _tick_dive(dt: float) -> void:
 	else:  # (in: the pets hop in after them - MapFollowers)
 		p.dive_gone = true
 		p.dive_pose = "dance_cheer"
-		p.dive_pets_t = t - DIVE_SINK
-		if _passed(t, dt, DIVE_SINK):
+		p.dive_pets_t = t - sunk
+		if _passed(t, dt, sunk):
 			Vfx.spawn("smoke_ring", Vector3(c.x, rim_y + 0.1, c.z), p.color)
 			Vfx.spawn("poof", Vector3(c.x, rim_y + 0.3, c.z), p.color)
-	if t >= DIVE_TIME + maxf(float(_dive.more) - 0.1, 0.0):
+	_bring_riders(p, rim_y)
+	if t >= DIVE_TIME + float(_dive.extra) + maxf(float(_dive.more) - 0.1, 0.0):
 		_dive = {}
+		Session.map_stacks = StackSync.chains(players)  # (they come out of the other one as they went in)
 		_transition(MAP_SCENE)
 
 
@@ -4944,13 +5003,31 @@ func _start_pop() -> void:
 	var gap := minf(POP_GAP, 1.6 / maxf(players.size(), 1))
 	var land := {}
 	var at := {}
+	var up := {}
 	var end := 0.0
-	for i in players.size():
-		var p: MapPlayer = players[i]
+	var turn := 0
+	for p in players:
 		if not p.popping:  # (one placed by the stump already has their spot: wherever they stand now)
 			p.pop_land = p.global_position
+	for p in players:
+		if p.carried != null and p.carrier == null:
+			_fit_stack(p, p.pop_land)  # (whoever there's no room for on top lands on their own spot)
+	var order: Array[MapPlayer] = []
+	for p in players:  # (a stack's shot out as one, in its bottom's turn)
+		if p.carrier == null:
+			order.append(p)
+			order.append_array(MapStacking.tower_above(p))
+	for p in order:
+		var base := MapStacking.bottom_of(p)
+		if p == base:
+			at[p.slot] = POP_FIRST + turn * gap
+			turn += 1
+			up[p.slot] = 0.0
+		else:
+			at[p.slot] = at[base.slot]
+			up[p.slot] = float(up[p.carrier.slot]) + MapStacking.HEAD_OFFSET
+			p.pop_land = base.pop_land
 		land[p.slot] = p.pop_land
-		at[p.slot] = POP_FIRST + i * gap
 		var pets: int = (Session.parade.get(p.slot, []) as Array).size()
 		var done := float(at[p.slot]) + maxf(POP_FLY + POP_LAND, POP_PET_AT + maxi(pets - 1, 0) * POP_PET_GAP + POP_PET_FLY)
 		end = maxf(end, done)
@@ -4961,7 +5038,23 @@ func _start_pop() -> void:
 		p.pop_pets_t = -1.0
 		p.dive_centre = c
 		p.dive_pose = "jump"
-	_pop = {"t": 0.0, "centre": c, "land": land, "at": at, "end": end + 0.1}
+	_pop = {"t": 0.0, "centre": c, "land": land, "at": at, "up": up, "end": end + 0.1}
+
+
+## Takes off the top of `base`'s stack whoever there's no room for with it stood at `at` (its middle). Who came off.
+func _fit_stack(base: MapPlayer, at: Vector3) -> Array[MapPlayer]:
+	if collide == null:
+		collide = MapCollide.new(self, null, true)
+	collide.adopt()
+	var off: Array[MapPlayer] = []
+	var high := at.y - MapPlayer.FEET
+	for r in MapStacking.tower_above(base):
+		high += MapStacking.HEAD_OFFSET
+		if not off.is_empty() or not collide.clear_at(at.x, high, at.z, MapPlayer.BODY_HEIGHT):
+			off.append(r)
+	for r in off:
+		MapStacking.detach(r, Vector3.ZERO)
+	return off
 
 
 func _tick_pop(dt: float) -> void:
@@ -4978,6 +5071,7 @@ func _tick_pop(dt: float) -> void:
 			continue  # (dropped in meanwhile: they're where they landed)
 		var u := (t - float(_pop.at[p.slot])) / POP_FLY
 		var to: Vector3 = _pop.land[p.slot]
+		var on := Vector3.UP * float(_pop.up[p.slot])  # (up on a stack: together in the tube, and on their head as they fly)
 		p.dive_spin = 0.0
 		p.dive_k = Vector2.ONE
 		p.pop_pets_t = maxf(t - float(_pop.at[p.slot]), -1.0) if u >= 0.0 else -1.0
@@ -4986,7 +5080,7 @@ func _tick_pop(dt: float) -> void:
 		if u < 1.0:  # (flying: a quadratic curve from inside the stump, up through `high`, down onto their spot)
 			var a := (1.0 - u) * (1.0 - u)
 			var b := 2.0 * u * (1.0 - u)
-			p.global_position = hole * a + high * b + to * (u * u)
+			p.global_position = hole * a + high * b + to * (u * u) + on * minf(u * 2.5, 1.0)
 			p.dive_gone = p.global_position.y - MapPlayer.FEET + MapPlayer.DIVE_HEIGHT < rim_y
 			p.dive_pose = "jump" if u < 0.5 else "fall"
 			p.dive_f = u
@@ -4995,23 +5089,23 @@ func _tick_pop(dt: float) -> void:
 			var flat := Vector3(to.x - c.x, 0.0, to.z - c.z)
 			if flat.length_squared() > 0.01:
 				p.face_dir = flat.normalized()
-			if _passed(t, dt, float(_pop.at[p.slot])):
+			if _passed(t, dt, float(_pop.at[p.slot])) and p.carrier == null:
 				Sfx.play(&"cannon", Vector3(c.x, rim_y, c.z), 1.15)
 				Vfx.spawn("smoke_ring", Vector3(c.x, rim_y + 0.1, c.z), p.color)
 				Vfx.spawn("poof", Vector3(c.x, rim_y + 0.4, c.z), p.color)
 		elif u < 1.0 + POP_LAND / POP_FLY:  # (down with a squash)
 			var f := (u - 1.0) * POP_FLY / POP_LAND
-			p.global_position = to
+			p.global_position = to + on
 			p.dive_gone = false
 			p.dive_pose = "land"
 			p.dive_f = f
 			var sq := DetMath.sin(PI * f)
 			p.dive_k = Vector2(1.0 + 0.3 * sq, 1.0 - 0.32 * sq)
-			if _passed(u, dt / POP_FLY, 1.0):
+			if _passed(u, dt / POP_FLY, 1.0) and p.carrier == null:
 				Sfx.play(&"land", to)
 				Vfx.spawn("dust_land", to - Vector3(0, MapPlayer.FEET, 0), p.color)
 		else:
-			p.global_position = to
+			p.global_position = to + on
 			p.dive_gone = false
 			p.dive_pose = ""
 	_update_camera(dt, false)
@@ -5024,8 +5118,8 @@ func _tick_pop(dt: float) -> void:
 			p.popping = false
 			p.pop_pets_t = -1.0
 			if _pop.land.has(p.slot):
-				p.global_position = _pop.land[p.slot]
-				p.last_safe = p.global_position
+				p.last_safe = _pop.land[p.slot]
+				p.global_position = p.last_safe + Vector3.UP * float(_pop.up[p.slot])
 		_pop = {}
 		_start_unlock()  # (back out of the stump after a first clear: what it opened, once everyone's out)
 

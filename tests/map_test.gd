@@ -4961,6 +4961,28 @@ func _thing_tests() -> void:
 	check(p.global_position.distance_to(b.at) < 2.5 and p.beam_k <= 0.0 and p.warp_t <= 0.0,
 		"...and down out of the one it names")
 	await ticks(10)
+	# with someone on your head: both of you, still stacked
+	var r1: MapPlayer = map_node.players[1]
+	var r1_home := r1.global_position
+	p.global_position = at.call(Vector3.ZERO) + Vector3(0, MapPlayer.FEET + 0.02, 0)
+	p.velocity = Vector3.ZERO
+	await ticks(6)
+	MapStacking.attach(r1, p, 0.0)
+	await ticks(4)
+	cur[0] = Vector3(0, 0, InputFrame.CROUCH)
+	await ticks(3)
+	cur[0] = Vector3.ZERO
+	var both := p.warp_t > 0.0
+	await ticks(14)
+	both = both and p.beam_k > 0.0 and r1.beam_k > 0.0 and r1.carrier == p
+	await ticks(int((MapThings.WARP_UP + MapThings.WARP_FLY + MapThings.WARP_DOWN + MapThings.WARP_EXTRA * 2.0) * 60.0) + 6)
+	check(both and p.global_position.distance_to(b.at) < 2.5 and r1.carrier == p and r1.beam_k <= 0.0 and r1.warp_t <= 0.0
+		and r1.global_position.y > p.global_position.y + 0.3, "a stack goes through a warp together, and out of it still stacked")
+	if r1.carrier != null:
+		MapStacking.detach(r1, Vector3.ZERO)
+	r1.global_position = r1_home
+	r1.velocity = Vector3.ZERO
+	await ticks(10)
 	clean.call()
 	var sign_t := _thing("sign", at.call(Vector3(1, 0, 0)), {"text": "Hello"})
 	await ticks(2)
@@ -5093,6 +5115,53 @@ func _bot_signal_tests() -> void:
 	await ticks(60)
 	check(BotBrain.finder(b, map_node, true) == null, "map: ...alone, it leaves it for you")
 	await ticks(30)
+
+	# picked up busy with an enemy: it stays, and goes for it with you under it; then you steer again
+	place.call()
+	await ticks(20)
+	var busy_foe := _foe("walker", home + Vector3(3.5, -MapPlayer.FEET, 0.0))
+	busy_foe.speed = 0.0
+	b.global_position = p.global_position + Vector3(-0.9, 0.0, 0.0)
+	BotWalk.mind(b).after = busy_foe
+	BotWalk.mind(b).after_at = int(map_node.tick)
+	cur[0] = Vector3(0, 0, InputFrame.GRAB)
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	check(b.carrier == p, "map: you pick the bot up")
+	var drove := 0
+	var stayed := true
+	var nearest := 99.0
+	for k in 170:
+		await ticks(1)
+		stayed = stayed and b.carrier == p
+		if b.busy_on:
+			drove += 1
+			nearest = minf(nearest, MapEnemies._flat(busy_foe.at - p.global_position))
+		elif drove > 0:
+			break
+	check(stayed and drove > 5 and nearest < 2.0, "map: ...busy, it takes the stack to what it was after (%d ticks, %.1f off)" % [drove, nearest])
+	check(not b.busy_on and drove <= StackSync.BUSY_MOST and (not busy_foe.alive or busy_foe.hp < 1 or busy_foe.chips > 0), "map: ...deals with it, and the stack's yours again")
+	map_node.enemies.foes.erase(busy_foe)
+	if is_instance_valid(busy_foe.node):
+		busy_foe.node.queue_free()
+	if b.carrier != null:
+		MapStacking.detach(b, Vector3.ZERO)
+	await ticks(30)
+	# with nothing on: yours at once
+	place.call()
+	await ticks(20)
+	b.global_position = p.global_position + Vector3(-0.9, 0.0, 0.0)
+	cur[0] = Vector3(0, 0, InputFrame.GRAB)
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	var took := false
+	for k in 50:
+		await ticks(1)
+		took = took or b.busy_on
+	check(b.carrier == p and not took, "map: a bot with nothing on is yours at once, and stays up there")
+	if b.carrier != null:
+		MapStacking.detach(b, Vector3.ZERO)
+	await ticks(60)
 
 	place.call()
 	await ticks(20)
@@ -5375,11 +5444,14 @@ func _bridge_tests() -> void:
 	var c: Vector3 = map_node.map.cell_top(map_node.map.node_cell(stump))
 	p1.global_position = c + Vector3(1.6, MapPlayer.FEET, 0)
 	await ticks(3)
+	var p2: MapPlayer = map_node.players[1]
+	MapStacking.attach(p2, p1, 0.0)  # (someone on their head: down it together)
+	await ticks(3)
 	map_node._activate(stump, p1)
 	check(p1.diving and not map_node._dive.is_empty() and not map_node._leaving, "a stump starts the dive, not the trip")
 	var top_seen := false
 	var poses := {}
-	for i in int((map_node.DIVE_TIME + maxf(float(map_node._dive.more) - 0.1, 0.0)) * 60.0) - 6:
+	for i in int((map_node.DIVE_TIME + float(map_node._dive.extra) + maxf(float(map_node._dive.more) - 0.1, 0.0)) * 60.0) - 6:
 		await ticks(1)
 		poses[p1.dive_pose] = true
 		top_seen = top_seen or (p1.global_position.y > c.y + map_node.STUMP_RIM + MapPlayer.FEET - 0.05 and p1.dive_pose == "dance_cheer")
@@ -5387,6 +5459,7 @@ func _bridge_tests() -> void:
 			poses["drawn inside"] = true
 	check(not map_node._leaving and top_seen and poses.has("crouch") and poses.has("jump") and p1.dive_gone and not p1.visible
 		and not poses.has("drawn inside") and p1.dive_pets_t > 0.0, "...they vault up on top, cheer, and go down it, not drawn once in (%s)" % [poses.keys()])
+	check(p2.carrier == p1 and p2.dive_gone and not p2.visible, "...the one on their head down after them, still up there")
 	await ticks(12)
 	check(map_node._leaving and map_node._dive.is_empty(), "...then the trip")
 	# Out the other end: shot out of World 1's stump back to World 2, one by one, and down on their spots.
@@ -5409,6 +5482,7 @@ func _bridge_tests() -> void:
 	var way: Dictionary = map_node.map.node(map_node._nearest_node(q0.global_position))
 	check(started and hidden_at_first and flew and map_node._pop.is_empty() and not q0.popping and q0.visible and q0.dive_pose == ""
 		and str(way.get("type", "")) == "pipe", "...and out of the stump on the other side, shot out and landed (%s, %s, %s)" % [started, hidden_at_first, flew])
+	check(map_node.players[1].carrier == q0 and map_node.players[1].visible and not map_node.players[1].popping, "...the two still stacked")
 	var sizes: Array = []
 	for line: Array in map_node.followers._lines.values():
 		for sp: Node3D in line:

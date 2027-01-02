@@ -752,9 +752,9 @@ func _tick_warp(th: Dictionary) -> void:
 	var swim := bool(th.entity.get("swim", false))  # (a cave's mouth: swum into, not crouched on - MapCave)
 	var reach := float(th.entity.get("reach", WARP_REACH))
 	for p: MapPlayer in _near(th.at, reach):
-		if p.twin_of != null or _warping.has(p):  # (copies follow their player through)
+		if p.twin_of != null or p.carrier != null or _warping.has(p):  # (copies follow their player through; a stack goes as one, by its bottom)
 			continue
-		if _at(p, th, reach) and (p.in_water and p.carrier == null if swim else p.grounded() and p.input.is_held(InputFrame.CROUCH)):
+		if _at(p, th, reach) and (p.in_water if swim else p.grounded() and p.input.is_held(InputFrame.CROUCH)):
 			for o in things:
 				if o.type == "warp" and str(o.entity.get("id", "")) == to:
 					th.cd = WARP_WAIT
@@ -773,8 +773,11 @@ func _tick_warp(th: Dictionary) -> void:
 
 
 ## Warping off a pad, as fast travel beams everyone (WorldMap's BEAM_ times): up and out in a beam, a moment
-## in the light, down in a beam at the other pad.
+## in the light, down in a beam at the other pad. A stack goes with its bottom, one after another from the feet up, and
+## comes down still stacked (whoever there's no room for on top comes down beside it).
 var _warping := {}  # MapPlayer -> {to, t, landed}
+const WARP_EACH := 0.08   # each one up the stack: this much later...
+const WARP_EXTRA := 0.5   # ...and the last no later than this
 const WARP_UP := 0.2     # (world_map.gd BEAM_UP_TIME, BEAM_FLY_TIME, BEAM_DOWN_TIME)
 const WARP_FLY := 0.55
 const WARP_DOWN := 0.35
@@ -789,16 +792,25 @@ func _tick_warping(dt: float) -> void:
 		w.t = float(w.t) + dt
 		p.warp_t = 0.2
 		p.velocity = Vector3.ZERO
+		var riders := MapStacking.tower_above(p)
+		var later := minf(WARP_EACH, WARP_EXTRA / maxf(riders.size(), 1))
+		var all := later * riders.size()
+		for r in riders:
+			r.warp_t = 0.2
+			r.sync_wait.fill(0)  # (a leap off pressed just before: not out of the beam)
 		var up := WARP_UP
 		var fly := WARP_FLY
 		var down := WARP_DOWN
 		if not bool(w.landed):
 			p.beam_k = clampf(float(w.t) / up, 0.0, 1.0)
-			if float(w.t) >= up:
+			for i in riders.size():
+				riders[i].beam_k = clampf((float(w.t) - later * (i + 1)) / up, 0.0, 1.0)
+			if float(w.t) >= up + all:
 				w.landed = true
 				w.t = 0.0
 				p.global_position = w.to
 				p.last_safe = p.global_position
+				_land_stack(p)
 				p.coyote_t = 0.0
 				p.buffer_t = 0.0
 				MapBeam.spawn(world, p.global_position - Vector3(0, MapPlayer.FEET, 0), false,
@@ -807,10 +819,39 @@ func _tick_warping(dt: float) -> void:
 				Sfx.play(&"pipe", p.global_position)
 		else:
 			p.beam_k = 1.0 - clampf((float(w.t) - fly) / down, 0.0, 1.0)
-			if float(w.t) >= fly + down:
+			for i in riders.size():
+				riders[i].beam_k = 1.0 - clampf((float(w.t) - fly - later * (i + 1)) / down, 0.0, 1.0)
+			if float(w.t) >= fly + down + all:
 				p.beam_k = 0.0
 				p.warp_t = 0.0
+				for r in riders:
+					r.beam_k = 0.0
+					r.warp_t = 0.0
 				_warping.erase(p)
+
+
+## Whoever's on `p`'s head comes down there with them; those there's no room for on top land beside it, each in a clear spot.
+func _land_stack(p: MapPlayer) -> void:
+	if p.carried == null:
+		return
+	var off: Array[MapPlayer] = world._fit_stack(p, p.global_position)
+	var at := p.global_position
+	for r in MapStacking.tower_above(p):
+		at += p.ground_up * MapStacking.HEAD_OFFSET
+		r.global_position = at
+		r.last_safe = p.global_position
+	var k := 0
+	for r in off:
+		var spot := p.global_position
+		while k < BotBrain.WARP_ROUND.size():
+			var o: Vector2 = BotBrain.WARP_ROUND[k]
+			k += 1
+			if world.collide.clear_at(spot.x + o.x, spot.y - MapPlayer.FEET, spot.z + o.y, MapPlayer.BODY_HEIGHT):
+				spot += Vector3(o.x, 0.0, o.y)
+				break
+		r.global_position = spot
+		r.last_safe = spot
+		_warping[r] = {"to": spot, "t": 0.0, "landed": true}
 
 
 ## The level this is a 3D part of (World), or null out on an island.

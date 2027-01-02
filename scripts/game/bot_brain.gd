@@ -347,7 +347,7 @@ static func _by(w: World, lead: Player) -> Vector2:
 
 ## act() on the world map.
 static func act_map(p: MapPlayer, map: Node) -> void:
-	if p.input.held & InputFrame.BOT_MOVES == 0:
+	if p.input.held & InputFrame.BOT_MOVES == 0 or p.input.held & InputFrame.BOT_MOVES == InputFrame.BOT_DRIVE:
 		return
 	var about := roundi(p.input.move_x * 127.0)
 	var aim := p.input.move_x * PI
@@ -735,7 +735,7 @@ static func think(p: Player, w: World) -> Vector3:
 		p.bot_traits = cares
 	if p.grounded:
 		out = BotPal.says(m, tick, BotPal.breaks_off(m, tick, p.dance, out, InputFrame.POUND))  # (a pound does nothing on the ground)
-	out = _fresh(out, m, int(out.z) & InputFrame.JUMP != 0 and p.grounded and not p._in_water())
+	out = _fresh(out, m, int(out.z) & InputFrame.JUMP != 0 and p.grounded and p.carrier == null and not p._in_water())
 	m.last = out
 	return out
 
@@ -802,6 +802,9 @@ static func _think(p: Player, w: World) -> Vector3:
 		return Vector3.ZERO
 	if p.carrier != null:  # up on someone: a bot that climbed up for fun hops off once they get going
 		var mind := BotRun.mind(p)
+		var busy := BotBusy.level(p, w)
+		if busy != BotBusy.NOTHING:  # (picked up in the middle of something: it sees that through first)
+			return busy
 		mind.plan = {}
 		if w.tick_count - mind.up_at > 2000 or mind.up_at < 0 or p.bot_order != "":
 			mind.up_at = w.tick_count
@@ -820,7 +823,7 @@ static func _think(p: Player, w: World) -> Vector3:
 		if not mind.lifted and p.bot_plan != "perch" and w.tick_count - mind.up_at > 12 + p.slot * 5 and not p.input.is_held(InputFrame.JUMP) \
 				and StackSync.person(p, w._devices) != null:
 			return BotRun.off_head(p, w, _leader(w, p))  # (just came down on their head: off again)
-		if p.bot_traits & RIVAL != 0 and not p.carrier.input.is_held(InputFrame.GRAB) and w.tick_count % 8 == 0:
+		if p.bot_traits & RIVAL != 0 and Pvp.on(w) and not Pvp.allies(p, p.carrier) and not p.carrier.input.is_held(InputFrame.GRAB) and w.tick_count % 8 == 0:
 			return Vector3(0.0, 0.0, InputFrame.JUMP)  # (a rival doesn't ride you: off, and back down on your head)
 		if StackSync.person(p, w._devices) == null and p.bot_order == "" and not p.input.is_held(InputFrame.JUMP) \
 				and _catcher(p.carrier, w) == null:
@@ -2816,7 +2819,10 @@ static func _think_map(p: MapPlayer, map: Node) -> Vector3:
 			p.landed_head = -1
 			p.bot_plan = ""
 			return StackSync.bot_ride(p)
-		if p.bot_plan == "" and map.get("arenas") != null and map.arenas.fighting() != null:
+		var busy := BotBusy.island(p, map)
+		if busy != BotBusy.NOTHING:  # (picked up in the middle of something: it sees that through first)
+			return busy
+		if p.landed_head >= 0 and p.bot_plan == "" and map.get("arenas") != null and map.arenas.fighting() != null:
 			# (landed on someone's head in a boss fight: off again, to fight)
 			return Vector3.ZERO if p.input.is_held(InputFrame.JUMP) else Vector3(0.0, 0.0, InputFrame.JUMP)
 		if p.bot_plan == "hop_off":

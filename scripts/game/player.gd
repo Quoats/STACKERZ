@@ -42,6 +42,8 @@ var carrier: Player = null  # who I am standing on / held by
 var carried: Player = null  # who is on my head
 var stack_drive := false     # up on a stack of bots, and it does as they do (StackSync.drive)
 var stack_hold := -1         # ...for how many ticks they've held Grab on it (-1: not)
+var busy_on := false         # a bot picked up busy, finishing what it was at: it moves the stack (StackSync.finish)...
+var busy_t := 0              # ...for this many ticks more at most (not on: this long for it to say it's busy)
 var stack_sync := 0          # on a stack: how in step with its bottom (StackSync; the bottom's: the stack's)
 var sync_press := PackedInt32Array([-1000, -1000, -1000, -1000])  # the tick each of StackSync.ACTIONS was last pressed
 var sync_hit := PackedInt32Array([-1000, -1000, -1000, -1000])    # the bottom's press each was last matched with
@@ -871,7 +873,29 @@ func is_warping() -> bool:
 	return warp != Warp.NONE
 
 
-func enter_pipe(mouth: Vector2) -> void:
+## A stack goes through together, feet first, each gone as they reach the mouth; and comes out of the other one the way it
+## went in, still stacked. The taller it is the faster it slides: never much longer than one alone.
+const WARP_EACH := 0.16   # this much longer for each rider...
+const WARP_EXTRA := 1.1   # ...and no more than this in all
+var warp_up := 0          # how many are under you as you go through...
+var warp_tall := 1        # ...in a stack this tall
+
+
+static func warp_extra(tall: int) -> float:
+	return minf(WARP_EACH * (tall - 1), WARP_EXTRA)
+
+
+## In a portal a stack's drawn in from the bottom up and spun out from the top down: this one's turn starts this far in.
+func _warp_turn() -> float:
+	if warp_tall <= 1:
+		return 0.0
+	var turn := warp_up if warp == Warp.SINK else warp_tall - 1 - warp_up
+	return warp_extra(warp_tall) / (warp_tall - 1) * turn
+
+
+func enter_pipe(mouth: Vector2, up := 0, tall := 1) -> void:
+	warp_up = up
+	warp_tall = tall
 	warp_portal = false
 	warp = Warp.SINK
 	warp_t = 0.0
@@ -884,14 +908,14 @@ func enter_pipe(mouth: Vector2) -> void:
 
 
 ## Into a portal (2D <-> 3D): drawn to its middle `centre`, spinning and shrinking away (presentation: _process).
-func enter_portal(centre: Vector2) -> void:
-	enter_pipe(centre)
+func enter_portal(centre: Vector2, up := 0, tall := 1) -> void:
+	enter_pipe(centre, up, tall)
 	warp_portal = true
 
 
 ## Out of a portal: spun out of its middle `centre` after `delay` seconds, then a hop sideways onto the ground.
-func leave_portal(centre: Vector2, delay: float, hop: float) -> void:
-	leave_pipe(centre, delay, hop)
+func leave_portal(centre: Vector2, delay: float, hop: float, up := 0, tall := 1) -> void:
+	leave_pipe(centre, delay, hop, up, tall)
 	warp_portal = true
 	position = centre
 	prev_pos = position
@@ -899,7 +923,9 @@ func leave_portal(centre: Vector2, delay: float, hop: float) -> void:
 
 
 ## Come out of the pipe at `mouth` after `delay` seconds, hopping sideways.
-func leave_pipe(mouth: Vector2, delay: float, hop: float) -> void:
+func leave_pipe(mouth: Vector2, delay: float, hop: float, up := 0, tall := 1) -> void:
+	warp_up = up
+	warp_tall = tall
 	warp_portal = false
 	warp = Warp.RISE
 	warp_t = -delay
@@ -916,6 +942,9 @@ func leave_pipe(mouth: Vector2, delay: float, hop: float) -> void:
 
 func warp_step(dt: float) -> void:
 	warp_t += dt
+	if warp_tall > 1:
+		_warp_stacked(dt)
+		return
 	var inside := warp_mouth.y - Tuning.FEET_Y + Tuning.BODY_H + 4.0
 	var on_top := warp_mouth.y - Tuning.FEET_Y
 	var speed := (Tuning.BODY_H + 4.0) / WARP_SINK
@@ -956,6 +985,51 @@ func warp_step(dt: float) -> void:
 				invuln = maxf(invuln, 0.5)
 
 
+## warp_step() for one of a stack: everyone in it has the same clock (warp_t), and they're all out on the same tick.
+func _warp_stacked(dt: float) -> void:
+	var extra := warp_extra(warp_tall)
+	var below := Tuning.HEAD_OFFSET * warp_up
+	if warp_portal:
+		if warp == Warp.SINK:  # (down into its middle, one after another)
+			var left := _warp_turn() + WARP_SINK - warp_t
+			position = position.lerp(warp_mouth, clampf(dt / maxf(left + dt, dt), 0.0, 1.0))
+			if left <= 0.0:
+				warp = Warp.INSIDE
+		elif warp == Warp.RISE and warp_t >= 0.0:  # (up out of it to where they stand)
+			var turn := _warp_turn()
+			position = warp_mouth + below * clampf((warp_t - turn) / (WARP_RISE + extra - turn), 0.0, 1.0)
+			if warp_t >= WARP_RISE + extra:
+				_warp_out(warp_mouth + below, -380.0)
+		return
+	var on_top := warp_mouth.y - Tuning.FEET_Y + below.y
+	var inside := warp_mouth.y - Tuning.FEET_Y + Tuning.BODY_H + 4.0
+	var span := Tuning.BODY_H + 4.0 - Tuning.HEAD_OFFSET.y * (warp_tall - 1)
+	if warp == Warp.SINK:
+		position.x = move_toward(position.x, warp_mouth.x, 240.0 * dt)
+		position.y = minf(inside, on_top + span * warp_t / (WARP_SINK + extra))
+		if position.y >= inside:
+			warp = Warp.INSIDE
+	elif warp == Warp.RISE and warp_t >= 0.0:
+		position.y = minf(inside, on_top + span * maxf(1.0 - warp_t / (WARP_RISE + extra), 0.0))
+		if warp_t >= WARP_RISE + extra:
+			_warp_out(Vector2(warp_mouth.x, on_top), -520.0)
+
+
+## Out, with the rest of the stack: the bottom hops off with them all (Stacking.sync keeps them on it).
+func _warp_out(at: Vector2, hop_up: float) -> void:
+	warp = Warp.NONE
+	warp_portal = false
+	position = at
+	invuln = maxf(invuln, 0.5)
+	if carrier != null:
+		return
+	shape.set_deferred(&"disabled", false)
+	velocity = Vector2(warp_hop, hop_up)
+	grounded = false
+	jumps_used = 1
+	jump_t = -1.0
+
+
 ## While on someone's head: we can only jump off, spin off, or grab.
 func step_carried(_dt: float) -> void:
 	ladder = false
@@ -964,6 +1038,8 @@ func step_carried(_dt: float) -> void:
 		facing = 1 if input.move_x > 0.0 else -1
 	if stack_drive:
 		return  # (the stack does it)
+	if busy_t > 0:
+		return  # (just picked up, or seeing something through: no leaping off)
 	# (a jump or spin waits a moment: pressed with the bottom's, it's in sync and they stay on - StackSync)
 	var go_jump := StackSync.rider_goes(self, 0, input.just(InputFrame.JUMP))
 	var go_spin := StackSync.rider_goes(self, 2, input.just(InputFrame.SPIN))
@@ -1901,8 +1977,10 @@ func _process(delta: float) -> void:
 		sprite.flip_h = int(_climb_anim * 7.0) % 2 == 0
 	if warp != Warp.NONE and warp_portal:  # a portal: spinning down to nothing in its middle, or back out of it
 		z_index = 2
-		visible = warp == Warp.SINK or (warp == Warp.RISE and warp_t >= 0.0)
-		var k := clampf(warp_t / WARP_SINK, 0.0, 1.0) if warp == Warp.SINK else 1.0 - clampf(warp_t / WARP_RISE, 0.0, 1.0)
+		var turn_t := warp_t - _warp_turn()  # (one of a stack: in their turn)
+		visible = warp == Warp.SINK or (warp == Warp.RISE and turn_t >= 0.0)
+		var k := clampf(turn_t / WARP_SINK, 0.0, 1.0) if warp == Warp.SINK else 1.0 - clampf(turn_t / WARP_RISE, 0.0, 1.0)
+		sprite.position = _sprite_home
 		sprite.rotation = k * k * TAU * 2.5 * float(facing)
 		fx.scale = Vector2.ONE * maxf(1.0 - k, 0.02)
 		sprite.modulate = Color(1.0 + k * 0.6, 1.0 + k * 0.3, 1.0 + k * 0.9)  # (lit up by it)
@@ -1912,6 +1990,9 @@ func _process(delta: float) -> void:
 	if warp != Warp.NONE:
 		z_index = -1  # behind the pipe's tiles
 		visible = warp == Warp.SINK or (warp == Warp.RISE and warp_t >= 0.0)
+		if warp_tall > 1:  # (one of a stack: not there till their turn, nor once they're in)
+			visible = visible and position.y < warp_mouth.y - Tuning.FEET_Y + Tuning.BODY_H + 3.0
+		sprite.position = _sprite_home
 		sprite.rotation = 0.0
 		fx.scale = Vector2.ONE
 		if sprite.animation != &"idle":

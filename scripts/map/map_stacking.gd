@@ -197,6 +197,7 @@ static func detach(rider: MapPlayer, launch: Vector3) -> void:
 	rider.pickup_cd = PICKUP_COOLDOWN
 	rider.sync_wait.fill(0)
 	rider.sync_roll = false
+	StackSync.let_go(rider)
 	_sync_stack_presentation(base)
 	_sync_stack_presentation(rider)
 

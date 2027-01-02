@@ -210,6 +210,7 @@ var map_path := "res://maps/world_1.json"
 var map_return: Dictionary = {}
 var fresh_clear := ""   # the level just cleared for the first time: a 2D hub's doors it opened show their colour coming back
 var map_arrive := ""
+var map_stacks: Array = []  # ...and who went down it on whose head (StackSync.chains): they come out still stacked
 var from_map := false
 ## The World Editor's open map while the editor is away (playing it, or editing
 ## one of its levels): {"map": map dict, "path": file or "", "dirty": bool}.
@@ -2996,6 +2997,12 @@ func drop_from_roster(slot: int) -> Dictionary:
 				moved[remap[int(k)]] = dict[k]
 		dict.clear()
 		dict.merge(moved)
+	for row: Array in map_stacks:
+		for i in range(row.size() - 1, -1, -1):
+			if remap.has(int(row[i][0])):
+				row[i] = [remap[int(row[i][0])], row[i][1]]
+			else:
+				row.remove_at(i)
 	return remap
 
 

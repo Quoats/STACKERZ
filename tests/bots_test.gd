@@ -28,6 +28,7 @@ func _ready() -> void:
 	await _learns()
 	await _in_step()
 	await _carries_you()
+	await _picked_up_busy()
 	await _side_room()
 	await _list_2d()
 	await _list_island()
@@ -293,6 +294,103 @@ func _carries_you() -> void:
 		cur[0] = Vector3(1.0, 0.0, InputFrame.RUN)
 		await ticks(1)
 	check(me.carrier == under and under.position.x > from + 250.0, "stood on a bot, you steer: it goes where you point (%d px)" % int(under.position.x - from))
+
+
+## You (slot 0) and a bot by you, and a walker at column `col` the bot's after if `col` isn't 0; then you pick the bot up.
+func _grab_bot(col: int, traits := BotBrain.DEFAULT_TRAITS, pit := Vector2i.ZERO) -> Entity:
+	await boot([person(0), bot(1, 8, traits)])
+	for x in range(pit.x, pit.y):
+		for y in range(12, 16):
+			world.level.set_ch(x, y, ".")
+	var me: Player = world.players[0]
+	var b: Player = world.players[1]
+	me.place(Vector2(30 * 64.0, 756.0), false)
+	b.place(Vector2(30 * 64.0 + 34.0, 756.0), false)
+	await ticks(3)
+	var w: Entity = null
+	if col != 0:
+		w = world.spawn("walker", Vector2(col * 64.0, 768.0), {"dir": 0})
+		await ticks(1)
+		BotRun.mind(b).after = w
+		BotRun.mind(b).after_at = world.tick_count
+	b.place(me.position + Vector2(34.0, 0.0), false)
+	cur[0] = Vector3(0, 0, InputFrame.GRAB)
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	check(b.carrier == me, "you pick the bot up")
+	return w
+
+
+## Picked up busy, a bot stays on your head and sees it through with the whole stack, then it's yours again (BotBusy).
+func _picked_up_busy() -> void:
+	print("== picked up busy")
+	var w: Entity = await _grab_bot(34)
+	var me: Player = world.players[0]
+	var b: Player = world.players[1]
+	var from := me.position.x
+	var drove := 0
+	var kept := true
+	var far := from
+	for i in 170:
+		cur[0] = Vector3(-1.0, 0.0, 0)  # (you'd rather go the other way)
+		await ticks(1)
+		kept = kept and b.carrier == me
+		if b.busy_on:
+			drove += 1
+			far = maxf(far, me.position.x)
+			check(drove > 1 or StackSync.aura(b) > 0.9, "...it lights up: it has the stack")
+		elif drove > 0:
+			break
+	check(drove > 5 and far > from + 60.0, "...and goes for what it was after, you under it (%d ticks, %d px)" % [drove, int(far - from)])
+	check(not is_instance_valid(w) or w.get("dying") == true or not w.alive, "...and gets it")
+	check(kept and not b.busy_on and drove <= StackSync.BUSY_MOST, "...never off your head, and done in under two seconds")
+	await ticks(50)
+	var at := me.position.x
+	await ticks(30)
+	check(me.position.x < at - 30.0 and b.carrier == me, "...then it's you who steers again")
+
+	# Grab is still yours meanwhile
+	await _grab_bot(38)
+	me = world.players[0]
+	b = world.players[1]
+	for i in 40:
+		await ticks(1)
+		if b.busy_on:
+			break
+	await ticks(24)
+	check(b.busy_on, "a busy bot has the stack")
+	cur[0] = Vector3(0, 0, InputFrame.GRAB)
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	await ticks(StackSync.HOLD)
+	check(b.carrier == null and not b.busy_on and b.busy_t == 0, "...and Grab still throws it")
+
+	# not over the edge
+	await _grab_bot(39, BotBrain.DEFAULT_TRAITS, Vector2i(33, 37))
+	me = world.players[0]
+	b = world.players[1]
+	var low := me.position.y
+	for i in 170:
+		await ticks(1)
+		low = maxf(low, me.position.y)
+	check(low < 790.0 and not me.dead and me.position.x < 33 * 64.0, "...it doesn't take you down a hole to get there (%d, %d)" % [int(low), int(me.position.x)])
+
+	# nothing to do: yours at once
+	await _grab_bot(0)
+	me = world.players[0]
+	b = world.players[1]
+	at = me.position.x
+	var took := false
+	for i in 50:
+		cur[0] = Vector3(-1.0, 0.0, InputFrame.RUN)
+		await ticks(1)
+		took = took or b.busy_on
+	check(not took and me.position.x < at - 150.0 and b.carrier == me, "a bot with nothing on is yours at once")
+
+	# a Rival on your side doesn't struggle
+	await _grab_bot(0, BotBrain.DEFAULT_TRAITS | BotBrain.RIVAL)
+	await ticks(150)
+	check(world.players[1].carrier == world.players[0], "a Rival you've picked up stays, with PvP off")
 
 
 ## Down a pipe: a Speedrunner doesn't run at the goal through the side room's wall.
