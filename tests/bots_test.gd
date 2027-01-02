@@ -801,6 +801,7 @@ func _friends() -> void:
 	for k: String in rules:
 		Session.settings[k] = rules[k]
 	# lessons
+	BotLessons.clear()
 	await boot([person(0), bot(1, 2, T)], "res://levels/w1_1.json")
 	a = world.players[1]
 	await ticks(30)

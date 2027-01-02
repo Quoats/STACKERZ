@@ -40,7 +40,76 @@ func _ready() -> void:
 		await _awards()
 	if all or q.contains("only=shops"):
 		await _shops()
+	if all or q.contains("only=ten"):
+		await _ten()
+	if all or q.contains("only=stack"):
+		await _stacks()
 	JavaScriptBridge.eval("window.__shot = 'done'", true)
+
+
+## A level 10 bot's pages: what it learned, its locks, and a trait that can't go with the rest.
+func _ten() -> void:
+	var lb: Node = load("res://scenes/lobby.tscn").instantiate()
+	get_tree().root.add_child(lb)
+	for i in 5:
+		await get_tree().process_frame
+	Net.lobby_input(40, Net.JOIN)
+	for b: Array in [["Rusty", 4], ["Moss", 11]]:
+		Net.add_bot()
+		Net.lobby[-1].name = b[0]
+		Net.lobby[-1].color = b[1]
+	var t := BotBrain.HELPER | BotBrain.CLOWN | BotBrain.TIMID | BotBrain.WARPS
+	Net.set_bot(1, 0, 9, t, 17, "1/%d/%d/3:5" % [t, BotBrain.HELPER | BotBrain.WARPS])
+	lb._refresh()
+	lb._open_bots_shortcut()
+	await get_tree().process_frame
+	var panel: BotsPanel = lb.get_node("BotsPanel")
+	panel.rebuild()
+	lb._center_bots()
+	await shot("ten_list", 12)
+	panel.show_bot(1)
+	for k in BotsPanel.TABS.size():
+		panel._show_tab(k)
+		await get_tree().process_frame
+		lb._nav._pick(panel.nav_start())
+		await shot("ten%d" % k, 12)
+	lb.queue_free()
+	await get_tree().process_frame
+
+
+## The swirl, a stack's name, a busy bot's glow and a stack going down a pipe: on an island and in a level.
+func _stacks() -> void:
+	_crew(1, 5)
+	Session.roster[0].color = 9
+	var m := await _isle()
+	for k in 3:
+		Vfx.event(&"respawn", m.players[0].global_position, m.players[0].color)
+		await shot("swirl3d_%d" % k, 5 + k * 5)
+	for i in [1, 2]:
+		MapStacking.attach(m.players[i], MapStacking.top_of(m.players[0]), 0.0)
+	_hold(m, [1, 2, 3, 4])
+	await shot("name3d", 40)
+	m.players[1].busy_t = 100
+	m.players[1].set(&"busy_on", true)
+	await shot("busy3d", 8)
+	m.queue_free()
+	await get_tree().process_frame
+	Session.level_index = 0
+	var w: Node = load("res://scenes/world.tscn").instantiate()
+	get_tree().root.add_child(w)
+	for i in 130:
+		await get_tree().process_frame
+	for k in 3:
+		Vfx.event(&"respawn", w.players[0].position + Vector2(60, -20), w.players[0].color)
+		await shot("swirl2d_%d" % k, 5 + k * 5)
+	for i in [1, 2]:
+		Stacking.attach(w.players[i], Stacking.top_of(w.players[0]), 0.0)
+	await shot("name2d", 20)
+	w.players[1].busy_t = 100
+	w.players[1].set(&"busy_on", true)
+	await shot("busy2d", 6)
+	w.queue_free()
+	await get_tree().process_frame
 
 
 ## The bot command wheel over your card, a stack moving as one, and who takes a command.

@@ -576,7 +576,7 @@ static func _fly_on(p: Player, w: World, m: BotMind, t: int, held: bool) -> Vect
 	var second := int(plan.second)
 	if plan.has("rise") and t < second + 8:
 		want = steer(float(plan.rise) - x, p.velocity.x)
-	elif plan.has("any") and second < t and p.velocity.y > 0.0 and p.wall_side != 0 and want * p.wall_side > 0.0:
+	elif plan.has("any") and second < t and p.velocity.y > 0.0 and p.wall_side != 0 and p.is_on_wall() and want * p.wall_side > 0.0:
 		# up against a wall on the way down: no sliding all the way down it, off it and back towards where it's going
 		var to := float(plan.get("goal", tx))
 		plan.tx = to if (to - p.position.x) * p.wall_side < 0.0 else p.position.x - p.wall_side * 6.0
