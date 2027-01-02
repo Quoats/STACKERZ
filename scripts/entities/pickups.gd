@@ -159,7 +159,7 @@ func setup() -> void:
 			position.y -= 4.0
 			size = Vector2(40, 42)
 			n = clampi(int(prop("n", 1)), 1, 8)
-			set_sprite("scroll", "idle")
+			set_sprite("scroll", VerseWax.anim(MapFaith.level_place(world.level_key, n)))  # (its verse's own stamp)
 			world.scrolls_total += 1
 			if world.has_scroll(n):
 				sprite.modulate.a = 0.45  # already found on an earlier visit

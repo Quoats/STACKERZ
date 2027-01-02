@@ -3140,6 +3140,8 @@ func _coin_kinds_tests() -> void:
 	var rolls: Array[Entity] = []
 	for n in [1, 2]:
 		rolls.append(world.spawn("scroll", p(0).position + Vector2(-900 - n * 50, -300), {"n": n}))
+	check(range(2).all(func(i: int) -> bool: return (rolls[i].sprite as AnimatedSprite2D).animation == VerseWax.anim(MapFaith.level_place(world.level_key, i + 1))),
+		"a level's scrolls wear their own verses' wax stamps")
 	world._show_totals()
 	check(world.hud._gifts.text == Session.faith_gifts(), "...and the fruit and armor found, by the scrolls (%s)" % world.hud._gifts.text)
 	check(world.hud.scrolls_text() == "0/2", "a level counts its verse scrolls, on the HUD (%s)" % world.hud.scrolls_text())
@@ -3163,6 +3165,46 @@ func _coin_kinds_tests() -> void:
 				mute += " " + str(v[1])
 	check(verses.size() == Scripture.VERSES.size() + Scripture.MORE.size() and mute == "",
 		"between them the scrolls tell every verse in the game, each with its recording (%d%s)" % [verses.size(), mute])
+
+	# each verse's wax stamp: its own colour, the same one wherever its scroll is, and its neighbours' all different
+	var stamps := {}   # verse -> its colour
+	var odd: Array[String] = []
+	var note := func(v: Array, place_n: int) -> int:
+		var w := VerseWax.index(place_n)
+		if stamps.get(v[1], w) != w:
+			odd.append("%s changes" % v[1])
+		stamps[v[1]] = w
+		return w
+	for i in Session.WORLDS.size():
+		var six := {}
+		for k in Session.ISLE_SCROLLS:
+			var at := MapFaith.isle_scroll(i, k)
+			six[note.call(MapFaith.scroll_verse(at), MapFaith.scroll_place(at))] = true
+		if six.size() != Session.ISLE_SCROLLS:
+			odd.append("island %d repeats one" % (i + 1))
+	var before := -1
+	for l in Session.LEVELS:
+		for k in Session.LEVEL_SCROLLS:
+			var w: int = note.call(MapFaith.level_verse(l, k + 1), MapFaith.level_place(l, k + 1))
+			if w == before:
+				odd.append("%s as the one before" % l)
+			before = w
+	var used := {}
+	for v: String in stamps:
+		used[stamps[v]] = true
+	check(odd.is_empty() and used.size() == VerseWax.COLORS.size(), "every verse's stamp keeps its own colour, its neighbours' others (%d colours%s)" % [used.size(), str(odd) if odd else ""])
+	var sf := Art.frames("scroll")
+	var looks := {}
+	for i in VerseWax.COLORS.size():
+		var t := sf.get_frame_texture("wax%d" % i, 0) as AtlasTexture if sf.has_animation("wax%d" % i) else null
+		if t != null and t.region.end.y <= t.atlas.get_height():
+			looks[t.region.position] = true
+	check(looks.size() == VerseWax.COLORS.size(), "the scroll is drawn with each of them (%d)" % looks.size())
+	var models: Array[Node3D] = [MapFaith.scroll_model(3), MapFaith.scroll_model(4), MapFaith.scroll_model(3 + VerseWax.COLORS.size())]
+	var seals := models.map(func(m: Node3D) -> Mesh: return (m.get_node(^"Seal") as MeshInstance3D).mesh)
+	check(seals[0] != seals[1] and seals[0] == seals[2], "the 3D scroll's seal is its verse's colour, each built once")
+	for m in models:
+		m.free()
 
 	# the shipped levels: ten green coins each; blue switches with their coins in World 1 and World 2
 	var bad: Array[String] = []

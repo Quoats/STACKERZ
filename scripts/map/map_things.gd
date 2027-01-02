@@ -845,11 +845,12 @@ func _scroll_get(p: MapPlayer, th: Dictionary, lw: Node) -> void:
 		if map.path != "":
 			Session.faith_add_scroll(map.path, 7 + n)
 		said = ["A verse scroll!\n" + Scripture.line(v), MapFaith.verse_aloud(v)]
+	var verse := MapFaith.level_place(str(lw.get(&"level_key")) if lw != null else map.path, n)  # (its stamp's colour)
 	Sfx.play(&"medal", th.at)
 	Vfx.spawn("sparkle", th.at, -1, {scale = 1.4})
 	p.cheer_t = MapPlayer.CHEER_TIME
-	CrownGet.start_item_3d(world, p, MapFaith.scroll_model(), (th.at as Vector3) + Vector3(0, 0.65, 0), MapPlayer.CHEER_TIME)
-	world.hud.flash_read(said[0], said[1], 5.0, Art.icon("scroll"), Color(1.0, 0.85, 0.4))
+	CrownGet.start_item_3d(world, p, MapFaith.scroll_model(verse), (th.at as Vector3) + Vector3(0, 0.65, 0), MapPlayer.CHEER_TIME)
+	world.hud.flash_read(said[0], said[1], 5.0, VerseWax.icon(verse), Color(1.0, 0.85, 0.4))
 
 
 ## Which island (Session.WORLDS) this map is: -1 for one of your own.

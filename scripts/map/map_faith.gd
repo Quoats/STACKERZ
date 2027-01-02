@@ -484,7 +484,7 @@ func _take(u: Dictionary, p: MapPlayer) -> void:
 			Session.faith_add_scroll(map.path, int(u.k))
 			var v: Array = scroll_verse(int(u.n))
 			var there := scrolls_here()
-			_say("A verse scroll!  (%d / %d on this island)\n%s" % [there.x, there.y, Scripture.line(v)], 5.0, false, _aloud(v), Art.icon("scroll"))
+			_say("A verse scroll!  (%d / %d on this island)\n%s" % [there.x, there.y, Scripture.line(v)], 5.0, false, _aloud(v), VerseWax.icon(scroll_place(int(u.n))))
 			_light(p.slot)
 		"fruit":
 			var f := int(u.n)
@@ -525,9 +525,21 @@ static func isle_scroll(isle: int, k: int) -> int:
 
 ## The verse of a level's scroll `n` (1, 2...): the ones no island has first, then the rest.
 static func level_verse(level: String, n: int) -> Array:
+	var at := level_place(level, n)
+	return scroll_verse(at) if at < Scripture.VERSES.size() else Scripture.MORE[at - Scripture.VERSES.size()]
+
+
+## Each verse's own number (its stamp's colour: VerseWax), the same wherever its scroll lies: the islands' by their
+## scroll, then the ones only levels have. An island's scroll `n` (isle_scroll)...
+static func scroll_place(n: int) -> int:
+	return posmod(n, Scripture.VERSES.size())
+
+
+## ...and a level's scroll `n` (1, 2...).
+static func level_place(level: String, n: int) -> int:
 	var at := Session.LEVELS.find(level)
 	var i := posmod((at * Session.LEVEL_SCROLLS if at >= 0 else hash(level) % 1000) + n - 1, Scripture.MORE.size() + Scripture.VERSES.size())
-	return Scripture.MORE[i] if i < Scripture.MORE.size() else scroll_verse(i - Scripture.MORE.size() + Session.WORLDS.size() * Session.ISLE_SCROLLS)
+	return Scripture.VERSES.size() + i if i < Scripture.MORE.size() else scroll_place(i - Scripture.MORE.size() + Session.WORLDS.size() * Session.ISLE_SCROLLS)
 
 
 ## What a verse sounds like read aloud: where it's from, then its words.
@@ -1341,8 +1353,10 @@ func _chapel_solids(c: Node3D) -> void:
 	MapBuilder.spire_collider(body, Vector3.ZERO, 0.5, 4.8, 5.7)
 
 
-## A verse scroll: rolled parchment, gold knobs, a red ribbon and seal.
-static func scroll_model() -> Node3D:
+## A verse scroll: rolled parchment, gold knobs, a ribbon and a wax seal in its verse's colour (`verse`: scroll_place, level_place).
+static func scroll_model(verse: int) -> Node3D:
+	var wax := VerseWax.colour(verse)
+	var ribbon := wax.lerp(Color(0.1, 0.03, 0.1), 0.3)
 	var n := Node3D.new()
 	var gold := Color(1.0, 0.82, 0.35)
 	var paper := Color(0.95, 0.88, 0.7)
@@ -1350,10 +1364,12 @@ static func scroll_model() -> Node3D:
 	for s in [-1.0, 1.0]:
 		MapBuilder._part(n, MapBuilder._cyl(0.17, 0.17, 0.06, 10), Vector3(s * 0.3, 0, 0), paper.darkened(0.15), Vector3(0, 0, PI * 0.5))
 		MapBuilder._part(n, MapBuilder._ball(0.06, 0.12), Vector3(s * 0.38, 0, 0), gold)
-	MapBuilder._part(n, MapBuilder._cyl(0.15, 0.15, 0.08, 10), Vector3.ZERO, Color(0.8, 0.1, 0.15), Vector3(0, 0, PI * 0.5))
-	MapBuilder._part(n, MapBuilder._cyl(0.06, 0.06, 0.03, 8), Vector3(0, 0, 0.15), Color(0.65, 0.05, 0.1), Vector3(PI * 0.5, 0, 0))
+	MapBuilder._part(n, MapBuilder._cyl(0.15, 0.15, 0.08, 10), Vector3.ZERO, ribbon, Vector3(0, 0, PI * 0.5))
+	var seal := VerseWax.seal(verse)
+	seal.position.z = 0.155
+	n.add_child(seal)
 	for s in [-1.0, 1.0]:
-		MapBuilder._part(n, MapBuilder._slab(Vector3(0.05, 0.22, 0.02)), Vector3(s * 0.04, -0.18, 0.13), Color(0.8, 0.1, 0.15), Vector3(0, 0, s * 0.3))
+		MapBuilder._part(n, MapBuilder._slab(Vector3(0.05, 0.22, 0.02)), Vector3(s * 0.05, -0.2, 0.13), ribbon, Vector3(0, 0, s * 0.3))
 	for c in n.get_children():
 		if c is GeometryInstance3D:
 			(c as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1369,7 +1385,7 @@ func _pickup_model(i: int) -> void:
 	var gold := Color(1.0, 0.82, 0.35)
 	match str(u.kind):
 		"scroll":
-			n.add_child(scroll_model())
+			n.add_child(scroll_model(scroll_place(int(u.n))))
 		"fruit":
 			var f: Array = FRUITS[int(u.n)]
 			var col: Color = f[1]

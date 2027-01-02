@@ -456,6 +456,13 @@ static func crowns(hud: Hud, px := 46.0) -> HudGlint:
 	return g
 
 
+## The verse scrolls: one whose stamp melts through the verses' colours (VerseWax; the shader does it all).
+static func scrolls(hud: Hud, px := 40.0) -> HudGlint:
+	var g := make(hud, Vector2(px, px))
+	g._pic(Art.icon("scroll"), VerseWax.fade(), Rect2(0, 0, 1, 1)).texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	return g
+
+
 ## Sprouts (Followers kinds `kinds`, each once): their 3D models' pictures (once IconStudio has drawn them), one
 ## fading into the next.
 static func sprouts(hud: Hud, kinds: Array, px := 42.0) -> HudGlint:

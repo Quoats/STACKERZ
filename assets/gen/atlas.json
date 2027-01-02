@@ -10451,9 +10451,131 @@
      4,
      5,
      true
+    ],
+    "wax0": [
+     0,
+     4,
+     5,
+     true
+    ],
+    "wax1": [
+     4,
+     4,
+     5,
+     true
+    ],
+    "wax2": [
+     8,
+     4,
+     5,
+     true
+    ],
+    "wax3": [
+     12,
+     4,
+     5,
+     true
+    ],
+    "wax4": [
+     16,
+     4,
+     5,
+     true
+    ],
+    "wax5": [
+     20,
+     4,
+     5,
+     true
+    ],
+    "wax6": [
+     24,
+     4,
+     5,
+     true
+    ],
+    "wax7": [
+     28,
+     4,
+     5,
+     true
+    ],
+    "wax8": [
+     32,
+     4,
+     5,
+     true
+    ],
+    "wax9": [
+     36,
+     4,
+     5,
+     true
+    ],
+    "wax10": [
+     40,
+     4,
+     5,
+     true
+    ],
+    "wax11": [
+     44,
+     4,
+     5,
+     true
+    ],
+    "wax12": [
+     48,
+     4,
+     5,
+     true
+    ],
+    "wax13": [
+     52,
+     4,
+     5,
+     true
+    ],
+    "wax14": [
+     56,
+     4,
+     5,
+     true
+    ],
+    "wax15": [
+     60,
+     4,
+     5,
+     true
+    ],
+    "wax16": [
+     64,
+     4,
+     5,
+     true
+    ],
+    "wax17": [
+     68,
+     4,
+     5,
+     true
+    ],
+    "wax18": [
+     72,
+     4,
+     5,
+     true
+    ],
+    "wax19": [
+     76,
+     4,
+     5,
+     true
     ]
    },
-   "ink": "res://assets/gen/sprites/ink/scroll.png"
+   "ink": "res://assets/gen/sprites/ink/scroll.png",
+   "cols": 4,
+   "ink_cols": 4
   },
   "fruit_armor": {
    "path": "res://assets/gen/sprites/fruit_armor.png",
