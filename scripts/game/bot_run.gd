@@ -159,11 +159,15 @@ static func fly(lv: Level, at: Vector2, v: Vector2, jump: bool, hold: int, secon
 	if jump and _leap_x != 0.0:
 		vx = _leap_x
 		keep = maxi(keep, int(Tuning.CARTWHEEL_TIME * 60.0))
+	var goes: Array[PackedVector2Array] = []  # (...for one that doesn't go straight, where it is every 4 ticks)
 	var boxes := PackedFloat32Array()  # (what hurts: its box, and how far it goes in a tick)
 	for h: Array in haz:
 		var r: Rect2 = h[0]
 		var hv: Vector2 = h[1]
 		boxes.append_array([r.position.x, r.position.y, r.end.x, r.end.y, hv.x / 60.0, hv.y / 60.0, 1.0 if h.size() > 2 and h[2] else 0.0])
+		if h.size() > 3:
+			goes.resize(boxes.size() / 7)
+			goes[-1] = h[3]
 	for k in range(1, 130):
 		var d := deck_from
 		if deck != null:
@@ -253,6 +257,10 @@ static func fly(lv: Level, at: Vector2, v: Vector2, jump: bool, hold: int, secon
 		for h in range(0, boxes.size(), 7):
 			var hx := boxes[h + 4] * k
 			var hy := boxes[h + 5] * k
+			if h / 7 < goes.size() and not goes[h / 7].is_empty():
+				var off := goes[h / 7][mini(k >> 2, 32)]
+				hx = off.x
+				hy = off.y
 			if x + HALF > boxes[h] + hx and x - HALF < boxes[h + 2] + hx and y > boxes[h + 1] + hy and y - tall < boxes[h + 3] + hy:
 				if boxes[h + 6] > 0.0 and vy > 60.0 and y - vy / 60.0 <= boxes[h + 1] + hy + 14.0:
 					return {"land": Vector2(x, boxes[h + 1] + hy), "t": k, "stomp": true}  # (right on its head: that's the end of it)
@@ -388,7 +396,11 @@ static func _near_hazards(a: Vector2, b: Vector2) -> Array:
 	var out: Array = []
 	var me := Rect2(a.x - HALF, a.y - 40.0, HALF * 2.0, 40.0)  # (one it's touching already, it can't not)
 	for h: Array in _hurts:
-		if (h[0] as Rect2).intersects(box) and not (h[0] as Rect2).intersects(me):
+		var reach: Rect2 = h[0]
+		if h.size() > 3:  # (wherever it gets to)
+			for k in range(0, 33, 4):
+				reach = reach.merge(Rect2((h[0] as Rect2).position + (h[3] as PackedVector2Array)[k], (h[0] as Rect2).size))
+		if reach.intersects(box) and not (h[0] as Rect2).intersects(me):
 			out.append(h)
 	return out
 
@@ -1158,9 +1170,7 @@ static func watch(w: World) -> void:
 	for blk: Variant in _cracks:
 		if is_instance_valid(blk) and (blk as Level.Block).crack_t >= 0.0:
 			_down[(blk as Level.Block).cell] = int((Level.CRUMBLE_TIME - (blk as Level.Block).crack_t) * 60.0)
-	for r: Rect2 in BotBrain._lv_hazards:
-		if r.size != Vector2.ZERO:
-			_hurts.append([r.grow(4.0), Vector2.ZERO])
+	_hurts.append_array(BotBrain._lv_hurts)
 	for e: Entity in w.bot_list("enemy"):
 		var en := e as Enemy
 		if en != null and en.alive and not en.dying and en.active and en.harmful and en.stun_t <= 0.0:

@@ -47,6 +47,31 @@ func bot_hazard() -> Rect2:
 	return hit_rect().grow(10.0)
 
 
+func bot_hurts() -> Array:
+	var ch := int(prop("channel", 0))
+	if (ch > 0 and not world.channel(ch)) or path.size() < 2:
+		return super()
+	var go := PackedVector2Array()
+	var at := position
+	var to := target
+	var way := step_dir
+	for k in 33:  # (as tick() goes, four at a time)
+		go.append(at - position)
+		var left := speed * 4.0 / 60.0
+		for turns in 3:
+			var goal := origin + path[to]
+			var far := at.distance_to(goal)
+			if far > left:
+				at = at.move_toward(goal, left)
+				break
+			at = goal
+			left -= far
+			if to + way < 0 or to + way >= path.size():
+				way = -way
+			to += way
+	return [[bot_hazard().grow(4.0), Vector2.ZERO, false, go]]
+
+
 func touch(p: Player) -> void:
 	p.hurt()
 

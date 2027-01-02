@@ -27,7 +27,7 @@ static func _at(p) -> Vector3:
 
 
 ## Once a tick, before they think: who's just gone down, and where they were.
-static func watch(key: String, bots: Array) -> void:
+static func watch(key: String, bots: Array, on: Node = null) -> void:
 	if key != _key:
 		_key = key
 		_was.clear()
@@ -36,6 +36,8 @@ static func watch(key: String, bots: Array) -> void:
 		var was: Array = _was.get(b.slot, [Vector3.INF, false])
 		if down and not bool(was[1]) and (was[0] as Vector3).is_finite():
 			_learn(b, was[0], bots)
+			if on != null:
+				BotLearn.failed(b, on, "game" if on.get("minigame") != null or on.get("game") != null else ("boss" if _boss(b, on) else "danger"))
 		if down:
 			was[1] = true
 		else:
@@ -43,6 +45,18 @@ static func watch(key: String, bots: Array) -> void:
 			if BotBonds._standing(b):
 				was[0] = _at(b)
 		_was[b.slot] = was
+	if on != null and Engine.get_physics_frames() % 30 == 0:
+		for q in on.get("players"):
+			if q.bot_mind == null and q.get("bubble") == true and q.get("out") != true:  # (and nobody comes: level 10s take note)
+				for b in bots:
+					BotLearn.stuck(b, on, "bubble")
+				break
+
+
+static func _boss(b, on: Node) -> bool:
+	if on is World:
+		return BotBrain._arena_boss(b, on) != null
+	return on.get("arenas") != null and on.arenas.fighting() != null
 
 
 static func _learn(b, at: Vector3, bots: Array) -> void:

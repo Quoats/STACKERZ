@@ -66,6 +66,13 @@ func bot_hazard() -> Rect2:
 	return Rect2()
 
 
+## For the bots too: that in pieces, and where each is off to: [box, speed, can be stomped, [how far from there every 4 ticks]]
+## (without the last it's where its speed takes it). For the ones that don't go in a straight line.
+func bot_hurts() -> Array:
+	var r := bot_hazard()
+	return [[r.grow(4.0), Vector2.ZERO]] if r.size != Vector2.ZERO else []
+
+
 func snapshot(out: PackedFloat64Array) -> void:
 	out.append_array(PackedFloat64Array([id, position.x, position.y, velocity.x, velocity.y, t, int(alive), int(trapped)]))
 

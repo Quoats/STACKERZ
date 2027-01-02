@@ -48,10 +48,24 @@ func _place() -> void:
 
 
 func bot_hazard() -> Rect2:  # (where its chain is right now)
-	var r := hit_rect()
+	var r := Rect2(position + balls[0].position, Vector2.ZERO)
 	for b in balls:
 		r = r.expand(position + (b as Node2D).position)
 	return r.grow(14.0)
+
+
+func bot_hurts() -> Array:
+	var out := []
+	for i in range(0, balls.size(), 2):  # (two balls to a box)
+		var far := (i + (0.5 if i + 1 < balls.size() else 0.0)) * 20.0 + 26.0
+		var a := deg_to_rad(turn) * t
+		var at := Vector2(DetMath.cos(a), DetMath.sin(a)) * far
+		var go := PackedVector2Array()
+		for k in 33:
+			var b := a + deg_to_rad(turn) * k * 4.0 / 60.0
+			go.append(Vector2(DetMath.cos(b), DetMath.sin(b)) * far - at)
+		out.append([Rect2(position + at, Vector2.ZERO).grow(22.0), Vector2.ZERO, false, go])
+	return out
 
 
 func touch(p: Player) -> void:

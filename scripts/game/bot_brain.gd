@@ -658,6 +658,7 @@ static var _lv_coins: Array = []    # [x, its place in bot_list("coin"), the coi
 static var _lv_coins_due := true    # ...not gathered yet this tick
 static var _lv_standing: Array[Player] = []  # players alive and on their own feet (nobody carrying them)
 static var _lv_bubbled: Array[Player] = []   # players floating in a bubble
+static var _lv_hurts: Array = []    # ...in pieces, and where they're off to (Entity.bot_hurts)
 static var _lv_hazards: Array = []  # the hazards' danger rects this tick (alive ones that aren't enemies)
 static var _arena_plan := {}        # the boss plan _arena_boss just made for the boss it picked (_fight_boss uses it)
 
@@ -691,9 +692,12 @@ static func _level_cache(w: World) -> void:
 	if _lv_people.is_empty() and not _lv_bots.is_empty():  # (nobody real here: one of them leads - BotCaptain)
 		_lv_there.append(BotCaptain.choose(_lv_bots, w.tick_count) as Player)
 	_lv_hazards.clear()
+	_lv_hurts.clear()
 	for e: Entity in w.bot_list("hazard"):
 		if e.alive and not e is Enemy:
 			_lv_hazards.append(e.bot_hazard())
+			if w.players.any(func(q: Player) -> bool: return absf(q.position.x - e.position.x) < 1400.0):
+				_lv_hurts.append_array(e.bot_hurts())
 	_lv_foes.clear()
 	for e: Entity in w.bot_list("enemy"):
 		if e.alive and e.active:
@@ -780,7 +784,7 @@ static func _watch(w: World) -> void:
 		BotRun.watch(w)
 		BotPal.watch(w)
 		BotBonds.watch(w.players, _lv_bots, w.tick_count)
-		BotLessons.watch(w.level_key, _lv_bots)
+		BotLessons.watch(w.level_key, _lv_bots, w)
 
 
 ## A Jump that came to nothing is let go of: pressed while it couldn't jump (the end of a roll, a daze) and held on to,
@@ -1050,6 +1054,8 @@ static func _think(p: Player, w: World) -> Vector3:
 		and p.mount != "turtle" and not (p.bot_traits & CLOWN != 0 and p.bot_skill <= 2)
 	if captain and goal.is_finite() and BotCaptain.stuck(BotRun.mind(p), goal.distance_to(p.position), 60.0, w.tick_count):
 		BotRun.forget(BotRun.mind(p))
+	if captain:
+		BotCaptain.tell(p, w, _lv_bots, _trouble(p, w), w.tick_count)
 	var travel := Vector3.ZERO
 	var bound := BotRun.feet(lead)  # (where it's off to, all told)
 	# ...or good company: dancing along, a game of tag (BotPal)
@@ -2714,7 +2720,7 @@ static func _map_cache(map: Node) -> void:
 		return
 	BotPal.watch_map(map)
 	BotBonds.watch(map.players, _map_bots, int(map.tick))
-	BotLessons.watch(Session.map_path if not bool(map.call("in_section")) else str((map.section as Dictionary).get("key", "3d")), _map_bots)
+	BotLessons.watch(Session.map_path if not bool(map.call("in_section")) else str((map.section as Dictionary).get("key", "3d")), _map_bots, map)
 	var nav := MapNav.of(map)
 	nav.work(int(map.tick))
 	for q: MapPlayer in _map_people:  # (what people manage, bots can: it learns their ways)
@@ -2886,6 +2892,7 @@ static func _think_map(p: MapPlayer, map: Node) -> Vector3:
 		var down := _map_mate_in_bubble(p, map, p)
 		if down != null:
 			return BotWalk.go(p, map, down.global_position - Vector3(0.0, MapBubbles.FLOAT + MapPlayer.FEET, 0.0), 0.45, true, map.players)
+		BotCaptain.tell(p, map, _map_bots, _map_trouble(p, map), int(map.tick))
 		return BotCaptain.island(p, map)
 
 	var goal := lead.global_position

@@ -47,6 +47,22 @@ static func stuck(m: BotMind, left: float, step: float, tick: int) -> bool:
 	return true
 
 
+## Getting nowhere, for the ones that change as they play (level 10, BotLearn): what's the matter, as far as it can tell.
+## Every one of them hears it: whoever's best placed to help changes.
+static func tell(p, on: Node, bots: Array, trouble: bool, tick: int) -> void:
+	var m := p.bot_mind as BotMind
+	if m == null or tick % 30 != 0:
+		return
+	var nowhere := m.cap_at >= 0 and tick - m.cap_at > 300
+	var why := "enemy" if trouble else ("switch" if p.bot_plan in ["plate", "lever"] else ("find" if (p.get("bot_hop") as Dictionary).has("none") else "climb")) \
+			if p is Player else ("enemy" if trouble else "find")
+	for b in bots:
+		if nowhere:
+			BotLearn.stuck(b, on, why)
+		elif m.cap_at >= 0 and tick - m.cap_at < 30:
+			BotLearn.helped(b, on)
+
+
 # --- In a level ---------------------------------------------------------------------------------------------------
 
 ## Right by the pipe out, and it's up there: straight up onto it (there may be no room for a run). null: not that close.
