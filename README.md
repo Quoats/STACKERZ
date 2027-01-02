@@ -3370,3 +3370,10 @@ that bench differ by 20% and more: only ever compare builds run alternately, sev
 - **Middle click** opens the bot commands (as B); V the power-ups.
 - **Stacks of bots get out of the water**: the bottom one swims up, over to a bank it can get up and out (`BotRun.ashore` in the
   levels, `BotWalk.ashore` in 3D). Whoever rides it steers; left alone for about 0.7 s, they are brought ashore.
+
+## The browser build has its own engine (v158)
+
+- Godot's ready-made web engine is built to be small. Ours is the same version and source built for speed
+  (`tools/engine/web_speed_4.7.2.zip`, made by `tools/engine/build_web.sh`; both "Web" presets use it through `custom_template/release`).
+- Measured with the two taking turns on a slowed-down browser: frames about 9% shorter in 2D levels, 3-4% in 3D; 2.6 MB more to download.
+- Another Godot version needs a new one made, or that setting put back to empty.
