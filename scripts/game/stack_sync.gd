@@ -288,6 +288,49 @@ static func hold_k(p) -> float:
 	return clampf(float(p.stack_hold - HOLD_SHOW) / float(HOLD - HOLD_SHOW), 0.0, 1.0) if p.stack_drive and p.stack_hold > HOLD_SHOW else -1.0
 
 
+# --- A bot picked up busy ----------------------------------------------------------------------------------
+## It stays on your head and sees what it was at through (BotBusy), moving the whole stack; then it's yours again. The bot
+## says so in its presses (InputFrame.BOT_DRIVE), so it's the same on every machine; Grab stays yours meanwhile.
+const BUSY_WAIT := 45   # picked up: this many ticks for it to say so (online its presses take a while to come)...
+const BUSY_MOST := 110  # ...and then this many to be done in
+
+
+## `by` just picked `r` up. `pvp`: the two of them could fight (PvP on, not on one side).
+static func grabbed(r, by, devices: Dictionary, pvp: bool) -> void:
+	r.busy_on = false
+	r.busy_t = BUSY_WAIT if BotBrain.is_bot(int(devices.get(r.slot, 0))) and not BotBrain.is_bot(int(devices.get(by.slot, 0))) \
+		and not (pvp and struggles(r)) else 0
+
+
+## Picked up by someone it's against, this bot fights its way off: one on another team, or out to get them.
+static func struggles(r) -> bool:
+	return Session.teams_on() and Session.team_of(r.slot) != 0 or r.bot_traits & (BotBrain.RIVAL | BotBrain.AGGRESSIVE) != 0
+
+
+## Each tick, before anyone moves: a busy bot's presses are what the one carrying it does.
+static func finish(players: Array, devices: Dictionary) -> void:
+	for r in players:
+		if r.busy_t <= 0:
+			continue
+		r.busy_t -= 1
+		var b = r.carrier
+		var busy: bool = b != null and b.carrier == null and not BotBrain.is_bot(int(devices.get(b.slot, 0))) \
+			and r.input.held & InputFrame.BOT_MOVES == InputFrame.BOT_DRIVE
+		if busy and not r.busy_on:
+			r.busy_on = true
+			r.busy_t = BUSY_MOST
+		elif b == null or r.busy_on and (not busy or r.busy_t == 0):
+			let_go(r)
+			continue
+		if r.busy_on:
+			b.input = r.input.driving(b.input)
+
+
+static func let_go(r) -> void:
+	r.busy_t = 0
+	r.busy_on = false
+
+
 ## The bots of a stack that's been taken apart: nobody's told to climb back on.
 static func stand_down(p, devices: Dictionary) -> void:
 	var b = p
@@ -424,11 +467,15 @@ static func sway_share(p) -> float:
 static func aura(p) -> float:
 	if p.carrier == null and p.carried == null:
 		return 0.0
+	if p.busy_on:
+		return 1.0  # (it has the stack: lit up gold, aura_color)
 	return smoothstep(0.04, 0.85, float(p.stack_sync) / float(FULL))
 
 
 ## The glow's colour: each player's own, bright (a stack burns in all its players' colours). Presentation.
 static func aura_color(p) -> Color:
+	if p.busy_on:
+		return Color(1.0, 0.82, 0.25)
 	var c := Session.look_color(int(p.color))
 	if c.s < 0.15:  # (white, grey, black: a pale fire, not a made-up hue)
 		var v := maxf(c.v, 0.75)

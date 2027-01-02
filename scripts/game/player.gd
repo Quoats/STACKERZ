@@ -42,6 +42,8 @@ var carrier: Player = null  # who I am standing on / held by
 var carried: Player = null  # who is on my head
 var stack_drive := false     # up on a stack of bots, and it does as they do (StackSync.drive)
 var stack_hold := -1         # ...for how many ticks they've held Grab on it (-1: not)
+var busy_on := false         # a bot picked up busy, finishing what it was at: it moves the stack (StackSync.finish)...
+var busy_t := 0              # ...for this many ticks more at most (not on: this long for it to say it's busy)
 var stack_sync := 0          # on a stack: how in step with its bottom (StackSync; the bottom's: the stack's)
 var sync_press := PackedInt32Array([-1000, -1000, -1000, -1000])  # the tick each of StackSync.ACTIONS was last pressed
 var sync_hit := PackedInt32Array([-1000, -1000, -1000, -1000])    # the bottom's press each was last matched with
@@ -1035,6 +1037,8 @@ func step_carried(_dt: float) -> void:
 		facing = 1 if input.move_x > 0.0 else -1
 	if stack_drive:
 		return  # (the stack does it)
+	if busy_t > 0:
+		return  # (just picked up, or seeing something through: no leaping off)
 	# (a jump or spin waits a moment: pressed with the bottom's, it's in sync and they stay on - StackSync)
 	var go_jump := StackSync.rider_goes(self, 0, input.just(InputFrame.JUMP))
 	var go_spin := StackSync.rider_goes(self, 2, input.just(InputFrame.SPIN))

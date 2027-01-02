@@ -92,6 +92,7 @@ static func detach(rider: Player, vel: Vector2) -> void:
 	rider.pickup_cd = Tuning.PICKUP_COOLDOWN
 	rider.sync_wait.fill(0)
 	rider.sync_roll = false
+	StackSync.let_go(rider)
 
 
 ## The bottom of a tower was bonked: everyone on it is thrown clear, the way it was

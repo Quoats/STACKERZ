@@ -5114,6 +5114,53 @@ func _bot_signal_tests() -> void:
 	check(BotBrain.finder(b, map_node, true) == null, "map: ...alone, it leaves it for you")
 	await ticks(30)
 
+	# picked up busy with an enemy: it stays, and goes for it with you under it; then you steer again
+	place.call()
+	await ticks(20)
+	var busy_foe := _foe("walker", home + Vector3(3.5, -MapPlayer.FEET, 0.0))
+	busy_foe.speed = 0.0
+	b.global_position = p.global_position + Vector3(-0.9, 0.0, 0.0)
+	BotWalk.mind(b).after = busy_foe
+	BotWalk.mind(b).after_at = int(map_node.tick)
+	cur[0] = Vector3(0, 0, InputFrame.GRAB)
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	check(b.carrier == p, "map: you pick the bot up")
+	var drove := 0
+	var stayed := true
+	var nearest := 99.0
+	for k in 170:
+		await ticks(1)
+		stayed = stayed and b.carrier == p
+		if b.busy_on:
+			drove += 1
+			nearest = minf(nearest, MapEnemies._flat(busy_foe.at - p.global_position))
+		elif drove > 0:
+			break
+	check(stayed and drove > 5 and nearest < 2.0, "map: ...busy, it takes the stack to what it was after (%d ticks, %.1f off)" % [drove, nearest])
+	check(not b.busy_on and drove <= StackSync.BUSY_MOST and (not busy_foe.alive or busy_foe.hp < 1 or busy_foe.chips > 0), "map: ...deals with it, and the stack's yours again")
+	map_node.enemies.foes.erase(busy_foe)
+	if is_instance_valid(busy_foe.node):
+		busy_foe.node.queue_free()
+	if b.carrier != null:
+		MapStacking.detach(b, Vector3.ZERO)
+	await ticks(30)
+	# with nothing on: yours at once
+	place.call()
+	await ticks(20)
+	b.global_position = p.global_position + Vector3(-0.9, 0.0, 0.0)
+	cur[0] = Vector3(0, 0, InputFrame.GRAB)
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	var took := false
+	for k in 50:
+		await ticks(1)
+		took = took or b.busy_on
+	check(b.carrier == p and not took, "map: a bot with nothing on is yours at once, and stays up there")
+	if b.carrier != null:
+		MapStacking.detach(b, Vector3.ZERO)
+	await ticks(60)
+
 	place.call()
 	await ticks(20)
 	cur[0] = Vector3(0, 0, InputFrame.SIG_THROW)

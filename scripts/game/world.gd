@@ -1218,6 +1218,7 @@ func _tick(dt: float) -> void:
 	if laps_on:
 		_lap("entities (early)")
 
+	StackSync.finish(_free_players(), _devices)
 	for p in players:
 		if p.bonk_t > 0.0 or p.cheer_t > 0.0:
 			p.input = InputFrame.empty()  # reeling from a bonk, or holding up a crown: no control for a moment
@@ -1247,6 +1248,8 @@ func _tick(dt: float) -> void:
 				continue
 			var had := p.carried
 			Stacking.on_grab(p, free)
+			if had == null and p.carried != null and minigame == null:
+				StackSync.grabbed(p.carried, p, _devices, Pvp.on(self) and not Pvp.allies(p, p.carried))
 			if had == null and p.carried == null and p.mount == "" and p.carrier == null:
 				_lift_prop(p)  # nobody to pick up: a rock or a pot, if one's at your feet
 	StackSync.tick(free, tick_count)  # (who's in step on each stack: before anyone moves)
@@ -4366,7 +4369,7 @@ func state_values() -> PackedFloat64Array:
 			p.power_cd, p.dash_t, int(p.dashed), p.last_ground.x, p.last_ground.y, p.paddle_t,
 			p.knock_t, p.last_hit_by, p.last_hit_t, p.wall_dir, p.wall_side, p.wall_t, p.wall_lock, p.kicked_side, p.jet_fuel, int(p.jet_on),
 			p.roll_jump_t, p.pound_land_t, int(p.pound_run), int(p.pound_jump_armed), p.bonk_t, p.spin_age, int(p.spin_hold), int(p.stun_on_land),
-			p.stack_sync, p.sync_wait[0] + p.sync_wait[2] * 16 + int(p.sync_roll) * 256, p.luck_n, p.skill_n[0], p.skill_n[1], p.skill_n[2], p.skill_n[3], p.guard_t]))
+			p.stack_sync, p.busy_t * 2 + int(p.busy_on), p.sync_wait[0] + p.sync_wait[2] * 16 + int(p.sync_roll) * 256, p.luck_n, p.skill_n[0], p.skill_n[1], p.skill_n[2], p.skill_n[3], p.guard_t]))
 	for e in entities:
 		e.snapshot(v)
 	for t in twins:

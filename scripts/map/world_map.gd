@@ -1737,7 +1737,7 @@ func state_values() -> PackedFloat64Array:
 		v.append_array(PackedFloat64Array([p.slot, at.x, at.y, at.z, p.velocity.x, p.velocity.y, p.velocity.z,
 			int(p.grounded()), int(p.was_on_floor), p.coyote_t, p.buffer_t, p.bounce_t, p.mode, p.mode_t,
 			p.roll_dir.x, p.roll_dir.y, p.roll_dir.z, p.jumps_used, p.jump_chain, p.chain_t, p.powers.size(),
-			p.stack_sync, p.sync_wait[0] + p.sync_wait[2] * 16 + int(p.sync_roll) * 256, p.ground_up.x, p.ground_up.y, p.ground_up.z]))
+			p.stack_sync, p.busy_t * 2 + int(p.busy_on), p.sync_wait[0] + p.sync_wait[2] * 16 + int(p.sync_roll) * 256, p.ground_up.x, p.ground_up.y, p.ground_up.z]))
 		for power in p.powers:
 			v.append(float(str(power).hash()))
 		v.append_array(PackedFloat64Array([
@@ -1917,7 +1917,11 @@ func _tick(dt: float) -> void:
 		if mounts != null and (p.mount != "" or p.carried == null) and mounts.on_grab(p):
 			grab_used[p.slot] = true  # (climbed on or hopped off a mount)
 			continue
-		var has_target := MapStacking.on_grab(p, players) or carry != null and carry.try_pickup(p)
+		var had := p.carried
+		var picked := MapStacking.on_grab(p, players)
+		if had == null and p.carried != null and game == null:
+			StackSync.grabbed(p.carried, p, _devices, weapons.pvp_on() and not _pound_allies(p, p.carried))
+		var has_target := picked or carry != null and carry.try_pickup(p)
 		if has_target or Bindings.is_keyboard(device) or moving:
 			grab_used[p.slot] = true
 
@@ -1950,6 +1954,7 @@ func _tick(dt: float) -> void:
 	if collide != null:
 		collide.adopt()
 		collide.carry = carry
+	StackSync.finish(players, _devices)
 	StackSync.tick(players, tick)  # (who's in step on each stack: before anyone moves)
 	for p in players:
 		if p.bubble or p.out:
