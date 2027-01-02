@@ -72,25 +72,69 @@ const ROAMER := 4096     # free to wander about near you instead of standing by 
 const GUIDE := 1 << 13   # goes on ahead towards the goal, and waits for you
 const CLOSE := 1 << 14   # keeps right by you...
 const ROOMY := 1 << 15   # ...or well out of your way
+const SERIOUS := 1 << 22 # no messing about: no dancing, no tag, no goofing around
+const LIFESAVER := 1 << 23    # comes for anyone in a bubble, from a long way off
+const GENEROUS := 1 << 24     # leaves every power-up to the people
+const FEARLESS := 1 << 25     # goes for whatever's near it, and never hangs back from a boss
+const TIMID := 1 << 26        # leaves the fighting to others, and keeps behind you
+const GRUDGE := 1 << 27       # party games: after whoever got it last
+const SPORT := 1 << 28        # party games: never after whoever's losing
+const COMPETITIVE := 1 << 29  # party games: plays better than it does the rest of the time
+const PLAYFUL := 1 << 30      # tag, mostly
+const SHOWOFF := 1 << 31      # look what it can do
+const COPYCAT := 1 << 32      # does whatever you do
+const BOUNCY := 1 << 33       # hops along
+const SLEEPY := 1 << 34       # sits down as soon as it can
+const CHATTY := 1 << 35       # bubbles over its head all the time...
+const QUIET := 1 << 36        # ...or never
+const SHY := 1 << 37          # joins in, but never starts anything
+const FAN := 1 << 38          # cheers you on
+const IMPATIENT := 1 << 39    # can't stand about
+const SPOTTER := 1 << 40      # points out what you've walked past
 const FOLLOW_AT := 16    # who it goes with is kept in the traits too, from this bit up (BotMind.AUTO, NEAREST, NOBODY, PICK + a slot)
 const FOLLOW_BITS := 63
 const DEFAULT_TRAITS := HELPER | PROTECTOR | CLOWN | WARPS | DANCER
 const TRAITS := [[HELPER, "Helper"], [PROTECTOR, "Protector"], [GUIDE, "Leads the way"], [COLLECTOR, "Collector"],
 	[HUNTER, "Hunter"], [CAUTIOUS, "Cautious"], [RIVAL, "Rival"], [AGGRESSIVE, "Aggressive"],
-	[CLOWN, "Clown"], [DANCER, "Dancer"], [DAREDEVIL, "Daredevil"],
+	[CLOWN, "Clown"], [DANCER, "Dancer"], [SERIOUS, "Serious"], [DAREDEVIL, "Daredevil"],
+	[LIFESAVER, "Lifesaver"], [GENEROUS, "Generous"], [SPOTTER, "Treasure spotter"], [FEARLESS, "Fearless"], [TIMID, "Scaredy-cat"],
+	[GRUDGE, "Holds a grudge"], [SPORT, "Good sport"], [COMPETITIVE, "Competitive"], [PLAYFUL, "Playful"], [SHOWOFF, "Show-off"],
+	[COPYCAT, "Copycat"], [BOUNCY, "Bouncy"], [SLEEPY, "Sleepy"], [CHATTY, "Chatty"], [QUIET, "Quiet"], [SHY, "Shy"], [FAN, "Your biggest fan"],
+	[IMPATIENT, "Impatient"],
 	[WARPS, "Warps to you"], [SPEEDRUNNER, "Speedrunner"], [CLOSE, "Sticks close"], [ROOMY, "Gives you room"], [ROAMER, "Free roaming"]]
 ## The Bots page shows them a few at a time...
-const GROUPS := {"Helping": [HELPER, PROTECTOR, GUIDE, COLLECTOR], "Fighting": [HUNTER, CAUTIOUS, RIVAL, AGGRESSIVE],
-	"Fun": [CLOWN, DANCER, DAREDEVIL], "Moving": [WARPS, SPEEDRUNNER, CLOSE, ROOMY, ROAMER]}
+const GROUPS := {"Helping": [HELPER, PROTECTOR, LIFESAVER, GUIDE, COLLECTOR, GENEROUS, SPOTTER],
+	"Fighting": [HUNTER, FEARLESS, CAUTIOUS, TIMID, RIVAL, AGGRESSIVE, COMPETITIVE, SPORT, GRUDGE],
+	"Fun": [CLOWN, DANCER, PLAYFUL, COPYCAT, SHOWOFF, DAREDEVIL],
+	"Moods": [SERIOUS, FAN, CHATTY, QUIET, SHY, SLEEPY, IMPATIENT],
+	"Moving": [WARPS, SPEEDRUNNER, BOUNCY, CLOSE, ROOMY, ROAMER]}
 ## ...each with its sign and colour (MenuGlyph).
 const SIGNS := {HELPER: ["helper", Color("#8fe08a")], PROTECTOR: ["brave", Color("#7fb4ff")], GUIDE: ["guide", Color("#ffd23a")],
 	COLLECTOR: ["coin", Color("#ffc93a")], HUNTER: ["bounty", Color("#ff9a5a")], CAUTIOUS: ["eye", Color("#6fd6d0")],
 	RIVAL: ["swords", Color("#ff7d8e")], AGGRESSIVE: ["angry", Color("#ff6a5a")], CLOWN: ["clown", Color("#ff8fc8")],
-	DANCER: ["note", Color("#c9a0ff")], DAREDEVIL: ["flame", Color("#ff8a3a")], WARPS: ["warp", Color("#a08aff")],
+	DANCER: ["note", Color("#c9a0ff")], SERIOUS: ["calm", Color("#a9bcd6")], DAREDEVIL: ["flame", Color("#ff8a3a")], WARPS: ["warp", Color("#a08aff")],
 	SPEEDRUNNER: ["zoom", Color("#ffe04a")], CLOSE: ["close", Color("#ff9ab0")], ROOMY: ["apart", Color("#9ad0ff")],
-	ROAMER: ["compass", Color("#7fe0b0")]}
+	ROAMER: ["compass", Color("#7fe0b0")],
+	LIFESAVER: ["ring", Color("#ff8a80")], GENEROUS: ["gift", Color("#ff9ac8")], SPOTTER: ["spyglass", Color("#ffd27a")],
+	FEARLESS: ["fist", Color("#ffa24a")], TIMID: ["worried", Color("#a8d8ff")], GRUDGE: ["storm", Color("#b6a4ff")],
+	SPORT: ["thumb", Color("#8fe0a0")], COMPETITIVE: ["trophy", Color("#ffd23a")], PLAYFUL: ["ball", Color("#ff9a6a")],
+	SHOWOFF: ["star", Color("#ffe04a")], COPYCAT: ["copy", Color("#9fd0ff")], BOUNCY: ["spring", Color("#8fe8d0")],
+	SLEEPY: ["zzz", Color("#a9b4ff")], CHATTY: ["chat", Color("#7fd8ff")], QUIET: ["hush", Color("#b8c0d8")],
+	SHY: ["blush", Color("#ffb0b8")], FAN: ["heart", Color("#ff7da8")], IMPATIENT: ["clock", Color("#ffb45a")]}
 ## Only one of each of these at a time: turning one on turns the others off.
-const EITHER := [[CLOSE, ROOMY, ROAMER], [GUIDE, SPEEDRUNNER]]
+const EITHER := [[CLOSE, ROOMY, ROAMER], [GUIDE, SPEEDRUNNER], [CLOWN, SERIOUS], [DANCER, SERIOUS], [PLAYFUL, SERIOUS], [SHOWOFF, SERIOUS],
+	[COPYCAT, SERIOUS], [BOUNCY, SERIOUS], [SLEEPY, SERIOUS], [IMPATIENT, SERIOUS], [CHATTY, QUIET], [SHY, SHOWOFF], [SLEEPY, IMPATIENT],
+	[FEARLESS, TIMID], [TIMID, HUNTER], [TIMID, PROTECTOR], [TIMID, RIVAL], [TIMID, AGGRESSIVE]]
+## Its toggles alone, without who it follows.
+const ONLY_TRAITS := ~(FOLLOW_BITS << FOLLOW_AT)
+## Words the search finds them by, besides their own.
+const ALSO := {HELPER: "lift throw carry", PROTECTOR: "guard bodyguard defend", GUIDE: "lead guide goal", COLLECTOR: "coins money", HUNTER: "enemies attack",
+	CAUTIOUS: "careful dodge safe", RIVAL: "pvp enemy", AGGRESSIVE: "pvp fight brawler", CLOWN: "goofy funny silly", DANCER: "dance music",
+	SERIOUS: "boring calm business", DAREDEVIL: "roll boost", WARPS: "teleport", SPEEDRUNNER: "fast race run", CLOSE: "near beside", ROOMY: "space far back",
+	ROAMER: "wander explore free", LIFESAVER: "rescue bubble save", GENEROUS: "share kind nice", SPOTTER: "crown secret find hidden coins seeds",
+	FEARLESS: "brave boss", TIMID: "scared coward afraid", GRUDGE: "revenge angry", SPORT: "fair kind nice", COMPETITIVE: "win tryhard", PLAYFUL: "tag games",
+	SHOWOFF: "tricks flashy", COPYCAT: "mimic copy", BOUNCY: "jump hop", SLEEPY: "sit lazy tired", CHATTY: "talk bubbles", QUIET: "silent",
+	SHY: "bashful", FAN: "cheer love supporter", IMPATIENT: "restless bored"}
 
 
 ## Who a bot with these traits goes with (BotMind.AUTO...), and the traits with that changed.
@@ -120,14 +164,58 @@ const TRAIT_HELP := {HELPER: "Lifts you over walls, holds plates and levers, pou
 	CAUTIOUS: "Always watching for danger: it dodges, even at a low skill.",
 	RIVAL: "Fights whoever manages it, in minigames too.",
 	AGGRESSIVE: "Fights anyone not on its team, minigames too.",
-	CLOWN: "Goofs around: hops, spins, and gets up on your head.",
-	DANCER: "Stands and grooves when there's nothing to do.",
+	CLOWN: "Goofs around: tag, hops, spins, and getting up on your head.",
+	DANCER: "Dances whenever it can, and joins in when you do.",
+	SERIOUS: "All business: no dancing, no tag, no messing about.",
 	DAREDEVIL: "Rolls and boosts its way about, even at a low skill.",
 	WARPS: "Warps over to you when it's stuck or left far behind.",
 	SPEEDRUNNER: "Runs straight for the goal. It doesn't wait for anyone.",
 	CLOSE: "Stays right beside you.",
 	ROOMY: "Keeps a few steps back, out of your way.",
-	ROAMER: "Wanders about near you and has a look around."}
+	ROAMER: "Wanders about near you and has a look around.",
+	LIFESAVER: "Somebody's in a bubble? It's on its way, however far off.",
+	GENEROUS: "Leaves every power-up for you, even when you've got one.",
+	SPOTTER: "Spots the secrets you've walked past, and points them out.",
+	FEARLESS: "Goes for anything that comes near, and never backs off a boss.",
+	TIMID: "Leaves the fighting to you, and hides behind you.",
+	GRUDGE: "Party games: goes after whoever got it last.",
+	SPORT: "Party games: never picks on whoever's losing.",
+	COMPETITIVE: "Party games: tries a lot harder than usual.",
+	PLAYFUL: "Always up for a game of tag.",
+	SHOWOFF: "Look what it can do! Tricks whenever you're watching.",
+	COPYCAT: "Does whatever you do: hops, spins, bows, dances.",
+	BOUNCY: "Why walk when you can hop?",
+	SLEEPY: "Sits down for a nap whenever you stop.",
+	CHATTY: "Always has something to say: lots of little bubbles.",
+	QUIET: "Keeps its thoughts to itself: no bubbles.",
+	SHY: "Joins in with you, but never starts anything itself.",
+	FAN: "Cheers you on, and loves everything you do.",
+	IMPATIENT: "Can't stand still: come on, let's go!"}
+
+
+## Traits that match what's been typed in the search: every word of it in its name, what it does, or its group.
+static func find_traits(typed: String) -> Array[int]:
+	var out: Array[int] = []
+	var later: Array[int] = []
+	var words := typed.to_lower().split(" ", false)
+	for g: String in GROUPS:
+		for bit: int in GROUPS[g]:
+			var called := trait_name(bit).to_lower()
+			var all := "%s %s %s %s" % [called, str(TRAIT_HELP.get(bit, "")).to_lower(), str(ALSO.get(bit, "")), g.to_lower()]
+			var fits := not words.is_empty()
+			var by_name := fits
+			for w in words:
+				fits = fits and all.contains(w)
+				by_name = by_name and called.contains(w)
+			if fits:
+				(out if by_name else later).append(bit)
+	out.append_array(later)
+	return out
+
+
+## How good it is at a party game: a Competitive one tries harder.
+static func game_skill(traits: int, skill: int) -> int:
+	return mini(skill + 2, 9) if traits & COMPETITIVE != 0 else skill
 
 
 static func trait_name(bit: int) -> String:
@@ -152,11 +240,14 @@ static func switched(traits: int, bit: int, on: bool) -> int:
 static func title_of(traits: int) -> String:
 	var what := "Buddy"
 	for t: Array in [[RIVAL, "Rival"], [AGGRESSIVE, "Brawler"], [SPEEDRUNNER, "Speedrunner"], [GUIDE, "Guide"], [HUNTER, "Hunter"],
-			[PROTECTOR, "Bodyguard"], [COLLECTOR, "Collector"], [HELPER, "Helper"], [ROAMER, "Wanderer"]]:
+			[LIFESAVER, "Lifesaver"], [SPOTTER, "Explorer"], [PROTECTOR, "Bodyguard"], [COLLECTOR, "Collector"], [HELPER, "Helper"], [ROAMER, "Wanderer"],
+			[FAN, "Fan"]]:
 		if traits & int(t[0]) != 0:
 			what = str(t[1])
 			break
-	for t: Array in [[DAREDEVIL, "Daring"], [CLOWN, "Goofy"], [DANCER, "Groovy"], [CAUTIOUS, "Careful"], [CLOSE, "Loyal"], [ROOMY, "Easygoing"],
+	for t: Array in [[FEARLESS, "Fearless"], [TIMID, "Timid"], [SLEEPY, "Sleepy"], [SHY, "Shy"], [SHOWOFF, "Flashy"], [BOUNCY, "Bouncy"], [COPYCAT, "Copycat"],
+			[PLAYFUL, "Playful"], [IMPATIENT, "Restless"], [COMPETITIVE, "Competitive"], [GRUDGE, "Grumpy"], [CHATTY, "Chatty"], [QUIET, "Quiet"],
+			[GENEROUS, "Generous"], [SPORT, "Sporting"], [FAN, "Devoted"], [DAREDEVIL, "Daring"], [CLOWN, "Goofy"], [DANCER, "Groovy"], [SERIOUS, "Serious"], [CAUTIOUS, "Careful"], [CLOSE, "Loyal"], [ROOMY, "Easygoing"],
 			[ROAMER, "Curious"]]:
 		if traits & int(t[0]) != 0 and not (int(t[0]) == ROAMER and what == "Wanderer"):
 			return "%s %s" % [t[1], what]
@@ -171,13 +262,15 @@ static func roll(was: int) -> int:
 	for k in 30:
 		out = keep
 		for n in 1 + int(randf() < 0.55):
-			out = switched(out, [HELPER, PROTECTOR, GUIDE, COLLECTOR].pick_random(), true)
+			out = switched(out, [HELPER, PROTECTOR, GUIDE, COLLECTOR, LIFESAVER, GENEROUS, SPOTTER].pick_random(), true)
 		if randf() < 0.45:
-			out = switched(out, [HUNTER, CAUTIOUS].pick_random(), true)
+			out = switched(out, [HUNTER, CAUTIOUS, FEARLESS, TIMID, GRUDGE, SPORT, COMPETITIVE].pick_random(), true)
 		if randf() < 0.15 and bool(Session.settings.get("pvp", false)):  # (no use without it)
 			out = switched(out, [RIVAL, AGGRESSIVE].pick_random(), true)
 		for n in 1 + int(randf() < 0.4):
-			out = switched(out, [CLOWN, DANCER, DAREDEVIL].pick_random(), true)
+			out = switched(out, [CLOWN, DANCER, DAREDEVIL, PLAYFUL, SHOWOFF, COPYCAT, BOUNCY].pick_random(), true)
+		if randf() < 0.75:
+			out = switched(out, [SERIOUS, FAN, CHATTY, QUIET, SHY, SLEEPY, IMPATIENT].pick_random(), true)
 		if randf() < 0.55:
 			out = switched(out, [CLOSE, ROOMY, ROAMER, ROAMER].pick_random(), true)
 		if randf() < 0.1:
@@ -213,8 +306,12 @@ static func is_bot(device: int) -> bool:
 static func act(p: Player, w: World) -> void:
 	if not p.input.is_held(InputFrame.BOT_WARP):
 		return
-	var lead := w._player(roundi(p.input.move_x * 127.0))
+	var about := roundi(p.input.move_x * 127.0)
 	p.input.move_x = 0.0
+	if p.input.is_held(InputFrame.BOT_CLIMB):  # (both: InputFrame.BOT_SAYS, a bubble over its head)
+		BotPal.show(p, about)
+		return
+	var lead := w._player(about)
 	if lead == null or lead == p or lead.dead or p.dead or p.is_warping():
 		return
 	p.place(_by(w, lead), false)
@@ -251,6 +348,9 @@ static func act_map(p: MapPlayer, map: Node) -> void:
 	p.input.move_x = 0.0
 	if p.input.is_held(InputFrame.BOT_AIM):
 		p.face_dir = Vector3(DetMath.sin(aim), 0.0, DetMath.cos(aim))  # (MapStacking throws the way you face)
+		return
+	if p.input.held & InputFrame.BOT_SAYS == InputFrame.BOT_SAYS:
+		BotPal.show(p, about)
 		return
 	var lead: MapPlayer = null
 	for q: MapPlayer in map.players:
@@ -305,6 +405,44 @@ static func leaves_goal(p: MapPlayer, map: Node) -> bool:
 	return false
 
 
+## Crowns, green coins, seeds, scrolls, hidden hats, golden sprouts and hearts are for the people to find: a bot goes right
+## by one (it points it out: BotPal) as long as there's anyone there to take it. Thrown at one, though, it fetches it: that
+## was their doing. (Like everything that changes the game, only from what every machine has.)
+static func leaves(p: Player, w: World) -> bool:
+	if p.thrown or w.minigame != null or not is_bot(int(w._devices.get(p.slot, 0))):
+		return false
+	for q in w.players:
+		if not q.out and not is_bot(int(w._devices.get(q.slot, 0))):
+			return true
+	return false
+
+
+## ...and a power-up, as long as someone by it hasn't got one.
+static func leaves_power(p: Player, w: World) -> bool:
+	if not leaves(p, w):
+		return false
+	for q in w.players:
+		if not q.out and not q.dead and (q.powers.is_empty() or p.bot_traits & GENEROUS != 0) and q.position.distance_to(p.position) < 12.0 * Level.TILE \
+				and not is_bot(int(w._devices.get(q.slot, 0))):
+			return true
+	return false
+
+
+## The same on an island, and in the 3D parts of levels.
+static func leaves_on(p: MapPlayer, map: Node) -> bool:
+	return not p.thrown and map.get("game") == null and leaves_goal(p, map)
+
+
+static func leaves_power_on(p: MapPlayer, map: Node) -> bool:
+	if not leaves_on(p, map):
+		return false
+	for q: MapPlayer in map.players:
+		if not q.out and not q.bubble and (q.powers.is_empty() or p.bot_traits & GENEROUS != 0) and q.global_position.distance_to(p.global_position) < 12.0 * MAP_TILES \
+				and not is_bot(int(map._devices.get(q.slot, 0))):
+			return true
+	return false
+
+
 static func skill_name(skill: int) -> String:
 	return ["Clumsy", "Clumsy", "Rookie", "Rookie", "Decent", "Good", "Good", "Expert", "Pro"][clampi(skill, 1, 9) - 1]
 
@@ -314,6 +452,8 @@ static func signals(w: World, dt: float) -> void:
 	for b in w.players:
 		b.signal_t = maxf(b.signal_t - dt, 0.0)
 		b.bot_order_t = maxf(b.bot_order_t - dt, 0.0)
+		if b.bot_order == "stack" and b.carrier != null and b.stack_sync > StackSync.FULL / 4:
+			b.bot_order_t = maxf(b.bot_order_t, 3.0)  # (moving as one: it stays on for as long as that lasts)
 		if b.bot_order_t == 0.0 and b.bot_order != "":
 			b.bot_order = ""
 			if b.bot_plan == "perch":
@@ -466,6 +606,8 @@ static func think(p: Player, w: World) -> Vector3:
 	m.ticks = clampi(tick - m.thought_at, 1, 2)
 	m.thought_at = tick
 	var out := _think(p, w)
+	if p.grounded:
+		out = BotPal.says(m, tick, BotPal.breaks_off(m, tick, p.dance, out, InputFrame.POUND))  # (a pound does nothing on the ground)
 	out = _fresh(out, m, int(out.z) & InputFrame.JUMP != 0 and p.grounded and not p._in_water())
 	m.last = out
 	return out
@@ -476,6 +618,7 @@ static func _watch(w: World) -> void:
 	if _lv_watched != w.tick_count:
 		_lv_watched = w.tick_count
 		BotRun.watch(w)
+		BotPal.watch(w)
 
 
 ## A Jump that came to nothing is let go of: pressed while it couldn't jump (the end of a roll, a daze) and held on to,
@@ -502,18 +645,18 @@ static func _think(p: Player, w: World) -> Vector3:
 			mind.up_at = w.tick_count
 			mind.lifted = p.head_grace <= 0.0 or p.bot_order != ""  # (picked up, or climbed up: it didn't just land there)
 		if not mind.lifted and p.bot_plan != "perch" and w.tick_count - mind.up_at > 12 + p.slot * 5 and not p.input.is_held(InputFrame.JUMP) \
-				and not is_bot(int(w._devices.get(p.carrier.slot, 0))):
+				and not is_bot(int(w._devices.get(Stacking.bottom_of(p).slot, 0))):
 			return BotRun.off_head(p, w, _leader(w, p))  # (just came down on their head: off again)
 		if p.bot_traits & RIVAL != 0 and not p.carrier.input.is_held(InputFrame.GRAB) and w.tick_count % 8 == 0:
 			return Vector3(0.0, 0.0, InputFrame.JUMP)  # (a rival doesn't ride you: off, and back down on your head)
-		if is_bot(int(w._devices.get(p.carrier.slot, 0))) and p.bot_order == "" and not p.input.is_held(InputFrame.JUMP) \
+		if is_bot(int(w._devices.get(Stacking.bottom_of(p).slot, 0))) and p.bot_order == "" and not p.input.is_held(InputFrame.JUMP) \
 				and _catcher(p.carrier, w) == null:
 			return BotRun.off_head(p, w, _leader(w, p))  # (landed on another bot: hop off, or they'd both wait forever)
 		var fun_over := p.bot_plan == "perch" and p.bot_order == "" and absf(Stacking.bottom_of(p).velocity.x) > 120.0
 		if (fun_over or p.bot_plan == "hop_off") and w.tick_count % 8 == 0:
 			p.bot_plan = ""
 			return Vector3(0.0, 0.0, InputFrame.JUMP)
-		return StackSync.bot_ride(p)  # (rolling along when the bottom rolls)
+		return StackSync.bot_ride(p)  # (in step with the bottom)
 	if p.bot_mind != null:
 		(p.bot_mind as BotMind).up_at = -1
 	if p.thrown:
@@ -563,8 +706,8 @@ static func _think(p: Player, w: World) -> Vector3:
 			return Vector3(dir, 0.0, InputFrame.GRAB if turned else 0)
 	if p.carried != null and p.bot_plan != "lift" and not p.grounded and p._in_water():
 		return BotRun.ashore(p, w)
-	if p.carried != null and p.carried != lead and not is_bot(int(w._devices.get(p.carried.slot, 0))) and not aloft:
-		return Vector3.ZERO  # a friend on its head: it stands still (a bot just gets off)
+	if p.carried != null and p.bot_plan != "lift" and not is_bot(int(w._devices.get(p.carried.slot, 0))) and not aloft:
+		return StackSync.bot_carry(p)  # a friend on its head: where they point (a bot just gets off)
 	if not fight:
 		_read_the_room(p, w, lead)
 	var buttons := 0
@@ -575,27 +718,36 @@ static func _think(p: Player, w: World) -> Vector3:
 	var react := 1 + (9 - p.bot_skill) * 2  # (how often a low-skill bot notices things)
 	var target: Enemy = null
 	if p.bot_order == "attack":
-		target = _enemy_near(lead.position, w, 900.0, p)
+		target = _enemy_near(lead.position, w, 900.0, p, true)
+		if target == null:  # (one each; and then lending a hand)
+			target = _enemy_near(lead.position, w, 900.0, p)
 		if target == null:
 			p.bot_order = ""
 	else:
 		# (in a race none of what it cares about matters: it races)
 		if p.bot_traits & PROTECTOR != 0 and not racing:
-			target = _enemy_near(lead.position, w, GUARD_REACH, p)  # guarding you
+			target = _enemy_near(lead.position, w, GUARD_REACH, p, true)  # guarding you (each its own: the rest stay with you)
 		if target == null and p.bot_traits & HUNTER != 0 and not racing:
-			target = _enemy_near(p.position, w, HUNT_REACH, p)  # out hunting
+			target = _enemy_near(p.position, w, HUNT_REACH, p, true)  # out hunting
+		if target == null and p.bot_traits & FEARLESS != 0 and not racing:
+			target = _enemy_near(p.position, w, GUARD_REACH, p, true)  # (whatever comes near it)
+	var outside := w.room.size.x == 0.0  # (in a side room down a pipe the goal's the other side of a wall: a speedrunner stays with you till you're out)
+	if racing and not outside:
+		for e in w.entities:
+			if e.type == "warp" and w.room.has_point(e.position):
+				return _follow_pipe(p, w, e)
 	var coin := _coin_near(p, w) if p.bot_traits & COLLECTOR != 0 and target == null and not fight and not racing else null
 	if target != null and p.bot_plan == "":
 		aim_x = target.position.x
 	elif coin != null and p.bot_plan == "":
 		aim_x = coin.position.x
-	elif (p.bot_traits & SPEEDRUNNER != 0 or racing) and is_finite(w.goal_x) and p.bot_plan == "" and p.bot_order == "" and not fight:
+	elif (p.bot_traits & SPEEDRUNNER != 0 or racing) and outside and is_finite(w.goal_x) and p.bot_plan == "" and p.bot_order == "" and not fight:
 		aim_x = w.goal_x if w.goal_x > 0.0 else w.level.main_rect.end.x  # the speedrunner doesn't wait
 	elif p.bot_traits & CLOWN != 0 and p.bot_skill <= 2 and p.bot_plan == "" and not racing:
 		aim_x += DetMath.sin(float(w.tick_count) / 40.0 + p.slot * 2.0) * 220.0  # wandering about
 
 	# A red flag has to be grabbed: go to it once the leader's done (a speedrunner, straight away).
-	var flag: Entity = _red_flag(w) if not fight and (lead.finished or p.bot_traits & SPEEDRUNNER != 0) else null
+	var flag: Entity = _red_flag(w) if not fight and outside and (lead.finished or p.bot_traits & SPEEDRUNNER != 0) else null
 	if flag != null and p.bot_plan == "" and p.bot_order == "" and target == null:
 		aim_x = flag.position.x
 
@@ -666,15 +818,30 @@ static func _think(p: Player, w: World) -> Vector3:
 				return Vector3(signf(target.position.x - p.position.x), 0.0, InputFrame.JUMP | InputFrame.RUN)
 		if target == null and coin == null:
 			aim_x = lead.position.x
+	if target != null or coin != null:
+		var it: Entity = target if target != null else coin
+		BotPal.takes(BotRun.mind(p), it, w.tick_count, p.position.distance_to(it.position))
 	# Nothing in particular to do: along with them (BotRun), or off on its own if it's free to roam
 	var alone := p.bot_follow == BotMind.NOBODY and not racing
 	var goal := BotRun.goal_at(w) if p.bot_traits & (SPEEDRUNNER | GUIDE) != 0 or racing or lead.finished else Vector2.INF
 	var rushes := goal.is_finite() and (p.bot_traits & SPEEDRUNNER != 0 or racing or lead.finished)  # (off to the finish, by the way there is)
 	var plain := not fight and (not racing or rushes) and target == null and coin == null and boss == null and (flag == null or rushes) and p.bot_plan == "" \
-		and p.bot_order == "" and (p.bot_traits & SPEEDRUNNER == 0 or not is_finite(w.goal_x) or rushes) and (not lead.finished or rushes) and (p.carried == null or aloft) \
+		and p.bot_order == "" and (p.bot_traits & SPEEDRUNNER == 0 or not outside or not is_finite(w.goal_x) or rushes) and (not lead.finished or rushes) and (p.carried == null or aloft) \
 		and p.mount != "turtle" and not (p.bot_traits & CLOWN != 0 and p.bot_skill <= 2)
 	var travel := Vector3.ZERO
 	var bound := BotRun.feet(lead)  # (where it's off to, all told)
+	# ...or good company: dancing along, a game of tag (BotPal)
+	var company := w.minigame == null and not alone and not fight and not rushes and target == null and coin == null and boss == null and flag == null \
+		and p.bot_plan == "" and p.bot_order == "" and p.carried == null and lead != p and not lead.dead and not lead.finished \
+		and not is_bot(int(w._devices.get(lead.slot, 0)))
+	if company:
+		var fun := BotPal.level(p, w, lead)
+		if fun != BotPal.NOTHING:
+			BotRun.mind(p).doing = "fun " + BotRun.mind(p).fun
+			p.bot_stuck = 0.0
+			p.bot_jump = 0
+			return fun
+		BotPal.spots(p, w, lead)
 	if plain:
 		var reach := p.bot_warp * Level.TILE * 0.6
 		if rushes:
@@ -684,6 +851,8 @@ static func _think(p: Player, w: World) -> Vector3:
 			travel = BotRun.lead_on(p, w, lead)
 		elif alone or (p.bot_traits & ROAMER != 0 and p.position.distance_to(lead.position) < reach + 200.0):
 			travel = BotRun.roam(p, w, BotRun.feet(p) if alone else BotRun.feet(lead), reach)
+		elif company and BotPal.zooms(BotRun.mind(p), p.slot, p.bot_traits, _lv_bots, BotPal.antics(lead.slot), p.position.distance_to(lead.position) < 420.0, w.tick_count):
+			travel = BotRun.lead_on(p, w, lead)  # ("race you!")
 		else:
 			travel = BotRun.follow(p, w, lead)
 		aim_x = p.position.x + signf(travel.x) * 400.0 if travel.x != 0.0 else p.position.x
@@ -800,9 +969,12 @@ static func _think(p: Player, w: World) -> Vector3:
 		if want != 0.0 and absf(dx) > 100.0 and not fight and not plain and _friend_ahead(p, w, want):
 			hop = true  # (over a friend, not shoving them along)
 		if not fight and p.bot_plan == "" and p.bot_traits & CLOWN != 0:
-			var fun := _fun(p, w, lead)
+			var fun := _fun(p, w)
 			buttons |= fun
 			hop = hop or fun & InputFrame.JUMP != 0
+		if plain and company and absf(want) > 0.5 and absf(p.velocity.x) > 200.0 \
+				and BotPal.skips(BotRun.mind(p), p.slot, p.bot_traits, BotPal.antics(lead.slot), not lead.grounded and lead.velocity.y < -200.0 and dist < 260.0, w.tick_count):
+			hop = true
 		if plain and int(travel.z) & InputFrame.JUMP != 0:
 			buttons |= InputFrame.JUMP
 		elif hop and plain and not sync and not stomp_it:
@@ -884,15 +1056,16 @@ static func _shot_at(p: Player, w: World) -> int:
 	return best
 
 
-## A teammate floating in a bubble, the nearest (a friendly bot's first job is popping them):
-## with Teams on, its own team; otherwise everyone, unless it's a Rival or Aggressive bot.
+## A teammate floating in a bubble for this bot to see to (a friendly bot's first job is popping them): the nearest free
+## bot goes, two of them for a person, and the rest carry on. With Teams on, its own team; otherwise everyone, unless it's
+## a Rival or Aggressive bot.
 static func _mate_in_bubble(p: Player, w: World) -> Player:
 	if p.bot_traits & RIVAL != 0:
 		return null
 	if not Session.teams_on() and p.bot_traits & AGGRESSIVE != 0:
 		return null
 	var best: Player = null
-	var best_d := 1400.0 * 1400.0  # (not one way off across the level)
+	var best_d := 1400.0 * 1400.0 if p.bot_traits & LIFESAVER == 0 else 3200.0 * 3200.0  # (not one way off across the level)
 	_level_cache(w)
 	for q in _lv_bubbled:
 		if q == p or not q.bubble or q.out or q.bubble_t < Tuning.BUBBLE_MIN_TIME * 0.5:
@@ -900,7 +1073,14 @@ static func _mate_in_bubble(p: Player, w: World) -> Player:
 		if Session.teams_on() and not Pvp.allies(p, q):
 			continue
 		var d := q.position.distance_squared_to(p.position)
-		if d < best_d:
+		if d >= best_d:
+			continue
+		var nearer := 0
+		for b in _lv_bots:
+			if b != p and not b.dead and not b.bubble and b.carrier == null and b.carried == null and b.bot_plan == "" and b.bot_traits & RIVAL == 0 \
+					and b.position.distance_squared_to(q.position) < d:
+				nearer += 1
+		if nearer < (1 if is_bot(int(w._devices.get(q.slot, 0))) else 2) or (p.bot_traits & LIFESAVER != 0 and nearer < 4):
 			best = q
 			best_d = d
 	return best
@@ -983,7 +1163,7 @@ static func _fight_boss(p: Player, w: World, boss: Entity) -> Vector3:
 			plan.mode = "wait"
 	if plan.mode != "strike":
 		var side := signf(p.position.x - boss.position.x) if absf(p.position.x - boss.position.x) > 4.0 else -1.0
-		var keep: float = plan.keep
+		var keep: float = plan.keep + 46.0 * (_place_in_line(p, w) % 3)  # (not all in one spot)
 		var spot := boss.position.x + side * keep
 		var room := w.arena_rect.grow(-60.0)
 		if spot < room.position.x or spot > room.end.x:
@@ -1079,7 +1259,9 @@ static func _back_spot(p: Player) -> float:
 
 ## A low-skill bot (not Cautious) only has a go at a boss now and then: it hangs about the rest of the time.
 static func _sloppy(p: Player, w: World) -> bool:
-	if p.bot_skill >= 5 or p.bot_traits & CAUTIOUS != 0:
+	if p.bot_traits & TIMID != 0:  # (has a go now and then)
+		return posmod(int(w.tick_count / 90) + p.slot, 3) != 0
+	if p.bot_skill >= 5 or p.bot_traits & (CAUTIOUS | FEARLESS) != 0:
 		return false
 	return posmod(int(w.tick_count / 90) + p.slot, 5 - p.bot_skill / 2) != 0
 
@@ -1159,7 +1341,6 @@ static func _read_the_room(p: Player, w: World, lead: Player) -> void:
 	var pushing := lead.grounded and absf(lead.input.move_x) > 0.5 and absf(lead.velocity.x) < 40.0 and lead.carried == null
 	p.bot_help = p.bot_help + dt if hands or pushing else maxf(p.bot_help - dt * 3.0, 0.0)
 	var idle := absf(lead.velocity.x) < 10.0 and lead.grounded and not hands
-	p.bot_idle = p.bot_idle + dt if idle else 0.0
 	if p.bot_plan == "lift":
 		return
 	if p.bot_plan == "perch" and not idle:
@@ -1233,35 +1414,23 @@ static func _switch_near(p: Player, w: World, lead: Player) -> Entity:
 			continue
 		if absf(e.position.x - lead.position.x) > PLATE_REACH or absf(e.position.y - lead.position.y) > 400.0:
 			continue
+		if w.players.any(func(q: Player) -> bool: return q != p and q.bot_target == e and q.bot_plan in ["plate", "lever"]):
+			continue  # (one bot to a switch: the next one, then)
 		if best == null or absf(e.position.x - p.position.x) < absf(best.position.x - p.position.x):
 			best = e
-	for q in w.players:  # (one bot to a switch)
-		if q != p and q.bot_target == best and best != null:
-			return null
 	return best
 
 
-## Standing around with nothing to do: a hop, a spin, or a climb onto your head.
-static func _fun(p: Player, w: World, lead: Player) -> int:
-	if p.bot_traits & DANCER != 0 and p.bot_idle >= IDLE_TIME * 0.5:
-		return 0  # (a dancer stands there and grooves: the dance is drawn by Player._idle_dance)
-	if p.bot_skill <= 3 and (w.tick_count + p.slot * 37) % (40 + p.bot_skill * 25) == 0:
-		return InputFrame.JUMP if (w.tick_count / 40 + p.slot) % 2 == 0 else InputFrame.SPIN  # clowning around
-	if p.bot_idle < IDLE_TIME or (w.tick_count + p.slot * 37) % 200 != 0:
+## A clumsy clown can't keep still: a hop or a spin every so often, whatever it's doing. (What the rest get up to: BotPal.)
+static func _fun(p: Player, w: World) -> int:
+	if p.bot_skill > 3 or (w.tick_count + p.slot * 37) % (40 + p.bot_skill * 25) != 0:
 		return 0
-	match (w.tick_count / 200 + p.slot) % 4:
-		0:
-			return InputFrame.JUMP
-		1:
-			return InputFrame.SPIN if p.spin_cd <= 0.0 else 0
-		2:
-			if lead.carrier == null and lead.carried == null and lead.mount == "":
-				p.bot_plan = "perch"
-	return 0
+	return InputFrame.JUMP if (w.tick_count / 40 + p.slot) % 2 == 0 else InputFrame.SPIN
 
 
-## The nearest living enemy to a spot, within `reach`.
-static func _enemy_near(at: Vector2, w: World, reach: float, me: Player = null) -> Enemy:
+## The nearest living enemy to a spot, within `reach`. `share`: not one that another bot's nearer to and seeing to already
+## (two for the sort a spin's no good on).
+static func _enemy_near(at: Vector2, w: World, reach: float, me: Player = null, share := false) -> Enemy:
 	var best: Enemy = null
 	var best_d := reach
 	_level_cache(w)
@@ -1273,6 +1442,8 @@ static func _enemy_near(at: Vector2, w: World, reach: float, me: Player = null) 
 			continue
 		if me != null and not (BotRun.beatable(me, en) and _can_reach(me, w, en)):
 			continue  # (nothing it can do to it; or up on a platform it can't get to, or down below: not worth standing under it)
+		if share and BotPal.taken(me, _lv_bots, en, w.tick_count, me.position.distance_to(en.position), 1 if en.spin_kills else 2):
+			continue
 		if d < best_d:
 			best_d = d
 			best = en
@@ -1310,6 +1481,14 @@ static func _is_nearest_bot(p: Player, w: World, lead: Player) -> bool:
 
 ## Minigames with a plan of their own. NO_PLAN: play as usual.
 static func _minigame(p: Player, w: World) -> Vector3:
+	var skill := p.bot_skill
+	p.bot_skill = game_skill(p.bot_traits, skill)  # (a Competitive one tries harder)
+	var out := _minigame_plan(p, w)
+	p.bot_skill = skill
+	return out
+
+
+static func _minigame_plan(p: Player, w: World) -> Vector3:
 	var m := w.minigame
 	match str(m.mode):
 		"dodgeball":
@@ -1648,9 +1827,19 @@ static func _notices(p: Player, w: World) -> bool:
 ## richest rival's head (it knocks two of their coins loose).
 static func _play_coins(p: Player, w: World) -> Vector3:
 	var best: Entity = null
+	var least := INF
 	for e: Entity in w.bot_list("coin"):
-		if e.alive and (e.type == "coin" or e.type == "loose_coin") \
-				and (best == null or p.position.distance_to(e.position) < p.position.distance_to(best.position)):
+		if not e.alive or (e.type != "coin" and e.type != "loose_coin"):
+			continue
+		var d := p.position.distance_to(e.position)
+		if d >= least:
+			continue
+		for q in w.players:  # (one somebody else is about to get isn't worth the run)
+			if q != p and not q.dead and q.position.distance_to(e.position) < d * 0.7:
+				d += 200.0
+				break
+		if d < least:
+			least = d
 			best = e
 	if best != null:
 		return _go_to(p, w, best.position)
@@ -1785,6 +1974,7 @@ static func _play_crumble(p: Player, w: World) -> Vector3:
 
 ## Paint Party: the nearest surface that isn't its colour yet (floors, and the wall faces beside
 ## them: it slides down walls to paint them), and a ground pound onto a stretch of fresh floor.
+const RIVAL_LEAN := 110.0         # px further off a rival it isn't after seems (none to three of these)
 const PAINT_GIVE_UP := 3.0  # seconds without getting any closer to a spot before it gives up on it...
 const PAINT_SKIP_TICKS := 900  # ...and leaves it alone this long (15 s)
 
@@ -2023,11 +2213,17 @@ static func _skirmish(p: Player, w: World, out: Vector3) -> Vector3:
 	return out
 
 
+## Who to go for: the nearest, but each bot leans its own way (a new lean every few seconds), so they don't all pile onto
+## the same one.
 static func _nearest_rival(p: Player, w: World, humans_first := false) -> Player:
 	var best: Player = null
+	var least := INF
 	for q in w.players:
-		if q != p and not q.dead and not Pvp.allies(p, q) and not (humans_first and is_bot(int(w._devices.get(q.slot, 0)))) \
-				and (best == null or p.position.distance_to(q.position) < p.position.distance_to(best.position)):
+		if q == p or q.dead or Pvp.allies(p, q) or (humans_first and is_bot(int(w._devices.get(q.slot, 0)))):
+			continue
+		var d := p.position.distance_to(q.position) + RIVAL_LEAN * BotMind.pick(p.slot, w.tick_count / 360, 4, 90 + q.slot)
+		if d < least:
+			least = d
 			best = q
 	return best if best != null or not humans_first else _nearest_rival(p, w)
 
@@ -2118,6 +2314,8 @@ static func _coin_near(p: Player, w: World) -> Entity:
 			continue
 		var d := absf(e.position.x - p.position.x)
 		if d < best_d or (d == best_d and best != null and int(row[1]) < best_i):
+			if BotPal.taken(p, _lv_bots, e, w.tick_count, p.position.distance_to(e.position)):
+				continue  # (another Collector's nearly there)
 			best_d = d
 			best = e
 			best_i = int(row[1])
@@ -2154,6 +2352,8 @@ static func map_signals(map: Node, dt: float) -> void:
 	for b: MapPlayer in map.players:
 		b.signal_t = maxf(b.signal_t - dt, 0.0)
 		b.bot_order_t = maxf(b.bot_order_t - dt, 0.0)
+		if b.bot_order == "stack" and b.carrier != null and b.stack_sync > StackSync.FULL / 4:
+			b.bot_order_t = maxf(b.bot_order_t, 3.0)  # (moving as one: it stays on for as long as that lasts)
 		if b.bot_order_t == 0.0 and b.bot_order != "":
 			b.bot_order = ""
 	for p: MapPlayer in map.players:
@@ -2294,6 +2494,7 @@ static func _map_cache(map: Node) -> void:
 		_map_there = _map_people
 	if map.get("game") != null or map.collide == null:
 		return
+	BotPal.watch_map(map)
 	var nav := MapNav.of(map)
 	nav.work(int(map.tick))
 	for q: MapPlayer in _map_people:  # (what people manage, bots can: it learns their ways)
@@ -2333,6 +2534,8 @@ static func think_map(p: MapPlayer, map: Node) -> Vector3:
 	m.ticks = clampi(tick - m.thought_at, 1, 3)
 	m.thought_at = tick
 	var out := _think_map(p, map)
+	if p.grounded() and map.get("game") == null:
+		out = BotPal.says(m, tick, BotPal.breaks_off(m, tick, p.dance, out, InputFrame.JUMP))
 	out = _fresh(out, m, int(out.z) & InputFrame.JUMP != 0 and map.get("game") == null and p.grounded() and not p.in_water)
 	m.last = out
 	if int(out.z) & ~InputFrame.RUN != 0:
@@ -2352,12 +2555,12 @@ static func _think_map(p: MapPlayer, map: Node) -> Vector3:
 		if p.bot_plan == "hop_off":
 			p.bot_plan = ""
 			return Vector3(0.0, 0.0, InputFrame.JUMP)
-		if is_bot(int(map._devices.get(p.carrier.slot, 0))) and p.bot_order == "" and not p.input.is_held(InputFrame.JUMP):
+		if is_bot(int(map._devices.get(MapStacking.bottom_of(p).slot, 0))) and p.bot_order == "" and not p.input.is_held(InputFrame.JUMP):
 			return BotWalk.off_head(p, map)  # (landed on another bot: off again, or they'd both stand there for ever)
 		if p.landed_head >= 0 and p.bot_plan == "" and p.bot_order == "" and int(map.tick) - p.landed_head > 12 + p.slot * 3 \
 				and not p.input.is_held(InputFrame.JUMP):
 			return BotWalk.off_head(p, map)  # (just came down on their head, not picked up: off again)
-		return StackSync.bot_ride(p)  # (rolling along when the bottom rolls)
+		return StackSync.bot_ride(p)  # (in step with the bottom)
 	_map_cache(map)
 	if p.bubble:
 		return BotWalk.float_over(p, map)
@@ -2369,7 +2572,9 @@ static func _think_map(p: MapPlayer, map: Node) -> Vector3:
 	if lead == null:
 		return Vector3.ZERO
 	if p.carried != null and (p.bot_plan == "lift" or p.bot_order != "" or not is_bot(int(map._devices.get(p.carried.slot, 0)))):
-		if p.bot_plan != "lift" or p.carried != lead:
+		if p.bot_plan != "lift":
+			return Vector3.ZERO if is_bot(int(map._devices.get(p.carried.slot, 0))) else StackSync.bot_carry(p)
+		if p.carried != lead:
 			return Vector3.ZERO
 		p.bot_wait += 1.0 / 60.0
 		if p.bot_wait < MAP_THROW_WAIT or p.grab_cd > 0.0 or p.input.is_held(InputFrame.GRAB):
@@ -2438,6 +2643,14 @@ static func _think_map(p: MapPlayer, map: Node) -> Vector3:
 	var alone := p.bot_follow == BotMind.NOBODY
 	var coin: Variant = BotWalk.coin_for(p, map, lead) if plain and p.bot_traits & COLLECTOR != 0 and not p.in_water \
 		and not (lead.velocity.length() > 5.0 and flat.length() > 6.0) else null  # (they're off: no stopping for anything)
+	var company := plain and not alone and coin == null and not ends.is_finite() and p.carried == null and not _map_line.has(lead.slot)
+	if company:  # (good company: dancing along, a game of tag)
+		var fun := BotPal.island(p, map, lead)
+		if fun != BotPal.NOTHING:
+			m.doing = "fun " + m.fun
+			p.bot_stuck = 0.0
+			return fun
+		BotPal.spots_map(p, map, lead)
 	if coin != null:
 		out = BotWalk.take(p, map, coin, map.players)
 	elif ends.is_finite():  # (the speedrunner: straight there, and by it till they come: the finish is the people's)
@@ -2446,8 +2659,15 @@ static func _think_map(p: MapPlayer, map: Node) -> Vector3:
 		out = BotWalk.lead_on(p, map, lead, map.players, _map_bots)
 	elif plain and (alone or p.bot_traits & ROAMER != 0) and not (p.bot_traits & WARPS != 0 and not alone and flat.length() > p.bot_warp * MAP_TILES * 0.75):
 		out = BotWalk.roam(p, map, BotWalk.feet(p) if alone else BotWalk.feet(lead), 14.0 if alone else p.bot_warp * MAP_TILES * 0.6, map.players)
+	elif company and BotPal.zooms(m, p.slot, p.bot_traits, _map_bots, BotPal.antics(lead.slot), apart < 6.5, int(map.tick)):
+		out = BotWalk.lead_on(p, map, lead, map.players, _map_bots)  # ("race you!")
 	elif plain:
 		out = BotWalk.follow(p, map, lead, map.players, _map_bots)
+		if company and p.grounded() and int(out.z) & InputFrame.JUMP == 0 and Vector2(p.velocity.x, p.velocity.z).length() > 3.0 \
+				and BotPal.skips(m, p.slot, p.bot_traits, BotPal.antics(lead.slot), not lead.grounded() and lead.velocity.y > 2.0 and apart < 4.0, int(map.tick)):
+			var at := BotWalk.feet(p)
+			if MapNav.of(map).straight(at, at + Vector3(p.velocity.x, 0.0, p.velocity.z).normalized() * 3.4):
+				out.z = int(out.z) | InputFrame.JUMP
 	else:
 		out = BotWalk.go(p, map, goal - Vector3(0.0, MapPlayer.FEET, 0.0), near * 0.9, true, map.players)
 	# stuck (been trying other ways round and not getting anywhere): along to their leader, whatever its traits
@@ -2496,6 +2716,8 @@ static func _map_mate_in_bubble(p: MapPlayer, map: Node, lead: MapPlayer) -> Map
 		return null
 	var best: MapPlayer = null
 	var best_d := MAP_RESCUE_REACH if lead.bubble or Vector2(lead.velocity.x, lead.velocity.z).length() < 4.0 else MAP_RESCUE_RUNNING
+	if p.bot_traits & LIFESAVER != 0:
+		best_d = MAP_RESCUE_REACH * 1.8
 	for q: MapPlayer in map.players:
 		if q == p or not q.bubble or q.out or q.dark or q.bubble_t < MapBubbles.MIN_TIME * 0.5 or (Session.teams_on() and not bool(map._pound_allies(p, q))):
 			continue
@@ -2505,9 +2727,9 @@ static func _map_mate_in_bubble(p: MapPlayer, map: Node, lead: MapPlayer) -> Map
 		var nearer := 0
 		for b: MapPlayer in _map_bots:
 			if b != p and not b.bubble and not b.out and b.carrier == null and b.carried == null and b.bot_plan == "" and b.bot_traits & RIVAL == 0 \
-					and b.global_position.distance_to(q.global_position) < d:
-				nearer += 1
-		if nearer < (1 if _map_line.has(q.slot) else 2):
+					and int(map.tick) >= BotWalk.mind(b).leave_be and b.global_position.distance_to(q.global_position) < d:
+				nearer += 1  # (one that's tried and couldn't get there doesn't count: the next one has a go)
+		if nearer < (1 if _map_line.has(q.slot) else 2) or (p.bot_traits & LIFESAVER != 0 and nearer < 4):
 			best = q
 			best_d = d
 	return best
@@ -2517,26 +2739,36 @@ const MAP_RESCUE_REACH := 26.0
 const MAP_RESCUE_RUNNING := 9.0  # (they're off at a run: only for someone close by, or it'd be left behind as well)
 
 
-## An enemy on the map worth going for: on an Attack order, or by its traits.
-static func _map_foe(p: MapPlayer, map: Node, lead: MapPlayer):
-	var foe = null
+## An enemy on the map worth going for: on an Attack order, or by its traits. One each (two for a tough one): whoever's
+## nearest sees to it, and the rest take the next or stay with you.
+static func _map_foe(p: MapPlayer, map: Node, lead: MapPlayer) -> MapEnemies.Foe:
+	var foe: MapEnemies.Foe = null
 	if p.bot_order == "attack":
-		foe = map.enemies.nearest(lead.global_position, MAP_ATTACK_REACH)
+		foe = _foe_by(p, map, lead.global_position, MAP_ATTACK_REACH)
+		if foe == null:
+			foe = map.enemies.nearest(lead.global_position, MAP_ATTACK_REACH)  # (they're all seen to: lending a hand)
 	if foe == null and p.bot_traits & PROTECTOR != 0:
-		if not _map_guard.has(lead.slot):  # (the same for every bot guarding that one: looked up once a tick)
+		if not _map_guard.has(lead.slot):  # (anything there at all? looked up once a tick for everyone guarding that one)
 			_map_guard[lead.slot] = map.enemies.nearest(lead.global_position, MAP_GUARD_REACH)
-		foe = _map_guard[lead.slot]
-		if foe != null:  # (two of them see to it, the nearest: not everyone at once)
-			var mine: float = p.global_position.distance_to(foe.at)
-			var nearer := 0
-			for b: MapPlayer in _map_bots:
-				if b != p and b.bot_traits & PROTECTOR != 0 and b.global_position.distance_to(foe.at) < mine:
-					nearer += 1
-			if nearer > 1:
-				foe = null
-	if foe == null and p.bot_traits & HUNTER != 0:
-		foe = map.enemies.nearest(p.global_position, MAP_ATTACK_REACH)
+		if _map_guard[lead.slot] != null:
+			foe = _foe_by(p, map, lead.global_position, MAP_GUARD_REACH)
+	if foe == null and p.bot_traits & (HUNTER | FEARLESS) != 0:
+		foe = _foe_by(p, map, p.global_position, MAP_ATTACK_REACH if p.bot_traits & HUNTER != 0 else MAP_GUARD_REACH)
+	if foe != null:
+		BotPal.takes(BotWalk.mind(p), foe, int(map.tick), p.global_position.distance_to(foe.at))
 	return foe
+
+
+static func _foe_by(p: MapPlayer, map: Node, at: Vector3, reach: float) -> MapEnemies.Foe:
+	var best: MapEnemies.Foe = null
+	var best_d := reach
+	for f: MapEnemies.Foe in map.enemies.foes:
+		var d := Vector2(f.at.x - at.x, f.at.z - at.z).length()
+		if d < best_d and f.alive and f.state != MapEnemies.State.DYING and f.state != MapEnemies.State.HIDDEN and not f.bubbled \
+				and not BotPal.taken(p, _map_bots, f, int(map.tick), p.global_position.distance_to(f.at), 2 if f.hp > 1 else 1):
+			best_d = d
+			best = f
+	return best
 
 
 ## On the map, too: pushing against something or holding GRAB asks for a lift.

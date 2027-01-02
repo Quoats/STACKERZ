@@ -233,6 +233,10 @@ func tick(dt: float) -> void:
 			_checkpoint_tick(dt)
 
 
+## What bots leave for the people to find (BotBrain.leaves), besides hearts.
+const THEIRS := ["green_coin", "light_coin", "dark_coin", "medal", "seed", "scroll", "golden_sprout"]
+
+
 ## Each player running past the pole (left to right) spins the flag round with a ding, and it takes
 ## their colour. The first one also makes it this level's checkpoint (World.reach_checkpoint).
 func _checkpoint_tick(dt: float) -> void:
@@ -336,6 +340,8 @@ func _pet_pull(dt: float) -> void:
 
 
 func touch(p: Player) -> void:
+	if (type in THEIRS or kind == "1up") and BotBrain.leaves(p, world) or type == "powerup" and BotBrain.leaves_power(p, world):
+		return  # (a bot: that's for the people)
 	match type:
 		"goal_interact":
 			if p.input.just(InputFrame.GRAB) and not p.finished and not p.dead and world.room.size.x == 0.0:

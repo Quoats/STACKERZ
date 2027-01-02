@@ -30,6 +30,7 @@ var traits := BotBrain.DEFAULT_TRAITS
 var alone := false              # --norescue: nobody goes back for anyone in a bubble (3D), to compare
 var only := 0                   # only the first so many of the bots have --traits; the rest are as they come (0: all of them)
 var trace := ""
+var wait := 0                   # --seed=N: starts a little later each (the bots' own choices come out differently)
 var step2 := 6
 var rows: Array = []
 
@@ -59,8 +60,12 @@ func _ready() -> void:
 			traits = int(a.get_slice("=", 1))
 		elif a == "--norescue":
 			alone = true
+		elif a == "--nofun":  # (no dancing or tag: just how well they follow)
+			BotPal.on = false
 		elif a.begins_with("--only="):
 			only = int(a.get_slice("=", 1))
+		elif a.begins_with("--seed="):
+			wait = int(a.get_slice("=", 1)) * 37
 		elif a.begins_with("--trace="):
 			trace = a.get_slice("=", 1)
 	for lv: String in levels:
@@ -117,7 +122,7 @@ func _measure(i: int, at: Vector3, lead: Vector3, others: Array, inp: InputFrame
 	if dead and not w.dead:
 		m_deaths += 1
 	w.dead = dead
-	if inp.held & InputFrame.BOT_WARP != 0:
+	if inp.held & InputFrame.BOT_SAYS == InputFrame.BOT_WARP:
 		m_warps += 1
 		w.warped += 1
 		w.at.clear()
@@ -206,6 +211,8 @@ func _level2d(lv: String) -> void:
 		world.queue_free()
 		await get_tree().process_frame
 		return
+	for i in wait:
+		await get_tree().physics_frame
 	_reset()
 	for p in world.players:
 		p.place(Vector2(maxf((line[0][0] as Vector2).x - 50.0 * p.slot, 48.0 + 8.0 * p.slot), (line[0][0] as Vector2).y) if p.slot > 0 else line[0][0], false)
@@ -591,6 +598,8 @@ func _walk3d(lv: String) -> void:
 	if trail.is_empty():
 		print("FOLLOW %s: no way round for the person" % lv)
 		return
+	for i in wait:
+		await get_tree().physics_frame
 	_reset()
 	at_tick = 0
 	for p: MapPlayer in map.players:

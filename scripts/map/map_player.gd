@@ -421,7 +421,7 @@ func setup(p_slot: int, p_color: int) -> void:
 	set_hat(Session.hat_of(slot))
 	set_trail(Session.trail_of(slot))
 	tag.text = (Session.CROWN_MARK if Session.is_host_slot(slot) else "") + Session.tag_of(slot)
-	tag.modulate = Session.look_color(color)
+	tag.modulate = UiKit.readable(Session.look_color(color))
 	tag.outline_modulate = Color.BLACK
 
 
@@ -481,7 +481,7 @@ func set_color(c: int) -> void:
 	color = c
 	if rig == null:
 		sprite.material_override = SpriteLibrary.material_3d(color, costume)
-	tag.modulate = Session.look_color(color)
+	tag.modulate = UiKit.readable(Session.look_color(color))
 	if rig != null:
 		rig.set_look(color)
 
@@ -497,12 +497,16 @@ func _show_signal() -> void:
 		signal_sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		signal_sprite.no_depth_test = true
 		signal_sprite.shaded = false
-		signal_sprite.pixel_size = 0.035
-		signal_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 		signal_sprite.position = Vector3(0.0, 2.5, 0.0)
 		add_child(signal_sprite)
-	signal_sprite.texture = PassHints.signal_texture(signal_kind)
-	signal_sprite.modulate = Session.look_color(color).lerp(Color.WHITE, 0.6)
+	var says := BotPal.SAYS.find(signal_kind)
+	signal_sprite.frame = 0
+	signal_sprite.hframes = BotPal.SAYS.size() if says >= 0 else 1
+	signal_sprite.frame = maxi(says, 0)
+	signal_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR if says >= 0 else BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	signal_sprite.pixel_size = 1.45 / PassHints.SAYS_CELL * maxf(BotPal.says_size(signal_t), 0.01) if says >= 0 else 0.035
+	signal_sprite.texture = PassHints.says_sheet() if says >= 0 else PassHints.signal_texture(signal_kind)
+	signal_sprite.modulate = Color.WHITE if says >= 0 else Session.look_color(color).lerp(Color.WHITE, 0.6)
 	signal_sprite.visible = true
 
 
@@ -1891,7 +1895,7 @@ func _process(_delta: float) -> void:
 			rig.pose("pray", int(_pray_t) % maxi(int(pa[1]), 1), _pray_t - floorf(_pray_t))
 		elif dance.begins_with("dance_") and grounded():  # danced by hand (the dance wheel), facing the camera
 			var dn: Array = RigModel.data().anims.get(dance, [0, 8, 8, true])
-			var dcf := (Player.DANCE_TIME - dance_t) * float(dn[2])
+			var dcf := float(Engine.get_physics_frames()) / 60.0 * float(dn[2])  # (everyone at the same one is on the same beat)
 			rig.pose(dance, int(dcf) % maxi(int(dn[1]), 1), dcf - floorf(dcf))
 		elif cheer_t > 0.0:  # a crown found: the cheer, turned to the camera (CrownGet holds the crown up overhead)
 			var da: Array = RigModel.data().anims.get("dance_cheer", [0, 8, 8, true])
@@ -2430,7 +2434,7 @@ func _show_dance() -> void:
 	if rig == null and grounded() and not bubble and not praying and dive_pose == "" and mount == "" and carrier == null and carried == null:
 		if dance.begins_with("dance_"):
 			_dancing = dance
-			t = Player.DANCE_TIME - dance_t
+			t = float(Engine.get_physics_frames()) / 60.0
 		elif cheer_t > 0.0:
 			_dancing = "dance_cheer"
 			t = CHEER_TIME - cheer_t

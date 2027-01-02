@@ -10,13 +10,13 @@ const SETTING_KEYS: Array[String] = ["volume", "music", "sfx", "ambience", "read
 ## Graphics: the screen and the look - Quality sets every part's style at once (Styles), each part can then
 ## be set on its own, and Performance mode draws far things in a lighter style (3D near, ink, pixel far).
 const GRAPHICS_KEYS: Array[String] = ["quality", "players_style", "hats_style", "pets_style", "enemies_style", "items_style", "hud_style", "art_style",
-	"models", "performance", "render_scale", "lighting", "shadows", "cam_zoom", "shake", "rumble", "chat_bubbles", "fullscreen", "allow_portrait"]
+	"models", "performance", "render_scale", "lighting", "shadows", "cam_zoom", "shake", "rumble", "chat_bubbles", "bot_list", "fullscreen", "allow_portrait"]
 const RULE_KEYS: Array[String] = ["pvp", "teams", "coin_drop", "player_collision", "lives", "spin_kills", "enemies_follow", "offscreen_ko", "infinite_lives", "idle_dances", "any_start", "anti_grav", "experimental"]
 ## Both, in page order (the lobby's panel shows them all).
 const KEYS: Array[String] = ["volume", "music", "sfx", "ambience", "read_aloud", "ui_size",
 	"touch_controls", "touch_size", "touch_alpha", "stick_pound", "stick_jump", "double_tap_sprint", "wii_tilt", "separate_keyboards", "cam_p1", "cam_p2", "cam_p3", "cam_p4", "auto_update",
 	"quality", "players_style", "hats_style", "pets_style", "enemies_style", "items_style", "hud_style", "art_style",
-	"models", "performance", "render_scale", "lighting", "shadows", "cam_zoom", "shake", "rumble", "chat_bubbles", "fullscreen", "allow_portrait",
+	"models", "performance", "render_scale", "lighting", "shadows", "cam_zoom", "shake", "rumble", "chat_bubbles", "bot_list", "fullscreen", "allow_portrait",
 	"pvp", "teams", "coin_drop", "player_collision", "lives", "spin_kills", "enemies_follow", "offscreen_ko", "infinite_lives", "idle_dances", "any_start", "anti_grav", "experimental"]
 const TITLES := {"settings": "Settings", "rules": "Game rules", "graphics": "Graphics"}
 ## A pause menu's option -> its page.
@@ -44,7 +44,7 @@ const LABELS := {"volume": "Volume (everything)", "music": "Music", "sfx": "Soun
 	"cam_zoom": "Camera zoom: closer on your own player, or below 0% further out (keys: - and +)",
 	"ui_size": "UI size: menus and HUD (Auto: bigger on phones)",
 	"render_scale": "3D resolution (Auto: lower when it's slow, in a browser)",
-	"shake": "Screen shake", "rumble": "Controller rumble", "chat_bubbles": "Chat bubbles over players when they chat", "lighting": "Lighting effects (next level)",
+	"shake": "Screen shake", "rumble": "Controller rumble", "chat_bubbles": "Chat bubbles over players when they chat", "bot_list": "The bots' list down the side of the screen", "lighting": "Lighting effects (next level)",
 	"lives": "Lives + bubbles (next level)", "pvp": "PvP: players can hurt each other",
 	"teams": "Teams: pick a side (teammates can't hurt each other)",
 	"idle_dances": "Idle dances: stand still a while and everyone dances",
@@ -77,7 +77,7 @@ const LABELS := {"volume": "Volume (everything)", "music": "Music", "sfx": "Soun
 	"performance": "Performance mode: far things lighter (3D close, ink further, pixel far out)",
 	"shadows": "Shadows in 3D (the islands and 3D levels; next island)"}
 ## The same, short enough for the little menus.
-const SHORT := {"volume": "Volume", "music": "Music", "sfx": "Sound", "ambience": "Ambience", "read_aloud": "Read aloud", "cam_zoom": "Zoom", "ui_size": "UI size", "render_scale": "3D res", "shake": "Shake", "chat_bubbles": "Chat bubbles",
+const SHORT := {"volume": "Volume", "music": "Music", "sfx": "Sound", "ambience": "Ambience", "read_aloud": "Read aloud", "cam_zoom": "Zoom", "ui_size": "UI size", "render_scale": "3D res", "shake": "Shake", "chat_bubbles": "Chat bubbles", "bot_list": "Bots' list",
 	"rumble": "Rumble", "lighting": "Lighting", "models": "3D models", "hats_3d": "3D hats", "art_style": "Everything else",
 	"quality": "Quality", "players_style": "Players", "hats_style": "Hats", "pets_style": "Pets", "enemies_style": "Enemies", "items_style": "Items", "hud_style": "HUD",
 	"performance": "Performance", "shadows": "Shadows", "lives": "Lives", "pvp": "PvP", "teams": "Teams",

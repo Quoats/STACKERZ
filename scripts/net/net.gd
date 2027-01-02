@@ -59,7 +59,7 @@ var bot_reader := Callable()
 ## Roster changes mid-round (someone drops in or out, a bot joins or changes): the host picks the tick
 ## and tells everyone, and every machine makes the change at the start of that tick (events_at).
 const EVENT_MARGIN := 8          # ticks past the last frame the host has made: everyone hears in time
-const EVENT_OPS := ["join", "leave", "bot_add", "bot_dup", "bot_remove", "bot_set", "bot_team", "bot_name", "bot_things", "travel"]
+const EVENT_OPS := ["join", "leave", "bot_add", "bot_dup", "bot_remove", "bot_set", "bot_team", "bot_name", "bot_things", "bot_preset", "travel"]
 var _events: Dictionary = {}     # tick -> [event]
 ## > 0: every round uses this input delay in ticks, not one picked from the ping (tests, --delay=N).
 var delay_override := 0
@@ -953,6 +953,22 @@ func duplicate_bot(i: int) -> int:
 	return lobby.size() - 1
 
 
+## Bot `i` becomes this saved one (BotPresets); -1: it joins as a new bot. True if it did (a guest: if it asked).
+func bot_preset(i: int, one: Dictionary) -> bool:
+	if mode == Mode.JOINED:
+		_bot_request.rpc_id(1, "preset", i, [one])
+		return i >= 0 or lobby.size() < Session.MAX_PLAYERS
+	if i < 0:
+		if not add_bot():
+			return false
+		i = lobby.size() - 1
+	if i >= lobby.size() or in_round or not BotBrain.is_bot(int(lobby[i].device)):
+		return false
+	BotPresets.put_on(i, lobby[i], one, lobby)
+	_sync_lobby()
+	return true
+
+
 ## Bot `i` leaves (-1: the newest one). True if there was one to go.
 func remove_bot(i := -1) -> bool:
 	if i < 0:
@@ -1005,6 +1021,9 @@ func _bot_request(op: String, i: int, args: Array) -> void:
 		"team":
 			if args.size() == 1:
 				set_bot_team(i, int(args[0]))
+		"preset":
+			if args.size() == 1 and args[0] is Dictionary:
+				bot_preset(i, args[0])
 
 
 # --- Roster changes mid-round ---
@@ -1402,7 +1421,7 @@ func roster_joined(entry: Dictionary) -> void:
 		return
 	var e := {peer = peer, device = int(entry.device), color = int(entry.get("color", 0)), ready = false,
 		hat = int(entry.get("hat", -1)), name = str(entry.get("name", ""))}
-	for k in ["bot_owners", "bot_skill", "bot_traits", "bot_warp", "team"]:
+	for k in ["bot_owners", "bot_skill", "bot_traits", "bot_warp", "team", "look"]:
 		if entry.has(k):
 			e[k] = entry[k]
 	lobby.append(e)

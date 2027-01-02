@@ -1058,7 +1058,7 @@ func _place_hints() -> void:
 	var top := INF
 	for c: Variant in hud._chips_by_slot.values():
 		var chip := c as Control
-		if chip != null and is_instance_valid(chip) and chip.is_visible_in_tree():
+		if chip != null and is_instance_valid(chip) and chip.is_visible_in_tree() and not (chip as Hud.Chip).slim:
 			var cr := chip.get_global_rect()
 			if cr.get_center().y > view.y * 0.5:  # (the bottom row's, and any small compass on top of one)
 				top = minf(top, _card_compass_top(chip))
@@ -2165,6 +2165,105 @@ const DOOR_STEP := 0.46   # the spot on the doorstep they stop at, in front of t
 const DOOR_DEEP := 0.4    # how far in they walk (out of sight)
 
 
+## Everyone near whoever's going in comes along: they run over while the first one's at it, bunch up behind them, then
+## hop in one after another (in the sim: the same on every machine). `_crowd` is {p, from, wait, way, at, run}: where
+## they stood, where they wait, when they're in the air, how long their run is.
+const CROWD_NEAR := 13.0  # this near to come along
+const CROWD_HOP := 0.34   # a hop in
+const CROWD_GAP := 0.16   # between two of them (closer with a big crowd)
+const CROWD_ALL := 1.9    # ...so however many they are it takes no longer than this
+var _crowd: Array[Dictionary] = []
+
+
+## Who comes along with `p`, nearest first; they wait in rows behind `spot` (the first one's, on the way in, which goes
+## `into`), and the first of them hops at `at`. How long it all takes on top.
+func _gather(p: MapPlayer, spot: Vector3, into: Vector3, at: float, room: float) -> float:
+	_crowd = []
+	var near: Array[MapPlayer] = []
+	for q in players:
+		if q != p and not q.out and not q.bubble and q.global_position.distance_to(spot) < CROWD_NEAR:
+			near.append(q)
+	near.sort_custom(func(a: MapPlayer, b: MapPlayer) -> bool:
+		var da := a.global_position.distance_squared_to(spot)
+		var db := b.global_position.distance_squared_to(spot)
+		return da < db if da != db else a.slot < b.slot)
+	var flat := Vector3(into.x, 0.0, into.z).normalized()
+	var side := Vector3(-flat.z, 0.0, flat.x)
+	var gap := minf(CROWD_GAP, CROWD_ALL / maxf(near.size(), 1))
+	for i in near.size():
+		var q := near[i]
+		var row := i / 4
+		var k := float(i % 4) - 1.5
+		var wait := spot - flat * (room + row * 0.7 + absf(k) * 0.12) + side * (k * 0.75 + (0.3 if row % 2 == 1 else 0.0))
+		wait.y = _stand_y(wait, spot.y)
+		var from := q.global_position
+		var far := Vector2(wait.x - from.x, wait.z - from.z).length()
+		_crowd.append({"p": q, "from": from, "wait": wait, "at": at + i * gap, "run": clampf(far / 8.5, 0.15, maxf(at - 0.1 + i * gap, 0.2)),
+			"far": far, "wake": 0.05 * (q.slot % 5)})
+		q.diving = true
+		q.dive_pets_t = -1.0
+	return 0.0 if near.is_empty() else (near.size() - 1) * gap + CROWD_HOP
+
+
+## The height of someone standing at `at`, by the ground there (`like`: what it is when there's no telling).
+func _stand_y(at: Vector3, like: float) -> float:
+	var y := map.cell_top(Vector2i(floori(at.x / MapData.CELL), floori(at.z / MapData.CELL))).y + MapPlayer.FEET
+	return y if absf(y - like) < 1.6 else like
+
+
+## The crowd at `t`: running over, waiting their turn on their toes, and in they hop, over to `goal` (going small: a
+## doorway; or whole, and down: a stump, whose rim they go under at `under`).
+func _tick_crowd(t: float, dt: float, goal: Vector3, small: bool, under := -INF) -> void:
+	for c in _crowd:
+		var q: MapPlayer = c.p
+		if not is_instance_valid(q):
+			continue
+		var wait: Vector3 = c.wait
+		var from: Vector3 = c.from
+		var go := (t - float(c.wake)) / float(c.run)
+		var u := (t - float(c.at)) / CROWD_HOP
+		q.dive_grip = []
+		q.dive_spin = 0.0
+		q.dive_face_cam = false
+		q.dive_k = Vector2.ONE
+		if go < 1.0 and u < 0.0:  # (over they come)
+			var f := clampf(go, 0.0, 1.0)
+			var way := Vector3(wait.x - from.x, 0.0, wait.z - from.z)
+			if way.length_squared() > 0.01:
+				q.face_dir = way.normalized()
+			q.global_position = from.lerp(wait, f) + Vector3.UP * 4.0 * f * (1.0 - f) * clampf(absf(wait.y - from.y) * 0.4, 0.0, 1.5)
+			var steps := f * float(c.far) * 0.55
+			q.dive_pose = "run" if f > 0.0 else "land"
+			q.dive_f = steps - floorf(steps) if f > 0.0 else 0.999
+			continue
+		var ahead := Vector3(goal.x - wait.x, 0.0, goal.z - wait.z)
+		if ahead.length_squared() > 0.01:
+			q.face_dir = ahead.normalized()
+		if u < 0.0:  # (there: bobbing, can't wait)
+			var b := DetMath.sin(t * 11.0 + q.slot * 1.7)
+			q.global_position = wait + Vector3.UP * 0.1 * maxf(b, 0.0)
+			q.dive_pose = "land"
+			q.dive_f = 0.999
+			q.dive_k = Vector2(1.0 - 0.04 * b, 1.0 + 0.05 * b)
+		elif u < 1.0:
+			if _passed(t, dt, float(c.at)):
+				Sfx.play(&"jump", wait, 1.0 + 0.05 * (q.slot % 5))
+				Vfx.spawn("dust_land", wait - Vector3(0, MapPlayer.FEET, 0), q.color)
+			var k := lerpf(1.0, 0.3, u * u) if small else 1.0
+			q.global_position = wait.lerp(goal, u) + Vector3.UP * (0.9 if small else 1.9) * 4.0 * u * (1.0 - u)
+			q.dive_pose = "jump"
+			q.dive_f = u
+			q.dive_k = Vector2(k, k) if small else Vector2(1.0 - 0.3 * u, 1.0 + 0.15 * u)
+			q.dive_gone = (small and u > 0.9) or (u > 0.5 and q.global_position.y - MapPlayer.FEET + MapPlayer.DIVE_HEIGHT * q.dive_k.y < under)
+		else:
+			if _passed(t, dt, float(c.at) + CROWD_HOP):
+				Sfx.play(&"pop", goal, 1.0 + 0.06 * (q.slot % 6))
+				Vfx.spawn("sparkle", goal if small else Vector3(goal.x, under + 0.3, goal.z), q.color)
+			q.dive_gone = true
+			q.dive_pose = "run"
+			q.dive_pets_t = t - float(c.at) - CROWD_HOP
+
+
 func _start_door(n: Dictionary, p: MapPlayer) -> void:
 	var path := str(n.get("level", ""))
 	var vis: Dictionary = _node_vis.get(str(n.id), {})
@@ -2187,6 +2286,10 @@ func _start_door(n: Dictionary, p: MapPlayer) -> void:
 	p.diving = true  # (its pets hop in after it: MapFollowers, into the doorway)
 	p.dive_r = 0.2 * ns
 	p.dive_centre = mouth + Vector3.UP * (0.42 * ns - (MapFollowers.STUMP_RIM - 0.15)) - into * 0.3 * ns
+	_door.more = _gather(p, _door.front, into, DOOR_IN - 0.12, 0.95)
+	for c in _crowd:
+		(c.p as MapPlayer).dive_r = p.dive_r
+		(c.p as MapPlayer).dive_centre = p.dive_centre
 
 
 func _tick_door(dt: float) -> void:
@@ -2209,6 +2312,8 @@ func _tick_door(dt: float) -> void:
 	for q in players:
 		q.velocity = Vector3.ZERO
 		q.input = InputFrame.empty()
+	var shut: float = DOOR_SHUT + maxf(float(_door.more) - 0.12, 0.0)  # (once the last of the crowd's in)
+	_tick_crowd(t, dt, inside + Vector3.UP * 0.1, true)
 	p.face_dir = into
 	p.dive_grip = []
 	p.dive_k = Vector2.ONE
@@ -2261,14 +2366,14 @@ func _tick_door(dt: float) -> void:
 		p.dive_gone = true
 		p.dive_pose = "run"
 		p.dive_pets_t = t - DOOR_IN
-		var f := clampf((t - (DOOR_SHUT - 0.22)) / 0.22, 0.0, 1.0)
+		var f := clampf((t - (shut - 0.22)) / 0.22, 0.0, 1.0)
 		EntranceModels.swing(ent, 1.0 - f * f)
 		if _passed(t, dt, DOOR_IN):
 			Vfx.spawn("sparkle", mouth + Vector3.UP * 0.45 * ns, p.color)
-		if _passed(t, dt, DOOR_SHUT):
+		if _passed(t, dt, shut):
 			Sfx.play(&"thud", mouth)
 			Vfx.spawn("poof", mouth + Vector3.UP * 0.4 * ns - into * 0.15 * ns, p.color)
-	if t >= DOOR_TIME:
+	if t >= shut + DOOR_TIME - DOOR_SHUT:
 		var lv := str(_door.path)
 		var id := str(_door.id)
 		_door = {}
@@ -2780,6 +2885,8 @@ func _blocks_and_coins(dt: float) -> void:
 				continue  # (too far on one axis: too far, without the square root)
 			if pp.distance_to(at) < 0.85:
 				p = p.who()  # (a copy's find is its player's)
+				if kind in ["green", "green_crown"] and BotBrain.leaves_on(p, self) or kind_c == "powerup" and BotBrain.leaves_power_on(p, self):
+					continue  # (a bot: that's for the people)
 				if kind in ["green", "green_crown", "blue"]:
 					sp.queue_free()
 					_coins.remove_at(i)
@@ -2908,7 +3015,7 @@ static func _short_opening() -> bool:
 ## The fast travel the full map asks for (MapScreen, through Net's travel event online so it starts on the same tick
 ## everywhere): everyone beams off to that island, if it's open and it's not this one.
 func map_travel(to: String) -> void:
-	if to == str(map.path) or not MapScreen.LAYOUT.has(to) or _beam != Beam.NONE or _leaving or in_section():
+	if to == str(map.path) or not MapScreen.LAYOUT.has(to) or _beam != Beam.NONE or _leaving or in_section() or not _unlock.is_empty():
 		return
 	var w := Session.world_number_of_map(to) - 1
 	if to != MapScreen.SANCTUARY and (w < 0 or not open_worlds().has(w)):
@@ -2943,6 +3050,7 @@ const UNLOCK_IN := 0.7      # the camera leaves the players
 const UNLOCK_GO := 1.9      # ...follows the colour along the path to the new place
 const UNLOCK_AT := 1.7      # ...and holds on it: the lock bursts and its colours rise
 const UNLOCK_OUT := 1.1     # ...then back
+const UNLOCK_HOLD := 90     # a tap never skips it, nor a bot: someone has to press Jump and keep it held this many ticks
 const UNLOCK_SHOWN := 2     # this many are visited in turn; any others open along with the last
 
 var _fresh := {}            # node id -> its turn (0 on): opened by the level just cleared (the same on every machine)
@@ -2979,7 +3087,7 @@ func _start_unlock() -> bool:
 	var turns := 0
 	for id: String in _fresh:
 		turns = maxi(turns, int(_fresh[id]) + 1)
-	_unlock = {"turns": turns, "len": UNLOCK_IN + (UNLOCK_GO + UNLOCK_AT) * turns + UNLOCK_OUT, "ways": [], "looks": {}, "burst": {}}
+	_unlock = {"turns": turns, "len": UNLOCK_IN + (UNLOCK_GO + UNLOCK_AT) * turns + UNLOCK_OUT, "ways": [], "looks": {}, "burst": {}, "held": {}}
 	_opening_t = _unlock.len
 	for i in turns:
 		var id: String = _fresh.keys().filter(func(k: String) -> bool: return int(_fresh[k]) == i)[0]
@@ -3124,10 +3232,29 @@ func _unlock_view(t: float, dt: float) -> Array:
 	return _unlock_cam
 
 
+## Skipped on purpose: a person has held Jump for UNLOCK_HOLD ticks, from a press made while it plays.
+func _unlock_skipped() -> bool:
+	var held: Dictionary = _unlock.held
+	for p in players:
+		if BotBrain.is_bot(int(_devices.get(p.slot, 0))):
+			continue
+		if p.input.just(InputFrame.JUMP):
+			held[p.slot] = 1
+		elif p.input.is_held(InputFrame.JUMP) and held.has(p.slot):
+			held[p.slot] = int(held[p.slot]) + 1
+			if int(held[p.slot]) == 24:
+				hud.flash("Keep holding Jump to skip", 1.2)
+			if int(held[p.slot]) >= UNLOCK_HOLD:
+				return true
+		else:
+			held.erase(p.slot)
+	return false
+
+
 func _tick_opening(dt: float) -> void:
 	if not _unlock.is_empty():
 		var t := float(_unlock.len) - _opening_t
-		var skip_it := t > OPENING_SKIP and players.any(func(p: MapPlayer) -> bool: return p.input.just(InputFrame.JUMP))
+		var skip_it := t > OPENING_SKIP and _unlock_skipped()
 		_opening_t = 0.0 if skip_it else maxf(_opening_t - dt, 0.0)
 		for p in players:
 			p.input = InputFrame.empty()
@@ -3139,7 +3266,7 @@ func _tick_opening(dt: float) -> void:
 			_unlock_show(t + dt)
 		return
 	var skip := OPENING_TIME - _opening_t > OPENING_SKIP and players.any(
-		func(p: MapPlayer) -> bool: return p.input.just(InputFrame.JUMP))
+		func(p: MapPlayer) -> bool: return p.input.just(InputFrame.JUMP) and not BotBrain.is_bot(int(_devices.get(p.slot, 0))))
 	_opening_t = 0.0 if skip else maxf(_opening_t - dt, 0.0)
 	for p in players:
 		p.input = InputFrame.empty()  # held still while it plays
@@ -4622,6 +4749,10 @@ func _start_dive(n: Dictionary, p: MapPlayer) -> void:
 	p.diving = true
 	p.dive_centre = centre
 	p.dive_r = float(_dive.r)
+	_dive.more = _gather(p, Vector3(centre.x - dir.x * float(_dive.r), centre.y + MapPlayer.FEET, centre.z - dir.z * float(_dive.r)), dir, DIVE_SINK - 0.1, 1.15)
+	for c in _crowd:
+		(c.p as MapPlayer).dive_r = p.dive_r
+		(c.p as MapPlayer).dive_centre = centre
 	if on_top:
 		Sfx.play(&"jump", p.global_position)
 
@@ -4653,6 +4784,7 @@ func _tick_dive(dt: float) -> void:
 	for q in players:
 		q.velocity = Vector3.ZERO
 		q.input = InputFrame.empty()
+	_tick_crowd(t, dt, Vector3(c.x, rim_y - 1.6 + MapPlayer.FEET, c.z), false, rim_y)
 	p.face_dir = dir
 	p.dive_grip = []
 	p.dive_k = Vector2.ONE
@@ -4734,7 +4866,7 @@ func _tick_dive(dt: float) -> void:
 		if _passed(t, dt, DIVE_SINK):
 			Vfx.spawn("smoke_ring", Vector3(c.x, rim_y + 0.1, c.z), p.color)
 			Vfx.spawn("poof", Vector3(c.x, rim_y + 0.3, c.z), p.color)
-	if t >= DIVE_TIME:
+	if t >= DIVE_TIME + maxf(float(_dive.more) - 0.1, 0.0):
 		_dive = {}
 		_transition(MAP_SCENE)
 
@@ -4841,6 +4973,7 @@ func _tick_pop(dt: float) -> void:
 				p.global_position = _pop.land[p.slot]
 				p.last_safe = p.global_position
 		_pop = {}
+		_start_unlock()  # (back out of the stump after a first clear: what it opened, once everyone's out)
 
 
 func _tick_beam(dt: float) -> void:

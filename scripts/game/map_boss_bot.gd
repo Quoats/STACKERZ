@@ -6,7 +6,7 @@ class_name MapBossBot extends RefCounted
 ##   strike ... over to it, jump, the air jump at the top if it's still short, steer on, a pound if that's
 ##              what hurts it (the Captain's hat, the Skeleton King's pile, the Sky Dragon's back)
 ##   ride ..... the Sky Dragon: onto its back when it skims low, then a pound (together, with whoever's up there)
-## A low-skill bot only has a go now and then. Simulation: it reads only the sim, and every machine runs it.
+## A low-skill bot only has a go now and then. Two go for it at a time, and the rest keep clear of it, spread out round it.
 
 const JUMP_HOLD := 14        # ticks a bot holds Jump (all the way up)
 const LAUNCH := 2.4          # map units off: jump from here
@@ -23,6 +23,17 @@ static func think(p: MapPlayer, map: Node, f: MapEnemies.Foe) -> Vector3:
 		p.bot_ride = false
 	var plan := _plan(p, map, f)
 	var me := p.global_position
+	var mind := BotWalk.mind(p)
+	var tick := int(map.tick)
+	if mind.foe_phase != f.phase:  # (an opening's there to be seen: a good player's quicker to)
+		mind.foe_phase = f.phase
+		mind.foe_since = tick
+	if str(plan.mode) == "strike" and p.grounded():
+		var off := _flat(f.at - me)
+		if tick - mind.foe_since < (9 - p.bot_skill) * 3 or BotPal.taken(p, BotBrain._map_bots, f, tick, off, 3 if bool(plan.pound) else 2):
+			plan.mode = "wait"  # (two at a time: the rest keep clear, ready for the next)
+		else:
+			BotPal.takes(mind, f, tick, off)
 	var buttons := InputFrame.RUN
 	if p.grounded() and _wave_near(p, map):
 		buttons |= InputFrame.JUMP
@@ -40,7 +51,7 @@ static func think(p: MapPlayer, map: Node, f: MapEnemies.Foe) -> Vector3:
 					if not q.bubble and not q.out:
 						free += 1
 				var others := MapBosses._riders(map.enemies, f).size()
-				if others >= mini(2, free) or f.state_t <= 0.0 and int(Engine.get_physics_frames()) % 150 == p.slot * 7:
+				if others >= mini(2, free) or f.state_t <= 0.0 and tick % 150 == p.slot * 7:
 					p.bot_ride = true
 					p.bot_jump = 6
 					return Vector3(0.0, 0.0, InputFrame.JUMP)
@@ -69,6 +80,11 @@ static func think(p: MapPlayer, map: Node, f: MapEnemies.Foe) -> Vector3:
 	var room: Rect2 = f.arena.grow(-1.2) if f.arena.size.x > 3.0 else Rect2(want - Vector2.ONE, Vector2.ONE * 2.0)
 	if not room.has_point(want):  # (backed into a wall: round the other side)
 		want = Vector2(f.at.x, f.at.z) - away.normalized() * keep
+	for q: MapPlayer in map.players:  # (spread out round it, not all in one spot)
+		if q != p and not q.bubble and not q.out:
+			var apart := want - Vector2(q.global_position.x, q.global_position.z)
+			if apart.length() < 1.9:
+				want += (apart.normalized() if apart.length() > 0.05 else Vector2.RIGHT.rotated(p.slot * 2.4)) * (1.9 - apart.length())
 	want = Vector2(clampf(want.x, room.position.x, room.end.x), clampf(want.y, room.position.y, room.end.y))
 	var go := want - Vector2(me.x, me.z)
 	if go.length() > 0.8:
@@ -77,7 +93,7 @@ static func think(p: MapPlayer, map: Node, f: MapEnemies.Foe) -> Vector3:
 
 
 ## What to do about it right now: {mode: strike / ride / wait, top: where to land (y), pound, keep}.
-static func _plan(p: MapPlayer, _map: Node, f: MapEnemies.Foe) -> Dictionary:
+static func _plan(p: MapPlayer, map: Node, f: MapEnemies.Foe) -> Dictionary:
 	var out := {mode = "wait", top = f.at.y + f.tall, pound = false, keep = KEEP, at = f.at}
 	var ready := f.hurt_t <= 0.0
 	var go := "strike"
@@ -119,7 +135,7 @@ static func _plan(p: MapPlayer, _map: Node, f: MapEnemies.Foe) -> Dictionary:
 			go = "ride" if MapBosses.on_back(f, p) or passing or (p.bot_ride and not p.grounded()) else "wait"
 	if f.phase == 0 or not ready:
 		go = "wait" if go != "ride" else go
-	if go == "strike" and _sloppy(p):
+	if go == "strike" and _sloppy(p, int(map.tick)):
 		go = "wait"
 	out.mode = go
 	return out
@@ -160,16 +176,24 @@ static func _strike(p: MapPlayer, f: MapEnemies.Foe, top: float, pound: bool, bu
 	return Vector3(steer.x, steer.y, buttons)
 
 
-## The nearest friend floating in a bubble (MapBubbles: a touch pops it), or null.
+## The nearest friend floating in a bubble (MapBubbles: a touch pops it) for this bot to see to, or null. The nearest bot
+## goes - two of them for a person - and the rest mind the boss.
 static func _bubble_near(p: MapPlayer, map: Node) -> Variant:
 	var best: Variant = null
 	var best_d := INF
 	for q: MapPlayer in map.players:
-		if q != p and q.bubble and not q.out:
-			var d := _flat(q.global_position - p.global_position)
-			if d < best_d:
-				best_d = d
-				best = q.global_position
+		if q == p or not q.bubble or q.out or q.dark:
+			continue
+		var d := _flat(q.global_position - p.global_position)
+		if d >= best_d:
+			continue
+		var nearer := 0
+		for b: MapPlayer in BotBrain._map_bots:
+			if b != p and not b.bubble and not b.out and b.carrier == null and _flat(q.global_position - b.global_position) < d:
+				nearer += 1
+		if nearer < (1 if BotBrain._map_line.has(q.slot) else 2):
+			best_d = d
+			best = q.global_position
 	return best
 
 
@@ -231,10 +255,12 @@ static func _wave_near(p: MapPlayer, map: Node) -> bool:
 
 
 ## A poor player only has a go now and then (as in a level: BotBrain._sloppy), the rest of the time hanging back.
-static func _sloppy(p: MapPlayer) -> bool:
-	if p.bot_skill >= 4 or p.bot_traits & BotBrain.CAUTIOUS != 0:
+static func _sloppy(p: MapPlayer, tick: int) -> bool:
+	if p.bot_traits & BotBrain.TIMID != 0:  # (has a go now and then)
+		return hash([p.slot, tick / 150]) % 3 != 0
+	if p.bot_skill >= 4 or p.bot_traits & (BotBrain.CAUTIOUS | BotBrain.FEARLESS) != 0:
 		return false
-	return hash([p.slot, Engine.get_physics_frames() / 150]) % 3 != 0
+	return hash([p.slot, tick / 150]) % 3 != 0
 
 
 static func _floor(f: MapEnemies.Foe) -> float:

@@ -325,6 +325,15 @@ func under(at: Vector3) -> int:
 	return best
 
 
+## Where straight() goes from, for someone at `at` (feet): right there; or, up against a tree or a sign (that cell counts as
+## solid), the nearest open ground.
+func ground_by(at: Vector3) -> Vector3:
+	if open(id_of(md.cell_of(at))):
+		return at
+	var id := under(at)
+	return spot(id) if id >= 0 else at
+
+
 ## The way from a to b, a node at a time (as near as it gets, if there's none all the way). Empty: nowhere to go,
 ## or others have been asking this tick (`busy`): ask again the next.
 func path(a: int, b: int, tick: int) -> PackedInt64Array:

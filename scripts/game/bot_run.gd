@@ -564,6 +564,11 @@ static func _fly_on(p: Player, w: World, m: BotMind, t: int, held: bool) -> Vect
 	var second := int(plan.second)
 	if plan.has("rise") and t < second + 8:
 		want = steer(float(plan.rise) - x, p.velocity.x)
+	elif plan.has("any") and second < t and p.velocity.y > 0.0 and p.wall_side != 0 and want * p.wall_side > 0.0:
+		# up against a wall on the way down: no sliding all the way down it, off it and back towards where it's going
+		var to := float(plan.get("goal", tx))
+		plan.tx = to if (to - p.position.x) * p.wall_side < 0.0 else p.position.x - p.wall_side * 6.0
+		want = steer(float(plan.tx) - x, p.velocity.x)
 	if second >= 0 and t >= second - 2 and t < second and p.can_wall_jump():
 		plan.second = second + 2  # (Jump against a wall kicks off it: a step out from it first)
 		return Vector3(-p.wall_side, 0.0, buttons)
@@ -1287,7 +1292,7 @@ static func follow(p: Player, w: World, lead: Player) -> Vector3:
 
 ## How much further off than most it keeps (the Gives you room toggle).
 static func _apart(p: Player) -> float:
-	return 150.0 if p.bot_traits & BotBrain.ROOMY != 0 else 0.0
+	return 150.0 if p.bot_traits & BotBrain.ROOMY != 0 else 110.0 if p.bot_traits & BotBrain.TIMID != 0 and not mind(p).safe else 0.0
 
 
 static var _goal := Vector2.INF   # the level's goal...

@@ -19,6 +19,9 @@ const SIGNAL_RECTS := {
 	"throw": [Rect2(-2, -8, 4, 22), Rect2(-10, -8, 20, 4), Rect2(-7, -12, 14, 4), Rect2(-4, -16, 8, 4), Rect2(-1, -19, 2, 3)],
 }
 
+const SAYS_SHEET := "res://assets/gen/bot_says.png"  # what bots say (BotPal.SAYS), in a row (tools/make_bot_says.py)
+const SAYS_CELL := 128.0
+
 var world: World
 var _t := 0.0
 
@@ -27,6 +30,7 @@ func _init(p_world: World) -> void:
 	world = p_world
 	name = "PassHints"
 	z_index = 40
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR  # (only the bots' bubbles are pictures, and they're smooth)
 
 
 func _ready() -> void:
@@ -60,7 +64,9 @@ func _draw() -> void:
 				var to: Player = ball.call("throw_target", p)
 				_draw_dots(ball.call("throw_path", p, MAX_TIME),
 					Session.look_color(p.color), to == null)
-		if p.signal_t > 0.0:
+		if p.signal_t > 0.0 and BotPal.SAYS.has(p.signal_kind):
+			_draw_says(p.position + Vector2(0, -98.0), BotPal.SAYS.find(p.signal_kind), p.signal_t)
+		elif p.signal_t > 0.0:
 			_draw_signal(p.position + Vector2(0, -124.0 + sin(_t * 9.0 + p.slot) * 4.0), p.signal_kind, Session.look_color(p.color))
 
 
@@ -87,6 +93,21 @@ func _draw_signal(at: Vector2, kind: String, color: Color) -> void:
 		draw_rect(Rect2(r.position + at, r.size).grow(2.0), Color.BLACK)
 	for r: Rect2 in rects:
 		draw_rect(Rect2(r.position + at, r.size), Color.WHITE)
+
+
+## A bot's speech bubble (BotPal), the tip of its tail at `at`: it springs out over its head, and goes again.
+func _draw_says(at: Vector2, i: int, left: float) -> void:
+	var r := 66.0 * BotPal.says_size(left)
+	draw_texture_rect_region(says_sheet(), Rect2(at.x - r * 0.5, at.y - r, r, r), Rect2(i * SAYS_CELL, 0.0, SAYS_CELL, SAYS_CELL))
+
+
+static var _says: Texture2D
+
+
+static func says_sheet() -> Texture2D:
+	if _says == null:
+		_says = load(SAYS_SHEET)
+	return _says
 
 
 static var _signal_textures: Dictionary = {}

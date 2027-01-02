@@ -29,6 +29,8 @@ static func apply(on: Node, ev: Dictionary) -> void:
 				var src := slot_of(1, int(ev.get("src", -1)))
 				if op == "bot_dup" and src >= 0:
 					BotsPage.copy_bot(on, BotsPage._entry_in(src), e)
+				elif op == "bot_add" and ev.has("traits"):  # (a saved one)
+					BotsPage.set_preset(on, q.slot, ev)
 			Net.roster_joined(e)
 		"sin":  # (unkind words in chat: a dark deed, on this tick on every machine)
 			MapFaith.sin_event(on, int(ev.get("slot", -1)), str(ev.get("why", "")), bool(ev.get("light", false)))
@@ -61,6 +63,10 @@ static func apply(on: Node, ev: Dictionary) -> void:
 			if s >= 0:
 				BotsPage.set_fields(on, s, int(ev.get("owners", 0)), int(ev.get("skill", 5)), int(ev.get("traits", 0)),
 					int(ev.get("warp", BotBrain.WARP_DEFAULT)))
+		"bot_preset":
+			var s := slot_of(1, int(ev.get("device", -1)))
+			if s >= 0:
+				BotsPage.set_preset(on, s, ev)
 		"bot_team":
 			var s := slot_of(1, int(ev.get("device", -1)))
 			if s >= 0:

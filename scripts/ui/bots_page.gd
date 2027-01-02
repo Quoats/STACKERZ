@@ -26,6 +26,9 @@ func _init(p_screen: Node, p_me: int) -> void:
 	panel = BotsPanel.new(self)
 	add_child(panel)
 	nav.root = panel
+	nav.on_text = func(_box: LineEdit) -> void:
+		if not panel.type_here(bot_device()):
+			_open_keys(panel.search_field())
 	panel.resized.connect(_fit)
 	resized.connect(_fit)
 
@@ -35,6 +38,8 @@ func refresh() -> void:
 
 
 func _fit() -> void:
+	if keys != null:
+		keys.centre()
 	if size == Vector2.ZERO or panel.size == Vector2.ZERO:
 		return
 	var area := DisplayLayout.safe_area(self)  # (clear of a phone's notch and home bar)
@@ -55,6 +60,8 @@ func step(f: InputFrame, dt: float) -> bool:
 		if keys.nav(f, dt):
 			_close_keys()
 		return false
+	if BotsPanel.typing():
+		return false  # (into the traits' search)
 	if nav.step(f, dt):
 		Sfx.play(&"ui_back")
 		return true
@@ -203,7 +210,7 @@ func _close_things() -> void:
 func bot_name(s: int) -> void:
 	var e := _entry_of(s)
 	var bot := _device_of(s)
-	keys = NameEditor.new(0, bot_device(), {title = "Bot's name", text = str(e.get("name", "")), max = Session.NAME_MAX,
+	_open_keys({title = "Bot's name", text = str(e.get("name", "")), max = Session.NAME_MAX,
 		done = func(t: String) -> void:
 			Achievements.add("bot_names")
 			if _online():
@@ -212,10 +219,16 @@ func bot_name(s: int) -> void:
 			e.name = Session.clean_name(t)
 			_remember(e)
 			screen.on_cosmetics_changed(s)})
+
+
+func _open_keys(field: Dictionary) -> void:
+	keys = NameEditor.new(0, bot_device(), field)
 	keys.theme = theme
 	keys.closed.connect(_close_keys)
 	panel.visible = false
 	add_child(keys)
+	keys.centre()
+	keys.centre.call_deferred()  # (...and once its letters are measured)
 	Sfx.play(&"ui_confirm")
 
 
@@ -257,6 +270,43 @@ static func make_bot(on: Node, q) -> void:
 	q.bot_warp = BotBrain.WARP_DEFAULT
 	on.on_cosmetics_changed(q.slot)
 	Achievements.reach("bots_party", Session.roster.filter(func(r: Dictionary) -> bool: return BotBrain.is_bot(int(r.device))).size())
+
+
+## A saved bot joins (slot -1), or bot `s` becomes it.
+func bot_preset(s: int, one: Dictionary) -> void:
+	if s < 0 and (Session.roster.size() >= Session.MAX_PLAYERS or bot_locked()):
+		Sfx.play(&"ui_back")
+		return
+	Sfx.play(&"ui_confirm")
+	if _online():
+		var ev := BotPresets.clean(one)
+		ev.op = "bot_add" if s < 0 else "bot_preset"
+		if s >= 0:
+			ev.device = _device_of(s)
+		Net.roster_event(ev)
+		return
+	if s < 0:
+		bot_add()
+		s = int(Session.roster[-1].slot)
+	set_preset(screen, s, one)
+	panel.rebuild()
+
+
+static func set_preset(on: Node, s: int, one: Dictionary) -> void:
+	var e := _entry_in(s)
+	if e.is_empty():
+		return
+	BotPresets.put_on(s, e, one, Session.roster)
+	set_fields(on, s, int(e.get("bot_owners", 0)), int(e.bot_skill), int(e.bot_traits), int(e.bot_warp))
+	set_team(on, s, int(e.team))
+	var i := Net.slot_of(1, int(e.device))
+	if i >= 0:
+		Net.lobby[i].color = e.color
+		if e.has("look"):
+			Net.lobby[i].look = e.look
+		else:
+			Net.lobby[i].erase("look")
+	on.on_cosmetics_changed(s)
 
 
 ## A copy of bot `s`: its owners, skill, traits, warp, team, hat and a numbered name, in a colour of its own.

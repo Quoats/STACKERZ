@@ -74,6 +74,47 @@ var safe_at := 0
 var wait_since := -1000        # waiting for a trap to go down, since this tick
 var wait_from := -1000         # waiting for someone to get out of the way, since this tick
 
+# company (BotPal)
+var nature: RefCounted = null  # what it's like (BotPal.Nature)...
+var nature_at := 0             # ...worked out again at this tick
+var mood := 0.5                # 0 to 1: up with the fun it's had with them, and slowly back
+var fun := ""                  # what it's doing for the fun of it: dance, hop, spin, bow, cheer, show, tag, round, find, sit
+var fun_kind := ""             # ...because this is what fun_with's at (""; its own idea)
+var fun_with := -1             # ...who with
+var fun_tick := -99            # ...last seen to at this tick
+var fun_at := 0                # ...since
+var fun_until := 0             # ...till
+var fun_stop := 0              # ...or till here: they've stopped
+var fun_beat := 0              # the last hop, tag...
+var fun_step := 0
+var fun_to: Variant = null     # where it's off to, or which dance
+var fun_it := false            # tag: it's "it"
+var fun_next := 0              # no more ideas of its own till then
+var fun_last := ""
+var fun_press := -99           # when it last pressed for a dance (online that takes a moment to come back)
+var fun_look := 0              # looks round for something to do at this tick
+var seen := {}                 # whoever's been up to something -> which time that was (BotPal.Antics.n): each is looked at once
+var say := ""                  # the bubble it wants over its head...
+var say_at := -9999            # ...and when it last had one
+var safe := true               # nothing about that could hurt it, or them...
+var safe_due := 0              # ...looked at again at this tick
+var firm := true               # standing somewhere that'll stay put
+var room := 0.0                # how much room there is here (tiles of level ground; 3D: sides with room, of 6)
+var hold_until := 0            # keeping a button held till this tick
+var freed := -9999             # the last tick it was in a bubble
+var won := -9999               # the boss it's danced for
+var zoom_until := 0            # racing on ahead of them till this tick
+var zoom_look := 0
+var skip_look := 0
+# one each (BotPal.takes)
+var after: Variant = null      # the enemy or coin it's seeing to...
+var after_at := -99            # ...as of this tick...
+var after_d := 0.0             # ...from this far off
+var foe_phase := -1            # a boss's turn it's watching, since this tick (MapBossBot: how quick it is to see an opening)
+var foe_since := 0
+# a party game in 3D
+var party: RefCounted = null   # what it has in mind there (MapPartyBot.Plan)
+
 
 ## A number from 0 up to (not with) n, the same every time for this bot, tick and `salt`.
 static func pick(slot: int, tick: int, n: int, salt := 0) -> int:

@@ -333,7 +333,7 @@ func _ready() -> void:
 	cur[0] = Vector3(0, 0, InputFrame.POUND)  # RT (a keyboard F sends it too on the map)
 	await ticks(2)
 	cur[0] = Vector3.ZERO
-	for i in 120 + int(map_node.DOOR_TIME * 60.0):  # (in through its door first: WorldMap._tick_door)
+	for i in 120 + int((map_node.DOOR_TIME + 2.5) * 60.0):  # (in through its door first: WorldMap._tick_door)
 		await get_tree().process_frame
 		if get_tree().current_scene is World:
 			break
@@ -2007,7 +2007,13 @@ func _unlock_tests() -> void:
 	var at: Vector3 = map_node.players[0].global_position
 	cur[0] = Vector3(1, 0, 0)
 	var long := int(map_node._opening_t * 60.0) + 20
-	await ticks(long / 2)
+	await ticks(60)
+	for i in 6:  # (mashing Jump doesn't skip it)
+		cur[0] = Vector3(1, 0, InputFrame.JUMP if i % 2 == 0 else 0)
+		await ticks(6)
+	check(map_node._opening_t > 0.0, "...that tapping Jump doesn't skip")
+	cur[0] = Vector3(1, 0, 0)
+	await ticks(long / 2 - 96)
 	check(map_node.players[0].global_position.distance_to(at) < 0.3, "...everyone holds still for it")
 	cur[0] = Vector3.ZERO
 	await ticks(long - long / 2)
@@ -4660,7 +4666,7 @@ func _thing_tests() -> void:
 	Session.set_custom_look(own, {color = Color(0.0, 0.0, 1.0), name = "Mine 2"})
 	map_node.mini_apply(0)
 	await ticks(3)
-	check(hero0.tag.modulate == Color(0, 0, 1), "changing from one saved look to another recolours the name tag at once")
+	check(hero0.tag.modulate == UiKit.readable(Color(0, 0, 1)), "changing from one saved look to another recolours the name tag at once")
 	check(card0._style.border_color == Color(0, 0, 1) and card0._face.texture != old_face,
 		"...and the HUD card: its edge and its portrait")
 	check(not IconStudio.ready(IconStudio.player_key(own, "", -1)), "...with no picture of the old look kept")
@@ -5156,12 +5162,16 @@ func _bridge_tests() -> void:
 	var lc: Vector3 = map_node.map.cell_top(map_node.map.node_cell(lv_node))
 	walker.global_position = lc + Vector3(0, MapPlayer.FEET + 0.5, 0.8)
 	await ticks(3)
+	var pals: Array = map_node.players.slice(1)
+	for q: MapPlayer in pals:
+		q.global_position = walker.global_position + Vector3(2.0 + q.slot, 0.0, 2.5)
 	map_node._activate(lv_node, walker)
+	check(map_node._crowd.size() == pals.size(), "everyone near it comes along (%d)" % pals.size())
 	check(not map_node._door.is_empty() and not map_node._leaving and walker.diving, "a level's door starts the way in, not the level")
 	var door_poses := {}
 	var widest := 0.0
 	var smallest := 1.0
-	for i in int(map_node.DOOR_SHUT * 60.0):
+	for i in int((map_node.DOOR_SHUT + maxf(float(map_node._door.more) - 0.12, 0.0)) * 60.0):
 		await ticks(1)
 		door_poses[walker.dive_pose] = true
 		if door_mesh != null:
@@ -5169,6 +5179,13 @@ func _bridge_tests() -> void:
 		smallest = minf(smallest, walker.dive_k.x)
 	check(not map_node._leaving and widest > EntranceModels.WIDE * 0.95 and door_poses.has("run") and door_poses.has("dance_cheer")
 		and smallest < 0.5 and walker.dive_gone and not walker.visible, "...it swings wide, they wave and shrink away in through it (%s, %.2f, %.2f)" % [door_poses.keys(), widest, smallest])
+	check(pals.all(func(q: MapPlayer) -> bool: return q.dive_gone), "...and has hopped in after them by the time it shuts")
+	for q: MapPlayer in pals:
+		q.diving = false
+		q.dive_pose = ""
+		q.dive_gone = false
+		q.dive_pets_t = -1.0
+		q.dive_k = Vector2.ONE
 	map_node._door = {}  # (stopped short of the level: the rest of this test stays out here)
 	walker.diving = false
 	walker.dive_pose = ""
@@ -5188,7 +5205,7 @@ func _bridge_tests() -> void:
 	check(p1.diving and not map_node._dive.is_empty() and not map_node._leaving, "a stump starts the dive, not the trip")
 	var top_seen := false
 	var poses := {}
-	for i in int(map_node.DIVE_TIME * 60.0) - 6:
+	for i in int((map_node.DIVE_TIME + maxf(float(map_node._dive.more) - 0.1, 0.0)) * 60.0) - 6:
 		await ticks(1)
 		poses[p1.dive_pose] = true
 		top_seen = top_seen or (p1.global_position.y > c.y + map_node.STUMP_RIM + MapPlayer.FEET - 0.05 and p1.dive_pose == "dance_cheer")

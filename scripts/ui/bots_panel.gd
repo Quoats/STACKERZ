@@ -1,10 +1,12 @@
 class_name BotsPanel extends PanelContainer
 
-## The Bots page, shared by the lobby's menu and the pause menus. Two pages in one panel:
+## The Bots page, shared by the lobby's menu and the pause menus. Three pages in one panel:
 ##   the list ....... a card for every bot: how it looks, what it's like, how good it is and who it goes with,
-##                    and three buttons (Edit, Looks, and the dice)
+##                    and its buttons (Edit, Looks, the dice, and the bin)
 ##   a bot's own .... Edit opens it: the bot itself with what you can do with it on the left, and its settings on
-##                    the right, a few at a time under tabs (TABS; LB / RB)
+##                    the right, a few at a time under tabs (TABS; LB / RB). All traits has every one of them at a glance,
+##                    with a search; the tabs after it have them by kind, each with what it does
+##   saved bots ..... the ones kept with Save (BotPresets): to add, or to turn the bot you came from into
 ## A public bot is anyone's to change; an owned one is its owners', any number of them, and everyone else sees it
 ## locked. Owners manage a bot; its team is who it fights. It works with the mouse, a finger or a pad (PadNav).
 ## `host` does the changing and is whichever screen it's on:
@@ -13,6 +15,7 @@ class_name BotsPanel extends PanelContainer
 ##   bot_device() -> int ............. ...and what they steer it with (the hints at the bottom)
 ##   bot_set(slot, owners, skill, traits, warp), bot_team(slot, team), bot_name(slot),
 ##   bot_look(slot), bot_things(slot)  its looks, and its inventory
+##   bot_preset(slot, saved) ......... a saved bot joins (slot -1), or that bot becomes it
 ##   bot_add(), bot_remove(slot), bot_duplicate(slot) (a copy of that bot), bot_close()
 ##   bot_locked() -> bool ............ only if it has it: no adding or removing now
 
@@ -20,10 +23,11 @@ class_name BotsPanel extends PanelContainer
 ## so its buttons can be clicked in a level or on the map without leaving fullscreen.
 static var open_count := 0
 
-const TABS: Array[String] = ["Basics", "Helping", "Fighting", "Fun", "Moving"]
-const CARD_W := 384.0
+const TABS: Array[String] = ["Basics", "All traits", "Helping", "Fighting", "Fun", "Moods", "Moving"]
+const ALL := 1  # (the tab with every trait on it)
+const CARD_W := 420.0
 const LEFT_W := 392.0
-const PAGE := Vector2(1090, 600)  # a tab's page: always as big, so nothing jumps about as you look through them
+const PAGE := Vector2(1130, 640)  # a tab's page: always as big, so nothing jumps about as you look through them
 const BLUE := Color("#8ab8ff")
 const GREEN := Color("#8fe08a")
 const PINK := Color("#ff9ac8")
@@ -39,11 +43,21 @@ var _scroll: ScrollContainer   # the list's cards scroll, so any number of bots 
 var _cards: GridContainer
 var _tab_page: VBoxContainer
 var _leaving := -1             # the bot asked to go: pressed again, it does
+var saved := false             # the saved bots are up (over the list, or over a bot's page: for that one)
+var _asking := -1              # a saved bot's bin pressed once; or -2: Save would go over another of that name
+var _kept := false             # just saved: the button says so
+var _find := ""                # what's typed in the traits' search
+var _search: LineEdit
+var _rows: VBoxContainer       # where a tab's rows go (it scrolls)
+var _tab_scroll: ScrollContainer
+var _about: Label              # what the trait that's pointed at does
+var _fresh := true             # another page than before the redraw: it starts at its top
 var _was_on := -1              # the bot whose page was up last: back on the list, the cursor's on it
 
 static var _before := {}       # a bot's device -> its toggles before the dice (Undo)
 static var _rolled := -1       # the bot the dice just changed (it hops, once)...
 static var _rolled_at := 0
+static var _typed_until := 0   # (msec: somebody's typing in the search, or was a moment ago - the Enter that ended it isn't for the menu)
 
 
 func _init(p_host: Object) -> void:
@@ -70,23 +84,75 @@ func _exit_tree() -> void:
 	open_count = maxi(open_count - 1, 0)
 
 
+func _process(_dt: float) -> void:
+	if _search != null and is_instance_valid(_search) and _search.has_focus():
+		_typed_until = Time.get_ticks_msec() + 250
+
+
+static func typing() -> bool:
+	return Time.get_ticks_msec() < _typed_until
+
+
+## The search was pressed (PadNav): a keyboard types straight into it. False: it needs the on-screen keys (search_field).
+func type_here(device: int) -> bool:
+	if device >= 0 or _search == null:
+		return false
+	_search.grab_focus()
+	_search.caret_column = _search.text.length()
+	_typed_until = Time.get_ticks_msec() + 250
+	return true
+
+
+func search_field() -> Dictionary:
+	return {title = "Find a trait", text = _find, max = 24, done = func(t: String) -> void: find_trait(t)}
+
+
+func find_trait(t: String) -> void:
+	_find = t.strip_edges()
+	_fresh = true
+	if tab != ALL:
+		tab = ALL
+	_redraw()
+
+
+## What the cursor's on (PadNav): its words, at the bottom of All traits.
+func nav_at(c: Control) -> void:
+	if c.has_meta(&"trait"):
+		_tell(int(c.get_meta(&"trait")))
+
+
+func _tell(bit: int) -> void:
+	if _about != null and is_instance_valid(_about):
+		_about.text = "%s:  %s" % [BotBrain.trait_name(bit), _help_of(bit)]
+		_about.add_theme_color_override("font_color", UiKit.readable((BotBrain.SIGNS[bit][1] as Color).lightened(0.3)))
+
+
 ## LB / RB (PadNav): the next tab of a bot's page.
 func nav_tab(dir: int) -> void:
-	if page >= 0:
+	if page >= 0 and not saved:
 		_show_tab(wrapi(tab + dir, 0, TABS.size()))
 
 
 ## Back (PadNav): from a bot's page to the list. False on the list: that closes it all.
 func nav_back() -> bool:
+	if saved:
+		Sfx.play(&"ui_back")
+		_show_saved(false)
+		return true
 	if page < 0:
 		return false
 	Sfx.play(&"ui_back")
+	if tab == ALL and _find != "":  # (out of the search first)
+		find_trait("")
+		return true
 	show_bot(-1)
 	return true
 
 
 ## Where the cursor starts (PadNav): on a bot's page its tab; on the list the bot you were just on, or the first one's Edit.
 func nav_start() -> Control:
+	if saved:
+		return find_child("use0", true, false) as Control
 	var at: Node = find_child("tab%d" % tab, true, false) if page >= 0 else null
 	if page < 0:
 		for e: Dictionary in host.bot_list():
@@ -99,6 +165,11 @@ func nav_start() -> Control:
 func show_bot(slot: int) -> void:
 	page = -1
 	_leaving = -1
+	_asking = -1
+	saved = false
+	_kept = false
+	_find = ""
+	_fresh = true
 	for e: Dictionary in host.bot_list():
 		if int(e.slot) == slot and BotBrain.is_bot(int(e.entry.device)):
 			page = int(e.entry.device)
@@ -109,7 +180,17 @@ func show_bot(slot: int) -> void:
 func _show_tab(t: int) -> void:
 	if t != tab:
 		tab = t
+		_find = ""
+		_fresh = true
 		Sfx.play(&"ui_move")
+	_redraw()
+
+
+func _show_saved(on: bool) -> void:
+	saved = on
+	_asking = -1
+	_kept = false
+	_fresh = true
 	_redraw()
 
 
@@ -122,12 +203,18 @@ func _redraw() -> void:
 
 ## Draws the page afresh (PadNav finds its place again by the controls' names).
 func rebuild() -> void:
+	var was := 0 if _fresh or _tab_scroll == null or not is_instance_valid(_tab_scroll) else _tab_scroll.scroll_vertical
+	_fresh = false
 	for c in _box.get_children():
 		_box.remove_child(c)
 		c.queue_free()
 	_scroll = null
 	_cards = null
 	_tab_page = null
+	_tab_scroll = null
+	_rows = null
+	_search = null
+	_about = null
 	var list: Array = host.bot_list()
 	var people: Array[Dictionary] = []
 	var bots: Array[Dictionary] = []
@@ -140,12 +227,18 @@ func rebuild() -> void:
 	var up := bots.filter(func(e: Dictionary) -> bool: return int(e.entry.device) == page)
 	if page >= 0 and up.is_empty():
 		page = -1  # (it's gone)
-	if page >= 0:
+	if saved:
+		_saved_page(up[0] if page >= 0 else {})
+	elif page >= 0:
 		_bot_page(int(up[0].slot), up[0].entry, people)
 	else:
 		_list_page(bots, people)
 	_fit_scroll()
 	reset_size()
+	if was > 0 and _tab_scroll != null:  # (where it was scrolled to, once it's laid out)
+		(func(at: ScrollContainer) -> void:
+			if is_instance_valid(at):
+				at.scroll_vertical = was).call_deferred(_tab_scroll)
 
 
 # ============================================================================
@@ -185,6 +278,9 @@ func _list_page(bots: Array[Dictionary], people: Array[Dictionary]) -> void:
 	row.add_child(add)
 	if mine > 1:
 		row.add_child(UiKit.pill("Roll them all", "dice", VIOLET, _roll_all))
+	var shelf := UiKit.pill("Saved bots" + ("  %d" % BotPresets.list().size() if not BotPresets.list().is_empty() else ""), "shelf", BLUE, _show_saved.bind(true))
+	shelf.name = "shelf"
+	row.add_child(shelf)
 	row.add_child(UiKit.pill("Close", "", RED, func() -> void: host.bot_close()))
 	var learned := BotTactics.learned()
 	_box.add_child(UiKit.hint("They learn from every knock any of them takes: %d lessons so far." % learned.y))
@@ -201,7 +297,7 @@ func _card(slot: int, s: Dictionary, people: Array[Dictionary], me: int) -> Cont
 	var card := PanelContainer.new()
 	card.name = "bot%d" % slot
 	card.custom_minimum_size = Vector2(CARD_W, 0)
-	card.add_theme_stylebox_override("panel", UiKit.box(UiKit.TILE, colour.darkened(0.1), 3, 18, 14))
+	card.add_theme_stylebox_override("panel", UiKit.box(UiKit.TILE, UiKit.readable(colour).darkened(0.1), 3, 18, 14))
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 6)
 	card.add_child(col)
@@ -214,16 +310,7 @@ func _card(slot: int, s: Dictionary, people: Array[Dictionary], me: int) -> Cont
 	what.text = BotBrain.title_of(int(s.get("bot_traits", BotBrain.DEFAULT_TRAITS)))
 	what.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(what)
-	var skill := HBoxContainer.new()
-	skill.alignment = BoxContainer.ALIGNMENT_CENTER
-	skill.add_theme_constant_override("separation", 10)
-	var pips := Pips.new()
-	pips.value = int(s.get("bot_skill", 5))
-	skill.add_child(pips)
-	var word := UiKit.text(24, UiKit.HEAD_COLOR)
-	word.text = BotBrain.skill_name(int(s.get("bot_skill", 5)))
-	skill.add_child(word)
-	col.add_child(skill)
+	col.add_child(_skill_row(int(s.get("bot_skill", 5))))
 	var with := UiKit.text(24, UiKit.HINT_COLOR if mine else UiKit.DIM_COLOR)
 	with.text = _goes_with(s, people) if mine else "Only %s can change it" % _names(owners, people)
 	with.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -235,6 +322,22 @@ func _card(slot: int, s: Dictionary, people: Array[Dictionary], me: int) -> Cont
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 8)
 	col.add_child(row)
+	if _leaving == int(s.device) and mine and not _locked():  # (its bin was pressed: sure?)
+		var ask := UiKit.text(24, RED.lightened(0.3))
+		ask.text = "Remove it?"
+		ask.custom_minimum_size.y = UiKit.THUMB_H if Session.phone_web() else 50.0
+		ask.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		row.add_child(ask)
+		var yes := UiKit.pill("Yes", "bin", RED, func() -> void:
+			_leaving = -1
+			host.bot_remove(slot))
+		yes.name = "bin%d" % slot  # (the bin pressed twice: gone)
+		row.add_child(yes)
+		row.add_child(UiKit.pill("No", "", BLUE, func() -> void:
+			_leaving = -1
+			Sfx.play(&"ui_back")
+			_redraw()))
+		return card
 	var edit := UiKit.pill("Edit", "", BLUE, func() -> void:
 		Sfx.play(&"ui_confirm")
 		show_bot(slot))
@@ -246,9 +349,30 @@ func _card(slot: int, s: Dictionary, people: Array[Dictionary], me: int) -> Cont
 	row.add_child(looks)
 	row.add_child(_dice(slot, s, mine, ""))
 	row.add_child(_undo(slot, s, mine, ""))
+	var bin := UiKit.pill("", "bin", RED, func() -> void:
+		_leaving = int(s.device)
+		Sfx.play(&"ui_move")
+		_redraw())
+	bin.name = "bin%d" % slot
+	bin.disabled = not mine or _locked()
+	bin.tooltip_text = "Remove this bot"
+	row.add_child(bin)
 	if not mine:
 		card.modulate = Color(1, 1, 1, 0.72)
 	return card
+
+
+func _skill_row(how_good: int) -> Control:
+	var skill := HBoxContainer.new()
+	skill.alignment = BoxContainer.ALIGNMENT_CENTER
+	skill.add_theme_constant_override("separation", 10)
+	var pips := Pips.new()
+	pips.value = how_good
+	skill.add_child(pips)
+	var word := UiKit.text(24, UiKit.HEAD_COLOR)
+	word.text = BotBrain.skill_name(how_good)
+	skill.add_child(word)
+	return skill
 
 
 ## Its BOT badge and its name, in its colour.
@@ -260,7 +384,7 @@ func _name_row(s: Dictionary, size := 24) -> HBoxContainer:
 	var badge := Hud.bot_badge(size - 2, colour)
 	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(badge)
-	var n := UiKit.text(size, colour.lightened(0.2))
+	var n := UiKit.text(size, UiKit.readable(colour.lightened(0.2)))
 	n.text = Session.clean_name(str(s.get("name", ""))) if str(s.get("name", "")) != "" else "Bot"
 	row.add_child(n)
 	return row
@@ -379,14 +503,14 @@ func _bot_page(slot: int, s: Dictionary, people: Array[Dictionary]) -> void:
 	body.add_child(right)
 	var tabs := HBoxContainer.new()
 	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
-	tabs.add_theme_constant_override("separation", 10)
+	tabs.add_theme_constant_override("separation", 6)
 	right.add_child(tabs)
 	tabs.add_child(_cap("prev"))
 	for t in TABS.size():
 		var on := 0
 		for bit: int in BotBrain.GROUPS.get(TABS[t], []):
 			on += int(traits & bit != 0)
-		var b := UiKit.pill(TABS[t] + ("  %d" % on if on > 0 else ""), "", UiKit.HEAD_COLOR if t == tab else BLUE, _show_tab.bind(t))
+		var b := UiKit.pill(TABS[t] + (" %d" % on if on > 0 else ""), "", UiKit.HEAD_COLOR if t == tab else BLUE, _show_tab.bind(t))
 		b.name = "tab%d" % t
 		if t == tab:
 			var st := UiKit.box(Color("#4a3c12"), UiKit.HEAD_COLOR, 3, 14, 7)
@@ -401,13 +525,278 @@ func _bot_page(slot: int, s: Dictionary, people: Array[Dictionary]) -> void:
 	_tab_page.custom_minimum_size = PAGE
 	_tab_page.add_theme_constant_override("separation", 10)
 	right.add_child(_tab_page)
+	_rows = _tab_page
 	if tab == 0:
 		_basics(slot, s, people, mine)
+	elif tab == ALL:
+		_all_traits(slot, s, mine)
 	else:
+		_rows = _scrolling(_tab_page)
 		for bit: int in BotBrain.GROUPS[TABS[tab]]:
 			_switch(slot, s, bit, mine)
 			if bit == BotBrain.WARPS and traits & BotBrain.WARPS != 0:
 				_warp_row(slot, s, mine)
+
+
+## The rows that go in `under`, scrolling when there are more than fit.
+func _scrolling(under: Control) -> VBoxContainer:
+	_tab_scroll = ScrollContainer.new()
+	_tab_scroll.name = "Rows"
+	_tab_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_tab_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	under.add_child(_tab_scroll)
+	var edge := MarginContainer.new()  # (room for the cursor's outline, and the bar)
+	edge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for k in ["left", "top", "bottom"]:
+		edge.add_theme_constant_override("margin_" + k, 6)
+	edge.add_theme_constant_override("margin_right", 16)
+	_tab_scroll.add_child(edge)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	edge.add_child(v)
+	return v
+
+
+# ============================================================================
+# All traits
+# ============================================================================
+
+## Every trait there is, by kind, each a press away: lit up when it's on. Type in the search and it's only what fits, with what
+## it does.
+func _all_traits(slot: int, s: Dictionary, mine: bool) -> void:
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 12)
+	_tab_page.add_child(top)
+	_search = LineEdit.new()
+	_search.name = "TraitSearch"
+	_search.text = _find
+	_search.placeholder_text = "Search traits"
+	_search.max_length = 24
+	_search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_search.custom_minimum_size = Vector2(0, UiKit.THUMB_H if Session.phone_web() else 54.0)
+	_search.add_theme_font_override("font", Hud.toast_font())
+	_search.add_theme_font_size_override("font_size", 24)
+	for look: Array in [["normal", UiKit.LINE, 2], ["focus", UiKit.HEAD_COLOR, 3]]:
+		var st := UiKit.box(UiKit.TILE, look[1], look[2], 14, 8)
+		st.content_margin_left = 56
+		_search.add_theme_stylebox_override(look[0], st)
+	top.add_child(_search)
+	var sign := MenuGlyph.new("find", UiKit.SUB_COLOR, 30.0)
+	sign.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	sign.offset_left = 14
+	sign.offset_right = 44
+	sign.offset_top = -15
+	sign.offset_bottom = 15
+	_search.add_child(sign)
+	var clear := UiKit.pill("Clear", "", ORANGE, func() -> void:
+		Sfx.play(&"ui_back")
+		find_trait(""))
+	clear.disabled = _find == ""
+	top.add_child(clear)
+	var into := _scrolling(_tab_page)
+	_about = UiKit.text(24, UiKit.HINT_COLOR)
+	_about.text = "Press one to switch it on or off. Its name and what it does both count in the search."
+	_about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_about.custom_minimum_size = Vector2(PAGE.x, 64)
+	_about.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_tab_page.add_child(_about)
+	_fill_traits(into, slot, s, mine)
+	_search.text_changed.connect(func(t: String) -> void:
+		_find = t
+		clear.disabled = t == ""
+		_tab_scroll.scroll_vertical = 0
+		_fill_traits(into, slot, s, mine))
+	_search.text_submitted.connect(func(_t: String) -> void: _search.release_focus())
+
+
+func _fill_traits(into: VBoxContainer, slot: int, s: Dictionary, mine: bool) -> void:
+	for c in into.get_children():
+		into.remove_child(c)
+		c.queue_free()
+	_about.visible = _find.strip_edges() == ""
+	if _find.strip_edges() != "":
+		_rows = into
+		var found := BotBrain.find_traits(_find)
+		for bit in found:
+			_switch(slot, s, bit, mine)
+		if found.is_empty():
+			var none := UiKit.text(24, UiKit.HINT_COLOR)
+			none.text = "No trait like that. Try another word: brave, jump, coins..."
+			none.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			none.custom_minimum_size.y = 90
+			none.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			into.add_child(none)
+		return
+	var traits := int(s.get("bot_traits", BotBrain.DEFAULT_TRAITS))
+	for g: String in BotBrain.GROUPS:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		into.add_child(row)
+		var head := UiKit.text(24, UiKit.HEAD_COLOR)
+		head.text = g
+		head.custom_minimum_size = Vector2(112, 50)
+		head.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		head.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		row.add_child(head)
+		var flow := HFlowContainer.new()
+		flow.add_theme_constant_override("h_separation", 8)
+		flow.add_theme_constant_override("v_separation", 8)
+		flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(flow)
+		for bit: int in BotBrain.GROUPS[g]:
+			var on := traits & bit != 0
+			var info: Array = BotBrain.SIGNS[bit]
+			var b := UiKit.pill(BotBrain.trait_name(bit), str(info[0]), info[1] if on else UiKit.DIM_COLOR, func() -> void: _turn(slot, s, bit, not on))
+			b.name = "all%d_%d" % [slot, bit]
+			b.set_meta(&"trait", bit)
+			b.set_meta(&"nav_plain", true)
+			b.disabled = not mine
+			b.mouse_filter = Control.MOUSE_FILTER_PASS  # (a finger dragging over them scrolls)
+			if on:
+				var st := UiKit.box((info[1] as Color).darkened(0.62), info[1], 3, 14, 7)
+				st.content_margin_left = 46
+				st.content_margin_right = 16
+				for k in ["normal", "hover", "pressed"]:
+					b.add_theme_stylebox_override(k, st)
+			else:
+				(b.get_node("Sign") as Control).modulate = Color(1, 1, 1, 0.45)
+			b.mouse_entered.connect(_tell.bind(bit))
+			flow.add_child(b)
+
+
+func _turn(slot: int, s: Dictionary, bit: int, on: bool) -> void:
+	_before.erase(int(s.device))
+	_change(slot, s, {traits = BotBrain.switched(int(s.get("bot_traits", BotBrain.DEFAULT_TRAITS)), bit, on)})
+	Sfx.play(&"ui_confirm" if on else &"ui_back")
+	_redraw.call_deferred()
+
+
+# ============================================================================
+# Saved bots
+# ============================================================================
+
+func _saved_page(for_bot: Dictionary) -> void:
+	var all := BotPresets.list()
+	var s: Dictionary = for_bot.get("entry", {})
+	_box.add_child(UiKit.heading("Saved bots", 48))
+	_scroll = ScrollContainer.new()
+	_scroll.name = "SavedRows"
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_box.add_child(_scroll)
+	_cards = GridContainer.new()
+	_cards.columns = clampi(all.size(), 1, 4)
+	_cards.add_theme_constant_override("h_separation", 16)
+	_cards.add_theme_constant_override("v_separation", 16)
+	_scroll.add_child(_cards)
+	for i in all.size():
+		_cards.add_child(_saved_card(i, BotPresets.clean(all[i]), for_bot))
+	if all.is_empty():
+		var none := UiKit.text(24, UiKit.SUB_COLOR)
+		none.text = "None yet. Open a bot and press Save: its looks, its skill and everything it's like are kept here, to bring out any time."
+		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		none.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		none.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		none.custom_minimum_size = Vector2(900, 120)
+		_cards.add_child(none)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_box.add_child(row)
+	var back := UiKit.pill("Back", "back", UiKit.SUB_COLOR, nav_back)
+	back.name = "back"
+	row.add_child(back)
+	if not all.is_empty():
+		_box.add_child(UiKit.hint("Add one and it joins you, just as it was." if s.is_empty()
+			else "Use one and %s becomes it: its name, looks, skill and traits." % (str(s.get("name", "")) if str(s.get("name", "")) != "" else "this bot")))
+
+
+func _saved_card(i: int, one: Dictionary, for_bot: Dictionary) -> Control:
+	# (drawn from what's kept: a colour of its own gets a spare place in the table of looks)
+	var index := int(one.color)
+	if index < 0:
+		index = Session.COLORS.size() + 200 + i
+		Session.set_custom_look(index, BotPresets.look_of(one))
+	var s := {name = one.name, color = index, hat = Hats.index_of(str(one.hat)) if str(one.hat) != "" else -1, costume = str(one.costume)}
+	var card := PanelContainer.new()
+	card.name = "saved%d" % i
+	card.custom_minimum_size = Vector2(CARD_W, 0)
+	card.add_theme_stylebox_override("panel", UiKit.box(UiKit.TILE, UiKit.readable(Session.look_color(index)).darkened(0.1), 3, 18, 14))
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	card.add_child(col)
+	col.add_child(Figure.new(100 + i, s, 132.0))
+	col.add_child(_name_row(s))
+	var what := UiKit.text(24, UiKit.SUB_COLOR)
+	what.text = BotBrain.title_of(int(one.traits))
+	what.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(what)
+	col.add_child(_skill_row(int(one.skill)))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 8)
+	col.add_child(row)
+	var sure := _asking == i
+	if sure:
+		var ask := UiKit.text(24, RED.lightened(0.3))
+		ask.text = "Delete it?"
+		ask.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		row.add_child(ask)
+	else:
+		var use := UiKit.pill("Add it" if for_bot.is_empty() else "Use it", "plus" if for_bot.is_empty() else "look", GREEN, func() -> void:
+			if for_bot.is_empty():
+				host.bot_preset(-1, one)
+				_show_saved(false)
+			else:
+				_before.erase(int(for_bot.entry.device))
+				saved = false
+				_fresh = true
+				host.bot_preset(int(for_bot.slot), one))
+		use.name = "use%d" % i
+		use.disabled = _locked() and for_bot.is_empty()
+		row.add_child(use)
+	var bin := UiKit.pill("Yes" if sure else "", "bin", RED, func() -> void:
+		if not sure:
+			_asking = i
+			Sfx.play(&"ui_move")
+		else:
+			_asking = -1
+			BotPresets.remove(i)
+			Sfx.play(&"ui_back")
+		_redraw())
+	bin.name = "unsave%d" % i
+	bin.tooltip_text = "Delete this saved bot"
+	row.add_child(bin)
+	if sure:
+		row.add_child(UiKit.pill("No", "", BLUE, func() -> void:
+			_asking = -1
+			Sfx.play(&"ui_back")
+			_redraw()))
+	return card
+
+
+## Keeps the bot as it is now. Over another of the same name only when it's pressed again.
+func _save_button(slot: int, s: Dictionary) -> Button:
+	var words := "Saved!" if _kept else "Replace?" if _asking == -2 else "Save"
+	var b := UiKit.pill(words, "save", GREEN if not _asking == -2 else ORANGE, func() -> void:
+		var one := BotPresets.of(slot, s)
+		var at := BotPresets.find(str(one.name))
+		if at >= 0 and BotPresets.list()[at] != one and _asking != -2:
+			_asking = -2
+			Sfx.play(&"ui_move")
+			_redraw()
+			return
+		_asking = -1
+		_kept = BotPresets.save(slot, s)
+		Sfx.play(&"ui_confirm" if _kept else &"ui_back")
+		_redraw()
+		if _kept and is_inside_tree():
+			get_tree().create_timer(1.6).timeout.connect(func() -> void:
+				if is_instance_valid(self) and _kept:
+					_kept = false
+					if not saved and page >= 0:
+						_redraw()))
+	b.tooltip_text = "Keep this bot, to bring out again any time"
+	return b
 
 
 ## The keycap for LB / RB beside the tabs (none to a finger: it taps them).
@@ -428,7 +817,7 @@ func _side(slot: int, s: Dictionary, mine: bool, owners: int, people: Array[Dict
 	col.add_theme_constant_override("separation", 10)
 	var colour := Session.look_color(int(s.color))
 	var frame := PanelContainer.new()
-	frame.add_theme_stylebox_override("panel", UiKit.box(UiKit.TILE, colour.darkened(0.1), 3, 18, 14))
+	frame.add_theme_stylebox_override("panel", UiKit.box(UiKit.TILE, UiKit.readable(colour).darkened(0.1), 3, 18, 14))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	frame.add_child(v)
@@ -460,13 +849,15 @@ func _side(slot: int, s: Dictionary, mine: bool, owners: int, people: Array[Dict
 		UiKit.pill("Copy", "copy", GREEN, func() -> void: host.bot_duplicate(slot)),
 		_dice(slot, s, mine, "Roll"),
 		_undo(slot, s, mine, "Undo"),
+		_save_button(slot, s),
+		UiKit.pill("Saved bots", "shelf", BLUE, _show_saved.bind(true)),
 		_remove_button(slot, s)]
-	var names := ["looks", "things", "name", "copy", "", "", "remove"]
+	var names := ["looks", "things", "name", "copy", "", "", "save", "shelf", "remove"]
 	for k in parts.size():
 		var b := parts[k]
 		if names[k] != "":
 			b.name = "%s%d" % [names[k], slot]
-			b.disabled = not mine or (names[k] in ["copy", "remove"] and _locked())
+			b.disabled = (not mine and names[k] != "save") or (names[k] in ["copy", "remove"] and _locked())
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(b)
 	var back := UiKit.pill("All bots", "back", UiKit.SUB_COLOR, nav_back)
@@ -494,7 +885,7 @@ func _remove_button(slot: int, s: Dictionary) -> Button:
 func _line(words: String, help: String) -> HBoxContainer:
 	var tile := PanelContainer.new()
 	tile.add_theme_stylebox_override("panel", UiKit.box(UiKit.TILE, UiKit.LINE, 2, 14, 14))
-	_tab_page.add_child(tile)
+	_rows.add_child(tile)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 4)
 	tile.add_child(col)
@@ -510,7 +901,7 @@ func _line(words: String, help: String) -> HBoxContainer:
 		var h := UiKit.text(24, UiKit.HINT_COLOR)
 		h.text = help
 		h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		h.custom_minimum_size = Vector2(PAGE.x - 40.0, 0)
+		h.custom_minimum_size = Vector2(PAGE.x - 70.0, 0)
 		col.add_child(h)
 		row.set_meta(&"help", h)
 	return row
@@ -588,9 +979,9 @@ func _basics(slot: int, s: Dictionary, people: Array[Dictionary], mine: bool) ->
 		team.item_selected.connect(func(k: int) -> void: host.bot_team(slot, k))
 		row.add_child(team)
 
-	# everything that's switched on, at a glance: each goes to its tab
+	# what it's like, at a glance, and the way to choose
 	var traits := int(s.get("bot_traits", BotBrain.DEFAULT_TRAITS))
-	row = _line("Switched on", "")
+	row = _line("Personality", "")
 	var on := HFlowContainer.new()
 	on.add_theme_constant_override("h_separation", 8)
 	on.add_theme_constant_override("v_separation", 8)
@@ -599,13 +990,13 @@ func _basics(slot: int, s: Dictionary, people: Array[Dictionary], mine: bool) ->
 	for g: String in BotBrain.GROUPS:
 		for bit: int in BotBrain.GROUPS[g]:
 			if traits & bit != 0:
-				var b := UiKit.pill(BotBrain.trait_name(bit), str(BotBrain.SIGNS[bit][0]), BotBrain.SIGNS[bit][1], _show_tab.bind(TABS.find(g)))
+				var b := UiKit.pill(BotBrain.trait_name(bit), str(BotBrain.SIGNS[bit][0]), BotBrain.SIGNS[bit][1], _show_tab.bind(ALL))
 				b.name = "on%d_%d" % [slot, bit]
 				on.add_child(b)
-	if on.get_child_count() == 0:
-		var none := UiKit.text(24, UiKit.HINT_COLOR)
-		none.text = "Nothing yet: it just comes along with you."
-		on.add_child(none)
+	var choose := UiKit.pill("Pick traits", "plus", GREEN, _show_tab.bind(ALL))
+	choose.name = "choose%d" % slot
+	choose.disabled = not mine
+	on.add_child(choose)
 
 
 func _options(node_name: String, mine: bool) -> OptionButton:
@@ -624,19 +1015,20 @@ func _options(node_name: String, mine: bool) -> OptionButton:
 func _switch(slot: int, s: Dictionary, bit: int, mine: bool) -> void:
 	var traits := int(s.get("bot_traits", BotBrain.DEFAULT_TRAITS))
 	var info: Array = BotBrain.SIGNS.get(bit, ["star", Color.WHITE])
-	var help := str(BotBrain.TRAIT_HELP.get(bit, ""))
-	if bit in [BotBrain.RIVAL, BotBrain.AGGRESSIVE] and not bool(Session.settings.get("pvp", false)):
-		help += " (PvP's off in Game rules)"
-	var b := Switch.new(BotBrain.trait_name(bit), help, str(info[0]), info[1], traits & bit != 0)
+	var b := Switch.new(BotBrain.trait_name(bit), _help_of(bit), str(info[0]), info[1], traits & bit != 0)
 	b.name = "trait%d_%d" % [slot, bit]
 	b.set_meta(&"nav_plain", true)  # (PadNav: an outline does it, no tint over its own colours)
 	b.disabled = not mine
-	b.toggled.connect(func(on: bool) -> void:
-		_before.erase(int(s.device))
-		_change(slot, s, {traits = BotBrain.switched(int(s.get("bot_traits", BotBrain.DEFAULT_TRAITS)), bit, on)})
-		Sfx.play(&"ui_confirm" if on else &"ui_back")
-		_redraw.call_deferred())
-	_tab_page.add_child(b)
+	b.mouse_filter = Control.MOUSE_FILTER_PASS
+	b.toggled.connect(func(on: bool) -> void: _turn(slot, s, bit, on))
+	_rows.add_child(b)
+
+
+static func _help_of(bit: int) -> String:
+	var help := str(BotBrain.TRAIT_HELP.get(bit, ""))
+	if bit in [BotBrain.RIVAL, BotBrain.AGGRESSIVE] and not bool(Session.settings.get("pvp", false)):
+		help += " (PvP's off in Game rules)"
+	return help
 
 
 ## How far behind it warps from: under its switch, while that's on.
@@ -712,7 +1104,7 @@ class Figure extends Control:
 		add_child(_pic)
 		_hat.mouse_filter = MOUSE_FILTER_IGNORE
 		_pic.add_child(_hat)
-		_material = SpriteLibrary.material_for(int(s.color), Session.costume_of(slot))
+		_material = SpriteLibrary.material_for(int(s.color), str(s.costume) if s.has("costume") else Session.costume_of(slot))
 		_hat_i = int(s.get("hat", -1))
 		_t = slot * 0.37  # (not all in step)
 

@@ -42,7 +42,7 @@ _lane = threading.local()  # (this thread's lane: its APPDATA)
 WATCH = ("scripts", "scenes", "tests", "levels", "maps", "tools", "project.godot", "assets/gen/atlas.json")
 
 # Every suite, in the order they run (fastest first).
-SUITES = ["check_levels", "moveset_test", "sim_test", "editor_flow", "map_test", "style_switch_test", "world_editor_flow", "ui_nav_test", "phone_fit", "mode3d_test", "levels3d_test", "goals_test", "pets_test",
+SUITES = ["check_levels", "moveset_test", "sim_test", "editor_flow", "map_test", "style_switch_test", "world_editor_flow", "ui_nav_test", "phone_fit", "mode3d_test", "levels3d_test", "goals_test", "pets_test", "bots_test",
           "net_test", "net_relay", "level_smoke", "net_soak", "net_soak24", "net_slow", "net_crossplay"]
 # net_relay: net_test again over the online relay (room codes), with a relay of its own on RELAY_PORT
 RELAY_JS = os.path.normpath(os.path.join(ROOT, "..", "..", "QuoatsSite", "relay.js"))
@@ -53,7 +53,7 @@ if not os.path.isfile(RELAY_JS):  # (a worktree: rebuild/.claude/worktrees/NAME,
 RELAY_PORT = 47124
 OPT_IN = ["net_soak", "net_soak24", "net_slow", "net_crossplay"]
 # about how long each takes (seconds; the slow ones start first when several run at once)
-SLOW = {"map_test": 300, "level_smoke": 180, "ui_nav_test": 80, "sim_test": 65, "mode3d_test": 30, "world_editor_flow": 16,
+SLOW = {"map_test": 300, "bots_test": 60, "level_smoke": 180, "ui_nav_test": 80, "sim_test": 65, "mode3d_test": 30, "world_editor_flow": 16,
         "levels3d_test": 10, "phone_fit": 8}
 # Suites that are a Python script of their own (they start their own relay, proxy, browser...)
 PY_SUITES = {"net_slow": "net_slow_soak.py", "net_crossplay": "net_crossplay.py"}  # slow: runs only when named or with --soak (net_soak24: only when named)
@@ -62,6 +62,8 @@ SOAK24 = ["--", "--players=24", "--ticks=600", "--only=w1_1,minigame coin_rush,m
 
 # Which suites cover which files (first match wins; anything else under scripts/ runs sim_test).
 RULES = [
+    (["scripts/game/bot_*.gd", "scripts/game/map_party_bot.gd", "scripts/game/map_boss_bot.gd", "scripts/game/map_nav.gd", "scripts/game/stack_sync.gd", "scripts/ui/bot*.gd",
+      "scripts/ui/name_editor.gd", "tests/bots_test.gd"], ["bots_test", "moveset_test", "map_test", "mode3d_test", "sim_test", "ui_nav_test", "net_test"]),
     (["scripts/core/pet_growth.gd", "scripts/game/pet_*.gd", "scripts/map/pet_sanctuary.gd", "tests/pets_test.gd"], ["pets_test", "sim_test", "map_test"]),
     (["scripts/game/followers.gd", "scripts/map/map_followers.gd"], ["pets_test", "sim_test", "map_test"]),
     (["scripts/core/goals.gd", "scripts/game/remix.gd", "scripts/map/map_visitors.gd", "scripts/ui/night_podium.gd", "tests/goals_test.gd"],

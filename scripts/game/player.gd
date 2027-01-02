@@ -132,7 +132,6 @@ var bot_plan := ""           # ...what it's up to ("" follow, "lift", "plate", "
 var bot_target: Entity = null  # ...the switch it's going for...
 var bot_skip: Dictionary = {}  # ...entity id -> tick to leave that switch alone until...
 var bot_help := 0.0          # ...how long the leader has looked stuck...
-var bot_idle := 0.0          # ...or just stood around...
 var bot_wait := 0.0          # ...how long this lift has taken...
 var bot_dir := 0.0           # ...which way to throw...
 var bot_high := false        # ...and whether high, over what stopped the leader
@@ -1940,6 +1939,9 @@ func _process(delta: float) -> void:
 		elif anim == &"roll":
 			Vfx.sound(&"spin", global_position, color, 0.8, facing)
 		sprite.play(anim)
+	if dance != "" and anim == StringName(dance) and world != null:  # (everyone at the same dance is on the same beat)
+		var beat := float(world.tick_count) / 60.0 * sprite.sprite_frames.get_animation_speed(anim)
+		sprite.set_frame_and_progress(int(beat) % maxi(sprite.sprite_frames.get_frame_count(anim), 1), beat - floorf(beat))
 	sprite.speed_scale = 2.0 if air_roll else 1.0  # the air roll tumbles twice as fast
 	if mode == Mode.ROLL and carried != null and StackSync.rollers(self) > 0:
 		sprite.speed_scale = clampf(absf(velocity.x) / 380.0, 1.0, 2.4)  # (a stack rolling in step: a blur)
@@ -2414,7 +2416,7 @@ class Tag extends Node2D:
 			if i > 0:
 				tokens.append({"text": "+", "color": Color.BLACK, "outline": Color.WHITE, "size": 3})
 			var member := members[i]
-			tokens.append({"text": Session.tag_of(member.slot), "color": Session.look_color(member.color),
+			tokens.append({"text": Session.tag_of(member.slot), "color": UiKit.readable(Session.look_color(member.color)),
 				"outline": Color.BLACK, "size": 6})  # (the same weight as a lone player's "P2")
 		var total_width := 0.0
 		for token: Dictionary in tokens:
@@ -2452,7 +2454,7 @@ class Tag extends Node2D:
 			Hud.draw_bot_badge(self, x, -21.0, 15.0, c)
 			x += bw + 4.0
 		draw_string_outline(font, Vector2(x, -16), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 6, Color.BLACK)
-		draw_string(font, Vector2(x, -16), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, c)
+		draw_string(font, Vector2(x, -16), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, UiKit.readable(c))
 		if p.finished:
 			draw_string_outline(font, Vector2(-6, -36), "*", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, 6, Color.BLACK)
 			draw_string(font, Vector2(-6, -36), "*", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.GOLD)

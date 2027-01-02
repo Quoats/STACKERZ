@@ -19,10 +19,10 @@ const AXIS_NEG := 1 << 30
 ## Every action a keyboard can rebind, in menu order, with what it does. (Not every one is an InputFrame bit:
 ## the two wheels' hold buttons are only read here, by WheelInput - what they pick goes out as input.)
 const KEY_ACTIONS: Array[String] = ["left", "right", "up", "down", "jump", "run", "grab", "crouch", "spin", "spin_map", "pound",
-	"storage", "power_wheel", "bot_wheel", "dance_wheel", "pause", "back", "prev", "next", "sig_attack", "sig_stack", "sig_throw", "chat"]
+	"storage", "power_wheel", "bot_wheel", "dance_wheel", "pause", "back", "prev", "next", "sig_attack", "sig_stack", "sig_throw", "chat", "bot_list"]
 ## A pad moves with its stick and D-pad; these are its buttons.
 const PAD_ACTIONS: Array[String] = ["jump", "run", "grab", "crouch", "duck", "pound", "spin", "spin_map", "storage", "power_wheel", "bot_wheel", "dance_wheel", "pause", "back", "prev", "next",
-	"sig_attack", "sig_stack", "sig_throw", "chat"]
+	"sig_attack", "sig_stack", "sig_throw", "chat", "bot_list"]
 const LABELS := {
 	"left": "Move left", "right": "Move right", "up": "Up (aim a high throw)", "down": "Down (crouch, crawl)",
 	"duck": "Crouch, crawl (no roll)", "jump": "Jump", "run": "Run", "grab": "Grab / throw (hold: hands up)", "crouch": "Crouch, roll, air roll",
@@ -31,7 +31,7 @@ const LABELS := {
 	"power_wheel": "Power-up wheel (hold)", "bot_wheel": "Bot command wheel (hold)", "dance_wheel": "Emote wheel (hold)",
 	"back": "Back", "prev": "Bubble / fast travel (LB, Q)", "next": "Fast travel (RB, R)",
 	"sig_attack": "Bot signal: attack", "sig_stack": "Bot signal: stack on me", "sig_throw": "Bot signal: throw me",
-	"chat": "Chat (online, Enter too; / for a command)",
+	"chat": "Chat (online, Enter too; / for a command)", "bot_list": "Show / hide the bots' list",
 }
 const BITS := {
 	"jump": InputFrame.JUMP, "run": InputFrame.RUN, "grab": InputFrame.GRAB, "crouch": InputFrame.CROUCH, "duck": InputFrame.DOWN,
@@ -45,7 +45,7 @@ const DEFAULT_KB_A := {
 	"run": [KEY_SHIFT], "grab": [KEY_F], "crouch": [KEY_C], "spin": [KEY_E, MOUSE + MOUSE_BUTTON_LEFT], "spin_map": [KEY_E, MOUSE + MOUSE_BUTTON_LEFT],
 	"pound": [KEY_CTRL], "storage": [KEY_TAB], "power_wheel": [KEY_V, MOUSE + MOUSE_BUTTON_MIDDLE], "bot_wheel": [KEY_B], "dance_wheel": [KEY_N],
 	"pause": [KEY_ESCAPE, KEY_ENTER], "back": [KEY_BACKSPACE], "prev": [KEY_Q], "next": [KEY_E, KEY_R],  # (Q / E: left / right in menus; E spins in play (shared()), so out on the islands Q / R fast travel and E spins)
-	"sig_attack": [], "sig_stack": [], "sig_throw": [], "chat": [KEY_T],  # (bot commands: the bot wheel, B)
+	"sig_attack": [], "sig_stack": [], "sig_throw": [], "chat": [KEY_T], "bot_list": [KEY_G],  # (bot commands: the bot wheel, B)
 }
 const DEFAULT_KB_B := {
 	"left": [KEY_J, KEY_LEFT], "right": [KEY_L, KEY_RIGHT], "up": [KEY_I, KEY_UP], "down": [KEY_K, KEY_DOWN],
@@ -64,6 +64,7 @@ const DEFAULT_PAD := {
 	"pause": [JOY_BUTTON_START], "back": [JOY_BUTTON_B], "prev": [JOY_BUTTON_LEFT_SHOULDER],
 	"next": [JOY_BUTTON_RIGHT_SHOULDER],
 	"sig_attack": [], "sig_stack": [], "sig_throw": [],  # (bot commands: the bot wheel; D-pad left / right just move)
+	"bot_list": [JOY_BUTTON_LEFT_STICK],
 }
 ## The touch buttons (TouchPad) where they differ from a pad's: its BAG button is the inventory on a tap and the
 ## power-up wheel held, and its DANCE button is its own.

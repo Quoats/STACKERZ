@@ -2157,9 +2157,13 @@ func _twin_tests(sandbox: int) -> void:
 	p(0).place(at, false)
 	p(1).place(at + Vector2(-60.0, 0.0), false)
 	await ticks(5)
-	world.spawn("powerup", p(1).position + Vector2(0, -10), {"kind": "twin"})
+	var for_you: Entity = world.spawn("powerup", p(1).position + Vector2(0, -10), {"kind": "twin"})
 	await ticks(3)
-	check(world.twins_of(p(1)).size() == 1, "a bot picks one up and gets a copy")
+	check(world.twins_of(p(1)).is_empty() and for_you.alive, "a bot leaves a power-up for you while you've none")
+	p(0).give("fire")
+	for_you.position = p(1).position + Vector2(0, -10)
+	await ticks(3)
+	check(world.twins_of(p(1)).size() == 1, "...and picks it up, and gets a copy, once you have one")
 	var bt: Player = world.twins_of(p(1))[0]
 	var bx := bt.position.x
 	press(0, RUN, 1.0); await ticks(70); press(0, 0)

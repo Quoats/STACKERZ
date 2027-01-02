@@ -64,7 +64,8 @@ func _process(_delta: float) -> void:
 	if piece == null or not is_instance_valid(piece):
 		return
 	# take over where the piece put itself, its fade and whether it shows
-	position = piece.position
+	if piece.position != Vector2.ZERO:  # (not placing itself just now: where it was)
+		position = piece.position
 	piece.position = Vector2.ZERO
 	modulate = piece.modulate
 	piece.modulate = Color.WHITE

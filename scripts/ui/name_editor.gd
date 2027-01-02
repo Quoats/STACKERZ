@@ -67,6 +67,19 @@ func _ready() -> void:
 		_box.caret_column = _box.text.length()
 
 
+## In the middle of the screen, as big as fits it (the chat's and a search's are put where they go by those).
+func centre() -> void:
+	if not is_inside_tree():
+		return
+	size = Vector2.ZERO
+	var need := get_combined_minimum_size()
+	size = need
+	var area := DisplayLayout.safe_area(self)
+	var k := minf(1.0, minf(area.size.x / maxf(need.x, 1.0), area.size.y / maxf(need.y, 1.0)))
+	scale = Vector2(k, k)
+	position = (area.get_center() - need * k * 0.5).round()
+
+
 func _build() -> void:
 	var f := UiSkin.frame("purple", 26.0)
 	if f != null:
@@ -82,11 +95,13 @@ func _build() -> void:
 	_box.max_length = int(field.get("max", Session.NAME_MAX))
 	_box.placeholder_text = "" if field.has("title") else "P%d" % (lobby_index + 1)
 	_box.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_box.add_theme_font_size_override("font_size", 40)
+	_box.add_theme_font_override("font", Hud.toast_font())  # (the game's own letters, as on everything round it)
+	_box.add_theme_font_size_override("font_size", 36)
 	_box.custom_minimum_size = Vector2(560, 64)
 	if chat:
 		_box.focus_mode = Control.FOCUS_NONE  # (a player on the keyboard plays on)
 		_box.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_box.remove_theme_font_override("font")
 		_box.add_theme_font_size_override("font_size", 28)
 	_box.text_submitted.connect(func(_t: String) -> void: _done())
 	_box.text_changed.connect(func(_t: String) -> void: _changed())
@@ -109,10 +124,11 @@ func _build() -> void:
 			row.append(b)
 		_keys.append(row)
 	var help := UiKit.text(20, UiKit.HINT_COLOR)
-	help.text = "Jump: type   Back: delete (nothing typed: close)   Spin: space   Pause: send" if chat else "Stick: pick a key   Jump: type   Back: delete   Pause: done        Keyboard: just type, Enter"
+	help.text = "Jump: type   Back: delete (nothing typed: close)   Spin: space   Pause: send" if chat else "On a keyboard just type, then Enter." if device < 0 \
+			else "Tap the keys, then Done." if TouchPad.active() else "Stick: pick a key   Jump: type   Back: delete   Pause: done"
 	if field.has("help"):
 		help.text = str(field.help)
-	if chat:  # (two lines: no wider than the keys, so they're as big as they can be in a small part of the screen)
+	if chat or not (field.has("no_keys") or field.has("help")):  # (two lines: no wider than the keys, so they're as big as they can be in a small part of the screen)
 		help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		help.custom_minimum_size = Vector2(560, 56)

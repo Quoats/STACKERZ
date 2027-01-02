@@ -23,7 +23,7 @@ func tick(_dt: float) -> void:
 
 
 func touch(p: Player) -> void:
-	if opened or p.dead:
+	if opened or p.dead or BotBrain.leaves(p, world):
 		return
 	opened = true
 	play("open")

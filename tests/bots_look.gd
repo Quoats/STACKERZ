@@ -28,6 +28,10 @@ func _ready() -> void:
 	var all := not q.contains("only=")
 	if all or q.contains("only=bots") or q.contains("only=things"):
 		await _lobby(all or q.contains("only=bots"), all or q.contains("only=things"))
+	if all or q.contains("only=list"):
+		await _bot_list()
+	if all or q.contains("only=door"):
+		await _door()
 	if all or q.contains("only=awards"):
 		await _awards()
 	if all or q.contains("only=shops"):
@@ -107,8 +111,22 @@ func _lobby(page: bool, things: bool) -> void:
 		for t in BotsPanel.TABS.size():
 			panel._show_tab(t)
 			await get_tree().process_frame
-			lb._nav._pick(panel.nav_start() if t == 0 else panel.find_children("trait3_*", "", true, false)[1])
+			lb._nav._pick(panel.nav_start() if t == 0 else panel.find_children("all3_*" if t == BotsPanel.ALL else "trait3_*", "", true, false)[1])
 			await shot("bot%d" % t, 12)
+		panel.find_trait("jump")
+		await shot("search", 12)
+		for i in [3, 4, 5, 6]:
+			BotPresets.save(i, Net.lobby[i])
+		panel.show_bot(3)
+		panel._show_saved(true)
+		await shot("saved", 12)
+		panel.show_bot(-1)
+		panel._leaving = int(Net.lobby[4].device)
+		panel._redraw()
+		await shot("bin", 12)
+		lb.bot_name(3)
+		await shot("keys", 12)
+		lb._close_name_editor()
 		panel.show_bot(7)
 		panel._show_tab(0)
 		await shot("locked", 12)
@@ -155,6 +173,46 @@ func _island(n: int) -> Node:
 	return m
 
 
+## The bots' list down the side: on an island, split in three, and in a level.
+func _bot_list() -> void:
+	for crew: Array in [[1, 3], [1, 8], [2, 21], [3, 6]]:
+		_crew(crew[0], crew[1])
+		var m := await _isle()
+		await shot("isle_%d_%d" % crew, 60)
+		m.queue_free()
+		await get_tree().process_frame
+	for crew: Array in [[1, 8], [4, 20]]:
+		_crew(crew[0], crew[1])
+		Session.level_index = 3
+		var w: Node = load("res://scenes/world.tscn").instantiate()
+		get_tree().root.add_child(w)
+		await shot("level_%d_%d" % crew, 150)
+		if crew[0] == 1:
+			w.hud.bot_list.toggle()
+			await shot("level_shut", 60)
+			w.hud.bot_list.toggle()
+		w.queue_free()
+		await get_tree().process_frame
+
+
+func _crew(people: int, bots: int) -> void:
+	_people(people)
+	for i in bots:
+		Session.roster.append({slot = people + i, device = BotBrain.DEVICE + i, color = (people * 2 + i) % Session.COLORS.size(), hat = i, name = ["Rusty", "Bolt", "Pip", "Captain Waffles", "Moss"][i % 5] if i < 5 else "Bot %d" % i,
+			bot_skill = 5, bot_traits = BotBrain.DEFAULT_TRAITS, bot_warp = BotBrain.WARP_DEFAULT})
+		Session.wallets[people + i] = i * 7
+
+
+func _isle() -> Node:
+	Session.map_path = "res://maps/world_1.json"
+	Session.seen_maps = {"opening": true, "res://maps/world_1.json": true}
+	var m: Node = load("res://scenes/map.tscn").instantiate()
+	get_tree().root.add_child(m)
+	for i in 60:
+		await get_tree().process_frame
+	return m
+
+
 func _awards() -> void:
 	var m := await _island(1)
 	var aw := Awards.new(m, 0)
@@ -183,3 +241,38 @@ func _shops() -> void:
 	await shot("awards_split", 60)
 	m.queue_free()
 	await get_tree().process_frame
+
+
+## Everyone near hopping in the level's door behind the first, and down a stump.
+func _door() -> void:
+	for id: String in ["1-1", "back1", "warp1"]:
+		Session.roster.clear()
+		for i in 6:
+			Session.roster.append({slot = i, device = (100 + i) if i == 0 else BotBrain.DEVICE + i, color = i, bot_skill = 6, name = "" if i == 0 else "Bot %d" % i})
+		Session.map_path = "res://maps/world_2.json" if id == "back1" else "res://maps/world_1.json"
+		Session.map_unlock_all = true
+		Session.seen_maps = {"opening": true}
+		var map: Node = load("res://scenes/map.tscn").instantiate()
+		get_tree().root.add_child(map)
+		for i in 60:
+			await get_tree().process_frame
+		var n: Dictionary = map.map.node(id)
+		if not n.is_empty():
+			var c: Vector3 = map.map.cell_top(map.map.node_cell(n))
+			for q: MapPlayer in map.players:
+				q.global_position = c + Vector3(-3.5 + 1.4 * q.slot, MapPlayer.FEET + 0.3, 2.2 + 0.8 * (q.slot % 2))
+				q.velocity = Vector3.ZERO
+			for i in 50:
+				await get_tree().physics_frame
+			map._activate(n, map.players[0])
+			for k in 5:
+				for i in 24:
+					await get_tree().physics_frame
+				get_tree().paused = true
+				await shot("%s_%d" % [id, k], 2)
+				get_tree().paused = false
+				if map._leaving:
+					break
+		map.queue_free()
+		for i in 3:
+			await get_tree().process_frame

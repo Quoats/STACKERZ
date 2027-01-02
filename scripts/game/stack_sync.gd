@@ -121,14 +121,46 @@ static func rolls_along(p) -> bool:
 	return b.sync_rolling()
 
 
-## What a bot riding a stack holds: the bottom's roll, so it rolls along too.
+## What a bot riding a stack presses: what the bottom does, so the stack's sync builds - it leans their way, and jumps, spins
+## and pounds with them. The better the bot, the closer behind them it is and the less it misses (a press it would be too
+## late with it leaves: that would throw it off). A roll it always rolls along with.
 static func bot_ride(p) -> Vector3:
 	var b = p
 	while b.carrier != null:
 		b = b.carrier
-	if not b.sync_rolling() and not b.input.is_held(InputFrame.CROUCH):
+	var skill := int(p.bot_skill)
+	var held := int(b.input.held)
+	var buttons := held & (InputFrame.CROUCH | InputFrame.RUN) if b.sync_rolling() or held & InputFrame.CROUCH != 0 else 0
+	var way := Vector2.ZERO
+	if BotMind.chance(p.slot, now / 30, 41) < 0.3 + 0.08 * skill:  # (has its mind on it, this half a second)
+		way = b.sync_dir()
+		buttons |= held & InputFrame.RUN
+	var lag := int(BotRun._lag())
+	for i: int in [0, 2, 3]:
+		var at := int(b.sync_press[i])
+		if at < now - WINDOW or BotMind.chance(p.slot, at, 42 + i) > 0.4 + 0.07 * skill:
+			continue
+		var when := at + BotMind.pick(p.slot, at, 1 + (9 - skill) / 2, 46)
+		if now >= when and now < when + 2 and now + lag < at + WINDOW and (i != 0 or p.get(&"head_grace") == null or p.head_grace <= 0.0):
+			buttons |= ACTIONS[i]
+	return Vector3(way.x, way.y, buttons)
+
+
+## A bot with a person on its head goes where they point, as fast as they hold, and while they're on the move it jumps when
+## they do (so they stay on, in sync). Standing still, their jump gets them off, as ever; so does a spin.
+static func bot_carry(p) -> Vector3:
+	var r = p.carried
+	var way: Vector2 = r.sync_dir()
+	var held := int(r.input.held)
+	if way == Vector2.ZERO:
 		return Vector3.ZERO
-	return Vector3(0.0, 0.0, int(b.input.held) & (InputFrame.CROUCH | InputFrame.RUN))
+	var buttons := held & (InputFrame.RUN | InputFrame.CROUCH)
+	if int(p.bot_skill) >= 3:
+		if p.input.is_held(InputFrame.JUMP):
+			buttons |= held & InputFrame.JUMP  # (as high as they hold it)
+		elif int(r.sync_press[0]) > now - WINDOW + int(BotRun._lag()) + 1:
+			buttons |= InputFrame.JUMP
+	return Vector3(way.x, way.y, buttons)
 
 
 static func _just(p, i: int) -> bool:

@@ -175,6 +175,8 @@ func _move(list: Array[Control], dir: Vector2) -> void:
 func _pick(c: Control) -> void:
 	_unmark()
 	_cur = c
+	if root != null and root.has_method(&"nav_at"):  # (a page that says what the picked one's for)
+		root.call(&"nav_at", c)
 	_cur_name = c.name
 	_plain = c.modulate
 	if not c.has_meta(&"nav_plain"):  # (one with colours of its own: the outline says it)

@@ -3111,6 +3111,23 @@ Mostly for phones, in the browser.
 - **Less work for a phone's graphics.** Water, lamps, portals, the touch buttons and the colour settings are all drawn in lighter ways, with nothing made blurrier. Phones that can't keep up run at a steady 30 frames a second instead of a jumpy rate.
 - **Less to get ready in any browser.** The game skips building hundreds of effects it never uses.
 
+## v151 notes
+
+The last of three bot updates: personality, teamwork, the bots' list, and everyone going in the door.
+
+- **Traits** (`BotBrain.TRAITS`, `GROUPS`, `TRAIT_HELP`, `SIGNS`, `ALSO`): 35 of them in five groups, up to bit 40. The All traits page
+  searches names, help and groups (`BotBrain.find_traits`). `BotMind` holds what a bot is up to: joining in, claims on a rescue, grudges.
+- **Saved bots** (`scripts/game/bot_presets.gd`): kept in the settings; `clean` puts any broken one right, `put_on` dresses a bot in one.
+- **The bots' list** (`scripts/ui/bot_list.gd`): down the left, its own drawer (binding and setting `bot_list`). People's cards stay
+  where they were. Rows are slim `Hud.Chip`s.
+- **In step** (`StackSync.bot_ride`, `bot_carry`): a riding bot copies the bottom one's moves as well as its skill allows; a bot with a
+  person on its head goes where they point.
+- **3D party games** (`scripts/game/map_party_bot.gd`, called from `MapGame.bot_think`): one plan per game; skills 1 to 9 matter.
+  `tests/bot_party.gd` plays them headless and prints the scores. 2D: `_nearest_rival` leans a different way for each bot.
+- **Doors and stumps** (`WorldMap._gather`, `_tick_crowd`): whoever's near comes along. Same on every machine.
+- **Unlock scenes** (`WorldMap._unlock_skipped`): only a person holding Jump (`UNLOCK_HOLD` ticks) skips one.
+- **Tests**: `tests/bots_test.gd`.
+
 ## v150 notes
 
 The second of three bot updates: the Bots page, bots' looks and inventories, and the achievements screen with The Book in it.

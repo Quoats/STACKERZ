@@ -29,6 +29,7 @@ const BOT_WARP := 131072   # warp to them (left behind, or stuck)
 const BOT_CLIMB := 262144  # climb up on top of them (the map)
 const BOT_AIM := 524288    # face that way first (the map's throws go the way you face)
 const BOT_MOVES := BOT_WARP | BOT_CLIMB | BOT_AIM
+const BOT_SAYS := BOT_WARP | BOT_CLIMB  # the two at once: a bubble over its head (BotPal.SAYS, move_x says which)
 const WIRE_MASK := 0xFFFFF  # (everything, the bot signals and moves too: online, bots answer anyone's signals)
 ## The power-up wheel's pick (WheelInput), in the wire's top four held bits: 0 none, else the stored power-up's
 ## index + 1. Sent once, on the tick the wheel's let go, so every machine swaps on the same tick (Session.swap_stored).

@@ -153,7 +153,7 @@ static func go(p: MapPlayer, map: Node, goal: Vector3, stop: float, hurry: bool,
 	# round whoever's in the way
 	var shove := Vector2.ZERO
 	var where := BotBrain._map_where
-	for k in where.size():
+	for k in (where.size() if others.size() == where.size() else 0):  # (no `others`: straight through them)
 		var d := Vector2(at.x - where[k].x, at.z - where[k].z)
 		if absf(d.x) > 1.5 or absf(d.y) > 1.5:
 			continue
@@ -699,8 +699,13 @@ static func follow(p: MapPlayer, map: Node, lead: MapPlayer, others: Array, bots
 		m.lead = lead.slot
 		m.spot = null
 	var pace := Vector2(lead.velocity.x, lead.velocity.z).length()
-	var apart := 2.4 if p.bot_traits & BotBrain.ROOMY != 0 else 0.0
-	var gone: bool = m.anchor == null or (la - (m.anchor as Vector3)).length() > (LEASH if pace < 4.5 else 1.5) + apart  # (running off: sooner)
+	var apart := 2.4 if p.bot_traits & BotBrain.ROOMY != 0 else 1.8 if p.bot_traits & BotBrain.TIMID != 0 and not m.safe else 0.0
+	var gone := m.anchor == null
+	if not gone:
+		var off: Vector3 = la - (m.anchor as Vector3)
+		if not lead.grounded() and not lead.in_water:
+			off.y = 0.0  # (only jumping)
+		gone = off.length() > (LEASH if pace < 4.5 else 1.5) + apart  # (running off: sooner)
 	if gone and m.anchor != null and m.start_at == 0:
 		m.start_at = tick + BotMind.reaction(p.slot, p.bot_skill, tick)  # (a moment to notice)
 	if gone and tick >= m.start_at:
@@ -927,6 +932,7 @@ static func _pick_spot(p: MapPlayer, nav: MapNav, la: Vector3, others: Array, bo
 			taken.append(Vector2(q.global_position.x, q.global_position.z))
 	var best := la
 	var best_d := INF
+	var from := nav.ground_by(la)
 	var turn := Vector2(1.0, 0.0).rotated(p.slot * 0.7)
 	for ring in 6:
 		if best_d < ring * 1.2:
@@ -942,7 +948,7 @@ static func _pick_spot(p: MapPlayer, nav: MapNav, la: Vector3, others: Array, bo
 				if t.distance_to(Vector2(s.x, s.z)) < (1.1 if close else ROOM):
 					ok = false
 					break
-			if not ok or not nav.straight(la, s):
+			if not ok or not nav.straight(from, s):
 				continue
 			s.y = nav.md.surface_y(s) if nav.kind(nav.under(s)) == MapNav.LAND else la.y
 			if absf(s.y - la.y) > 1.8 or nav.by_goal(s) or not nav.map.collide.clear_at(s.x, s.y + 0.1, s.z, 1.0, false):
@@ -962,7 +968,7 @@ static func _pick_spot(p: MapPlayer, nav: MapNav, la: Vector3, others: Array, bo
 			best = s
 	if best == la and nav.ready:  # (no room by them, a thin ledge: as near as its turn lets it)
 		best = la + Vector3(turn.x, 0.0, turn.y) * 0.9
-		if not nav.straight(la, best):
+		if not nav.straight(from, best):
 			best = la
 	return best
 

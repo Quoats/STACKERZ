@@ -69,7 +69,11 @@ const SMALLEST_OK := 0.8          # cards that would have to shrink below this w
 const MAX_SIDE_ROWS := 4
 const SIDE_HEIGHT := 0.28         # the most of the screen's height one side's cards may take
 const ONE_ROW := 6                # up to this many players share the bottom row; more split evenly in two
-var _total := 0                   # how many cards there are
+var bot_list: BotList             # the bots' own rows, down the left side (the cards along the bottom and top are people's)
+var _people: Array[int] = []      # whose cards are along the bottom and top, in order...
+var _bots := {}                   # ...and the bots' slots
+var _seated := -1                 # (how many were playing when that was worked out)
+var _total := 0                   # how many cards there are (people's)
 var _bottom_count := 0            # ...and how many of them (the first ones) are along the bottom
 var _chips_anchor: Control
 var _panel: MenuPanel
@@ -283,6 +287,10 @@ func _ready() -> void:
 	UiDodge.solid(_chips)      # (the player cards, both rows: nothing floats over them)
 	UiDodge.solid(_chips_top)
 	root.resized.connect(_layout_player_chips)
+	bot_list = BotList.new(self)
+	add_child(bot_list)
+	root.add_child(bot_list.panel)
+	_live.add_child(bot_list.tab)
 
 	_blur = ColorRect.new()  # (a menu over the game: the game goes soft behind it)
 	_blur.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -612,7 +620,7 @@ func _process(delta: float) -> void:
 		k = clampf(_toast_room(top) / w, TOAST_MIN, 1.0)
 		if k <= TOAST_MIN and _toast_room(top) < w * TOAST_MIN:
 			top = maxf(top, _top_plates_bottom() - _root.global_position.y + 6.0)
-			k = clampf((_root.size.x - 32.0) / w, TOAST_MIN, 1.0)
+			k = clampf(_toast_room(top) / w, TOAST_MIN, 1.0)
 	_toasts.offset_top = move_toward(_toasts.offset_top, top, delta * 600.0)
 	if not is_equal_approx(_toasts.scale.x, k):
 		_toasts.scale = Vector2(k, k)
@@ -651,6 +659,10 @@ func _notices_in_windows(delta: float) -> void:
 			var x := maxf(_root.size.x * 0.5, centre.end.x - off.x if centre.has_area() else 0.0) + 12.0
 			room.size.x = room.end.x - x
 			room.position.x = x
+	elif bot_list.panel.is_visible_in_tree():  # (side by side: to the right of the bots' list)
+		var x := minf(bot_list.panel.position.x + bot_list.panel.size.x * bot_list.panel.scale.x + 12.0, _root.size.x * 0.6)
+		room.size.x = room.end.x - x
+		room.position.x = x
 	var count := 0.0
 	if _countdown.text != "":
 		count = 72.0
@@ -903,7 +915,23 @@ class Toast extends Control:
 ## Where a player's card lives. Up to six sit along the bottom; with more they split
 ## as evenly as they can (the bottom row gets the extra one): 8 is 4 and 4, 9 is 5 and 4.
 func _chip_row(slot: int) -> GridContainer:
-	return _chips_top if _total > ONE_ROW and slot >= _bottom_count else _chips
+	if _bots.has(slot):
+		return bot_list.rows
+	return _chips_top if _total > ONE_ROW and _people.find(slot) >= _bottom_count else _chips
+
+
+## Who's a person (a card) and who's a bot (a row in their list): `all` is [slot, is it a bot].
+func _seat(all: Array) -> void:
+	_people.clear()
+	_bots.clear()
+	for a: Array in all:
+		if a[1]:
+			_bots[int(a[0])] = true
+		else:
+			_people.append(int(a[0]))
+	_people.sort()
+	_seated = all.size()
+	_set_total(_people.size())
 
 
 func _set_total(n: int) -> void:
@@ -921,7 +949,7 @@ func _set_total(n: int) -> void:
 		if c.get_parent() != row:
 			c.get_parent().remove_child(c)
 			row.add_child(c)
-	for row in [_chips, _chips_top]:  # (and stay in order)
+	for row in [_chips, _chips_top, bot_list.rows]:  # (and stay in order)
 		var k := 0
 		for slot in slots:
 			var c: Chip = _chips_by_slot[slot]
@@ -932,7 +960,7 @@ func _set_total(n: int) -> void:
 
 
 func card_count() -> int:
-	return _chips.get_child_count() + _chips_top.get_child_count()
+	return _chips.get_child_count() + _chips_top.get_child_count() + bot_list.rows.get_child_count()
 
 
 ## Is this player's card along the top (so its little menu drops down)?
@@ -951,11 +979,12 @@ func bottom_inset() -> float:
 
 func update_chips(players: Array[Player], scores: Minigame = null, followers: Followers = null) -> void:
 	var layout_changed := false
-	_set_total(players.size())
+	if players.size() != _seated:
+		_seat(players.map(func(p: Player) -> Array: return [p.slot, Session.is_bot_slot(p.slot)]))
 	for p in players:
 		var c: Chip = _chips_by_slot.get(p.slot)
 		if c == null:
-			c = Chip.new(p.slot, p.color)
+			c = Chip.new(p.slot, p.color, _bots.has(p.slot))
 			_chips_by_slot[p.slot] = c
 			_chip_row(p.slot).add_child(c)
 			UiDodge.solid(c)  # (out in its own window too: float_cards)
@@ -1032,6 +1061,11 @@ func _toast_room(top: float) -> float:
 			half = minf(half, middle - r.end.x - 12.0)
 		else:
 			half = minf(half, r.position.x - middle - 12.0)
+	var list := bot_list.panel  # (beside the bots' list too, as far as it can still be read)
+	if list.is_visible_in_tree():
+		var lr := Rect2(list.global_position, list.size * list.scale)
+		if lr.position.y <= y1 and lr.end.y >= y0:
+			half = minf(half, maxf(middle - lr.end.x - 12.0, _toasts.get_combined_minimum_size().x * (TOAST_MIN + 0.02) * 0.5))
 	return maxf(half * 2.0, 0.0)
 
 
@@ -1158,7 +1192,7 @@ func float_cards(spots: Array) -> void:
 		var height := 0.0
 		for slot in s[1]:
 			var c: Chip = _chips_by_slot.get(int(slot))
-			if c != null and is_instance_valid(c):
+			if c != null and is_instance_valid(c) and not c.slim:  # (the bots stay in their list)
 				cards.append(c)
 				var cs := c.get_combined_minimum_size()
 				width += cs.x + gap
@@ -1237,7 +1271,7 @@ func _card_home(slot: int) -> void:  # (back into its row, fading in there as th
 func _set_total_order() -> void:  # (the cards in each row in slot order)
 	var slots := _chips_by_slot.keys()
 	slots.sort()
-	for row in [_chips, _chips_top]:
+	for row in [_chips, _chips_top, bot_list.rows]:
 		var k := 0
 		for slot in slots:
 			var c: Chip = _chips_by_slot[slot]
@@ -1255,11 +1289,14 @@ func reset_chips() -> void:
 			_float.remove_child(fc)
 			fc.queue_free()
 	_floating.clear()
-	for row in [_chips, _chips_top]:
+	for row in [_chips, _chips_top, bot_list.rows]:
 		for c in row.get_children():
 			row.remove_child(c)
 			c.queue_free()
 	_chips_by_slot.clear()
+	_people.clear()
+	_bots.clear()
+	_seated = -1
 	_total = 0
 	_bottom_count = 0
 	_layout_player_chips()
@@ -1268,15 +1305,19 @@ func reset_chips() -> void:
 ## The world map: everyone's card (lives and sprouts) along the bottom.
 func roster_cards(roster: Array) -> void:
 	reset_chips()  # (it runs again when someone joins or leaves)
-	_set_total(roster.size())
+	_seat(roster.map(func(e: Dictionary) -> Array: return [int(e.slot), BotBrain.is_bot(int(e.get("device", 0)))]))
 	for e: Dictionary in roster:
 		add_roster_card(e)
 
 
 ## One more map card (someone dropped in).
 func add_roster_card(e: Dictionary) -> void:
-	_set_total(maxi(_total, int(e.slot) + 1))
-	var c := Chip.new(int(e.slot), int(e.color))
+	var s := int(e.slot)
+	if not _people.has(s) and not _bots.has(s):
+		var all: Array = _people.map(func(q: int) -> Array: return [q, false]) + _bots.keys().map(func(q: int) -> Array: return [q, true])
+		all.append([s, BotBrain.is_bot(int(e.get("device", 0)))])
+		_seat(all)
+	var c := Chip.new(s, int(e.color), _bots.has(s))
 	_chip_row(int(e.slot)).add_child(c)
 	UiDodge.solid(c)
 	HudGlint.over(self, c._coin_icon, 0.0, true)
@@ -1337,21 +1378,25 @@ class Chip extends PanelContainer:
 	var _power_kinds: Array = []  # the power-ups shown, newest first (their 3D pictures swap in once rendered)
 	var _art_t := 0.0
 	var _team_shown := 0          # the team ring drawn round the card (0: none)
+	var slim := false             # a bot's row in the list down the side (BotList): its name, smaller, no border
 
 	func recolor(color: int) -> void:
 		_look = color
 		_color = Session.look_color(color)
 		_style.border_color = _color
 		_face.texture = Hud.portrait(color, _slot)
-		_name.add_theme_color_override("font_color", _color.lightened(0.25))
+		_name.add_theme_color_override("font_color", UiKit.readable(_color.lightened(0.25), 0.62 if slim else 0.5))
+		if slim:
+			_name.text = Session.tag_of(_slot)
 		_tint_heart()
 
 	## The 3D HUD's heart in this player's colour.
 	func _tint_heart() -> void:
 		_heart.self_modulate = _color.lightened(0.3)  # (the player's colour, in either HUD style)
 
-	func _init(slot: int, color: int) -> void:
+	func _init(slot: int, color: int, p_slim := false) -> void:
 		_slot = slot
+		slim = p_slim
 		_look = color
 		_color = Session.look_color(color)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1364,6 +1409,14 @@ class Chip extends PanelContainer:
 		_style.content_margin_right = 10
 		_style.content_margin_top = 4
 		_style.content_margin_bottom = 4
+		if slim:
+			_style.set_border_width_all(0)
+			_style.border_width_left = 6  # (its colour, down the side)
+			_style.set_corner_radius_all(7)
+			_style.content_margin_left = 12
+			_style.content_margin_top = 1
+			_style.content_margin_bottom = 1
+			size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		add_theme_stylebox_override("panel", _style)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
@@ -1373,11 +1426,19 @@ class Chip extends PanelContainer:
 		# one line of sections, a thin divider between each: who (portrait, name) | hearts | coins | pets |
 		# power-ups and mount (a section shows only while it has something in it: _fit_seps)
 		var who := _section(row)
-		_face = Hud._icon(Hud.portrait(color, slot), 46)
+		if slim:
+			row.alignment = BoxContainer.ALIGNMENT_BEGIN
+		_face = Hud._icon(Hud.portrait(color, slot), 46 if not slim else 38)
 		_face.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		who.add_child(_face)
-		_name = Hud.number_label(22, _color.lightened(0.25))
+		_name = Hud.number_label(22, UiKit.readable(_color.lightened(0.25)))
 		_name.text = "P%d" % (slot + 1)
+		if slim:
+			_name = UiKit.text(24, UiKit.readable(_color.lightened(0.25), 0.62))
+			_name.text = Session.tag_of(slot)
+			_name.custom_minimum_size.x = 168.0
+			_name.clip_text = true
+			_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		who.add_child(_name)
 		if Session.experimental():
 			who.add_child(SoulOrb.new(slot, 26.0))  # (their Light and Dark, live: the experimental update)
@@ -1485,7 +1546,7 @@ class Chip extends PanelContainer:
 	## each kind into one draw instead of ~15 a card. With 24 players that's ~350 draw calls fewer, and looks the same
 	## (nothing on a card overlaps another thing on it).
 	func _layer_parts() -> void:
-		z_index = -8
+		z_index = -8 if not slim else 1  # (a row: over its list, which is at -9)
 		_face.z_index = 1
 		_heart.z_index = 2
 		_coin_icon.z_index = 3
@@ -1653,7 +1714,7 @@ class Chip extends PanelContainer:
 			return
 		var c := Session.team_color(_team_shown)
 		var dark := Session.team_edge(c) == Color.WHITE  # (a black team: a pale line outside it)
-		for ring: Array in [[RING, 4, 0.3], [5.0, 3, 0.95]]:
+		for ring: Array in ([[RING, 4, 0.3], [5.0, 3, 0.95]] if not slim else [[1.0, 3, 0.95]]):
 			var sb := StyleBoxFlat.new()
 			sb.draw_center = false
 			sb.anti_aliasing = true
@@ -2190,7 +2251,7 @@ func mini_anchor(slot: int) -> Rect2:
 ## A card on screen with all that's drawn of it, its team's ring too: what sits beside a card keeps clear of this.
 static func card_rect(card: Control) -> Rect2:
 	var r := card.get_global_rect()
-	return r.grow(Chip.RING * card.get_global_transform().get_scale().x) if card is Chip and (card as Chip)._team_shown > 0 else r
+	return r.grow(Chip.RING * card.get_global_transform().get_scale().x) if card is Chip and not (card as Chip).slim and (card as Chip)._team_shown > 0 else r
 
 
 ## How much smaller than full size `slot`'s card is drawn (the cards shrink to fit a big group).

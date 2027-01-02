@@ -74,6 +74,16 @@ static func shade() -> GradientTexture2D:
 
 ## Text in the game's pixel font (sizes snap to the font's 12 px grid). Coloured markup (player tags,
 ## coins, [color] parts) gets its colours too.
+## A player's colour as writing on a dark panel: the same colour, as light as it takes to read (a black one comes out grey).
+static func readable(c: Color, least := 0.5) -> Color:
+	var out := Color(c, 1.0)
+	for i in 12:
+		if out.get_luminance() >= least:
+			break
+		out = out.lightened(0.12)
+	return out
+
+
 static func text(size: int, colour := Color.WHITE, words := "") -> Label:
 	var l := Hud.pixel_label(size, colour)
 	if words != "":

@@ -861,7 +861,10 @@ func _lobby_keys() -> void:
 		page._show_tab(t)
 		for c: Control in page._tab_page.find_children("*", "BaseButton", true, false) + page._tab_page.find_children("*", "Slider", true, false):
 			if not str(c.name).begins_with("on%d_" % bot_i):  # (what's switched on: each just goes to its tab)
-				locked = locked and ((c as BaseButton).disabled if c is BaseButton else not (c as Slider).editable)
+				var shut: bool = (c as BaseButton).disabled if c is BaseButton else not (c as Slider).editable
+				if not shut and not str(c.name).begins_with("find"):
+					print("    open: ", c.name, " on ", BotsPanel.TABS[t])
+				locked = locked and (shut or str(c.name).begins_with("find"))  # (looking for a trait is anyone's)
 	check(locked and (page.find_child("things%d" % bot_i, true, false) as Button).disabled and (page.find_child("remove%d" % bot_i, true, false) as Button).disabled,
 		"...and they can look through its page, but not change it")
 	Net.lobby[bot_i].bot_owners = 0
@@ -1695,7 +1698,7 @@ func _bot_page_tests(lobby: Node, page: BotsPanel, bot: int, me: int) -> void:
 	lobby._nav.step(InputFrame.make(0, 0, 0, 0), 0.016)
 	check(page.tab == 0, "...LB the one before")
 	# only one way to get about at a time
-	page._show_tab(4)
+	page._show_tab(BotsPanel.TABS.find("Moving"))
 	var flip := func(bit: int) -> void:
 		var b: BaseButton = page.find_child("trait%d_%d" % [bot, bit], true, false)
 		b.button_pressed = not b.button_pressed
@@ -3023,8 +3026,11 @@ func _dances() -> void:
 	p(1).bot_traits = BotBrain.DANCER
 	await ticks(100)
 	check(p(0)._idle_t > 0.9, "standing still, the idle clock runs (%.1f)" % p(0)._idle_t)
-	await ticks(110)
-	check(p(1)._idle_t > Player.DANCER_WAIT and (p(1).fx.scale != Vector2.ONE or absf(p(1).fx.rotation) > 0.001),
+	var danced := [false]
+	for i in 110:
+		await ticks(1)
+		danced[0] = danced[0] or p(1).dance != "" or p(1)._idle_t > Player.DANCER_WAIT and (p(1).fx.scale != Vector2.ONE or absf(p(1).fx.rotation) > 0.001)
+	check(danced[0],
 		"a Dancer bot is dancing after a moment (%.1f s)" % p(1)._idle_t)
 	check(p(0)._idle_t < Player.IDLE_WAIT, "...and a player isn't yet (%.1f s)" % p(0)._idle_t)
 	await ticks(300)
@@ -3043,8 +3049,8 @@ func _dances() -> void:
 		check(BotsPanel.TABS.has(g), "the %s toggles have a tab" % g)
 	var told := func(t: Array) -> bool:
 		return BotBrain.TRAIT_HELP.has(int(t[0])) and BotBrain.SIGNS.has(int(t[0])) and BotBrain.GROUPS.values().any(func(g: Array) -> bool: return g.has(int(t[0])))
-	check(BotBrain.TRAITS.size() == 16 and grouped == 16 and BotBrain.TRAITS.all(told),
-		"sixteen bot toggles, each with a sign, a tab and what it does")
+	check(grouped == BotBrain.TRAITS.size() and grouped >= 30 and BotBrain.TRAITS.all(told),
+		"%d bot toggles (%d), each with a sign, a tab and what it does" % [grouped, BotBrain.TRAITS.size()])
 	p(1).bot_traits = BotBrain.CAUTIOUS | BotBrain.DAREDEVIL | BotBrain.HELPER
 	p(1).bot_skill = 4
 	await put(0, 20)

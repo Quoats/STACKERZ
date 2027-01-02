@@ -1943,7 +1943,7 @@ func playing_count() -> int:
 
 ## The entities the bots look through, by kind, in the entities' own order (so the same picks as going through
 ## them all): "enemy", "hazard" (what isn't an enemy but hurts: Entity.bot_hazard), "coin", "boss", "spring",
-## "switch", "dodgeball", "goal". Built once when asked, again whenever an entity comes or goes - the bots'
+## "switch", "dodgeball", "goal", "find" (what's there to be found), "way" (pipes and portals). Built once when asked, again whenever an entity comes or goes - the bots'
 ## helpers each went through every entity, every bot, every tick.
 var _lists: Dictionary = {}
 var _lists_n := -1
@@ -1953,7 +1953,7 @@ func bot_list(kind: String) -> Array:
 	if _lists_n != entities.size():
 		_lists_n = entities.size()
 		_lists = {"enemy": [], "hazard": [], "coin": [], "boss": [], "spring": [], "switch": [], "dodgeball": [], "goal": [], "mover": [], "falling": [],
-			"jet": []}
+			"jet": [], "find": [], "way": []}
 		for e in entities:
 			if e is Enemy:
 				_lists.enemy.append(e)
@@ -1967,6 +1967,8 @@ func bot_list(kind: String) -> Array:
 				"goal_interact": _lists.goal.append(e)
 				"mover": _lists.mover.append(e)
 				"falling": _lists.falling.append(e)
+				"warp", "portal3d": _lists.way.append(e)
+				"medal", "green_coin", "seed", "scroll", "golden_sprout", "captive", "heart": _lists.find.append(e)
 			if e.type in JETS:
 				_lists.jet.append(e)
 			elif e.type.begins_with("boss_"):

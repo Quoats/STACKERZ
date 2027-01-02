@@ -57,6 +57,12 @@ func _draw() -> void:
 				_line(PackedVector2Array([Vector2(0.5 + m * 0.28, 0.3), Vector2(0.5 + m * 0.08, 0.42)]), INK, 0.08)
 				_dot(Vector2(0.5 + m * 0.17, 0.5), 0.055, INK, false)
 			_line(_arc(Vector2(0.5, 0.82), Vector2(0.18, 0.14), 200, 340), INK, 0.08)
+		"calm":  # (a level look: no nonsense)
+			_dot(Vector2(0.5, 0.52), 0.42, tint)
+			for m: float in [-1.0, 1.0]:
+				_line(PackedVector2Array([Vector2(0.5 + m * 0.27, 0.4), Vector2(0.5 + m * 0.07, 0.4)]), INK, 0.07)
+				_dot(Vector2(0.5 + m * 0.17, 0.48), 0.05, INK, false)
+			_line(PackedVector2Array([Vector2(0.34, 0.7), Vector2(0.66, 0.7)]), INK, 0.08)
 		"clown":
 			for at: Vector2 in [Vector2(0.14, 0.4), Vector2(0.86, 0.4), Vector2(0.2, 0.22), Vector2(0.8, 0.22)]:
 				_dot(at, 0.15, tint)
@@ -153,6 +159,81 @@ func _draw() -> void:
 			_shape(PackedVector2Array([Vector2(0.44, 0.6), Vector2(0.56, 0.6), Vector2(0.56, 0.78), Vector2(0.44, 0.78)]), tint.darkened(0.15))
 			_shape(PackedVector2Array([Vector2(0.28, 0.76), Vector2(0.72, 0.76), Vector2(0.76, 0.93), Vector2(0.24, 0.93)]), tint.darkened(0.3))
 			_line(PackedVector2Array([Vector2(0.35, 0.18), Vector2(0.37, 0.38)]), light, 0.06)
+		"ring":  # (a lifebelt)
+			_dot(Vector2(0.5, 0.5), 0.43, Color.WHITE)
+			for k in 4:
+				_line(_arc(Vector2(0.5, 0.5), Vector2(0.3, 0.3), k * 90 + 22, k * 90 + 68, 8), tint.darkened(0.05), 0.2)
+			_dot(Vector2(0.5, 0.5), 0.2, INK, false)
+			_dot(Vector2(0.5, 0.5), 0.15, Color("#7fd8ff"), false)
+		"gift":
+			_shape(PackedVector2Array([Vector2(0.14, 0.44), Vector2(0.86, 0.44), Vector2(0.86, 0.94), Vector2(0.14, 0.94)]), tint)
+			_shape(PackedVector2Array([Vector2(0.08, 0.3), Vector2(0.92, 0.3), Vector2(0.92, 0.48), Vector2(0.08, 0.48)]), light)
+			_line(PackedVector2Array([Vector2(0.5, 0.32), Vector2(0.5, 0.9)]), Color("#ffe27a"), 0.12)
+			for m: float in [-1.0, 1.0]:
+				_inked(_arc(Vector2(0.5 + m * 0.15, 0.2), Vector2(0.13, 0.09), 0, 360, 14), Color("#ffe27a"), 0.06)
+		"spyglass":
+			_shape(PackedVector2Array([Vector2(0.08, 0.72), Vector2(0.2, 0.9), Vector2(0.48, 0.7), Vector2(0.36, 0.5)]), tint.darkened(0.25))
+			_shape(PackedVector2Array([Vector2(0.34, 0.48), Vector2(0.5, 0.72), Vector2(0.78, 0.52), Vector2(0.6, 0.28)]), tint)
+			_shape(PackedVector2Array([Vector2(0.58, 0.22), Vector2(0.8, 0.56), Vector2(0.94, 0.46), Vector2(0.72, 0.1)]), light)
+			_dot(Vector2(0.86, 0.14), 0.05, Color.WHITE, false)
+		"fist":
+			_shape(PackedVector2Array([Vector2(0.3, 0.66), Vector2(0.72, 0.66), Vector2(0.68, 0.95), Vector2(0.34, 0.95)]), tint.darkened(0.2))
+			_shape(PackedVector2Array([Vector2(0.16, 0.3), Vector2(0.84, 0.3), Vector2(0.86, 0.6), Vector2(0.74, 0.76), Vector2(0.26, 0.76), Vector2(0.14, 0.6)]), SKIN)
+			for k in 4:
+				_dot(Vector2(0.24 + k * 0.17, 0.26), 0.105, SKIN)
+			_inked(PackedVector2Array([Vector2(0.2, 0.52), Vector2(0.52, 0.54)]), SKIN.darkened(0.08), 0.11)
+		"worried":
+			_dot(Vector2(0.5, 0.52), 0.42, tint)
+			for m: float in [-1.0, 1.0]:
+				_line(PackedVector2Array([Vector2(0.5 + m * 0.28, 0.36), Vector2(0.5 + m * 0.1, 0.27)]), INK, 0.06)
+				_dot(Vector2(0.5 + m * 0.17, 0.48), 0.09, Color.WHITE)
+				_dot(Vector2(0.5 + m * 0.17, 0.5), 0.045, INK, false)
+			_line(PackedVector2Array([Vector2(0.32, 0.76), Vector2(0.41, 0.69), Vector2(0.5, 0.76), Vector2(0.59, 0.69), Vector2(0.68, 0.76)]), INK, 0.06)
+			_shape(PackedVector2Array([Vector2(0.86, 0.1), Vector2(0.95, 0.27), Vector2(0.86, 0.35), Vector2(0.77, 0.27)]), Color("#5ab8ff"))
+		"storm":  # (a dark cloud, and its bolt)
+			for at: Array in [[Vector2(0.28, 0.42), 0.2], [Vector2(0.72, 0.42), 0.2], [Vector2(0.5, 0.3), 0.25]]:
+				_dot(at[0], at[1], tint)
+			_dot(Vector2(0.5, 0.4), 0.2, tint, false)
+			_shape(PackedVector2Array([Vector2(0.54, 0.5), Vector2(0.34, 0.76), Vector2(0.48, 0.76), Vector2(0.42, 0.97), Vector2(0.68, 0.67), Vector2(0.53, 0.67), Vector2(0.64, 0.5)]), Color("#ffe04a"))
+		"thumb":
+			_shape(PackedVector2Array([Vector2(0.08, 0.48), Vector2(0.28, 0.48), Vector2(0.28, 0.92), Vector2(0.08, 0.92)]), tint)
+			_shape(PackedVector2Array([Vector2(0.3, 0.5), Vector2(0.46, 0.34), Vector2(0.48, 0.1), Vector2(0.6, 0.08), Vector2(0.67, 0.22), Vector2(0.62, 0.42),
+				Vector2(0.88, 0.42), Vector2(0.94, 0.54), Vector2(0.84, 0.88), Vector2(0.72, 0.93), Vector2(0.3, 0.9)]), SKIN)
+			for y: float in [0.58, 0.73]:
+				_line(PackedVector2Array([Vector2(0.68, y), Vector2(0.86, y)]), INK, 0.035)
+		"zzz":
+			for z: Array in [[Vector2(0.08, 0.52), 0.4], [Vector2(0.44, 0.26), 0.3], [Vector2(0.74, 0.06), 0.2]]:
+				var o: Vector2 = z[0]
+				var w: float = z[1]
+				_inked(PackedVector2Array([o, o + Vector2(w, 0.0), o + Vector2(0.0, w), o + Vector2(w, w)]), tint, 0.075)
+		"chat":
+			_shape(PackedVector2Array([Vector2(0.16, 0.12), Vector2(0.84, 0.12), Vector2(0.94, 0.22), Vector2(0.94, 0.6), Vector2(0.84, 0.7), Vector2(0.48, 0.7),
+				Vector2(0.24, 0.94), Vector2(0.27, 0.7), Vector2(0.16, 0.7), Vector2(0.06, 0.6), Vector2(0.06, 0.22)]), tint)
+			for x: float in [0.28, 0.5, 0.72]:
+				_dot(Vector2(x, 0.41), 0.065, INK, false)
+		"hush":  # (a finger to its lips)
+			_dot(Vector2(0.5, 0.46), 0.42, tint)
+			for m: float in [-1.0, 1.0]:
+				_dot(Vector2(0.5 + m * 0.17, 0.36), 0.05, INK, false)
+			_line(PackedVector2Array([Vector2(0.36, 0.62), Vector2(0.64, 0.62)]), INK, 0.06)
+			_inked(PackedVector2Array([Vector2(0.5, 0.52), Vector2(0.5, 0.92)]), SKIN, 0.11)
+		"blush":
+			_dot(Vector2(0.5, 0.52), 0.42, SKIN)
+			for m: float in [-1.0, 1.0]:
+				_line(_arc(Vector2(0.5 + m * 0.16, 0.42), Vector2(0.08, 0.07), 15, 165, 8), INK, 0.055)
+				_dot(Vector2(0.5 + m * 0.25, 0.6), 0.09, tint.darkened(0.05), false)
+			_line(_arc(Vector2(0.5, 0.66), Vector2(0.09, 0.07), 15, 165, 8), INK, 0.055)
+		"clock":
+			_dot(Vector2(0.5, 0.52), 0.42, tint)
+			_dot(Vector2(0.5, 0.52), 0.31, Color.WHITE, false)
+			_line(PackedVector2Array([Vector2(0.5, 0.3), Vector2(0.5, 0.52), Vector2(0.66, 0.6)]), INK, 0.07)
+		"save":  # (a bookmark, with its heart)
+			_shape(PackedVector2Array([Vector2(0.2, 0.06), Vector2(0.8, 0.06), Vector2(0.8, 0.94), Vector2(0.5, 0.7), Vector2(0.2, 0.94)]), tint)
+			_line(PackedVector2Array([Vector2(0.36, 0.36), Vector2(0.47, 0.48), Vector2(0.66, 0.24)]), Color.WHITE, 0.09)
+		"shelf":  # (three of them in a row, kept)
+			for x: float in [0.2, 0.5, 0.8]:
+				_person(Vector2(x, 0.28), 0.1, tint if x != 0.5 else light)
+			_shape(PackedVector2Array([Vector2(0.04, 0.7), Vector2(0.96, 0.7), Vector2(0.96, 0.84), Vector2(0.04, 0.84)]), Color("#c98a4a"))
 		"lock":
 			_inked(_arc(Vector2(0.5, 0.4), Vector2(0.2, 0.24), 180, 360, 14), light, 0.09)
 			_shape(PackedVector2Array([Vector2(0.18, 0.42), Vector2(0.82, 0.42), Vector2(0.82, 0.92), Vector2(0.18, 0.92)]), tint)

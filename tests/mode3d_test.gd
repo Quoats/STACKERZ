@@ -408,6 +408,7 @@ func _play(lv: String) -> void:
 		"rugby":
 			_hold_still(sec)  # (an open pitch: bots would stack up and wander about)
 			check(game.hills.size() == 2 and game.balls.size() == 1, "%s: two end zones and a ball" % lv)
+			await get_tree().physics_frame
 			var red: MapPlayer = sec.players[0]  # (P1: red, scores in the east end zone)
 			var ball: Dictionary = game.balls[0]
 			ball.holder = red.slot

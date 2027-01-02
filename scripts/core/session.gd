@@ -194,7 +194,7 @@ const DEFAULT_SETTINGS := {"volume": 1.0, "music": 0.7, "sfx": 0.9, "ambience": 
 	"idle_dances": true, "any_start": true, "spin_kills": false, "enemies_follow": false, "offscreen_ko": false, "infinite_lives": false, "anti_grav": true, "experimental": false, "stick_pound": false, "stick_jump": false, "touch_controls": "auto", "touch_size": "t_100", "touch_alpha": 0.5, "hats_3d": true, "quality": "high", "performance": false, "shadows": true,
 	"players_style": "3d", "hats_style": "3d", "pets_style": "3d", "enemies_style": "3d", "items_style": "3d", "hud_style": "3d", "cam_zoom": 0.0, "ui_size": "ui_auto", "render_scale": "res_auto", "double_tap_sprint": false, "wii_tilt": true, "cam_p1": true, "cam_p2": false, "cam_p3": false, "cam_p4": false,
 	"separate_keyboards": false, "main_keyboard": "", "mouse_links": {}, "phone_defaults": false, "auto_update": true,
-	"players": {}, "wear": {}}
+	"players": {}, "wear": {}, "bot_presets": [], "bot_list": true}
 ## Settings that change the game itself, not just this machine: online, the host's decide (host_rules).
 const RULES: Array[String] = ["lives", "pvp", "teams", "player_collision", "coin_drop", "spin_kills", "enemies_follow", "any_start",
 	"offscreen_ko", "infinite_lives", "mode_3d", "anti_grav", "experimental"]

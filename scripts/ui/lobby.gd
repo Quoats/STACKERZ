@@ -1033,6 +1033,8 @@ func _nav_step(f: InputFrame, delta: float) -> void:
 		_end_pad_menu()
 		return
 	# (Esc / Start closes a panel opened over the page - Graphics, Settings, Save slots... - as Back does)
+	if BotsPanel.typing():
+		return  # (into the traits' search)
 	if _nav.step(f, delta) or (f.just(InputFrame.PAUSE) and _nav_stack.size() > 1):
 		Sfx.play(&"ui_back")
 		_nav_pop()
@@ -1041,6 +1043,11 @@ func _nav_step(f: InputFrame, delta: float) -> void:
 ## A text box pressed from a pad: the on-screen keys, typing into it.
 func _nav_text(box: LineEdit) -> void:
 	var i := maxi(Net.slot_of(Net.my_peer(), _nav_device), 0)
+	var bots := get_node_or_null("BotsPanel") as BotsPanel
+	if bots != null and bots.is_ancestor_of(box):
+		if not bots.type_here(_nav_device):
+			_show_name_editor(NameEditor.new(i, _nav_device, bots.search_field()))
+		return
 	var title := "Host port"
 	if box == _code_field:
 		title = "Room code"
@@ -1263,6 +1270,12 @@ func bot_remove(slot := -1) -> void:
 
 func bot_duplicate(slot: int) -> void:
 	Sfx.play(&"ui_confirm" if Net.duplicate_bot(slot) >= 0 else &"ui_back")
+	_reopen_bots()
+
+
+## A saved bot joins (slot -1), or bot `slot` becomes it.
+func bot_preset(slot: int, one: Dictionary) -> void:
+	Sfx.play(&"ui_confirm" if Net.bot_preset(slot, one) else &"ui_back")
 	_reopen_bots()
 
 
@@ -2472,9 +2485,8 @@ func _show_name_editor(editor: NameEditor) -> void:
 	layer.layer = 5
 	add_child(layer)
 	layer.add_child(_name_editor)
-	var size := _name_editor.get_combined_minimum_size()
-	_name_editor.size = size
-	_name_editor.position = (DisplayLayout.viewport_size(self) - size) * 0.5
+	_name_editor.centre()
+	_name_editor.centre.call_deferred()  # (...and once its letters are measured)
 
 
 func _close_name_editor() -> void:
