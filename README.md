@@ -3327,3 +3327,18 @@ Lighter frames (nothing plays differently; measured with `tests/perf_probe.tscn 
 - **The shop's list stays a list.** Scrolling through the power-ups no longer leaves only the one you're on.
 - Clicking in a menu (Cuddle, say) no longer makes you spin.
 - **Online:** a new friend joining you on World 1 no longer drops out of step with you because the opening played for them and not for you.
+
+## Lighter ticks (v155)
+
+Nothing plays differently: 15 recorded games (8, 12 and 24 players, levels and islands, PvP) hash the same before and
+after. With 8 players, level ticks are 10-13% cheaper and island frames 13-17% (headless); in a browser slowed down 4x,
+2D levels went from 73 to 57 ms a frame, a 3D arena from 93 to 81, an island from 112 to 106.
+
+- `Level`: each character's place in the tile sets is looked up once (`tile_set_of`); `World` builds the lists of what's
+  awake once a tick (`_awake`, `_early`, `_shells`) for every loop that needs them. Coins only look for a magnet when
+  someone has one (`World.pulls`).
+- Islands: the throw preview looks its boxes up 8 steps at a time and skips the test above all of them; the minimap moves
+  a whole path at once; `MapNav._link` reads its grid straight.
+- The full map's pictures are baked with the islands (`tools/bake_islands.gd -- --pictures`, run by every export).
+- `Bindings.get_binds` keeps each pad's list (`_pads`): anything that writes `_custom` must clear it.
+- HUD glints and `UiCache` look less often while nothing changes.

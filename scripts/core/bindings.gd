@@ -155,6 +155,23 @@ static func defaults(device: int) -> Dictionary:
 
 ## What's bound to `action` on `device`.
 static func get_binds(device: int, action: String) -> Array:
+	if device < 0:
+		return _look_up(device, action)  # (keyboards come and go under the same number)
+	var got: Variant = _pads.get(device)
+	if got == null:
+		got = {}
+		_pads[device] = got
+	var binds: Variant = (got as Dictionary).get(action)
+	if binds == null:
+		binds = _look_up(device, action)
+		(got as Dictionary)[action] = binds
+	return binds
+
+
+static var _pads := {}  # each pad's {action: its buttons}, as last looked up (every pad asks twenty times a tick)
+
+
+static func _look_up(device: int, action: String) -> Array:
 	_load()
 	var mine: Dictionary = _custom.get(profile(device), {})
 	if mine.has(action):
@@ -212,12 +229,14 @@ static func set_binds(device: int, action: String, binds: Array) -> void:
 	var mine: Dictionary = _custom.get(key, {})
 	mine[action] = binds.duplicate()
 	_custom[key] = mine
+	_pads.clear()
 	_save()
 
 
 static func reset(device: int) -> void:
 	_load()
 	_custom.erase(profile(device))
+	_pads.clear()
 	_save()
 	if KeyboardBridge.is_virtual(device):
 		KeyboardBridge.unlink_mice(device)
@@ -392,3 +411,4 @@ static func _save() -> void:
 static func clear_all() -> void:
 	_loaded = true
 	_custom.clear()
+	_pads.clear()

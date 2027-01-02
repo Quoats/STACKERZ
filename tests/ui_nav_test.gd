@@ -580,6 +580,7 @@ func _lobby_inventory(lb: Node, i: int) -> void:
 		var mine := had.duplicate(true)
 		mine["next"] = Bindings.get_binds(ctl.device, "next").duplicate() + [ctl.prev]
 		Bindings._custom[prof] = mine  # (in memory only: nothing saved)
+		Bindings._pads.clear()
 		await press("prev")
 		check(menu.tab == MapMenus.Inventory.Tab.LOOKS, "...still left with that key added to next too (%d)" % menu.tab)
 		await press("next")
@@ -588,6 +589,7 @@ func _lobby_inventory(lb: Node, i: int) -> void:
 			Bindings._custom.erase(prof)
 		else:
 			Bindings._custom[prof] = had
+		Bindings._pads.clear()
 	await _inventory_search(lb, menu, i)
 	if ctl.kind == "kb" and ctl.device == InputHub.KB_A:  # E: the next tab in a menu, Spin in play - never both
 		_set_code(KEY_E, true)

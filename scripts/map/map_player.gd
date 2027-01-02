@@ -273,6 +273,9 @@ var shadow: MeshInstance3D
 var tag: Label3D
 var stack_names: Array[Dictionary] = []  # a stack's names, each in its colour: {text, color, outline, outline_size} (MapTags)
 var stack_name_signature := ""
+var _solo_name := ""  # (the name tag as last written on their own, its colour, and the signature that gives)
+var _solo_tint := Color.BLACK
+var _solo_sign := ""
 var stack_name_anchor_y := 1.8
 var ray: RayCast3D
 var _stack_shift := Vector3.ZERO  # a rider's picture moved onto its carrier's leaned, lowered head (_ride_carrier)
@@ -2363,6 +2366,16 @@ func _place_hat(direction: String) -> void:
 
 func set_stack_nameplate(members: Array[MapPlayer], anchor_y: float) -> void:
 	stack_name_anchor_y = anchor_y
+	if members.size() == 1 and members[0] == self:  # (on their own, called the same as last tick: nothing to write again)
+		var called := Session.tag_of(slot)
+		var tint := Session.look_color(color)
+		if called == _solo_name and tint == _solo_tint and tag.text == called and stack_name_signature == _solo_sign:
+			tag.visible = true
+			tag.position.y = anchor_y
+			return
+		_solo_name = called
+		_solo_tint = tint
+		_solo_sign = "%s:%s" % [called, tint.to_html()]
 	var names: Array[String] = []
 	var signature_parts: Array[String] = []
 	for member in members:
@@ -2439,6 +2452,8 @@ var _dance_frame := 0
 
 
 func _show_dance() -> void:
+	if dance == "" and cheer_t <= 0.0 and _dancing == "":
+		return
 	var was := _dancing
 	_dancing = ""
 	var t := 0.0
