@@ -3368,3 +3368,5 @@ that bench differ by 20% and more: only ever compare builds run alternately, sev
   barrel thrown by someone facing you locks on to you (`Stacking.pass_target`, `Aim2D.calls`, `MapCarry._caller`) and you
   catch it (`Prop._caught`, `MapCarry._catch`). A whole tower isn't a pass.
 - **Middle click** opens the bot commands (as B); V the power-ups.
+- **Stacks of bots get out of the water**: the bottom one swims up, over to a bank it can get up and out (`BotRun.ashore` in the
+  levels, `BotWalk.ashore` in 3D). Whoever rides it steers; left alone for about 0.7 s, they are brought ashore.
