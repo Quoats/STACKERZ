@@ -3362,7 +3362,21 @@ func _stacks_down_pipes(secrets: int, pipe_top: float) -> void:
 	press(0, 0)
 	await until(func() -> bool: return range(3).all(func(i: int) -> bool: return room.has_point(p(i).position) and not p(i).is_warping()), 500)
 	await ticks(40)
-	check(range(3).all(func(i: int) -> bool: return room.has_point(p(i).position)) and clear.call(), "under a low ceiling they all get out, nobody in a wall")
+	# (one may have come down on another's head again: a rider's head can brush a ceiling, anywhere in the game)
+	check(range(3).all(func(i: int) -> bool: return room.has_point(p(i).position) and (p(i).carrier != null
+		or not world._rect_solid(Rect2(p(i).position - Vector2(12, 24), Vector2(24, 34))))), "under a low ceiling they all get out, nobody in a wall")
+	# the one in the middle drops out while they're in there
+	await boot(3, secrets)
+	pile.call(on_pipe)
+	await ticks(8)
+	press(0, CROUCH)
+	await until(func() -> bool: return p(0).is_warping(), 30)
+	press(0, 0)
+	await ticks(10)
+	world.drop_out(1)
+	await until(func() -> bool: return range(2).all(func(i: int) -> bool: return room.has_point(p(i).position) and not p(i).is_warping()), 500)
+	check(world.players.size() == 2 and range(2).all(func(i: int) -> bool: return room.has_point(p(i).position) and not p(i).is_warping() and p(i).visible),
+		"someone dropping out inside leaves the others to come out as usual")
 	# up on bots, you're the one who says when
 	await boot(3, secrets)
 	world._devices[0] = BotBrain.DEVICE

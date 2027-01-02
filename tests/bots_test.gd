@@ -338,7 +338,8 @@ func _picked_up_busy() -> void:
 		if b.busy_on:
 			drove += 1
 			far = maxf(far, me.position.x)
-			check(drove > 1 or StackSync.aura(b) > 0.9, "...it lights up: it has the stack")
+			if drove == 1:
+				check(StackSync.aura(b) > 0.9, "...it lights up: it has the stack")
 		elif drove > 0:
 			break
 	check(drove > 5 and far > from + 60.0, "...and goes for what it was after, you under it (%d ticks, %d px)" % [drove, int(far - from)])
@@ -350,7 +351,7 @@ func _picked_up_busy() -> void:
 	check(me.position.x < at - 30.0 and b.carrier == me, "...then it's you who steers again")
 
 	# Grab is still yours meanwhile
-	await _grab_bot(38)
+	await _grab_bot(36)
 	me = world.players[0]
 	b = world.players[1]
 	for i in 40:
@@ -366,14 +367,16 @@ func _picked_up_busy() -> void:
 	check(b.carrier == null and not b.busy_on and b.busy_t == 0, "...and Grab still throws it")
 
 	# not over the edge
-	await _grab_bot(39, BotBrain.DEFAULT_TRAITS, Vector2i(33, 37))
+	await _grab_bot(36, BotBrain.DEFAULT_TRAITS, Vector2i(33, 35))
 	me = world.players[0]
 	b = world.players[1]
 	var low := me.position.y
+	var had_it := false
 	for i in 170:
 		await ticks(1)
+		had_it = had_it or b.busy_on
 		low = maxf(low, me.position.y)
-	check(low < 790.0 and not me.dead and me.position.x < 33 * 64.0, "...it doesn't take you down a hole to get there (%d, %d)" % [int(low), int(me.position.x)])
+	check(had_it and low < 790.0 and not me.dead and me.position.x < 33 * 64.0, "...it doesn't take you down a hole to get there (%d, %d)" % [int(low), int(me.position.x)])
 
 	# nothing to do: yours at once
 	await _grab_bot(0)
@@ -391,6 +394,42 @@ func _picked_up_busy() -> void:
 	await _grab_bot(0, BotBrain.DEFAULT_TRAITS | BotBrain.RIVAL)
 	await ticks(150)
 	check(world.players[1].carrier == world.players[0], "a Rival you've picked up stays, with PvP off")
+	# ...with PvP on, and not on your side, it does
+	var was_pvp: bool = Session.settings.get("pvp", false)
+	Session.settings["pvp"] = true
+	await _grab_bot(0, BotBrain.DEFAULT_TRAITS | BotBrain.RIVAL)
+	var off := false
+	for i in 90:
+		await ticks(1)
+		off = off or world.players[1].carrier == null
+	check(off, "...and fights its way off with PvP on")
+	Session.settings["pvp"] = was_pvp
+
+	# a friend in a bubble: it takes you over to pop them
+	await boot([person(0), bot(1, 8), person(2)])
+	world.lives_on = true  # (bubbles are part of lives)
+	me = world.players[0]
+	b = world.players[1]
+	var mate: Player = world.players[2]
+	me.place(Vector2(30 * 64.0, 756.0), false)
+	mate.place(Vector2(33 * 64.0, 700.0), false)
+	world._bubble_up(mate)
+	await ticks(int(Tuning.BUBBLE_MIN_TIME * 30.0) + 2)
+	mate.position = Vector2(34 * 64.0, 640.0)
+	b.place(me.position + Vector2(34.0, 0.0), false)
+	cur[0] = Vector3(0, 0, InputFrame.GRAB)
+	await ticks(2)
+	cur[0] = Vector3.ZERO
+	var had_to := false
+	var stayed := b.carrier == me
+	for i in 150:
+		await ticks(1)
+		had_to = had_to or b.busy_on
+		stayed = stayed and b.carrier == me
+		if not mate.bubble:
+			break
+	await ticks(3)
+	check(had_to and stayed and not mate.bubble and not b.busy_on, "a bot after a friend in a bubble takes you over and pops them (%s, %s, %s)" % [had_to, stayed, mate.bubble])
 
 
 ## Down a pipe: a Speedrunner doesn't run at the goal through the side room's wall.

@@ -13,7 +13,7 @@ const REACH := 420.0       # px: further off than this it lets it be (as it's pi
 const REACH_MAP := 8.0     # ...in map units
 const PRESSES := InputFrame.JUMP | InputFrame.RUN | InputFrame.SPIN | InputFrame.POUND
 ## What a bot's moves are worked out from: lent to whoever's feet are on the ground, so they're worked out from there.
-const LENT: Array[StringName] = [&"bot_mind", &"bot_skill", &"bot_traits", &"bot_plan", &"bot_order", &"bot_stuck", &"bot_jump"]
+const LENT: Array[StringName] = [&"bot_mind", &"bot_skill", &"bot_traits", &"bot_plan", &"bot_order", &"bot_stuck", &"bot_jump", &"bot_hop"]
 
 
 ## `p`'s press this tick in a level, or NOTHING: it isn't busy (any more).
@@ -91,7 +91,11 @@ static func _press(b: Player, w: World, job: Variant) -> Vector3:
 	var en := job as Enemy
 	var box := en.hit_rect()
 	if en.stompable:  # (down on its head, with the whole stack)
-		return BotBrain._strike(b, w, {at = Vector2(box.get_center().x, box.position.y), pound = false})
+		var out := BotBrain._strike(b, w, {at = Vector2(box.get_center().x, box.position.y), pound = false})
+		if not b.grounded and b.velocity.y > 150.0 and b.position.y < box.position.y and absf(box.get_center().x - b.position.x) < 60.0:
+			b.bot_jump = 0  # (coming down on it: no air jump off it at the last moment)
+			out.z = int(out.z) & ~InputFrame.JUMP
+		return out
 	return _close_in(b, en.position, en.spin_kills)
 
 
