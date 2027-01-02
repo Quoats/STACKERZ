@@ -44,16 +44,14 @@ void vertex() {
 	tint = COLOR;
 }
 
-vec4 wax(vec2 at, float row, vec2 dx, vec2 dy) {
-	return textureGrad(TEXTURE, at + vec2(0.0, row / rows), dx, dy);
-}
-
 void fragment() {
 	vec2 px = UV / TEXTURE_PIXEL_SIZE;
 	vec2 at = sharp_px(px, fwidth(px)) * TEXTURE_PIXEL_SIZE;  // (Hud.SHARP_FN)
 	float turn = fract(TIME / (hold * rows)) * rows;
 	float row = floor(turn);
-	COLOR = tint * mix(wax(at, row, dFdx(UV), dFdy(UV)), wax(at, mod(row + 1.0, rows), dFdx(UV), dFdy(UV)),
+	vec2 dx = dFdx(UV);
+	vec2 dy = dFdy(UV);
+	COLOR = tint * mix(textureGrad(TEXTURE, at + vec2(0.0, row / rows), dx, dy), textureGrad(TEXTURE, at + vec2(0.0, mod(row + 1.0, rows) / rows), dx, dy),
 		smoothstep(0.55, 1.0, turn - row));
 }
 """

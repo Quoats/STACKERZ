@@ -364,6 +364,7 @@ func _host_main() -> void:
 	check(await until(in_lobby, 30.0), "\"Back to lobby\" in the map's pause menu: everyone is in the lobby")
 	check(Net.desyncs == 0, "no desync on the map or in the level picked there")
 	Net.skip_map = true
+	Net.set_bot(3, 0, 9, BotBrain.DEFAULT_TRAITS, 17, "1/%d/0/" % BotBrain.DEFAULT_TRAITS)  # (level 10)
 	Net.lobby_input(HOST_PAD, Net.READY)
 
 	print("== round 6: level 2 again")
@@ -373,6 +374,11 @@ func _host_main() -> void:
 		"a guest's game rule change in the lobby and its lobby Inventory changes reached the host's save")
 	check(w6.players.size() == 4 and w6.players[3].is_a_bot() and int(Net._slot_peer.get(3, 0)) == 1
 		and w6.lockstep.local_devices.has(3), "the bot a guest asked for in the lobby plays online: the host's player, thought for here")
+	var bot_dev := int(w6._devices.get(3, -1)) if w6._devices.has(3) else int(Session.roster[3].device)
+	BotBonds._join(w6.players[3], w6, 3, w6.tick_count)  # (it goes over to another side, and changes a trait: its own ideas)
+	Net.bot_learns({op = "bot_learn", device = bot_dev, take = BotBrain.COLLECTOR, drop = 0, other = -1})
+	check(await until(func() -> bool: return world() != null and world().players[3].team == 3 and world().players[3].bot_traits & BotBrain.COLLECTOR != 0, 20.0),
+		"a bot changes sides by itself online, and a level 10 one a trait")
 	check(await until(func() -> bool: return world() != null and world().players.size() == 5, 20.0)
 		and int(Session.roster[4].get("peer", 0)) == guest_id and str(Session.roster[4].get("name", "")) == "Late"
 		and not Net.slot_is_mine(4), "a guest's controller dropped in mid-level: P5, theirs, on every machine")
@@ -514,6 +520,8 @@ func _guest_main() -> void:
 	await _ready_up_and_start()
 
 	check(await at_tick(6, 40, 30.0) and world().players.size() == 4, "guest: the bot plays here too")
+	check(await until(func() -> bool: return world() != null and world().players[3].team == 3 and world().players[3].bot_traits & BotBrain.COLLECTOR != 0, 20.0),
+		"guest: ...and it changes sides, and a trait, here as well")
 	Net.roster_event({op = "join", device = 202, name = "Late"})  # (as a controller that wasn't playing pressing A)
 	check(await until(func() -> bool: return world() != null and world().players.size() == 5, 20.0) and Net.slot_is_mine(4)
 		and not Net.slot_is_mine(3), "guest: its late joiner dropped in mid-level, as one of this machine's players")
