@@ -78,8 +78,41 @@ static var _echo_at: Dictionary = {}    # pad -> when it last came with a key
 const ECHO_MS := 120
 
 
+## Quick taps: the buttons are looked at once a tick, so one that went down and came up again between two looks
+## (easy when frames come slowly) was never seen. Every press is kept for the one tick that comes next.
+static var _taps := {}       # key / mouse button (Bindings' numbers), or pad * 1000 + button below 0 -> the tick count at the press
+static var _tap_at := -100   # ...and at the last of them all
+
+
+static func _note_tap(event: InputEvent) -> void:
+	var k := 0
+	if event is InputEventKey:
+		if not event.pressed or event.echo:
+			return
+		k = int(event.physical_keycode)
+	elif event is InputEventMouseButton:
+		if not event.pressed:
+			return
+		k = Bindings.MOUSE + int(event.button_index)
+	elif event is InputEventJoypadButton:
+		if not event.pressed or event.device < 0:
+			return
+		k = -1 - (int(event.device) * 1000 + int(event.button_index))
+	else:
+		return
+	_tap_at = Engine.get_physics_frames()
+	_taps[k] = _tap_at
+
+
+## Went down since the tick before this one (whether or not it's still down).
+static func _tapped(k: int) -> bool:
+	var before := Engine.get_physics_frames() - 1
+	return _tap_at == before and Engine.is_in_physics_frame() and int(_taps.get(k, -100)) == before
+
+
 ## Every input event (Session._input): key presses and pad presses that come together.
 static func note_event(event: InputEvent) -> void:
+	_note_tap(event)
 	var now := Time.get_ticks_msec()
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		_menu_click = false  # (a menu that takes this press says so after: touch_menu)
@@ -158,7 +191,7 @@ static func joy_button(d: int, b: int) -> bool:
 		return WiimoteBridge.button(d, b)
 	if TouchPad.is_virtual(d):
 		return TouchPad.button(b)
-	return Input.is_joy_button_pressed(d, b as JoyButton)
+	return Input.is_joy_button_pressed(d, b as JoyButton) or _tapped(-1 - (d * 1000 + b))
 
 
 static func joy_axis(d: int, a: int) -> float:
@@ -413,8 +446,8 @@ static func key_or_mouse(device: int, k: int) -> bool:
 	if k >= Bindings.MOUSE:
 		if _menu_click and k - Bindings.MOUSE == MOUSE_BUTTON_LEFT:
 			return false
-		return KeyboardBridge.mouse_held(device, k - Bindings.MOUSE)
-	return KeyboardBridge.key_held(device, k)
+		return KeyboardBridge.mouse_held(device, k - Bindings.MOUSE) or (_tapped(k) and not KeyboardBridge.active() and not KeyboardBridge.is_virtual(device))
+	return KeyboardBridge.key_held(device, k) or (_tapped(k) and not KeyboardBridge.active() and not KeyboardBridge.is_virtual(device))
 
 
 ## A stick's deadzone (Settings): `right` stick or left, `menu` (menus and the editors) or playing.

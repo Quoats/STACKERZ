@@ -1102,6 +1102,7 @@ var _last_mode := -1
 
 
 func _process(_dt: float) -> void:
+	Net.phase_tick(_dt / maxf(Engine.time_scale, 0.01))
 	if DisplayServer.get_name() == "headless":
 		return
 	_display_tick(_dt)

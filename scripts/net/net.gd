@@ -1187,7 +1187,68 @@ func pace(tick: int) -> void:
 		want = TICK_HZ - roundi((TEMPO_TARGET - low) * 3.0)
 	elif behind > 1.5 and _depth_avg > TEMPO_TARGET + 0.5:
 		want = TICK_HZ + mini(roundi(minf(behind, _depth_avg - TEMPO_TARGET) * 2.0), TEMPO_MAX - TICK_HZ)
-	_set_tempo(clampi(want, TEMPO_MIN, TEMPO_MAX))
+	_set_tempo(clampi(want if want != TICK_HZ else TICK_HZ + _nudge, TEMPO_MIN, TEMPO_MAX))
+
+
+# --- Phase: each tick runs just before a frame is drawn, not just after one ---
+# Frames are drawn between two ticks (physics interpolation), so a press isn't fully seen till a whole tick
+# after the one that used it. How much of that wait there is depends only on where in the frame the tick happens
+# to fall: due just after a frame, it runs in the next one and is drawn nearly whole (fraction near 1); due just
+# before, it's drawn at fraction 0 and only seen a frame later. It falls anywhere by chance, and stays there.
+# So on a screen whose frames keep step with the ticks (60 Hz, 30, 120) the tick rate is nudged a hair till it
+# falls where it's seen soonest: up to a whole tick (17 ms) off the input delay, the same ticks, drawn as smoothly.
+
+const PHASE_AT := 0.88               # the fraction to draw at (a little short of 1: a late frame mustn't tip over into the next)
+const PHASE_SLACK := 0.05            # near enough
+const PHASE_FRAMES := 16             # frames looked at before each nudge
+var phase_on := true
+var phase_headless := false          # (tests/input_lag.gd: with no screen it's off, or it would move the tests' ticks about)
+var _nudge := 0
+var _nudge_left := 0                 # frames more of it
+var _frame_s := 1.0 / 60.0           # a frame, in real seconds
+var _ph1 := Vector2.ZERO
+var _ph2 := Vector2.ZERO
+var _ph_n := 0
+
+
+## Every frame (Session), `dt` its length in real seconds.
+func phase_tick(dt: float) -> void:
+	if not phase_on or tempo_shake or (DisplayServer.get_name() == "headless" and not phase_headless):
+		return
+	_frame_s = lerpf(_frame_s, clampf(dt, 0.002, 0.1), 0.1)
+	if _nudge_left > 0:
+		_nudge_left -= 1
+		if _nudge_left == 0:
+			_nudge = 0
+	else:
+		var f := Engine.get_physics_interpolation_fraction()
+		_ph1 += Vector2.from_angle(f * TAU)
+		_ph2 += Vector2.from_angle(f * TAU * 2.0)
+		_ph_n += 1
+		if _ph_n >= PHASE_FRAMES:
+			var off := phase_off(_ph1 / _ph_n, _ph2 / _ph_n)
+			_ph1 = Vector2.ZERO
+			_ph2 = Vector2.ZERO
+			_ph_n = 0
+			if absf(off) > PHASE_SLACK:
+				_nudge = _tempo_ok(TICK_HZ + (1 if off > 0.0 else -1)) - TICK_HZ
+				if _nudge == 0:
+					_nudge = _tempo_ok(TICK_HZ - 1) - TICK_HZ  # (the other way round, then)
+					off -= signf(off)
+				# (each frame drawn moves it along by how much further the clock goes in one)
+				_nudge_left = clampi(roundi(off / (_nudge * _frame_s)), 1, 240) if _nudge != 0 else 0
+	if lockstep == null or not lockstep.started or not tempo_on or not lockstep.has_remote():
+		_set_tempo(TICK_HZ + _nudge)  # (online play's own tempo comes first: pace() adds this when it wants nothing itself)
+
+
+## How far off the best place the last frames fell, in ticks (over 0: later in the tick is better). `one` is the average
+## of the fraction as an angle, `two` of twice it (a 120 Hz screen: two frames a tick, half a tick apart).
+static func phase_off(one: Vector2, two: Vector2) -> float:
+	if one.length() > 0.8:
+		return wrapf(PHASE_AT - one.angle() / TAU, -0.5, 0.5)
+	if two.length() > 0.8:
+		return wrapf(PHASE_AT * 2.0 - two.angle() / TAU, -0.5, 0.5) * 0.5
+	return 0.0  # (frames that don't keep step with the ticks: nothing to gain)
 
 
 static var _exact := {}

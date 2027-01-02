@@ -110,6 +110,7 @@ func until(cond: Callable, limit: int) -> bool:
 
 func _run() -> void:
 	_keyboard_mapping()
+	await _quick_taps()
 	await _lobby_keys()
 	await _basics()
 	await _spin()
@@ -810,6 +811,37 @@ func _keyboard_mapping() -> void:
 	check(kk & DOWN != 0 and dot & CROUCH != 0 and semi & J != 0, "...and on a small keyboard: K is down, . rolls, ; jumps")
 	check(Bindings.keyboard_two_has(KEY_J) and Bindings.keyboard_two_has(KEY_LEFT) and not Bindings.keyboard_two_has(KEY_SPACE),
 		"the title screen tells the two keyboards apart")
+
+
+## A key or button down and up again between two ticks still counts, for the one tick after it. And the ticks are
+## steered to where a frame shows them soonest (Net.phase_off).
+func _quick_taps() -> void:
+	var seen: Array[int] = [0, 0]
+	var look := func() -> void:
+		seen[0] += int(int(InputHub.read(InputHub.KB_A).z) & InputFrame.JUMP != 0)
+		seen[1] += int(int(InputHub.read(7).z) & InputFrame.JUMP != 0)
+	get_tree().physics_frame.connect(look)
+	for on: bool in [true, false]:
+		var k := InputEventKey.new()
+		k.keycode = KEY_SPACE
+		k.physical_keycode = KEY_SPACE
+		k.pressed = on
+		Input.parse_input_event(k)
+		var b := InputEventJoypadButton.new()
+		b.device = 7
+		b.button_index = JOY_BUTTON_A
+		b.pressed = on
+		Input.parse_input_event(b)
+	for i in 6:
+		await get_tree().physics_frame
+	get_tree().physics_frame.disconnect(look)
+	check(seen[0] == 1 and seen[1] == 1, "a key and a pad button tapped between two ticks count once each (%s)" % str(seen))
+	var at := func(f: float) -> float:
+		return Net.phase_off(Vector2.from_angle(f * TAU), Vector2.from_angle(f * TAU * 2.0))
+	check(absf(at.call(Net.PHASE_AT)) < 0.001 and absf(at.call(0.5) - 0.38) < 0.001 and absf(at.call(0.1) + 0.22) < 0.001,
+		"ticks are steered the short way round to just before a frame")
+	check(absf(Net.phase_off(Vector2.ZERO, Vector2.from_angle(0.3 * TAU * 2.0)) - 0.08) < 0.001 and Net.phase_off(Vector2.ZERO, Vector2.ZERO) == 0.0,
+		"...on a 120 Hz screen too, and left alone when frames don't keep step")
 
 
 ## The lobby on keyboard 1: Space joins and readies, W / S step through the hats (W isn't ready there).

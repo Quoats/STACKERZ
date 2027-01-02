@@ -3331,8 +3331,9 @@ Lighter frames (nothing plays differently; measured with `tests/perf_probe.tscn 
 ## Lighter ticks (v155)
 
 Nothing plays differently: 15 recorded games (8, 12 and 24 players, levels and islands, PvP) hash the same before and
-after. With 8 players, level ticks are 10-13% cheaper and island frames 13-17% (headless); in a browser slowed down 4x,
-2D levels went from 73 to 57 ms a frame, a 3D arena from 93 to 81, an island from 112 to 106.
+after. With 8 players, level ticks are 10-13% cheaper and island frames 13-17% (headless). In a browser slowed down 4x,
+v154 against v155 in turn: a 2D level 78 -> 65 ms a frame (4 runs each), a 3D level 79 -> 71 (2 each). Single runs of
+that bench differ by 20% and more: only ever compare builds run alternately, several times.
 
 - `Level`: each character's place in the tile sets is looked up once (`tile_set_of`); `World` builds the lists of what's
   awake once a tick (`_awake`, `_early`, `_shells`) for every loop that needs them. Coins only look for a magnet when
@@ -3342,3 +3343,17 @@ after. With 8 players, level ticks are 10-13% cheaper and island frames 13-17% (
 - The full map's pictures are baked with the islands (`tools/bake_islands.gd -- --pictures`, run by every export).
 - `Bindings.get_binds` keeps each pad's list (`_pads`): anything that writes `_custom` must clear it.
 - HUD glints and `UiCache` look less often while nothing changes.
+
+## Input delay (v156)
+
+- **Measuring**: `tests/input_lag.tscn`, from a key going down to the player being drawn most of a tick further. Headless as
+  it is; in a browser, `python tools/web_bench.py --scene=res://tests/input_lag.tscn`, serve `dist/web_bench`, then
+  `node tools/input_lag.js 1 - URL` presses real keys (`--nophase` in the page's args: without the fix). The screen and the
+  graphics driver come on top.
+- **Phase** (`Net.phase_tick`): frames are drawn between two ticks, so a tick that fell just before a frame's time was only
+  seen a whole frame later. On screens whose frames keep step with the ticks the tick rate is nudged by 1 Hz for a
+  moment (each tick is still exactly 1/60 s: the online tempo's own way) till ticks fall where they're seen at once. Browser
+  at 60 frames a second: 32 -> 10 ms in a 2D level, 27 -> 10 in a 3D one. Nothing to gain on a computer too slow for 60.
+  Off with no screen, so tests keep their own timing.
+- **Quick taps** (`InputHub._tapped`): a key, mouse or pad button down and up again between two ticks counts for one tick;
+  it used to be missed.
